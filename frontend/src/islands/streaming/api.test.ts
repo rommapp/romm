@@ -86,3 +86,69 @@ describe("saveAndExit", () => {
     );
   });
 });
+
+describe("claimSession", () => {
+  beforeEach(() => {
+    post.mockReset();
+  });
+
+  it("sends channel_id and snapshot_id for a lane pick and omits save_id", async () => {
+    const channelId = "0192f1c4-0000-7000-8000-000000000001";
+    await streamingApi.claimSession(
+      42,
+      undefined,
+      9,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      channelId,
+      15,
+    );
+
+    expect(post).toHaveBeenCalledWith("/streaming/sessions", {
+      rom_id: 42,
+      channel_id: channelId,
+      snapshot_id: 15,
+      multiplayer: false,
+    });
+  });
+
+  it("sends only channel_id when booting a lane's current snapshot", async () => {
+    const channelId = "0192f1c4-0000-7000-8000-000000000001";
+    await streamingApi.claimSession(
+      42,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      channelId,
+    );
+
+    expect(post).toHaveBeenCalledWith("/streaming/sessions", {
+      rom_id: 42,
+      channel_id: channelId,
+    });
+  });
+
+  it("sends save_id and ignores snapshot_id when no lane is picked", async () => {
+    await streamingApi.claimSession(
+      42,
+      undefined,
+      9,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      15,
+    );
+
+    expect(post).toHaveBeenCalledWith("/streaming/sessions", {
+      rom_id: 42,
+      save_id: 9,
+    });
+  });
+});

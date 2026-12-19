@@ -1,7 +1,12 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { AxiosError, AxiosHeaders } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChannelSchema, SaveSchema } from "@/__generated__";
+import { computed, ref } from "vue";
+import type {
+  ChannelSchema,
+  SaveSchema,
+  StreamingContainerSchema,
+} from "@/__generated__";
 import snapshotApi from "@/islands/snapshots/api";
 import ChannelFan from "@/islands/snapshots/components/ChannelFan.vue";
 import ChannelLabelDialog from "@/islands/snapshots/components/ChannelLabelDialog.vue";
@@ -16,8 +21,27 @@ import ChannelsPanel from "./ChannelsPanel.vue";
 const confirm = vi.fn<() => Promise<boolean>>();
 const snackbar = { success: vi.fn(), error: vi.fn(), warning: vi.fn() };
 const refetchRom = vi.fn();
+const canPlayStream = ref(true);
+const streamContainer = ref<Partial<StreamingContainerSchema> | null>({
+  supports_save_picker: true,
+  supports_memory_cards: false,
+});
 
 vi.mock("vue-i18n");
+vi.mock("@/composables/useCanPlay", () => ({
+  useCanPlay: () => ({
+    canPlayEJS: computed(() => false),
+    canPlayStream: computed(() => canPlayStream.value),
+  }),
+}));
+vi.mock("@/islands/streaming/store", async (importOriginal) => ({
+  supportsLanes: (
+    await importOriginal<typeof import("@/islands/streaming/store")>()
+  ).supportsLanes,
+  useStreamingStore: () => ({
+    containerForPlatform: () => streamContainer.value,
+  }),
+}));
 vi.mock("@/islands/snapshots/api", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/islands/snapshots/api")>();
@@ -84,6 +108,11 @@ async function openCurrent(
 
 describe("ChannelsPanel", () => {
   beforeEach(() => {
+    canPlayStream.value = true;
+    streamContainer.value = {
+      supports_save_picker: true,
+      supports_memory_cards: false,
+    };
     api.getChannelHistory.mockResolvedValue({ data: [] } as never);
     api.getDetachedChannels.mockResolvedValue({ data: [] } as never);
   });
@@ -418,5 +447,127 @@ describe("ChannelsPanel", () => {
       "channels.attached",
       expect.anything(),
     );
+  });
+
+  it("routes to the stream player with channel and snapshot query params on stream", async () => {
+    const channel = channelFixture();
+    const router = createTestRouter();
+    const push = vi.spyOn(router, "push");
+    const wrapper = shallowMount(ChannelsPanel, {
+      props: {
+        rom: detailedRomFixture({ id: 7 }),
+        channels: [channel],
+        saves: [],
+        own: true,
+      },
+      global: { plugins: [router] },
+    });
+
+    await openCurrent(wrapper, channel);
+    wrapper.findComponent(SnapshotViewer).vm.$emit("stream");
+    await flushPromises();
+
+    expect(push).toHaveBeenCalledWith({
+      path: "/rom/7/stream",
+      query: {
+        channel: channel.id,
+        snapshot: String(channel.current!.id),
+      },
+    });
+  });
+
+  it("enables canStream only on own non-hardcore save-picker containers with a non-missing non-neutral save", async () => {
+    const valid = channelFixture({
+      is_own: true,
+      is_hardcore: false,
+      current: snapshotFixture({
+        save: {
+          ...snapshotFixture().save!,
+          id: 501,
+        },
+      }),
+    });
+
+    const okWrapper = mountPanel([valid]);
+    await openCurrent(okWrapper, valid);
+    expect(okWrapper.findComponent(SnapshotViewer).props("canStream")).toBe(
+      true,
+    );
+
+    const hardcore = channelFixture({ is_own: true, is_hardcore: true });
+    const hardcoreWrapper = mountPanel([hardcore]);
+    await openCurrent(hardcoreWrapper, hardcore);
+    expect(
+      hardcoreWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
+
+    const foreign = channelFixture({ is_own: false, is_hardcore: false });
+    const foreignWrapper = mountPanel([foreign]);
+    await openCurrent(foreignWrapper, foreign);
+    expect(
+      foreignWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
+
+    const neutral = channelFixture({
+      is_own: true,
+      is_hardcore: false,
+      current: snapshotFixture({
+        save: {
+          ...snapshotFixture().save!,
+          id: 502,
+          format: "neutral",
+        },
+      }),
+    });
+    const neutralWrapper = mountPanel([neutral]);
+    await openCurrent(neutralWrapper, neutral);
+    expect(
+      neutralWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
+
+    streamContainer.value = {
+      supports_save_picker: true,
+      supports_memory_cards: true,
+    };
+    const memCardWrapper = mountPanel([valid]);
+    await openCurrent(memCardWrapper, valid);
+    expect(
+      memCardWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
+
+    streamContainer.value = {
+      supports_save_picker: false,
+      supports_memory_cards: false,
+    };
+    const noPickerWrapper = mountPanel([valid]);
+    await openCurrent(noPickerWrapper, valid);
+    expect(
+      noPickerWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
+
+    streamContainer.value = {
+      supports_save_picker: true,
+      supports_memory_cards: false,
+    };
+    const missingSave = saveFixture({ id: 501, missing_from_fs: true });
+    const missingInPropsWrapper = mountPanel([valid], [missingSave]);
+    await openCurrent(missingInPropsWrapper, valid);
+    expect(
+      missingInPropsWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
+
+    const missingInRomWrapper = shallowMount(ChannelsPanel, {
+      props: {
+        rom: detailedRomFixture({ id: 1, user_saves: [missingSave] }),
+        channels: [valid],
+        saves: [],
+        own: true,
+      },
+      global: { plugins: [createTestRouter()] },
+    });
+    await openCurrent(missingInRomWrapper, valid);
+    expect(
+      missingInRomWrapper.findComponent(SnapshotViewer).props("canStream"),
+    ).toBe(false);
   });
 });

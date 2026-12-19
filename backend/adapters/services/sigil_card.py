@@ -119,7 +119,6 @@ def _game_card(card: bytes, game: SigilGame, content_path: str) -> GameCard:
                 root,
                 options=dict(layout.options),
                 game_ids=game.game_ids,
-                mode="unmanaged",
             )
             unit = collected.data
             kept = _saves_in_unit(binding, unit, scratch) if unit else 0

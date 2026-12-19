@@ -15,6 +15,7 @@ from handler.filesystem import fs_asset_handler
 from islands.streaming.config import ResolvedContainer, emulator_labels
 from islands.streaming.containers import broker, webstation
 from islands.streaming.sync import archive, saves, states
+from islands.streaming.sync.lanes import LaneRef
 from logger.logger import log
 from models.assets import Save, State
 from models.rom import Rom
@@ -206,6 +207,12 @@ class ImportHydration(NamedTuple):
     restored_save_hash: str | None = None
     # The import left the base's states off the container for the one it carries.
     restored_without_state: bool = False
+    # Where the exit files its save, as `lanes.exit_lane` decided.
+    lane: LaneRef | None = None
+    # The upload carries the save the launch was given.
+    save_included: bool = False
+    # A native base was chosen and did not land in the upload.
+    base_lost: bool = False
 
 
 async def hydrate_import_archive(
@@ -217,18 +224,21 @@ async def hydrate_import_archive(
     save_is_foreign: bool,
     state: State | None,
     native_fallback: bool = False,
+    newest_base: bool = True,
 ) -> ImportHydration:
     """Build this launch's one archive (native base plus `.import/` members) and upload it.
 
     Args:
         native_fallback: a foreign save that doesn't make it in leaves the
             newest native save as the base, as a launch that picked none gets.
+        newest_base: whether to build on the newest archive when there is no
+            native `save`. False for a launch that boots a lane with no save.
 
     Returns:
         The container path `activate`'s `save.archive` wants (None when
         there is nothing to send through the import path), whether
-        `state` specifically made it into the uploaded archive, and the
-        native archive it carries as its base.
+        `state` and `save` made it into the uploaded archive, and the native
+        archive it carries as its base.
     """
     members: list[ForeignMember] = []
     if save is not None and save_is_foreign:
@@ -261,28 +271,41 @@ async def hydrate_import_archive(
 
     base: tuple[str, bytes] | None = None
     base_save: Save | None = None
+    native: Save | None = None
     save_lost = save_is_foreign and not any(m.kind == "save" for m in members)
     if not save_is_foreign or (native_fallback and save_lost):
-        native = (None if save_is_foreign else save) or await asyncio.to_thread(
-            saves.newest_restorable, user_id, rom.id, container.emulator
-        )
+        native = None if save_is_foreign else save
+        if native is None and newest_base:
+            native = await asyncio.to_thread(
+                saves.newest_restorable, user_id, rom.id, container.emulator
+            )
         if native is not None:
             base = await saves.read_restorable_archive(native)
-            base_save = native if base is not None else None
 
     archive_bytes, carried = await asyncio.to_thread(
         build_import_archive, rom.id, base, members
     )
+    # Members land under `.import/`, where no base entry can because dot paths
+    # are dropped as junk, so anything else came from the base.
+    if any(not f["path"].startswith(".import/") for f in carried):
+        base_save = native
     path = await asyncio.to_thread(
         webstation.upload_archive, container, f"rom-{rom.id}.zip", archive_bytes
     )
     # A member whose inner zip held only junk never lands in `carried`.
     state_included = path is not None and any(f.get("kind") == "state" for f in carried)
     restored_id, restored_hash = saves.restored_ref(base_save, path)
+    if save_is_foreign:
+        # A fallback base lists "save" files too, so a lost save is ruled out first.
+        in_archive = not save_lost and any(f.get("kind") == "save" for f in carried)
+    else:
+        in_archive = save is not None and base_save is save
     return ImportHydration(
         path,
         state_included,
         restored_save_id=restored_id,
         restored_save_hash=restored_hash,
         restored_without_state=any(m.kind == "state" for m in members),
+        save_included=path is not None and in_archive,
+        base_lost=native is not None and base_save is None,
     )

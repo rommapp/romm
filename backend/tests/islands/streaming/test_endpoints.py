@@ -580,7 +580,11 @@ def test_state_picks_without_a_known_core_take_the_streams_own(
 
     r = _picks(client, access_token, rom, "retroarch")
 
-    assert r.json() == {"native": [own.id], "pickable": [own.id]}
+    assert r.json() == {
+        "native": [own.id],
+        "pickable": [own.id],
+        "default_channel_id": None,
+    }
 
 
 def test_state_picks_list_states_newest_first(
@@ -7504,7 +7508,7 @@ def test_an_exit_with_an_auto_state_does_not_leave_the_zip_to_boot(
         "islands.streaming.sync.saves.webstation.require_import_spec",
         return_value=_SAVE_IMPORT,
     ):
-        save, foreign = saves.default_save(
+        save, foreign, _lane = saves.default_save(
             admin_user.id, rom.id, _resolved(_clearing_webstation(rom))
         )
     assert save is not None and save.file_name.endswith(".srm")
@@ -7642,7 +7646,7 @@ def test_an_exit_back_on_an_older_save_boots_that_save_next(rom: Rom, admin_user
         "islands.streaming.sync.saves.webstation.require_import_spec",
         return_value=_SAVE_IMPORT,
     ):
-        save, _foreign = saves.default_save(
+        save, _foreign, _lane = saves.default_save(
             admin_user.id, rom.id, _resolved(_clearing_webstation(rom))
         )
     assert save is not None
@@ -8156,7 +8160,7 @@ def test_default_save_for_a_resume_is_the_archive_its_exit_filed(
     state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=paired.id)
     container = _resolved(_clearing_webstation(rom))
 
-    save, foreign = saves.default_save(admin_user.id, rom.id, container, state)
+    save, foreign, _lane = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == paired.id
     assert foreign is False
 
@@ -8170,7 +8174,7 @@ def test_default_save_for_a_dolphin_resume_is_the_paired_archive(
     state = _add_state(rom, admin_user, "GPVE01.s01", "dolphin", save_id=paired.id)
     container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
 
-    save, foreign = saves.default_save(admin_user.id, rom.id, container, state)
+    save, foreign, _lane = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == paired.id
     assert foreign is False
 
@@ -8180,7 +8184,7 @@ def test_default_save_for_an_unpaired_resume_is_the_newest(rom: Rom, admin_user:
     state = _add_state(rom, admin_user, "Game.state", "retroarch")
     container = _resolved(_clearing_webstation(rom))
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8190,7 +8194,7 @@ def test_default_save_skips_a_paired_archive_gone_from_disk(rom: Rom, admin_user
     state = _add_state(rom, admin_user, "Game.state", "retroarch", save_id=paired.id)
     container = _resolved(_clearing_webstation(rom))
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8204,7 +8208,7 @@ def test_default_save_ignores_the_pairing_where_a_pick_would_not_land(
     container = _resolved({**_webstation_for(rom), "emulator": "flycast"})
     assert not container.supports_save_picker
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8781,7 +8785,7 @@ def test_default_save_reads_a_pairing_filed_after_the_state_was_loaded(
     assert state.save_id is None
     container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == paired.id
 
 
@@ -8794,7 +8798,7 @@ def test_default_save_ignores_a_pairing_to_another_roms_archive(
     state = _add_state(rom, admin_user, "GPVE01.s01", "dolphin", save_id=foreign.id)
     container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8806,7 +8810,7 @@ def test_default_save_ignores_a_pairing_to_another_users_archive(
     state = _add_state(rom, admin_user, "GPVE01.s01", "dolphin", save_id=theirs.id)
     container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8818,7 +8822,7 @@ def test_default_save_ignores_a_pairing_to_another_emulators_archive(
     state = _add_state(rom, admin_user, "GPVE01.s01", "dolphin", save_id=paired.id)
     container = _resolved({**_webstation_for(rom), "emulator": "dolphin"})
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8838,7 +8842,7 @@ def test_default_save_leaves_an_archive_resume_container_on_the_newest(
     )
     assert container.resumes_from_archive
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -8852,7 +8856,7 @@ def test_a_dolphin_broker_before_the_wipe_can_opt_out_of_the_pairing(
         {**_webstation_for(rom), "emulator": "dolphin", "clears_stale_saves": False}
     )
 
-    save, _ = saves.default_save(admin_user.id, rom.id, container, state)
+    save, _, _ = saves.default_save(admin_user.id, rom.id, container, state)
     assert save is not None and save.id == newest.id
 
 
@@ -9605,10 +9609,14 @@ def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
     raw = _add_save(rom, admin_user, "Game [b].srm", "mgba", "h2")
     state = _add_state(rom, admin_user, "Game.00.pcsx2", "pcsx2")
 
+    archive_bytes = io.BytesIO()
+    with zipfile.ZipFile(archive_bytes, "w") as zf:
+        zf.writestr("saves/Game.srm", b"native")
+
     async def read(path: str) -> bytes:
         if path == raw.full_path:
             raise FileNotFoundError(path)
-        return path.encode()
+        return archive_bytes.getvalue() if path == native.full_path else path.encode()
 
     build = MagicMock(wraps=imports.build_import_archive)
     with (
@@ -9638,7 +9646,7 @@ def test_a_defaulted_foreign_save_that_fails_to_read_leaves_the_native_base(
     assert result.restored_save_hash == "h1"
     assert result.restored_without_state is True
     _rom_id, base, members = build.call_args.args
-    assert base == (native.file_name, native.full_path.encode())
+    assert base == (native.file_name, archive_bytes.getvalue())
     assert [m.kind for m in members] == ["state"]
 
 
@@ -10833,6 +10841,11 @@ def test_an_exit_save_pull_runs_on_the_streaming_worker(
         "restored_save_id": 7,
         "restored_save_hash": "h7",
         "restored_without_state": True,
+        "lane": {
+            "channel_id": "01a24d40-ce8c-75d3-ac8b-acec3c19b92f",
+            "snapshot_id": 3,
+            "expected_id": 4,
+        },
     }
     exit_pull_queue.enqueue.side_effect = None
 
@@ -10861,6 +10874,11 @@ def test_an_exit_save_pull_runs_on_the_streaming_worker(
         "base_save_id": 7,
         "base_save_hash": "h7",
         "base_without_state": True,
+        "lane": {
+            "channel_id": "01a24d40-ce8c-75d3-ac8b-acec3c19b92f",
+            "snapshot_id": 3,
+            "expected_id": 4,
+        },
     }
     assert kwargs["job_timeout"] == saves.SAVE_PULL_TTL_SECONDS
 
@@ -16107,7 +16125,7 @@ async def test_store_save_asset_fits_a_long_multibyte_rom_name(
         patch.object(saves, "scan_save", new=AsyncMock(return_value=scanned)),
         patch("islands.streaming.sync.saves.db_save_handler.add_save") as add_save,
     ):
-        assert (await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")).new
+        assert (await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")).created
 
     filename = write.call_args.kwargs["filename"]
     assert len(filename.encode()) <= 255
@@ -17345,9 +17363,9 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
 
         async def _store(
             _user: User, rom: Rom, _emulator: str, content: bytes
-        ) -> saves._FiledSave:
+        ) -> saves.StoredSave:
             stored.append((rom.id, content))
-            return saves._FiledSave(None, new=True)
+            return saves.StoredSave(True, None)
 
         with (
             patch(
