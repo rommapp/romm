@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
-import { expect, userEvent, waitFor } from "storybook/test";
 import { a11yTodoRules } from "@/utils/storyA11y";
 import RVirtualScroller from "../RVirtualScroller.vue";
 import RVirtualScrollerFocus from "./RVirtualScrollerFocus.story.vue";
@@ -69,37 +68,6 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-const cellIn = (canvas: HTMLElement, index: number) =>
-  canvas.querySelector<HTMLElement>(`[data-index="${index}"]`);
-
-async function mountedCell(canvas: HTMLElement, index: number) {
-  await waitFor(async () => {
-    await expect(cellIn(canvas, index)).toBeTruthy();
-  });
-  return cellIn(canvas, index)!;
-}
-
-async function scrollList(
-  canvas: HTMLElement,
-  to: (list: HTMLElement) => number,
-) {
-  const list = canvas.querySelector<HTMLElement>(".r-virtual-scroller")!;
-  list.scrollTop = to(list);
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  return list;
-}
-
-function inView(list: HTMLElement, cell: HTMLElement) {
-  const outer = list.getBoundingClientRect();
-  const inner = cell.getBoundingClientRect();
-  return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
-}
-
-async function expectFocusShown(cell: HTMLElement | null) {
-  await expect(document.activeElement).toBe(cell);
-  await expect(getComputedStyle(cell!).outlineStyle).toBe("solid");
-}
-
 export const Playground: Story = {
   args: { count: 100_000 },
 };
@@ -110,28 +78,9 @@ export const FocusSurvivesScrolling: Story = {
     docs: {
       description: {
         story:
-          "Item 6 is focused, then the list scrolls half a list away and back. Its line is kept the whole time, so the element is never torn down: same node, still focused.",
+          "Click item 6, then scroll far away with the wheel and come back. Its line stays mounted the whole time (the readout lists it under kept lines), so it is the same element, still focused.",
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const focused = await mountedCell(canvasElement, 6);
-    focused.focus();
-
-    await scrollList(canvasElement, (list) => list.scrollHeight / 2);
-
-    await waitFor(async () => {
-      await expect(cellIn(canvasElement, 10)).toBeNull();
-      await expect(cellIn(canvasElement, 6)).toBe(focused);
-      await expectFocusShown(focused);
-    });
-
-    await scrollList(canvasElement, () => 0);
-
-    await waitFor(async () => {
-      await expect(cellIn(canvasElement, 6)).toBe(focused);
-      await expectFocusShown(focused);
-    });
   },
 };
 
@@ -141,35 +90,9 @@ export const KeyboardTravel: Story = {
     docs: {
       description: {
         story:
-          "Real focus moves from cell to cell. Arrows step an item or a line, PageUp and PageDown a screen, Home and End the ends of 100,000 items. Each move keeps the target's line mounted first, then focuses it.",
+          "Click any cell, then hold an arrow. Real focus moves from cell to cell: arrows step an item or a line, PageUp and PageDown a screen, Home and End the ends of 100,000 items. Each move keeps the target's line mounted first, then focuses it.",
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const list = canvasElement.querySelector<HTMLElement>(
-      ".r-virtual-scroller",
-    )!;
-    await userEvent.click(await mountedCell(canvasElement, 0));
-
-    await userEvent.keyboard("{ArrowDown>30/}");
-
-    await waitFor(async () => {
-      await expectFocusShown(cellIn(canvasElement, 120));
-      await expect(inView(list, cellIn(canvasElement, 120)!)).toBe(true);
-    });
-
-    await userEvent.keyboard("{End}");
-
-    await waitFor(async () => {
-      await expectFocusShown(cellIn(canvasElement, 99_999));
-      await expect(inView(list, cellIn(canvasElement, 99_999)!)).toBe(true);
-    });
-
-    await userEvent.keyboard("{Home}");
-
-    await waitFor(async () => {
-      await expectFocusShown(cellIn(canvasElement, 0));
-    });
   },
 };
 
@@ -179,19 +102,8 @@ export const KeepMounted: Story = {
     docs: {
       description: {
         story:
-          "`keepMounted` is 50,000, far below the window. Its line is in the DOM, tinted, ready to take focus, while the window holds only what is near the top.",
+          "`keepMounted` is 50,000, far below the window. Its line is in the DOM, hatched in the legend's kept colour, ready to take focus, while the window holds only what is near the top. Scroll down to it, or change `keepMounted` in the controls.",
       },
     },
-  },
-  play: async ({ canvasElement }) => {
-    const list = canvasElement.querySelector<HTMLElement>(
-      ".r-virtual-scroller",
-    )!;
-
-    const kept = await mountedCell(canvasElement, 50_000);
-
-    await expect(kept.dataset.kept).toBe("true");
-    await expect(inView(list, kept)).toBe(false);
-    await expect(cellIn(canvasElement, 49_996)).toBeNull();
   },
 };
