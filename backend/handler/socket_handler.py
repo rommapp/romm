@@ -3,10 +3,11 @@ import os
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urlsplit
 
 import socketio
 
-from config import REDIS_URL, SESSION_MAX_AGE_SECONDS
+from config import REDIS_URL, ROMM_CORS_ALLOWED_ORIGINS, SESSION_MAX_AGE_SECONDS
 from handler.redis_handler import REDIS_CLIENT_OPTIONS, as_text, async_cache
 from logger.logger import log
 from utils import json_module
@@ -17,6 +18,18 @@ if TYPE_CHECKING:
 # Where a socket's own session records the login session that opened it.
 LOGIN_SESSION_ID_KEY: Final = "login_session_id"
 DEVICES_NAMESPACE: Final = "/devices"
+
+
+def is_allowed_origin(origin: str, environ: dict[str, Any]) -> bool:
+    """Whether a handshake comes from this instance's own host or a configured origin."""
+    # Browsers send the cookie on same-site handshakes from any origin, unchecked by CORS.
+    if "*" in ROMM_CORS_ALLOWED_ORIGINS or origin in ROMM_CORS_ALLOWED_ORIGINS:
+        return True
+    host = environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_HOST", "")
+    return (
+        bool(host)
+        and urlsplit(origin).netloc.lower() == host.split(",")[0].strip().lower()
+    )
 
 
 def client_token_sockets_key(token_id: int) -> str:
@@ -65,7 +78,7 @@ class SocketHandler:
     def __init__(self, path: str, channel: str = "socketio") -> None:
         self.channel = channel
         self.socket_server = socketio.AsyncServer(
-            cors_allowed_origins="*",
+            cors_allowed_origins=is_allowed_origin,
             async_mode="asgi",
             json=json_module,
             logger=False,
