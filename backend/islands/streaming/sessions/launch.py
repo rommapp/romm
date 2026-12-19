@@ -383,8 +383,8 @@ async def hydrate_saves(
 
     Args:
         lane: the save channel the player picked, whose snapshot `save` is.
-            Omitted with `save`: a container that supports save channels boots
-            the current of the newest channel it can boot.
+            When both are omitted, a container that supports save channels
+            boots the current of the newest channel it can boot.
 
     Returns:
         The container path of an uploaded archive (for the protocols that
@@ -418,7 +418,7 @@ async def hydrate_saves(
         # The lane whose snapshot boots, until another archive boots instead.
         booted = lane
 
-        async def stamp(
+        async def exit_lane_for(
             *booted_ids: int | None,
             into: LaneRef | None = None,
             lost: bool = False,
@@ -456,14 +456,14 @@ async def hydrate_saves(
             if result.path is not None:
                 # A state can upload without the save the launch meant to boot.
                 if (save is None and not result.base_lost) or result.save_included:
-                    stamped = await stamp(
+                    stamped = await exit_lane_for(
                         save.id if save else None,
                         result.restored_save_id,
                         into=booted,
                     )
                 else:
                     # The base archive, if one landed, boots in place of the lost save.
-                    stamped = await stamp(
+                    stamped = await exit_lane_for(
                         result.restored_save_id,
                         lost=result.restored_save_id is None,
                     )
@@ -474,7 +474,7 @@ async def hydrate_saves(
             if save_foreign and not defaulted:
                 # A picked foreign save has no native side to fall back to, and
                 # the blank game it boots must not become the channel's save.
-                return imports.ImportHydration(lane=await stamp(lost=True))
+                return imports.ImportHydration(lane=await exit_lane_for(lost=True))
             if save_foreign:
                 # The newest save didn't make it in, so the newest archive boots,
                 # which is no channel's.
@@ -499,7 +499,7 @@ async def hydrate_saves(
             restored_id, restored_hash = saves.restored_ref(restored, path)
             # A save that didn't make it boots a blank game, whose exit must
             # not become the channel's save.
-            stamped = await stamp(
+            stamped = await exit_lane_for(
                 restored.id if restored else None,
                 into=booted,
                 lost=not path and (restored is not None or save_lost),
@@ -512,7 +512,7 @@ async def hydrate_saves(
             )
         except Exception:
             log.exception("save hydration failed, continuing launch")
-            return imports.ImportHydration(lane=await stamp(lost=True))
+            return imports.ImportHydration(lane=await exit_lane_for(lost=True))
     elif card is None:
         # Legacy per-file save sync (containers without memory_card_sync).
         # Best-effort: a failed hydration just means the container keeps its own.

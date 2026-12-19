@@ -70,6 +70,16 @@ export function snapshotBootBlocker(
   return isArchive ? "other-emulator" : "not-archive";
 }
 
+/** Whether a container boots and advances save channels; whole-card containers sync memory cards instead. */
+export function supportsLanes(
+  container:
+    | Pick<StreamingContainer, "supports_save_picker" | "supports_memory_cards">
+    | null
+    | undefined,
+): boolean {
+  return !!container?.supports_save_picker && !container.supports_memory_cards;
+}
+
 // ── Store ─────────────────────────────────────────────────────────────────────
 
 export const useStreamingStore = defineStore("streaming", () => {

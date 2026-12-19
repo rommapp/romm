@@ -275,7 +275,7 @@ async def _store_save_file(
 async def store_save_asset(
     user: User, rom: Rom, emulator: str, content: bytes
 ) -> StoredSave:
-    """Store a pulled save archive as a new Save asset, returning StoredSave(created, save).
+    """Store a pulled save archive as a new Save asset.
 
     Each pull creates a fresh row (timestamped filename), so the user keeps a
     history of save snapshots rather than overwriting.
@@ -845,15 +845,10 @@ def default_save(
     """The save a launch with no pick restores, whether it is foreign, and the
     lane whose current it is.
 
-    On a lane-capable container, the lanes are tried newest current snapshot
-    first, and the first whose current save this container restores natively or
-    imports as a RetroArch `.srm` decides. With none, or on a container that
-    keeps its own files or syncs whole memory cards, the newest save does, on
-    no lane.
-
     Raises:
         HTTPException: 503 when the broker can't say whether a newer `.srm` imports.
     """
+    # The newest lane this container can boot wins over the newest save.
     if lanes.supports_lanes(container):
         from_lane = _lane_default(user_id, rom_id, container)
         if from_lane is not None:

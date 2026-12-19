@@ -36,7 +36,7 @@ import {
   stateSlotLabel,
   withoutStateManifest,
 } from "@/islands/snapshots/utils";
-import { useStreamingStore } from "@/islands/streaming/store";
+import { supportsLanes, useStreamingStore } from "@/islands/streaming/store";
 import { RButton, RSegmentedControl } from "@/lib";
 import type { SegmentedControlItem } from "@/lib";
 import storeConfig from "@/stores/config";
@@ -210,14 +210,9 @@ const missingSaveIds = computed(() => {
 });
 
 const canStreamTarget = computed(() => {
-  if (!canPlayStream?.value) return false;
-  const container = streamingStore.containerForPlatform(
-    props.rom.platform_slug,
-  );
+  if (!canPlayStream.value) return false;
   if (
-    !container ||
-    !container.supports_save_picker ||
-    container.supports_memory_cards
+    !supportsLanes(streamingStore.containerForPlatform(props.rom.platform_slug))
   ) {
     return false;
   }

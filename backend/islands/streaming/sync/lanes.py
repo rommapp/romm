@@ -286,7 +286,7 @@ def _publish_filed_save(
             db_save_handler.update_save(save_id, updates, touch=False, session=session)
 
 
-def _exit_lane(user: User, rom: Rom, lane: LaneRef) -> uuid.UUID | None:
+def _exit_channel_id(user: User, rom: Rom, lane: LaneRef) -> uuid.UUID | None:
     if lane.channel_id is not None:
         return lane.channel_id
     # The lane `autosave` uploads use, so stream and device exits share one.
@@ -376,7 +376,7 @@ async def file_exit(
             save.id,
         )
         return False
-    channel_id = _exit_lane(user, rom, lane)
+    channel_id = _exit_channel_id(user, rom, lane)
     if channel_id is None:
         log.warning(
             "kept exit save %s out of every lane: no lane for this ROM", save.id

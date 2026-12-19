@@ -83,6 +83,7 @@ import {
   type SessionStatus,
   type SessionTermination,
   snapshotBootBlocker,
+  supportsLanes,
   useStreamingStore,
 } from "@/islands/streaming/store";
 import {
@@ -416,14 +417,7 @@ const newestSave = computed<SaveSchema | null>(() => {
   );
 });
 
-// A pick only lands where the broker empties the save tree first; elsewhere
-// the container's newer files survive the restore and the pick does nothing.
-// Whole-card containers (PCSX2) sync memory cards rather than save channels.
-const supportsLanes = computed(
-  () =>
-    (container.value?.supports_save_picker ?? false) &&
-    !(container.value?.supports_memory_cards ?? false),
-);
+const containerSupportsLanes = computed(() => supportsLanes(container.value));
 
 const missingSaveIds = computed(
   () =>
@@ -432,7 +426,7 @@ const missingSaveIds = computed(
 
 // The user's own non-hardcore save channels, newest current snapshot first.
 const ownLanes = computed<ChannelSchema[]>(() => {
-  if (!supportsLanes.value) return [];
+  if (!containerSupportsLanes.value) return [];
   return [...(rom.value?.user_channels ?? [])]
     .filter((c) => c.is_own && !c.is_hardcore)
     .sort((a, b) => {
@@ -482,6 +476,8 @@ const defaultLane = computed<ChannelSchema | null>(() => {
   return null;
 });
 
+// A pick only lands where the broker empties the save tree first; elsewhere
+// the container's newer files survive the restore and the pick does nothing.
 const showSavePicker = computed(
   () =>
     (container.value?.supports_save_picker ?? false) &&
@@ -531,6 +527,9 @@ function onLaneHistoryLoaded(
 // Drop cached history for a lane when its head or snapshot count changes so
 // vanished snapshots do not stay selected across a ROM refresh.
 const seenLaneVersions = new Map<string, string>();
+function laneVersion(channel: ChannelSchema): string {
+  return `${channel.current_snapshot_id ?? ""}:${channel.snapshot_count}`;
+}
 watch(
   ownLanes,
   (lanes) => {
@@ -547,7 +546,7 @@ watch(
         }
         continue;
       }
-      const version = `${channel.current_snapshot_id ?? ""}:${channel.snapshot_count}`;
+      const version = laneVersion(channel);
       if (seenLaneVersions.get(id) !== version) {
         seenLaneVersions.set(id, version);
         if (id in nextHistory) {
@@ -558,10 +557,7 @@ watch(
     }
     for (const channel of lanes) {
       if (!seenLaneVersions.has(channel.id)) {
-        seenLaneVersions.set(
-          channel.id,
-          `${channel.current_snapshot_id ?? ""}:${channel.snapshot_count}`,
-        );
+        seenLaneVersions.set(channel.id, laneVersion(channel));
       }
     }
     if (changed) loadedLaneHistory.value = nextHistory;
@@ -666,7 +662,7 @@ async function applyLaunchQuery(freshConfig: Promise<void>): Promise<void> {
   await freshConfig;
   if (!alive.value) return;
 
-  if (!supportsLanes.value) {
+  if (!containerSupportsLanes.value) {
     if (requestedSnapshotId !== null) {
       snackbar.error(t("play.snapshot-unavailable"));
     }

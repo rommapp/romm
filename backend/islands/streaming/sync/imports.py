@@ -231,7 +231,7 @@ async def hydrate_import_archive(
     Args:
         native_fallback: a foreign save that doesn't make it in leaves the
             newest native save as the base, as a launch that picked none gets.
-        newest_base: with no native `save`, build on the newest archive. Unset
+        newest_base: with no native `save`, build on the newest archive. False
             for a launch that boots a lane with no save.
 
     Returns:

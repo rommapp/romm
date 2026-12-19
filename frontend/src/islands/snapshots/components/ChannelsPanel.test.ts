@@ -1,7 +1,7 @@
-import { computed, ref } from "vue";
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { AxiosError, AxiosHeaders } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { computed, ref } from "vue";
 import type {
   ChannelSchema,
   SaveSchema,
@@ -34,7 +34,10 @@ vi.mock("@/composables/useCanPlay", () => ({
     canPlayStream: computed(() => canPlayStream.value),
   }),
 }));
-vi.mock("@/islands/streaming/store", () => ({
+vi.mock("@/islands/streaming/store", async (importOriginal) => ({
+  supportsLanes: (
+    await importOriginal<typeof import("@/islands/streaming/store")>()
+  ).supportsLanes,
   useStreamingStore: () => ({
     containerForPlatform: () => streamContainer.value,
   }),

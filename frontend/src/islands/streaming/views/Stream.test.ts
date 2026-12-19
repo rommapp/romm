@@ -136,8 +136,10 @@ vi.mock("@/stores/galleryRoms", () => ({
 vi.mock("@/islands/streaming/store", async (importOriginal) => {
   const { ref } = await import("vue");
   mocks.streamingOff = ref(false);
+  const actual =
+    await importOriginal<typeof import("@/islands/streaming/store")>();
   return {
-    ...(await importOriginal<typeof import("@/islands/streaming/store")>()),
+    ...actual,
     useStreamingStore: () => ({
       claimSession: mocks.claimSession,
       // A test can hand each platform its own station; otherwise every
