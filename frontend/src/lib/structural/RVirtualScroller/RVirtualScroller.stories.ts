@@ -161,8 +161,9 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     },
     // Harness controls for the stories below.
     itemCount: {
-      control: { type: "range", min: 0, max: 100000, step: 500 },
-      description: "Length of the generated list.",
+      control: false,
+      description:
+        "Starting length of the generated list. Change it with the Items slider in the canvas, which runs on a log scale from 0 to 100,000.",
       table: { category: "Demo" },
     },
     heightMode: {
@@ -250,7 +251,7 @@ export const Insets: Story = {
     ["topInset", "bottomInset"],
   ),
   args: {
-    itemCount: 5000,
+    itemCount: 200,
     overscanLines: 3,
     height: 420,
     topInset: 56,
@@ -280,7 +281,7 @@ export const Slots: Story = {
     ["showPrepend", "showSticky", "showHead"],
   ),
   args: {
-    itemCount: 5000,
+    itemCount: 200,
     overscanLines: 5,
     height: 420,
     showPrepend: true,
@@ -297,17 +298,17 @@ export const ScrollToIndex: Story = {
       juice:
         "`scrollToIndex` brings a row into view in one call, even one that is not in the DOM yet. It takes the `block` options of the DOM's `scrollIntoView`, plus `glideMs` for a steady glide. It follows the scroller's `scroll-padding`, so the row lands below a pinned toolbar, not under it.",
       tryIt:
-        "Type an index and press Go to index. Try `block` center, then set glideMs to 300. The Landed line says how far from the top the row ended up.",
+        "Type an index and press Go to index. Try `block` center, then set glideMs to 300. The Landed line says how far from the top the row ended up. Drag Items to 100,000 and press Last: one call, still exact.",
       code: `const scroller = useTemplateRef("scroller");
 
-// With scroll-padding-top: 48px on the scroller, row 2500 lands just below a
+// With scroll-padding-top: 48px on the scroller, row 150 lands just below a
 // 48px pinned toolbar. "center" holds it mid-view, glideMs moves linearly.
-scroller.value?.scrollToIndex(2500, { block: "center", glideMs: 200 });`,
+scroller.value?.scrollToIndex(150, { block: "center", glideMs: 200 });`,
     },
-    ["itemCount", "showPrepend", "showSticky"],
+    ["showPrepend", "showSticky"],
   ),
   args: {
-    itemCount: 5000,
+    itemCount: 200,
     overscanLines: 5,
     height: 420,
     showPrepend: true,
@@ -325,7 +326,7 @@ const pageScroll = featured(
     tryIt:
       "Scroll the page to the top, then the bottom. Row 0 starts under the top bar and the last row ends under the bottom nav. Turn on `reserveSpace` and both clear.",
   },
-  ["itemCount", "chrome", "reserveSpace", "topInset", "bottomInset"],
+  ["chrome", "reserveSpace", "topInset", "bottomInset"],
 );
 
 export const PageScroll: Story = {
@@ -358,9 +359,9 @@ export const Grid: Story = {
       topic:
         "Lay items out in a grid, and still mount only the lines on screen.",
       juice:
-        "`perLine` puts several items on each line, and the scroller windows whole lines. 5,000 items in 4 columns make 1,250 lines, and only about a dozen are in the DOM. When every item is the same size, pass a number: the scroller computes each position directly and builds no offset table.",
+        "`perLine` puts several items on each line, and the scroller windows whole lines. 200 items in 4 columns make 50 lines, and only 7 of them are in the DOM. At 100,000 items it is still 7. When every item is the same size, pass a number: the scroller computes each position directly and builds no offset table.",
       tryIt:
-        "Change `perLine` and watch the line count and the mounted count. Switch `shape` between square and rectangle.",
+        "Drag Items to 100,000 and watch the mounted count stay put. Change `perLine` and watch the line count. Switch `shape` between square and rectangle.",
       language: "html",
       code: `<!-- 4 cells per line. Each line is 120px tall, so 10,000 items are
      2,500 lines. The last line stays ragged. -->
@@ -373,10 +374,10 @@ export const Grid: Story = {
   :height="480"
 />`,
     },
-    ["itemCount", "perLine", "shape", "mainGap", "crossGap"],
+    ["perLine", "shape", "mainGap", "crossGap"],
   ),
   args: {
-    itemCount: 5000,
+    itemCount: 200,
     perLine: 4,
     mainGap: 8,
     crossGap: 8,
@@ -407,10 +408,10 @@ export const Horizontal: Story = {
   :height="220"
 />`,
     },
-    ["itemCount", "shape", "perLine"],
+    ["shape", "perLine"],
   ),
   args: {
-    itemCount: 1000,
+    itemCount: 200,
     orientation: "horizontal",
     shape: "rectangle",
     perLine: 1,
@@ -435,7 +436,7 @@ export const HorizontalSlotsAndInsets: Story = {
     ["showPrepend", "showSticky", "showHead", "topInset", "bottomInset"],
   ),
   args: {
-    itemCount: 500,
+    itemCount: 200,
     orientation: "horizontal",
     shape: "square",
     perLine: 2,
@@ -466,7 +467,7 @@ export const Playground: Story = {
     }),
   },
   args: {
-    itemCount: 5000,
+    itemCount: 200,
     heightMode: "fixed",
     overscanLines: 3,
     height: 420,

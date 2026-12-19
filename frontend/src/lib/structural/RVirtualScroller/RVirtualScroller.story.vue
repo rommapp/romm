@@ -9,9 +9,11 @@ import {
   onMounted,
   ref,
   useId,
+  watch,
 } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "./RVirtualScroller.vue";
+import RVirtualScrollerCount from "./RVirtualScrollerCount.story.vue";
 import RVirtualScrollerLegend, {
   type LegendEntry,
 } from "./RVirtualScrollerLegend.story.vue";
@@ -55,7 +57,7 @@ const props = withDefaults(
     shape?: "row" | "square" | "rectangle";
   }>(),
   {
-    itemCount: 5000,
+    itemCount: 200,
     heightMode: "fixed",
     overscanLines: 5,
     height: 420,
@@ -86,6 +88,12 @@ function heightFor(mode: DemoHeightMode, i: number): number {
   return 44;
 }
 
+const count = ref(props.itemCount);
+watch(
+  () => props.itemCount,
+  (n) => (count.value = n),
+);
+
 const scroller = ref<InstanceType<typeof RVirtualScroller> | null>(null);
 const viewport = ref<Range>({ first: 0, last: -1 });
 const visible = ref<Range>({ first: 0, last: -1 });
@@ -93,7 +101,7 @@ const rendered = ref<Range>({ first: 0, last: -1 });
 const mounted = ref(0);
 const scrollTop = ref(0);
 const innerOffsetTop = ref(0);
-const jumpIndex = ref(Math.max(0, Math.min(2500, props.itemCount - 1)));
+const jumpIndex = ref(Math.max(0, Math.min(2500, count.value - 1)));
 const jumpBlock = ref<ScrollLogicalPosition>("start");
 const jumpBehavior = ref<ScrollBehavior>("instant");
 const jumpGlideMs = ref(0);
@@ -104,7 +112,7 @@ const behaviorId = useId();
 const glideId = useId();
 
 const items = computed(() =>
-  Array.from({ length: props.itemCount }, (_, i) => ({ id: i })),
+  Array.from({ length: count.value }, (_, i) => ({ id: i })),
 );
 const vertical = computed(() => props.orientation === "vertical");
 
@@ -130,7 +138,7 @@ const itemSize = computed<ItemSize>(() => {
   return (_: unknown, i: number) => heightFor(mode, i);
 });
 
-const lineCount = computed(() => Math.ceil(props.itemCount / props.perLine));
+const lineCount = computed(() => Math.ceil(count.value / props.perLine));
 
 const totalSize = computed(() => {
   const size = itemSize.value;
@@ -141,7 +149,7 @@ const totalSize = computed(() => {
   let sum = (lines - 1) * props.mainGap;
   for (let l = 0; l < lines; l++) {
     let biggest = 0;
-    const end = Math.min(props.itemCount, (l + 1) * props.perLine);
+    const end = Math.min(count.value, (l + 1) * props.perLine);
     for (let i = l * props.perLine; i < end; i++) {
       biggest = Math.max(biggest, size(undefined, i));
     }
@@ -264,15 +272,12 @@ const legend = computed<LegendEntry[]>(() => [
 ]);
 
 function jump(requested: number) {
-  if (props.itemCount === 0) {
+  if (count.value === 0) {
     landed.value = "there are no items";
     return;
   }
   // The scroller ignores an index outside the list, so clamp it here.
-  const index = Math.min(
-    Math.max(0, Math.floor(requested)),
-    props.itemCount - 1,
-  );
+  const index = Math.min(Math.max(0, Math.floor(requested)), count.value - 1);
   jumpIndex.value = index;
   scroller.value?.scrollToIndex(index, {
     block: jumpBlock.value,
@@ -431,9 +436,10 @@ function jump(requested: number) {
       :class="{ 'demo__side--sticky': pageScroll }"
       :style="pageScroll ? { top: `${topInset + 12}px` } : undefined"
     >
+      <RVirtualScrollerCount v-model="count" />
       <RVirtualScrollerReadout
         v-if="stats"
-        :item-count="itemCount"
+        :item-count="count"
         :mounted="mounted"
         :rendered="rendered"
         :viewport="viewport"
@@ -466,7 +472,7 @@ function jump(requested: number) {
               v-model.number="jumpIndex"
               type="number"
               min="0"
-              :max="Math.max(0, itemCount - 1)"
+              :max="Math.max(0, count - 1)"
             />
           </label>
           <label :for="blockId">
@@ -506,11 +512,11 @@ function jump(requested: number) {
           <RButton
             size="small"
             variant="outlined"
-            @click="jump(Math.floor(itemCount / 2))"
+            @click="jump(Math.floor(count / 2))"
           >
             Middle
           </RButton>
-          <RButton size="small" variant="outlined" @click="jump(itemCount - 1)">
+          <RButton size="small" variant="outlined" @click="jump(count - 1)">
             Last
           </RButton>
         </div>
