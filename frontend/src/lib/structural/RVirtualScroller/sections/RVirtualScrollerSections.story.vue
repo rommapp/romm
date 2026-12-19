@@ -397,7 +397,10 @@ function measure() {
             v-if="(item as Item).kind === 'head'"
             data-head
             class="sections-demo__head"
-            :class="{ 'sections-demo__head--h': !vertical }"
+            :class="{
+              'sections-demo__head--h': !vertical,
+              'sections-demo__head--skips': skips,
+            }"
             :data-section="(item as Item).section % 2"
             :data-section-index="(item as Item).section"
           >
@@ -542,6 +545,9 @@ function measure() {
 }
 .sections-demo__head strong {
   flex: 1;
+}
+.sections-demo__head--skips {
+  padding-inline-end: var(--r-space-5);
 }
 .sections-demo__track {
   font-weight: var(--r-font-weight-bold);
