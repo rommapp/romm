@@ -1454,6 +1454,14 @@ HASHEOUS_PLATFORM_LIST: dict[UPS, SlugToHasheousId] = {
         "ra_id": 3,
         "tgdb_id": None,
     },
+    UPS.SUPERGRAFX: {
+        "id": 270327,
+        "igdb_id": 128,
+        "igdb_slug": "supergrafx",
+        "name": "NEC SuperGrafx",
+        "ra_id": None,
+        "tgdb_id": None,
+    },
     UPS.SUPER_VISION_8000: {
         "id": 97267,
         "igdb_id": None,
