@@ -222,7 +222,7 @@ async def logout(request: Request) -> Optional[OIDCLogoutResponse]:
 
 @router.post("/auth/socket-ticket")
 async def socket_ticket(request: Request) -> SocketTicketResponse:
-    """Get a single-use ticket that signs the next Socket.IO connection in as this session. It expires within seconds. Without a signed-in session the ticket is null, and the socket connects anonymously."""
+    """Get a short-lived, single-use ticket that signs the next Socket.IO connection in as this session, or null without one."""
     session_id = request.session.get("session_id")
     if (
         request.session.get("iss") != "romm:auth"

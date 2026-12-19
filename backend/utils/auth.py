@@ -119,11 +119,8 @@ async def issue_socket_ticket(session_id: str) -> str:
 
 
 async def get_session_from_ticket(auth: Any) -> dict[str, Any]:
-    """Redeem the ticket in a socket handshake's auth payload for its login session.
-
-    Sockets don't read the session cookie: a browser sends it from any origin
-    on the same site, while only a page served by RomM can read a ticket.
-    """
+    """Redeem the ticket in a socket handshake's auth payload for its login session."""
+    # Not the cookie: browsers send it from other origins on the same site.
     ticket = auth.get("ticket") if isinstance(auth, dict) else None
     if not isinstance(ticket, str) or not ticket:
         return {}

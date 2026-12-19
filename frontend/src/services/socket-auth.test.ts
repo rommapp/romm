@@ -24,10 +24,20 @@ describe("fetchSocketAuth", () => {
     await expect(fetchSocketAuth()).resolves.toEqual({});
   });
 
-  it("connects anonymously when the ticket request fails", async () => {
+  it("retries once, so a refreshed CSRF token gets the ticket", async () => {
+    post
+      .mockRejectedValueOnce(new Error("CSRF token verification failed"))
+      .mockResolvedValueOnce({ data: { ticket: "t3" } });
+
+    await expect(fetchSocketAuth()).resolves.toEqual({ ticket: "t3" });
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("connects anonymously when every ticket request fails", async () => {
     post.mockRejectedValue(new Error("offline"));
 
     await expect(fetchSocketAuth()).resolves.toEqual({});
+    expect(post).toHaveBeenCalledTimes(2);
   });
 
   it("hands the payload to Socket.IO's callback", async () => {
