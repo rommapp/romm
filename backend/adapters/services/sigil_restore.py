@@ -53,8 +53,8 @@ class RestoreTarget:
     Attributes:
         core: sigil's layout id, a libretro core name or an emulator id.
         content_path: the ROM file name the emulator loads; `{stem}` comes from it.
-        unit_name: the stored save's file name, which places a lone N64 pak or a
-            volume and picks N64 SRAM's and flash's byte order.
+        unit_name: the stored save's file name, which sigil uses to place a lone
+            N64 pak or a volume and to choose the byte order of N64 SRAM and flash.
     """
 
     core: str
@@ -66,7 +66,7 @@ class RestoreTarget:
 
 @dataclass(frozen=True)
 class RestoreCompanion:
-    """A game whose saves the restored game reads; they travel in the game's unit."""
+    """A game whose saves the restored game reads, stored in the restored game's unit."""
 
     game_ids: tuple[str, ...]
 
@@ -78,7 +78,7 @@ class RestoreProfile:
 
 
 # The files a restore produced, by path relative to the emulator's save root. An
-# empty folder the save keeps is its path ending in "/", with no bytes.
+# empty folder in the save is listed as its path ending in "/", with empty bytes.
 RestoredFiles = dict[str, bytes]
 
 

@@ -218,7 +218,7 @@ def _content(write: SnapshotWrite, key: str) -> AssetContent | None:
 
 
 def _same_form(save: Save, entry: SaveEntry | None) -> bool:
-    """Whether a stored save can stand for `entry`; a row holds one shape and format."""
+    """Whether a stored save can stand for `entry`, which needs the same shape and format."""
     return entry is not None and (save.shape, save.format) == (
         entry.shape,
         entry.format,

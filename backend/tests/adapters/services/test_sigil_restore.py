@@ -519,7 +519,7 @@ async def test_a_wii_unit_is_restored_under_its_title_category(
 
 @pytest.mark.asyncio
 async def test_a_3ds_save_keeps_its_empty_folders(binding):
-    """Mario Kart 7 calls its save corrupted without its two empty folders."""
+    """Mario Kart 7 reports its save as corrupted without its two empty folders."""
     reload_zipfile()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:

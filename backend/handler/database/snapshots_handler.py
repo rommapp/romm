@@ -661,8 +661,8 @@ class DBSnapshotsHandler(DBBaseHandler):
         channel_id: uuid.UUID | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Save | None:
-        """The user's snapshot-held save on a ROM with `save`'s content hash,
-        shape and format, only among `channel_id`'s snapshots when given."""
+        """The user's snapshot-held save on a ROM that matches `save`'s content
+        hash, shape and format, looking only in `channel_id`'s snapshots if given."""
         held = exists().where(Snapshot.save_id == Save.id)
         if channel_id is not None:
             held = held.where(Snapshot.channel_id == channel_id)

@@ -879,8 +879,8 @@ def conversion_params(
         list[int] | None,
         Query(
             description=(
-                "A save naming a game whose saves this game reads. Only its game"
-                " reaches the conversion. Repeatable."
+                "The ID of a save from a game whose saves this game reads. The"
+                " conversion uses only that save's game, not its file. Repeatable."
             )
         ),
     ] = None,
@@ -908,7 +908,7 @@ MAX_COMPANIONS: Final = 8
 
 
 def _companions(request: Request, companion_ids: Sequence[int]) -> list[Save]:
-    """Each companion save, under the same read rules as a download."""
+    """Each companion save, checked under the same read rules as a download."""
     unique_ids = list(dict.fromkeys(companion_ids))
     if len(unique_ids) > MAX_COMPANIONS:
         raise HTTPException(
@@ -1009,7 +1009,7 @@ async def _restore_for_core(
 
 
 def _restored_response(restored: RestoredFiles, save: Save) -> Response:
-    """One file raw, named by `X-Save-Path`; anything more as a zip of save-root paths."""
+    """Send one file raw, named by `X-Save-Path`, and anything more as a zip of save-root paths."""
     if len(restored) == 1:
         ((path, data),) = restored.items()
         return Response(
@@ -1087,7 +1087,7 @@ async def download_save(
     session_id: SessionIdQuery = None,
     optimistic: OptimisticQuery = True,
 ) -> Response:
-    """Download a save, or with `core` the files that emulator reads for a per-game target, one file raw with its path in `X-Save-Path`, or a zip when it has more than one file or any empty folders."""
+    """Download a save. With `core`, download the files that emulator reads for a per-game target: a single file comes raw with its path in `X-Save-Path`, and more than one file or any empty folder comes as a zip."""
     device = resolve_device(request, device_id, Scope.DEVICES_READ)
     save = _readable_save_or_404(request, id)
     file_path = _stored_save_path(save)
