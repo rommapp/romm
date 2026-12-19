@@ -19,6 +19,7 @@ from adapters.services.sigil_restore import (
     RestoreTarget,
     SaveRestoreError,
     SigilRefusal,
+    check_restore,
     merge_into_container,
     restore_layouts,
     restore_per_game,
@@ -146,7 +147,7 @@ async def check_native_unit(
         unit_name=unit_name,
     )
     try:
-        await restore_per_game(unit, game, target)
+        await check_restore(unit, game, target)
     except SaveRestoreError as exc:
         if isinstance(exc, SigilRefusal) and exc.code is RefusalCode.UNSUPPORTED_FORMAT:
             raise NativeUnitRejected(

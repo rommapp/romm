@@ -7,7 +7,6 @@ import pytest
 from adapters.services.sigil import SigilGame
 from adapters.services.sigil_restore import (
     RefusalCode,
-    SharedContainerRequired,
     SigilRefusal,
 )
 from handler.snapshots import restore
@@ -32,14 +31,14 @@ def rom_on(slug: str) -> Rom:
 
 
 @pytest.fixture
-def restore_per_game(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+def check_restore(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     game = SigilGame(result=cast(Any, SimpleNamespace(platform="n64")), game_ids=())
     monkeypatch.setattr(restore, "_stored_game", lambda rom: (game, []))
     monkeypatch.setattr(
         restore, "restore_layouts", lambda platform: (SimpleNamespace(id=CORE),)
     )
-    mock = AsyncMock(return_value={})
-    monkeypatch.setattr(restore, "restore_per_game", mock)
+    mock = AsyncMock(return_value=None)
+    monkeypatch.setattr(restore, "check_restore", mock)
     return mock
 
 
@@ -48,19 +47,19 @@ async def check(rom: Rom, core: str = CORE) -> None:
 
 
 @pytest.mark.asyncio
-async def test_bytes_sigil_reads_as_the_cores_save_pass(restore_per_game: AsyncMock):
+async def test_bytes_sigil_reads_as_the_cores_save_pass(check_restore: AsyncMock):
     await check(rom_on("n64"))
 
-    restore_per_game.assert_awaited_once()
-    assert restore_per_game.await_args is not None
-    assert restore_per_game.await_args.args[2].unit_name == "Game.eep"
+    check_restore.assert_awaited_once()
+    assert check_restore.await_args is not None
+    assert check_restore.await_args.args[2].unit_name == "Game.eep"
 
 
 @pytest.mark.asyncio
 async def test_bytes_of_another_save_type_are_rejected_naming_the_file(
-    restore_per_game: AsyncMock,
+    check_restore: AsyncMock,
 ):
-    restore_per_game.side_effect = SigilRefusal(
+    check_restore.side_effect = SigilRefusal(
         RefusalCode.UNSUPPORTED_FORMAT, "unsupported format", "Game.eep"
     )
 
@@ -78,37 +77,36 @@ async def test_bytes_of_another_save_type_are_rejected_naming_the_file(
         SigilRefusal(RefusalCode.AMBIGUOUS, "pick a profile"),
         SigilRefusal(RefusalCode.INVALID_ARG, "option needed"),
         SigilRefusal(RefusalCode.CONFLICT, "conflict"),
-        SharedContainerRequired("shared.mcd"),
     ],
-    ids=["no target", "ambiguous", "invalid arg", "conflict", "shared container"],
+    ids=["no target", "ambiguous", "invalid arg", "conflict"],
 )
 async def test_a_refusal_about_the_target_passes(
-    restore_per_game: AsyncMock, refusal: Exception
+    check_restore: AsyncMock, refusal: Exception
 ):
-    restore_per_game.side_effect = refusal
+    check_restore.side_effect = refusal
 
     await check(rom_on("n64"))
 
 
 @pytest.mark.asyncio
-async def test_a_platform_served_as_stored_is_not_restored(restore_per_game: AsyncMock):
+async def test_a_platform_served_as_stored_is_not_restored(check_restore: AsyncMock):
     await check(rom_on("snes"))
 
-    restore_per_game.assert_not_awaited()
+    check_restore.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_a_core_without_a_layout_row_is_not_restored(
-    restore_per_game: AsyncMock,
+    check_restore: AsyncMock,
 ):
     await check(rom_on("n64"), core="some-emulator")
 
-    restore_per_game.assert_not_awaited()
+    check_restore.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_a_server_without_sigil_does_not_check(
-    restore_per_game: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    check_restore: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ):
     def unavailable(rom: Rom) -> None:
         raise ConversionUnavailable()
@@ -117,12 +115,12 @@ async def test_a_server_without_sigil_does_not_check(
 
     await check(rom_on("n64"))
 
-    restore_per_game.assert_not_awaited()
+    check_restore.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_a_layout_lookup_sigil_refuses_does_not_check(
-    restore_per_game: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    check_restore: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ):
     class SigilError(Exception):
         pass
@@ -137,4 +135,4 @@ async def test_a_layout_lookup_sigil_refuses_does_not_check(
 
     await check(rom_on("n64"))
 
-    restore_per_game.assert_not_awaited()
+    check_restore.assert_not_awaited()

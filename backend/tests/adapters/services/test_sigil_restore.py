@@ -26,6 +26,7 @@ from adapters.services.sigil_restore import (
     RestoreTarget,
     SharedContainerRequired,
     SigilRefusal,
+    check_restore,
     merge_into_container,
     restore_layouts,
     restore_per_game,
@@ -630,6 +631,21 @@ async def test_a_one_file_n64_unit_named_as_another_save_type_is_refused(binding
         await restore_per_game(sram, game, as_eeprom)
 
     assert list(restored) == ["Game.srm"]
+    assert excinfo.value.code is RefusalCode.UNSUPPORTED_FORMAT
+
+
+@pytest.mark.asyncio
+async def test_a_check_restore_refuses_what_a_restore_refuses(binding):
+    game = SigilGame(
+        result=binding.SigilResult.persisted("n64", "", "", 0), game_ids=()
+    )
+    sram = bytes(range(256)) * 128
+    as_sram = replace(target("mupen64plus_next", "Game.z64"), unit_name="Game.sra")
+
+    await check_restore(sram, game, as_sram)
+    with pytest.raises(SigilRefusal) as excinfo:
+        await check_restore(sram, game, replace(as_sram, unit_name="Game.eep"))
+
     assert excinfo.value.code is RefusalCode.UNSUPPORTED_FORMAT
 
 

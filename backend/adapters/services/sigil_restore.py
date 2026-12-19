@@ -377,6 +377,20 @@ async def restore_per_game(
     return await asyncio.to_thread(_restore_per_game, unit, game, target, companions)
 
 
+def _check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:
+    with tempfile.TemporaryDirectory(prefix="romm-restore-check-") as tmp:
+        _restore(unit, game, target, Path(tmp), ())
+
+
+async def check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:
+    """Restore a unit into a scratch save root and discard what it wrote.
+
+    Raises:
+        SigilRefusal: sigil refused the restore.
+    """
+    await asyncio.to_thread(_check_restore, unit, game, target)
+
+
 async def merge_into_container(
     unit: bytes,
     game: SigilGame,
