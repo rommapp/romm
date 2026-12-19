@@ -68,11 +68,6 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     jumps: { control: "boolean", table: { category: "Demo" } },
     insetBar: { control: "boolean", table: { category: "Demo" } },
     transport: { control: "boolean", table: { category: "Demo" } },
-    glideMs: {
-      control: { type: "range", min: 0, max: 600, step: 20 },
-      description:
-        "How long each skip glides, in ms. Zero jumps at once. A long glide mounts every line it passes: see Motion.",
-    },
   },
   render: (args, { parameters }) => ({
     components: { RVirtualScrollerSections, RVirtualScrollerIntro },
@@ -189,7 +184,6 @@ export const Skip: Story = {
     data: "platforms",
     transport: true,
     readout: false,
-    glideMs: 0,
   },
   argTypes: {
     data: {
@@ -198,14 +192,14 @@ export const Skip: Story = {
     },
   },
   parameters: {
-    controls: { include: ["data", "glideMs", "perLine", "topInset"] },
+    controls: { include: ["data", "perLine", "topInset"] },
     ...introduce({
       topic:
         "Skip from section to section, like the track buttons on a CD player.",
       juice:
-        "Search results group into sections, such as by platform or by letter. The four buttons work like a CD player's. The outer two are hard skips: `>>|` jumps to the next header in one `scrollToIndex` call, whether the section holds 1 game or 1,200, and `|<<` goes back to the start of the section you are partway into, or to the section before when you are at its start. The inner two are soft skips: `<<` and `>>` glide one screen. Every header carries the same four buttons as the panel, so you skip from where you are looking. Focus moves with the skip to the same button in the header you land under, and `keepMounted` holds that header in the DOM so focus can land on it at once, even mid-glide. The scroller needs nothing new for any of this.",
+        "Search results group into sections, such as by platform or by letter. All four buttons go to a section, in one `scrollToIndex` call, whether it holds 1 game or 1,200. The outer two jump there at once. The inner two use the browser's own smooth scroll, with `jumpBeyond: 1` so a far section only animates its last screen instead of mounting every line on the way. Going back works like a CD player: partway into a section it returns to that section's start, and at the start it goes to the section before. Every header carries the same four buttons as the panel, so you skip from where you are looking. Focus moves with the skip to the same button in the header you land under, and `keepMounted` holds that header in the DOM so focus can land on it at once, even mid-glide. The scroller needs nothing new for any of this.",
       tryIt:
-        "Click `>>|` in a header, then hold Enter: focus walks down the sections, one header at a time. Hold Enter on `>>` to glide through a long section a screen at a time. Scroll a little into the rows and the pinned header's `|<<` turns into Back to the start (hover it to read the label). The panel follows along, and its numbers jump straight to a section. Set `data` to uneven to skip 1,200 items in one press, and raise `glideMs` to watch each skip glide.",
+        "Click `>>` in a header and watch the next section glide up and pin. Hold Enter: focus walks down the sections, one header at a time. Try `>>|` for the same trip without the motion. Scroll a little into the rows and the pinned header's back buttons turn into back to the start (hover one to read its label). Platforms run from 1 item to 100, so some skips are short hops and some cross several screens. Set `data` to uneven to cross 1,200 items in one press.",
       code: `// The section the transport is on: the one it skipped to, until the user
 // scrolls by hand, then the one under the pinned header.
 const current = computed(() => heading.value ?? activeSection.value);
@@ -214,21 +208,25 @@ const current = computed(() => heading.value ?? activeSection.value);
 const position = visibleRange.value.first - sections[current.value].start;
 const atStart = heading.value !== null || position <= perLine;
 
-// ⏮ on the section you are in restarts it. Anywhere else it goes back one.
+// Back on the section you are in restarts it. Anywhere else it goes back one.
 const previousOf = (section) =>
   section === current.value && !atStart ? section : section - 1;
 
-function seek(section) {
+// |<< and >>| jump. << and >> scroll smoothly, over the last screen of a far trip.
+function seek(section, smooth) {
   heading.value = section;                 // :keep-mounted="sections[heading].start"
-  scroller.value?.scrollToIndex(sections[section].start, { glideMs });
+  scroller.value?.scrollToIndex(
+    sections[section].start,
+    smooth ? { behavior: "smooth", jumpBeyond: 1 } : { behavior: "instant" },
+  );
 }
 
 // A header's own buttons: skip, then hand focus to the same button there.
-async function skipFrom(section, which) {
-  const target = which === "next" ? section + 1 : previousOf(section);
-  seek(target);
+async function skipFrom(section, skip) {
+  const target = backward(skip) ? previousOf(section) : section + 1;
+  seek(target, skip === "rewind" || skip === "forward");
   await nextTick();
-  focusFromInput(skipButton(target, which), { preventScroll: true });
+  focusFromInput(skipButton(target, skip), { preventScroll: true });
 }`,
     }),
   },

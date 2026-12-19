@@ -121,8 +121,8 @@ async function expectPinnedAtTop(canvas: HTMLElement, label: string) {
   });
 }
 
-// Platforms: Aurora 64 holds 6 rows and Blip Station 43, so Cobalt Handheld's
-// header starts at 300 + 36 + 43 * 44 = 2228px.
+// Platforms: Aurora 64 holds 6 rows, Blip Station 43 and Cobalt Handheld 1, so
+// Dune Arcade's header starts at 300 + (36 + 43 * 44) + (36 + 44) = 2308px.
 export const Skip: Story = {
   ...Demo.Skip,
   play: async ({ canvasElement }) => {
@@ -131,25 +131,28 @@ export const Skip: Story = {
       ".r-virtual-scroller",
     )!;
 
-    await userEvent.click(canvas.getByRole("button", { name: "Next section" }));
-    await userEvent.click(canvas.getByRole("button", { name: "Next section" }));
+    const jumpNext = () =>
+      canvas.getByRole("button", { name: "Jump to the next section" });
+    await userEvent.click(jumpNext());
+    await userEvent.click(jumpNext());
+    await userEvent.click(jumpNext());
 
-    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
+    await expectPinnedAtTop(canvasElement, "Dune Arcade");
 
     scroller.dispatchEvent(new WheelEvent("wheel"));
-    scroller.scrollTop = 2228 + 200;
+    scroller.scrollTop = 2308 + 200;
     const back = await canvas.findByRole("button", {
-      name: "Back to the start",
+      name: "Jump back to the start",
     });
     await userEvent.click(back);
 
-    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
+    await expectPinnedAtTop(canvasElement, "Dune Arcade");
 
     await userEvent.click(
-      canvas.getByRole("button", { name: "Previous section" }),
+      canvas.getByRole("button", { name: "Jump to the previous section" }),
     );
 
-    await expectPinnedAtTop(canvasElement, "Blip Station");
+    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
   },
 };
 
@@ -159,12 +162,12 @@ export const SkipFromHeaders: Story = {
     const canvas = within(canvasElement);
 
     await userEvent.click(
-      canvas.getByRole("button", { name: "Skip to Blip Station" }),
+      canvas.getByRole("button", { name: "Jump to Blip Station" }),
     );
 
     await expectPinnedAtTop(canvasElement, "Blip Station");
     const handed = canvas.getByRole("button", {
-      name: "Skip to Cobalt Handheld",
+      name: "Jump to Cobalt Handheld",
     });
     await waitFor(async () => {
       await expect(document.activeElement).toBe(handed);
@@ -176,7 +179,7 @@ export const SkipFromHeaders: Story = {
     await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
     await waitFor(async () => {
       await expect(document.activeElement?.getAttribute("aria-label")).toBe(
-        "Skip to Dune Arcade",
+        "Jump to Dune Arcade",
       );
     });
     await expect(
@@ -185,7 +188,7 @@ export const SkipFromHeaders: Story = {
   },
 };
 
-export const SoftSkips: Story = {
+export const SmoothSkips: Story = {
   ...Demo.Skip,
   play: async ({ canvasElement }) => {
     const panel = within(
@@ -196,24 +199,24 @@ export const SoftSkips: Story = {
     const scroller = canvasElement.querySelector<HTMLElement>(
       ".r-virtual-scroller",
     )!;
+    const positions: number[] = [];
+    const record = () => positions.push(scroller.scrollTop);
+    scroller.addEventListener("scroll", record);
 
     await userEvent.click(
-      panel.getByRole("button", { name: "Forward one screen" }),
+      panel.getByRole("button", { name: "Glide to the next section" }),
     );
 
-    await waitFor(async () => {
-      await expect(scroller.scrollTop).toBeGreaterThan(
-        scroller.clientHeight / 2,
-      );
-    });
+    await expectPinnedAtTop(canvasElement, "Blip Station");
+    const between = positions.filter((top) => top > 0 && top < 300);
+    await expect(between.length).toBeGreaterThan(1);
 
     await userEvent.click(
-      panel.getByRole("button", { name: "Back one screen" }),
+      panel.getByRole("button", { name: "Glide to the previous section" }),
     );
 
-    await waitFor(async () => {
-      await expect(scroller.scrollTop).toBeLessThan(scroller.clientHeight / 2);
-    });
+    await expectPinnedAtTop(canvasElement, "Aurora 64");
+    scroller.removeEventListener("scroll", record);
   },
 };
 

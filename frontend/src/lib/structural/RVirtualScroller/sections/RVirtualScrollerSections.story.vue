@@ -54,7 +54,6 @@ const props = withDefaults(
     /** Outlines each section's box and writes its position and size on it. */
     xray?: boolean;
     transport?: boolean;
-    glideMs?: number;
   }>(),
   {
     data: "alphabet",
@@ -73,7 +72,6 @@ const props = withDefaults(
     insetBar: false,
     xray: false,
     transport: false,
-    glideMs: 0,
   },
 );
 
@@ -129,6 +127,7 @@ const PLATFORMS = [
   "Mosaic Pad",
   "Nova Disc",
 ];
+const PLATFORM_SIZES = [6, 43, 1, 100, 12, 2, 71, 24, 1, 88, 5, 37, 100, 3];
 
 // A repeatable pseudo-random size, so the stories look the same on every load.
 const sizeFor = (i: number) => 3 + ((i * 7919) % 14);
@@ -138,7 +137,7 @@ const buckets = computed<{ label: string; size: number }[]>(() => {
     case "platforms":
       return PLATFORMS.map((label, i) => ({
         label,
-        size: 6 + ((i * 37) % 40),
+        size: PLATFORM_SIZES[i] ?? 1,
       }));
     case "uneven":
       return [
@@ -225,34 +224,15 @@ const position = computed(() => {
 const atStart = computed(
   () => heading.value !== null || position.value <= props.perLine,
 );
-const SOFT_GLIDE_MS = 200;
-
-function seek(section: number) {
+function seek(section: number, smooth = false) {
   heading.value = section;
   const target = sections.value[section];
   keepTarget.value = target?.start;
-  if (target)
-    scroller.value?.scrollToIndex(target.start, { glideMs: props.glideMs });
-}
-
-function sectionOf(index: number) {
-  let found = -1;
-  sections.value.forEach(({ start }, s) => {
-    if (start <= index) found = s;
-  });
-  return found;
-}
-
-function soft(direction: 1 | -1): number {
-  const { first, last } = visible.value;
-  const top = direction > 0 ? last : Math.max(0, first - (last - first));
-  heading.value = null;
-  keepTarget.value = top;
-  scroller.value?.scrollToIndex(direction > 0 ? last : first, {
-    block: direction > 0 ? "start" : "end",
-    glideMs: props.glideMs || SOFT_GLIDE_MS,
-  });
-  return sectionOf(top);
+  if (!target) return;
+  scroller.value?.scrollToIndex(
+    target.start,
+    smooth ? { behavior: "smooth", jumpBeyond: 1 } : { behavior: "instant" },
+  );
 }
 
 const restarts = (section: number) =>
@@ -260,59 +240,37 @@ const restarts = (section: number) =>
 const previousOf = (section: number) =>
   restarts(section) ? section : section - 1;
 
+const backward = (skip: TransportSkip) =>
+  skip === "previous" || skip === "rewind";
+const smooth = (skip: TransportSkip) => skip === "rewind" || skip === "forward";
+const targetOf = (section: number, skip: TransportSkip) =>
+  backward(skip) ? previousOf(section) : section + 1;
+
 function canSkip(section: number, skip: TransportSkip): boolean {
-  switch (skip) {
-    case "previous":
-      return previousOf(section) >= 0;
-    case "next":
-      return section < sections.value.length - 1;
-    case "rewind":
-      return visible.value.first > 0;
-    case "forward":
-      return visible.value.last < items.value.length - 1;
-  }
+  const target = targetOf(section, skip);
+  return target >= 0 && target < sections.value.length;
 }
 
 function move(section: number, skip: TransportSkip): number {
-  switch (skip) {
-    case "previous":
-      seek(previousOf(section));
-      return previousOf(section);
-    case "next":
-      seek(section + 1);
-      return section + 1;
-    case "rewind":
-      return soft(-1);
-    case "forward":
-      return soft(1);
-  }
+  const target = targetOf(section, skip);
+  seek(target, smooth(skip));
+  return target;
 }
 
 function headerLabel(section: number, skip: TransportSkip): string {
-  const label = (s: number) => sections.value[s]?.label ?? "";
-  switch (skip) {
-    case "previous":
-      return restarts(section)
-        ? `Back to the start of ${label(section)}`
-        : `Back to ${label(section - 1)}`;
-    case "next":
-      return `Skip to ${label(section + 1)}`;
-    case "rewind":
-      return "Back one screen";
-    case "forward":
-      return "Forward one screen";
-  }
+  const verb = smooth(skip) ? "Glide" : "Jump";
+  const label = sections.value[targetOf(section, skip)]?.label ?? "";
+  if (backward(skip) && restarts(section))
+    return `${verb} back to the start of ${label}`;
+  return `${verb} ${backward(skip) ? "back " : ""}to ${label}`;
 }
 
 function panelLabel(skip: TransportSkip): string {
-  switch (skip) {
-    case "previous":
-      return restarts(current.value) ? "Back to the start" : "Previous section";
-    case "next":
-      return "Next section";
-    default:
-      return headerLabel(current.value, skip);
-  }
+  const verb = smooth(skip) ? "Glide" : "Jump";
+  if (!backward(skip)) return `${verb} to the next section`;
+  return restarts(current.value)
+    ? `${verb} back to the start`
+    : `${verb} to the previous section`;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
