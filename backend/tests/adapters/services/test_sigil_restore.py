@@ -3,6 +3,7 @@
 import io
 import struct
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
@@ -618,20 +619,11 @@ async def test_a_one_file_n64_unit_named_as_another_save_type_is_refused(binding
         result=binding.SigilResult.persisted("n64", "", "", 0), game_ids=()
     )
     sram = bytes(range(256)) * 128
-    as_sram = RestoreTarget(
-        core="mupen64plus_next",
-        options={},
-        profile=None,
-        content_path="Game.z64",
+    as_sram = replace(
+        target("mupen64plus_next", "Game.z64"),
         unit_name="Game [2026-12-18_10-00-00-000].sra",
     )
-    as_eeprom = RestoreTarget(
-        core="mupen64plus_next",
-        options={},
-        profile=None,
-        content_path="Game.z64",
-        unit_name="Game.eep",
-    )
+    as_eeprom = replace(as_sram, unit_name="Game.eep")
 
     restored = await restore_per_game(sram, game, as_sram)
     with pytest.raises(SigilRefusal) as excinfo:

@@ -88,16 +88,22 @@ def _stored_game(rom: Rom) -> tuple[SigilGame, list[RomFile]]:
     return game, rom_files
 
 
+def _content_file_name(
+    rom: Rom, rom_file: RomFile | None, rom_files: Sequence[RomFile]
+) -> str:
+    """`rom_file`'s name, or else that of the file the ROM's channels key to."""
+    content_file = rom_file or sync_file(rom_files)
+    return content_file.file_name if content_file else rom.fs_name
+
+
 def _content_path(save: Save, rom: Rom, rom_files: Sequence[RomFile]) -> str:
     """The ROM file name a restore names files after: the save's channel file,
     or else the file the ROM's channels key to."""
     channel = (
         db_snapshot_handler.get_channel(save.channel_id) if save.channel_id else None
     )
-    rom_file = (
-        db_snapshot_handler.get_channel_file(channel) if channel else None
-    ) or sync_file(rom_files)
-    return rom_file.file_name if rom_file else rom.fs_name
+    channel_file = db_snapshot_handler.get_channel_file(channel) if channel else None
+    return _content_file_name(rom, channel_file, rom_files)
 
 
 def _companions(companions: Sequence[Save]) -> list[RestoreCompanion]:
@@ -132,23 +138,20 @@ async def check_native_unit(
         return
     if core not in {row.id for row in layouts}:
         return
-    content_file = rom_file or sync_file(rom_files)
     target = RestoreTarget(
         core=core,
         options={},
         profile=None,
-        content_path=content_file.file_name if content_file else rom.fs_name,
+        content_path=_content_file_name(rom, rom_file, rom_files),
         unit_name=unit_name,
     )
     try:
         await restore_per_game(unit, game, target)
-    except SigilRefusal as exc:
-        if exc.code is RefusalCode.UNSUPPORTED_FORMAT:
+    except SaveRestoreError as exc:
+        if isinstance(exc, SigilRefusal) and exc.code is RefusalCode.UNSUPPORTED_FORMAT:
             raise NativeUnitRejected(
                 f"{exc.problem or unit_name} isn't a {core} save: {exc}"
             ) from exc
-    except SaveRestoreError:
-        return
 
 
 async def restore_for_core(
