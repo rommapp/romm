@@ -27,6 +27,8 @@ PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
         "endpoints.auth.logout",
         "endpoints.auth.request_password_reset",
         "endpoints.auth.reset_password",
+        # Issues a ticket only for a signed-in session, else returns null.
+        "endpoints.auth.socket_ticket",
         "endpoints.auth.token",
         "endpoints.client_tokens.exchange_pair_code",
         "endpoints.client_tokens.pair_status",
