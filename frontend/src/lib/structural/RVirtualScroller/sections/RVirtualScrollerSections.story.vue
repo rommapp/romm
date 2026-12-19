@@ -4,6 +4,7 @@
 import { useEventListener } from "@vueuse/core";
 import { computed, nextTick, ref } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
+import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
 import { focusFromInput } from "@/utils/autofocus";
 import RVirtualScroller from "../RVirtualScroller.vue";
 import RVirtualScrollerLegend, {
@@ -11,7 +12,10 @@ import RVirtualScrollerLegend, {
 } from "../RVirtualScrollerLegend.story.vue";
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
 import type { ItemRange } from "../types";
-import RVirtualScrollerTransport from "./RVirtualScrollerTransport.story.vue";
+import RVirtualScrollerTransport, {
+  TRANSPORT_SKIPS,
+  type TransportSkip,
+} from "./RVirtualScrollerTransport.story.vue";
 
 export type SectionData = "alphabet" | "platforms" | "uneven" | "stress";
 
@@ -204,13 +208,13 @@ useEventListener(
   () => scroller.value?.containerEl,
   ["wheel", "touchstart", "pointerdown", "keydown"],
   (event: Event) => {
-    if (!fromSkip(event)) heading.value = null;
+    if (fromSkip(event)) return;
+    heading.value = null;
+    keepTarget.value = undefined;
   },
   { passive: true },
 );
-const headingStart = computed(() =>
-  heading.value === null ? undefined : sections.value[heading.value]?.start,
-);
+const keepTarget = ref<number | undefined>(undefined);
 const skips = computed(() => props.transport && vertical.value);
 
 const current = computed(() => heading.value ?? active.value);
@@ -221,50 +225,108 @@ const position = computed(() => {
 const atStart = computed(
   () => heading.value !== null || position.value <= props.perLine,
 );
-const canPrevious = computed(() => current.value > 0 || !atStart.value);
-const canNext = computed(() => current.value < sections.value.length - 1);
+const SOFT_GLIDE_MS = 200;
 
 function seek(section: number) {
   heading.value = section;
-  if (section < 0) {
-    scroller.value?.scrollTo(0);
-    return;
-  }
   const target = sections.value[section];
+  keepTarget.value = target?.start;
   if (target)
     scroller.value?.scrollToIndex(target.start, { glideMs: props.glideMs });
 }
+
+function sectionOf(index: number) {
+  let found = -1;
+  sections.value.forEach(({ start }, s) => {
+    if (start <= index) found = s;
+  });
+  return found;
+}
+
+function soft(direction: 1 | -1): number {
+  const { first, last } = visible.value;
+  const top = direction > 0 ? last : Math.max(0, first - (last - first));
+  heading.value = null;
+  keepTarget.value = top;
+  scroller.value?.scrollToIndex(direction > 0 ? last : first, {
+    block: direction > 0 ? "start" : "end",
+    glideMs: props.glideMs || SOFT_GLIDE_MS,
+  });
+  return sectionOf(top);
+}
+
 const restarts = (section: number) =>
   section === current.value && !atStart.value;
 const previousOf = (section: number) =>
   restarts(section) ? section : section - 1;
 
-const previous = () => seek(previousOf(current.value));
-const next = () => seek(current.value + 1);
+function canSkip(section: number, skip: TransportSkip): boolean {
+  switch (skip) {
+    case "previous":
+      return previousOf(section) >= 0;
+    case "next":
+      return section < sections.value.length - 1;
+    case "rewind":
+      return visible.value.first > 0;
+    case "forward":
+      return visible.value.last < items.value.length - 1;
+  }
+}
+
+function move(section: number, skip: TransportSkip): number {
+  switch (skip) {
+    case "previous":
+      seek(previousOf(section));
+      return previousOf(section);
+    case "next":
+      seek(section + 1);
+      return section + 1;
+    case "rewind":
+      return soft(-1);
+    case "forward":
+      return soft(1);
+  }
+}
+
+function headerLabel(section: number, skip: TransportSkip): string {
+  const label = (s: number) => sections.value[s]?.label ?? "";
+  switch (skip) {
+    case "previous":
+      return restarts(section)
+        ? `Back to the start of ${label(section)}`
+        : `Back to ${label(section - 1)}`;
+    case "next":
+      return `Skip to ${label(section + 1)}`;
+    case "rewind":
+      return "Back one screen";
+    case "forward":
+      return "Forward one screen";
+  }
+}
+
+function panelLabel(skip: TransportSkip): string {
+  switch (skip) {
+    case "previous":
+      return restarts(current.value) ? "Back to the start" : "Previous section";
+    case "next":
+      return "Next section";
+    default:
+      return headerLabel(current.value, skip);
+  }
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
-function previousLabelOf(section: number) {
-  if (restarts(section))
-    return `Back to the start of ${sections.value[section]?.label}`;
-  const before = sections.value[section - 1];
-  return before ? `Back to ${before.label}` : "No section before";
-}
-function nextLabelOf(section: number) {
-  const after = sections.value[section + 1];
-  return after ? `Skip to ${after.label}` : "No section after";
-}
 
-async function skipFrom(section: number, which: "previous" | "next") {
-  const target = which === "next" ? section + 1 : previousOf(section);
-  if (target < 0 || target >= sections.value.length) return;
-  seek(target);
+async function skipFrom(section: number, skip: TransportSkip) {
+  if (!canSkip(section, skip)) return;
+  const landing = move(section, skip);
   await nextTick();
   const head = rootEl.value?.querySelector(
-    `[data-head][data-section-index="${target}"]`,
+    `[data-head][data-section-index="${landing}"]`,
   );
   const button =
     head?.querySelector<HTMLButtonElement>(
-      `[data-skip="${which}"]:not(:disabled)`,
+      `[data-skip="${skip}"]:not(:disabled)`,
     ) ?? head?.querySelector<HTMLButtonElement>("[data-skip]:not(:disabled)");
   if (button) focusFromInput(button, { preventScroll: true });
 }
@@ -307,11 +369,9 @@ function measure() {
       :tracks="sections"
       :current="current"
       :position="position"
-      :can-previous="canPrevious"
-      :can-next="canNext"
-      :previous-label="atStart ? 'Previous section' : 'Back to the start'"
-      @previous="previous"
-      @next="next"
+      :label-of="panelLabel"
+      :can-skip="(skip) => canSkip(current, skip)"
+      @skip="(skip) => canSkip(current, skip) && move(current, skip)"
       @seek="seek"
     />
     <RVirtualScrollerReadout
@@ -381,7 +441,7 @@ function measure() {
         :bottom-inset="bottomInset"
         :overscan-lines="overscanLines"
         :height="height"
-        :keep-mounted="headingStart"
+        :keep-mounted="keepTarget"
         @update:active-section="
           active = $event;
           void nextTick(measure);
@@ -411,26 +471,17 @@ function measure() {
             <span>{{ (item as HeadItem).count }}</span>
             <span v-if="skips" class="sections-demo__skips">
               <button
+                v-for="{ skip, icon } in TRANSPORT_SKIPS"
+                :key="skip"
                 type="button"
                 class="sections-demo__skip"
-                data-skip="previous"
-                :disabled="previousOf((item as Item).section) < 0"
-                :aria-label="previousLabelOf((item as Item).section)"
-                :title="previousLabelOf((item as Item).section)"
-                @click="skipFrom((item as Item).section, 'previous')"
+                :data-skip="skip"
+                :disabled="!canSkip((item as Item).section, skip)"
+                :aria-label="headerLabel((item as Item).section, skip)"
+                :title="headerLabel((item as Item).section, skip)"
+                @click="skipFrom((item as Item).section, skip)"
               >
-                <span aria-hidden="true">⏮</span>
-              </button>
-              <button
-                type="button"
-                class="sections-demo__skip"
-                data-skip="next"
-                :disabled="(item as Item).section >= sections.length - 1"
-                :aria-label="nextLabelOf((item as Item).section)"
-                :title="nextLabelOf((item as Item).section)"
-                @click="skipFrom((item as Item).section, 'next')"
-              >
-                <span aria-hidden="true">⏭</span>
+                <RIcon :icon="icon" size="18" aria-hidden="true" />
               </button>
             </span>
           </div>

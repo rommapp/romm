@@ -185,6 +185,38 @@ export const SkipFromHeaders: Story = {
   },
 };
 
+export const SoftSkips: Story = {
+  ...Demo.Skip,
+  play: async ({ canvasElement }) => {
+    const panel = within(
+      canvasElement.querySelector<HTMLElement>(
+        "[aria-label='Section transport']",
+      )!,
+    );
+    const scroller = canvasElement.querySelector<HTMLElement>(
+      ".r-virtual-scroller",
+    )!;
+
+    await userEvent.click(
+      panel.getByRole("button", { name: "Forward one screen" }),
+    );
+
+    await waitFor(async () => {
+      await expect(scroller.scrollTop).toBeGreaterThan(
+        scroller.clientHeight / 2,
+      );
+    });
+
+    await userEvent.click(
+      panel.getByRole("button", { name: "Back one screen" }),
+    );
+
+    await waitFor(async () => {
+      await expect(scroller.scrollTop).toBeLessThan(scroller.clientHeight / 2);
+    });
+  },
+};
+
 export const Stress: Story = {
   ...Demo.Stress,
   play: async ({ canvasElement }) => {

@@ -1,25 +1,37 @@
-<script setup lang="ts">
-import { computed } from "vue";
-import RButton from "@/lib/primitives/RButton/RButton.vue";
-
+<script lang="ts">
 export interface TransportTrack {
   label: string;
   start: number;
   size: number;
 }
 
+export type TransportSkip = "previous" | "rewind" | "forward" | "next";
+
+export const TRANSPORT_SKIPS: readonly {
+  skip: TransportSkip;
+  icon: string;
+}[] = [
+  { skip: "previous", icon: "mdi-skip-previous" },
+  { skip: "rewind", icon: "mdi-rewind" },
+  { skip: "forward", icon: "mdi-fast-forward" },
+  { skip: "next", icon: "mdi-skip-next" },
+];
+</script>
+
+<script setup lang="ts">
+import { computed } from "vue";
+import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
+
 const props = defineProps<{
   tracks: readonly TransportTrack[];
   current: number;
   position: number;
-  canPrevious: boolean;
-  canNext: boolean;
-  previousLabel: string;
+  labelOf: (skip: TransportSkip) => string;
+  canSkip: (skip: TransportSkip) => boolean;
 }>();
 
 const emit = defineEmits<{
-  previous: [];
-  next: [];
+  skip: [skip: TransportSkip];
   seek: [track: number];
 }>();
 
@@ -74,22 +86,19 @@ const progress = computed(() =>
     </ol>
 
     <div class="transport__buttons">
-      <RButton
-        variant="outlined"
-        :disabled="!canPrevious"
-        :aria-label="previousLabel"
-        @click="emit('previous')"
+      <button
+        v-for="{ skip, icon } in TRANSPORT_SKIPS"
+        :key="skip"
+        type="button"
+        class="transport__skip"
+        :data-transport-skip="skip"
+        :disabled="!canSkip(skip)"
+        :aria-label="labelOf(skip)"
+        :title="labelOf(skip)"
+        @click="emit('skip', skip)"
       >
-        ⏮ {{ previousLabel }}
-      </RButton>
-      <RButton
-        variant="outlined"
-        :disabled="!canNext"
-        aria-label="Next section"
-        @click="emit('next')"
-      >
-        Next section ⏭
-      </RButton>
+        <RIcon :icon="icon" size="24" aria-hidden="true" />
+      </button>
     </div>
   </section>
 </template>
@@ -188,14 +197,36 @@ const progress = computed(() =>
   font-weight: var(--r-font-weight-bold);
 }
 
-.transport__cell:focus-visible {
+.transport__cell:focus,
+.transport__skip:focus {
   outline: calc(var(--r-focus-ring-width) * 2) solid var(--r-color-fg);
   outline-offset: 2px;
 }
 
 .transport__buttons {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: var(--r-space-2);
+}
+
+.transport__skip {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--r-color-border-strong);
+  border-radius: var(--r-radius-md);
+  background: var(--r-color-bg);
+  color: var(--r-color-fg);
+  cursor: pointer;
+}
+
+.transport__skip:hover:not(:disabled) {
+  border-color: var(--r-color-fg);
+}
+
+.transport__skip:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 </style>
