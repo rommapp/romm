@@ -153,6 +153,38 @@ export const Skip: Story = {
   },
 };
 
+export const SkipFromHeaders: Story = {
+  ...Demo.Skip,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Skip to Blip Station" }),
+    );
+
+    await expectPinnedAtTop(canvasElement, "Blip Station");
+    const handed = canvas.getByRole("button", {
+      name: "Skip to Cobalt Handheld",
+    });
+    await waitFor(async () => {
+      await expect(document.activeElement).toBe(handed);
+      await expect(getComputedStyle(handed).outlineStyle).toBe("solid");
+    });
+
+    await userEvent.keyboard("{Enter}");
+
+    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
+    await waitFor(async () => {
+      await expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Skip to Dune Arcade",
+      );
+    });
+    await expect(
+      canvasElement.querySelector("[aria-current='true']")?.textContent?.trim(),
+    ).toBe("3");
+  },
+};
+
 export const Stress: Story = {
   ...Demo.Stress,
   play: async ({ canvasElement }) => {

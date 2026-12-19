@@ -4,6 +4,7 @@
 import { useEventListener } from "@vueuse/core";
 import { computed, nextTick, ref } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
+import { focusFromInput } from "@/utils/autofocus";
 import RVirtualScroller from "../RVirtualScroller.vue";
 import RVirtualScrollerLegend, {
   type LegendEntry,
@@ -196,12 +197,21 @@ const go = (step: number) =>
   jumpTo(Math.min(sections.value.length - 1, Math.max(0, active.value + step)));
 
 const heading = ref<number | null>(null);
+const fromSkip = (event: Event) =>
+  event.target instanceof Element &&
+  event.target.closest("[data-skip]") !== null;
 useEventListener(
   () => scroller.value?.containerEl,
   ["wheel", "touchstart", "pointerdown", "keydown"],
-  () => (heading.value = null),
+  (event: Event) => {
+    if (!fromSkip(event)) heading.value = null;
+  },
   { passive: true },
 );
+const headingStart = computed(() =>
+  heading.value === null ? undefined : sections.value[heading.value]?.start,
+);
+const skips = computed(() => props.transport && vertical.value);
 
 const current = computed(() => heading.value ?? active.value);
 const position = computed(() => {
@@ -224,8 +234,40 @@ function seek(section: number) {
   if (target)
     scroller.value?.scrollToIndex(target.start, { glideMs: props.glideMs });
 }
-const previous = () => seek(atStart.value ? current.value - 1 : current.value);
+const restarts = (section: number) =>
+  section === current.value && !atStart.value;
+const previousOf = (section: number) =>
+  restarts(section) ? section : section - 1;
+
+const previous = () => seek(previousOf(current.value));
 const next = () => seek(current.value + 1);
+
+const pad = (n: number) => String(n).padStart(2, "0");
+function previousLabelOf(section: number) {
+  if (restarts(section))
+    return `Back to the start of ${sections.value[section]?.label}`;
+  const before = sections.value[section - 1];
+  return before ? `Back to ${before.label}` : "No section before";
+}
+function nextLabelOf(section: number) {
+  const after = sections.value[section + 1];
+  return after ? `Skip to ${after.label}` : "No section after";
+}
+
+async function skipFrom(section: number, which: "previous" | "next") {
+  const target = which === "next" ? section + 1 : previousOf(section);
+  if (target < 0 || target >= sections.value.length) return;
+  seek(target);
+  await nextTick();
+  const head = rootEl.value?.querySelector(
+    `[data-head][data-section-index="${target}"]`,
+  );
+  const button =
+    head?.querySelector<HTMLButtonElement>(
+      `[data-skip="${which}"]:not(:disabled)`,
+    ) ?? head?.querySelector<HTMLButtonElement>("[data-skip]:not(:disabled)");
+  if (button) focusFromInput(button, { preventScroll: true });
+}
 
 const rootEl = ref<HTMLElement | null>(null);
 // Counted from the DOM, so it shows what is mounted, not what is computed.
@@ -339,6 +381,7 @@ function measure() {
         :bottom-inset="bottomInset"
         :overscan-lines="overscanLines"
         :height="height"
+        :keep-mounted="headingStart"
         @update:active-section="
           active = $event;
           void nextTick(measure);
@@ -356,9 +399,37 @@ function measure() {
             class="sections-demo__head"
             :class="{ 'sections-demo__head--h': !vertical }"
             :data-section="(item as Item).section % 2"
+            :data-section-index="(item as Item).section"
           >
+            <span v-if="skips" class="sections-demo__track">{{
+              pad((item as Item).section + 1)
+            }}</span>
             <strong>{{ (item as HeadItem).label }}</strong>
             <span>{{ (item as HeadItem).count }}</span>
+            <span v-if="skips" class="sections-demo__skips">
+              <button
+                type="button"
+                class="sections-demo__skip"
+                data-skip="previous"
+                :disabled="previousOf((item as Item).section) < 0"
+                :aria-label="previousLabelOf((item as Item).section)"
+                :title="previousLabelOf((item as Item).section)"
+                @click="skipFrom((item as Item).section, 'previous')"
+              >
+                <span aria-hidden="true">⏮</span>
+              </button>
+              <button
+                type="button"
+                class="sections-demo__skip"
+                data-skip="next"
+                :disabled="(item as Item).section >= sections.length - 1"
+                :aria-label="nextLabelOf((item as Item).section)"
+                :title="nextLabelOf((item as Item).section)"
+                @click="skipFrom((item as Item).section, 'next')"
+              >
+                <span aria-hidden="true">⏭</span>
+              </button>
+            </span>
           </div>
           <div
             v-else
@@ -468,6 +539,41 @@ function measure() {
 }
 .sections-demo__head[data-section="1"] {
   background: v-bind("LOOK.headAlt.background");
+}
+.sections-demo__head strong {
+  flex: 1;
+}
+.sections-demo__track {
+  font-weight: var(--r-font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+.sections-demo__skips {
+  display: flex;
+  gap: var(--r-space-1);
+}
+.sections-demo__skip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--r-color-border-strong);
+  border-radius: var(--r-radius-sm);
+  background: var(--r-color-bg);
+  color: var(--r-color-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.sections-demo__skip:hover:not(:disabled) {
+  border-color: var(--r-color-fg);
+}
+.sections-demo__skip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sections-demo__skip:focus {
+  outline: calc(var(--r-focus-ring-width) * 2) solid var(--r-color-fg);
+  outline-offset: 1px;
 }
 /* A book spine: the text reads downwards, rotated 90 degrees clockwise. In a
    vertical writing mode the logical properties and the flex axes turn with it,
