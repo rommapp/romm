@@ -5,7 +5,10 @@ import { stateFixture } from "@/utils/assets.fixtures";
 import AssetStrip from "./AssetStrip.vue";
 
 vi.mock("vue-i18n");
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 const RTag = {
   props: { text: { type: String, default: "" } },

@@ -86,7 +86,7 @@ ROM_CONVERTO_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ROM_CONVERTO_ENAB
 ROM_CONVERTO_TIMEOUT: Final[int] = max(
     1, safe_int(_get_env("ROM_CONVERTO_TIMEOUT"), 600)
 )
-# Concurrent conversion subprocesses per process (each web and RQ worker).
+# Per-process limit, applied separately to conversions and to a scan's archive reads.
 ROM_CONVERTO_MAX_CONCURRENCY: Final[int] = max(
     1, safe_int(_get_env("ROM_CONVERTO_MAX_CONCURRENCY"), 2)
 )
@@ -185,8 +185,14 @@ CSDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("CSDB_API_ENABLED"))
 
 # STEAM
 STEAM_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("STEAM_API_ENABLED"))
-# Web API key, needed for achievements on top of the keyless storefront.
+# Steam Web API key, for users' Steam libraries and games' achievements.
 STEAM_API_KEY: Final[str | None] = _get_env("STEAM_API_KEY")
+
+# GOG
+GOG_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("GOG_API_ENABLED"))
+
+# ARCADE DATABASE (adb.arcadeitalia.net, no API key)
+ARCADEDB_API_ENABLED: Final[bool] = safe_str_to_bool(_get_env("ARCADEDB_API_ENABLED"))
 
 # UPC LOOKUP (barcode -> title, used when adding physical games by UPC)
 UPC_LOOKUP_ENABLED: Final[bool] = safe_str_to_bool(
@@ -422,6 +428,13 @@ SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON: Final[str] = _get_env(
     "SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON",
     "0 4 * * *",  # At 4:00 AM every day
 )
+ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC: Final[bool] = safe_str_to_bool(
+    _get_env("ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC")
+)
+SCHEDULED_STEAM_LIBRARY_SYNC_CRON: Final[str] = _get_env(
+    "SCHEDULED_STEAM_LIBRARY_SYNC_CRON",
+    "30 4 * * *",  # At 4:30 AM every day
+)
 # On by default: the similarity index is what both the "Similar games" section
 # and the personalised feed read, so leaving it off silently empties them.
 ENABLE_SCHEDULED_BUILD_RECOMMENDATIONS: Final[bool] = safe_str_to_bool(
@@ -451,6 +464,10 @@ SYNC_PUSH_PULL_CRON: Final[str] = _get_env(
     "SYNC_PUSH_PULL_CRON",
     "*/30 * * * *",  # Every 30 minutes
 )
+# A device's first sync can move gigabytes of saves.
+SYNC_PUSH_PULL_TIMEOUT: Final[int] = max(TASK_TIMEOUT, 60 * 60)
+# IPs or CIDR ranges the server may sync consoles at; empty disables console sync.
+SYNC_CONSOLE_HOSTS: Final[list[str]] = _get_env_list("SYNC_CONSOLE_HOSTS")
 SYNC_SSH_KEYS_PATH: Final[str] = _get_env(
     "SYNC_SSH_KEYS_PATH", f"{SYNC_BASE_PATH}/keys"
 )

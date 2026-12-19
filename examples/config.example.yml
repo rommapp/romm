@@ -119,7 +119,9 @@
 #       - hasheous # Hasheous
 #       - flashpoint # Flashpoint Project
 #       - steam # Steam (PC platforms only)
-#       - hltb # HowLongToBeat (lowest priority)
+#       - gog # GOG (PC platforms only)
+#       - hltb # HowLongToBeat
+#       - arcadedb # Arcade Database (arcade platforms only, lowest priority)
 #     artwork: # Cover art and screenshots
 #       - sgdb # SteamGridDB (highest priority)
 #       - igdb # IGDB
@@ -132,7 +134,9 @@
 #       - hasheous # Hasheous
 #       - flashpoint # Flashpoint Project
 #       - steam # Steam (PC platforms only)
+#       - gog # GOG (PC platforms only)
 #       - hltb # HowLongToBeat
+#       - arcadedb # Arcade Database (arcade platforms only)
 #     # Optional per-field overrides, each falls back to "artwork" when omitted
 #     cover: # Cover art only
 #       - igdb
@@ -252,11 +256,11 @@
 #           memory_card_sync: true
 #         # Whether the broker wipes the save tree before restoring, which is
 #         # what lets the launch screen restore a save other than the newest.
-#         # RomM assumes what each emulator's broker does; set this only on a
-#         # fork or a broker newer than your RomM.
-#         wii:
-#           emulator: dolphin
-#           clears_stale_saves: true
+#         # RomM knows what each emulator's broker does; set this only when
+#         # yours behaves differently.
+#         psp:
+#           emulator: ppsspp
+#           clears_stale_saves: false  # this broker keeps the old saves
 #         # RetroArch boots the broker's best-tested core for each platform.
 #         # To pick another libretro core, name it after the emulator...
 #         gba: retroarch:gpsp

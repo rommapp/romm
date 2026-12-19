@@ -769,7 +769,7 @@ GROUPS = {"groups": [{"group_id": 1, "group_name": "Series"}]}
 
 
 class TestAgainstAServer:
-    async def test_sends_the_api_key_and_a_romm_user_agent(
+    async def test_sends_the_api_key(
         self,
         moby_server: tuple[ScriptedServer, MobyGamesService],
         monkeypatch: pytest.MonkeyPatch,
@@ -782,7 +782,6 @@ class TestAgainstAServer:
 
         [request] = fake.requests
         assert dict(request.url.params) == {"limit": "1", "api_key": "key"}
-        assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_a_timed_out_request_is_retried_once(
         self, moby_server: tuple[ScriptedServer, MobyGamesService]

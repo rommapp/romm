@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import BigInteger, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from handler.fixture_store import KNOWN_BIOS_FILE, KNOWN_BIOS_TABLE, fixture_get
+from handler.lookup.fixture_store import KNOWN_BIOS_FILE, KNOWN_BIOS_TABLE, fixture_get
 from models.base import (
     FILE_EXTENSION_MAX_LENGTH,
     FILE_NAME_MAX_LENGTH,

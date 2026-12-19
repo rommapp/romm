@@ -20,6 +20,21 @@ import type {
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/composables/useSnackbar";
 import { userStorage } from "@/composables/useUserLocalStorage";
+import { fetchOpenRooms } from "@/islands/netplay/api";
+import {
+  installNetplayHostAudioTap,
+  patchNetplaySocketIo,
+} from "@/islands/netplay/runtime";
+import {
+  madeSnapshot,
+  sendPushOnUnload,
+  sessionTarget,
+  SnapshotSession,
+  type PushOutcome,
+  type SessionFile,
+  type SnapshotContent,
+} from "@/islands/snapshots/session";
+import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/islands/snapshots/utils";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import {
@@ -45,16 +60,6 @@ import { browserDeviceId } from "@/utils/saveSync/browserDevice";
 import { bytesEqual, saveContentHash } from "@/utils/saveSync/hash";
 import { createRetryBackoff } from "@/utils/saveSync/retryBackoff";
 import {
-  madeSnapshot,
-  sendPushOnUnload,
-  sessionTarget,
-  SnapshotSession,
-  type PushOutcome,
-  type SessionFile,
-  type SnapshotContent,
-} from "@/utils/saveSync/snapshotSession";
-import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/utils/snapshots";
-import {
   applyEjsGlobals,
   buildEjsConfig,
 } from "@/views/Player/emulatorJSConfig";
@@ -69,8 +74,6 @@ import {
   loadEmulatorJSState,
   invalidateEmulatorJSRomCacheIfRenamed,
   installEJSDefaultOptionsTrap,
-  installNetplayHostAudioTap,
-  patchNetplaySocketIo,
   createQuickLoadButton,
   createSaveQuitButton,
   createExitEmulationButton,
@@ -79,6 +82,7 @@ import {
   pollSaveFiles,
   toArrayBuffer,
 } from "@/views/Player/emulatorJSRuntime";
+import { adaptPpssppSaves, ppssppSavesOf } from "@/views/Player/ppssppSaves";
 
 const authStore = storeAuth();
 const romsStore = storeRoms();
@@ -104,6 +108,10 @@ const props = defineProps<{
   snapshot?: SnapshotSchema | null;
   /** Load State button label; the shell names the picker it opens. */
   loadStateLabel?: string;
+}>();
+const emit = defineEmits<{
+  /** A save picked mid-game that the core cannot restart into. */
+  reloadWithSave: [save: SaveSchema];
 }>();
 const romRef = ref<DetailedRom>(props.rom);
 let loadedSave: SaveSchema | null = props.save;
@@ -144,7 +152,12 @@ function retargetSession(save: SaveSchema) {
 function saveFileOf(bytes: ArrayBuffer, screenshot?: ArrayBuffer): SessionFile {
   return {
     bytes,
-    fileName: sessionSaveFile(romRef.value, null, bytes).name,
+    fileName: sessionSaveFile(
+      romRef.value,
+      null,
+      bytes,
+      ppssppSavesOf(window.EJS_emulator?.gameManager) ? "zip" : "srm",
+    ).name,
     screenshot,
     screenshotName: screenshot
       ? sessionScreenshotFile(romRef.value, null, screenshot).name
@@ -478,6 +491,7 @@ applyEjsGlobals(
     emulation: heartbeatStore.value.EMULATION,
     config: configStore.config,
     coreOptions: (core) => configStore.getEJSCoreOptions(core),
+    touchScreen: navigator.maxTouchPoints > 0,
     controls: configStore.getEJSControls(props.core),
     locale: selectedLanguage.value.value,
     origin: window.location.origin,
@@ -808,7 +822,12 @@ async function uploadUnsyncedSave() {
 }
 
 // The game reads its SRAM as it boots, so a save picked mid-game restarts it.
+// A PPSSPP restart leaves a black screen, so that core reloads the player.
 async function switchSave(save: SaveSchema) {
+  if (ppssppSavesOf(window.EJS_emulator?.gameManager)) {
+    emit("reloadWithSave", save);
+    return;
+  }
   await uploadUnsyncedSave();
   try {
     if (!(await loadSave(save))) return;
@@ -943,18 +962,7 @@ window.EJS_onGameStart = () => {
     if (!netplay.name && authStore.user?.username) {
       netplay.name = authStore.user.username;
     }
-    netplay.getOpenRooms = async () => {
-      try {
-        const response = await fetch(
-          `/api/netplay/list?game_id=${window.EJS_gameID}`,
-        );
-        if (!response.ok) return {};
-        return await response.json();
-      } catch (error) {
-        console.error("Error fetching netplay rooms:", error);
-        return {};
-      }
-    };
+    netplay.getOpenRooms = () => fetchOpenRooms(window.EJS_gameID);
     patchNetplayHostAudio?.(netplay);
   }
 
@@ -966,6 +974,7 @@ window.EJS_onGameStart = () => {
       console.warn("Game manager not ready for save/state injection");
       stateApplied();
     } else {
+      adaptPpssppSaves(window.EJS_emulator, romRef.value);
       // A state restores the whole machine, SRAM included, so a save applied
       // alongside it would be discarded: the state wins when both are set.
       if (props.state) {

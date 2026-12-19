@@ -84,9 +84,23 @@ SENSITIVE_KEYS: Final = {
     "devpassword",
     "token",
     "y",
+    "password",
+    "p",
+    "retroachievements",
+    "ra_login_sealed",
 }
+# Only one-letter keys are anchored, so `p=` masks but `step=` doesn't, while a
+# longer key still masks as a suffix (`authtoken=`, `access_token=`).
+_SHORT_KEYS: Final = "|".join(re.escape(k) for k in SENSITIVE_KEYS if len(k) == 1)
+_LONG_KEYS: Final = "|".join(re.escape(k) for k in SENSITIVE_KEYS if len(k) > 1)
 SENSITIVE_KEYS_REGEX: Final = re.compile(
-    rf"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})=[^&\s\"']*",
+    rf"({_LONG_KEYS}|(?<![A-Za-z0-9])(?:{_SHORT_KEYS}))=[^&\s\"']*",
+    re.IGNORECASE,
+)
+# The same secrets as JSON members, as a request body or a bytes repr shows them.
+# No closing quote is required, so a value cut short by truncation still masks.
+SENSITIVE_JSON_KEYS_REGEX: Final = re.compile(
+    rf"\"({'|'.join(re.escape(k) for k in SENSITIVE_KEYS)})\"\s*:\s*\"[^\"]*",
     re.IGNORECASE,
 )
 
@@ -101,7 +115,8 @@ _UNREDACTED_ATTR: Final = "_unredacted_message"
 
 def redact_sensitive(text: str) -> str:
     """Mask sensitive values (api keys, tokens, …) in a log string."""
-    return SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+    text = SENSITIVE_KEYS_REGEX.sub(r"\1=***", text)
+    return SENSITIVE_JSON_KEYS_REGEX.sub(r'"\1": "***', text)
 
 
 class RedactFilter(logging.Filter):
@@ -123,7 +138,7 @@ class RedactFilter(logging.Filter):
         args = _redact_args(record.args)
         try:
             kept = (str(msg) % args if args else str(msg)) == redacted
-        except (TypeError, ValueError, KeyError):
+        except TypeError, ValueError, KeyError:
             kept = False
         if kept:
             record.msg, record.args = msg, args
@@ -147,26 +162,35 @@ def _redact_args(args: Any) -> Any:
     return args
 
 
-def resolve_module_name(record: logging.LogRecord) -> str:
-    """Derive the semantic module name shown in logs.
+# Generic names an island gives its routes, socket handlers and tasks.
+ISLAND_ENTRY_MODULES = frozenset({"endpoints", "sockets", "tasks"})
 
-    Resolution order:
-    1. An explicit ``extra={"module_name": ...}`` on the log call — the manual
-       override (e.g. the scan handler groups all its lines under ``scan``).
-    2. The record's module: the source filename without its extension.
-    3. For package ``__init__`` files the bare filename carries no meaning
-       (``backend/endpoints/roms/__init__.py`` → ``__init__``); fall back to the
-       package — the parent directory name — so it reads as ``roms`` instead.
-    """
+
+def resolve_module_name(record: logging.LogRecord) -> str:
+    """Derive the semantic module name shown in logs."""
     explicit = getattr(record, "module_name", None)
     if explicit is not None:
         return str(explicit)
 
     module = record.module
-    if module == "__init__" and record.pathname:
-        parent = os.path.basename(os.path.dirname(record.pathname))
-        if parent:
-            return parent
+    if not record.pathname:
+        return module
+    folder = os.path.dirname(record.pathname)
+    parent = os.path.basename(folder)
+    grandparent_folder = os.path.dirname(folder)
+    if (
+        module in ISLAND_ENTRY_MODULES
+        and os.path.basename(grandparent_folder) == "islands"
+    ):
+        return parent
+    # An island's routes may be split into an `endpoints/` package.
+    if (
+        parent in ISLAND_ENTRY_MODULES
+        and os.path.basename(os.path.dirname(grandparent_folder)) == "islands"
+    ):
+        return os.path.basename(grandparent_folder)
+    if module == "__init__" and parent:
+        return parent
     return module
 
 

@@ -1,7 +1,9 @@
 from unittest.mock import patch
 
+import pytest
 from fastapi import status
 
+from handler.database import db_rom_handler
 from models.platform import CUSTOM_NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH
 
 
@@ -73,6 +75,24 @@ def test_update_platform_custom_name(client, access_token, platform):
     )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["custom_name"] == "My Custom Name"
+
+
+@pytest.mark.parametrize(
+    ("body", "clears"),
+    [({"custom_name": "Renamed"}, True), ({"description": "Notes"}, False)],
+)
+def test_renaming_a_platform_clears_the_cached_groups(
+    client, access_token, platform, body, clears
+):
+    with patch.object(db_rom_handler, "invalidate_filter_values_cache") as clear:
+        response = client.put(
+            f"/api/platforms/{platform.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json=body,
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert clear.called is clears
 
 
 def test_get_platform_description_defaults_to_empty(client, access_token, platform):

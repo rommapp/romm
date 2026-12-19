@@ -14,7 +14,6 @@ from config import PLAYMATCH_API_ENABLED, PLAYMATCH_API_URL
 from handler.metadata.base_handler import HTTPX_REQUEST_ERRORS, MetadataHandler
 from logger.logger import log
 from models.rom import Rom, RomFile
-from utils import get_version
 from utils.context import ctx_httpx_client
 from utils.rate_limiter import RateLimiter
 
@@ -121,7 +120,6 @@ class PlaymatchHandler(MetadataHandler):
             # /health answers plain text ("Healthy"), so any 2xx means it is up.
             res = await ctx_httpx_client.get().get(
                 self.healthcheck_url,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 timeout=60,
             )
             res.raise_for_status()
@@ -154,14 +152,10 @@ class PlaymatchHandler(MetadataHandler):
             60,
         )
 
-        headers = {"user-agent": f"RomM/{get_version()}"}
-
         for attempt in range(PLAYMATCH_MAX_REQUEST_ATTEMPTS):
             await _rate_limiter.acquire()
             try:
-                res = await httpx_client.get(
-                    str(url_with_query), headers=headers, timeout=60
-                )
+                res = await httpx_client.get(str(url_with_query), timeout=60)
                 res.raise_for_status()
                 return (
                     parse_response(dict[str, Any], res.content, source="Playmatch")
@@ -326,7 +320,6 @@ class PlaymatchHandler(MetadataHandler):
             res = await httpx_client.post(
                 self.suggestion_url,
                 json=payload,
-                headers={"user-agent": f"RomM/{get_version()}"},
                 timeout=30,
             )
             res.raise_for_status()

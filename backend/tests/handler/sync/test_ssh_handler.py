@@ -1,64 +1,18 @@
-import hashlib
-import shutil
-import zipfile
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
-from pathlib import Path, PurePath
-from types import TracebackType
-from typing import Any, Self, overload
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
 from unittest.mock import ANY, AsyncMock, MagicMock
 
 import asyncssh
 import pytest
-from anyio import Path as AnyioPath
-from tests._zipfile_shim import reload_zipfile
 
-from handler.filesystem.assets_handler import hash_save_file
 from handler.sync import ssh_handler
-from handler.sync.ssh_handler import SSHSyncHandler, get_ssh_sync_handler
-
-
-class _FakeSFTP:
-    def __init__(self, source: Path):
-        self._source = source
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def get(self, remote_path: str, local_path: str) -> None:
-        shutil.copyfile(self._source, local_path)
-
-
-class TestDownloadSave:
-    @pytest.fixture
-    def remote_zip(self, tmp_path: Path) -> Path:
-        path = tmp_path / "remote.zip"
-        reload_zipfile()
-        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as zf:
-            zf.writestr("card/save.bin", b"identical save contents" * 64)
-        return path
-
-    @pytest.mark.asyncio
-    async def test_a_zipped_save_is_hashed_like_the_server_save(
-        self, tmp_path: Path, remote_zip: Path
-    ):
-        remote_bytes = await AnyioPath(remote_zip).read_bytes()
-        conn = MagicMock()
-        conn.start_sftp_client.return_value = _FakeSFTP(remote_zip)
-
-        handler = SSHSyncHandler.__new__(SSHSyncHandler)
-        local_path, content_hash = await handler.download_save(
-            conn, "/saves/remote.zip", str(tmp_path / "local.zip")
-        )
-
-        assert await AnyioPath(local_path).read_bytes() == remote_bytes
-        assert content_hash == hash_save_file(remote_zip)
-        assert (
-            content_hash != hashlib.md5(remote_bytes, usedforsecurity=False).hexdigest()
-        )
+from handler.sync.push_pull.remote import RemoteUnreachable
+from handler.sync.ssh_handler import (
+    CONNECT_TIMEOUT_SECONDS,
+    SSHSyncHandler,
+    get_ssh_sync_handler,
+)
 
 
 @pytest.fixture
@@ -132,6 +86,7 @@ class TestConnect:
             port=22,
             username="root",
             known_hosts=ANY,
+            connect_timeout=CONNECT_TIMEOUT_SECONDS,
             client_keys=[str(keys_dir / "deck-1.pem")],
         )
         # The allowlist check and the connection share one parse of the file.
@@ -266,6 +221,32 @@ class TestConnect:
 
         ssh_connect.assert_not_awaited()
 
+    @pytest.mark.parametrize(
+        "error",
+        [ConnectionRefusedError(), TimeoutError(), asyncssh.ConnectionLost("gone")],
+    )
+    async def test_a_device_that_does_not_answer_is_unreachable(
+        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect, error
+    ):
+        ssh_connect.side_effect = error
+
+        with pytest.raises(RemoteUnreachable):
+            await handler.connect(
+                {"ssh_host": "deck.local", "ssh_password": "hunter2"},
+                device_id="deck-1",
+            )
+
+    async def test_a_refused_login_is_not_mistaken_for_an_offline_device(
+        self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect
+    ):
+        ssh_connect.side_effect = asyncssh.PermissionDenied("bad password")
+
+        with pytest.raises(asyncssh.PermissionDenied):
+            await handler.connect(
+                {"ssh_host": "deck.local", "ssh_password": "hunter2"},
+                device_id="deck-1",
+            )
+
     @pytest.fixture
     def revoked_known_hosts(self, known_hosts: Path) -> Path:
         known_hosts.write_text(f"@revoked deck.local {HOST_KEY}\n")
@@ -281,167 +262,6 @@ class TestConnect:
             )
 
         ssh_connect.assert_not_awaited()
-
-
-SFTPPath = bytes | str | PurePath
-REGULAR = asyncssh.constants.FILEXFER_TYPE_REGULAR
-DIRECTORY = asyncssh.constants.FILEXFER_TYPE_DIRECTORY
-
-
-class _ListingSFTP(asyncssh.SFTPClient):
-    def __init__(
-        self,
-        tree: dict[str, dict[str, asyncssh.SFTPAttrs | Exception]],
-    ) -> None:
-        self._tree = tree
-        self.mkdirs: list[str] = []
-        self.puts: list[tuple[str, str]] = []
-        self.mkdir_error: Exception | None = None
-
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc_value: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> bool:
-        return False
-
-    @overload
-    async def listdir(self, path: bytes) -> Sequence[bytes]: ...
-
-    @overload
-    async def listdir(self, path: str | PurePath = ...) -> Sequence[str]: ...
-
-    async def listdir(self, path: SFTPPath = ".") -> Sequence[bytes] | Sequence[str]:
-        if str(path) not in self._tree:
-            raise asyncssh.SFTPNoSuchFile(f"{path!r} not found")
-        return list(self._tree[str(path)])
-
-    async def stat(
-        self, path: SFTPPath, flags: int = 0, **kwargs: Any
-    ) -> asyncssh.SFTPAttrs:
-        directory, _, name = str(path).rpartition("/")
-        entry = self._tree[directory][name]
-        if isinstance(entry, Exception):
-            raise entry
-        return entry
-
-    async def mkdir(
-        self, path: SFTPPath, attrs: asyncssh.SFTPAttrs | None = None
-    ) -> None:
-        self.mkdirs.append(str(path))
-        if self.mkdir_error:
-            raise self.mkdir_error
-
-    async def put(
-        self,
-        localpaths: SFTPPath | Sequence[SFTPPath],
-        remotepath: SFTPPath | None = None,
-        **kwargs: Any,
-    ) -> None:
-        self.puts.append((str(localpaths), str(remotepath)))
-
-
-def _conn(sftp: _ListingSFTP) -> MagicMock:
-    conn = MagicMock()
-    conn.start_sftp_client.return_value = sftp
-    return conn
-
-
-def _file(size: int, mtime: int) -> asyncssh.SFTPAttrs:
-    return asyncssh.SFTPAttrs(type=REGULAR, size=size, mtime=mtime)
-
-
-class TestListRemoteSaves:
-    async def test_lists_regular_files_with_their_platform(
-        self, handler: SSHSyncHandler
-    ):
-        sftp = _ListingSFTP(
-            {
-                "/saves/gba": {
-                    "zelda.srm": _file(512, 1_700_000_000),
-                    "states": asyncssh.SFTPAttrs(type=DIRECTORY),
-                }
-            }
-        )
-
-        [save] = await handler.list_remote_saves(
-            _conn(sftp), [{"platform_slug": "gba", "path": "/saves/gba"}]
-        )
-
-        assert (save.path, save.file_name, save.platform_slug) == (
-            "/saves/gba/zelda.srm",
-            "zelda.srm",
-            "gba",
-        )
-        assert save.file_size == 512
-        assert save.mtime == datetime.fromtimestamp(1_700_000_000, tz=timezone.utc)
-
-    async def test_filters_by_extension(self, handler: SSHSyncHandler):
-        sftp = _ListingSFTP(
-            {"/saves/snes": {"mario.srm": _file(1, 1), "mario.png": _file(1, 1)}}
-        )
-
-        saves = await handler.list_remote_saves(
-            _conn(sftp),
-            [{"platform_slug": "snes", "path": "/saves/snes", "extension": ".srm"}],
-        )
-
-        assert [save.file_name for save in saves] == ["mario.srm"]
-
-    async def test_a_missing_directory_skips_only_that_platform(
-        self, handler: SSHSyncHandler
-    ):
-        sftp = _ListingSFTP({"/saves/gba": {"zelda.srm": _file(1, 1)}})
-
-        saves = await handler.list_remote_saves(
-            _conn(sftp),
-            [
-                {"platform_slug": "snes", "path": "/saves/snes"},
-                {"platform_slug": "gba", "path": "/saves/gba"},
-            ],
-        )
-
-        assert [save.platform_slug for save in saves] == ["gba"]
-
-    async def test_a_file_that_cannot_be_read_is_skipped(self, handler: SSHSyncHandler):
-        sftp = _ListingSFTP(
-            {
-                "/saves/gba": {
-                    "locked.srm": asyncssh.SFTPError(3, "permission denied"),
-                    "zelda.srm": _file(1, 1),
-                }
-            }
-        )
-
-        saves = await handler.list_remote_saves(
-            _conn(sftp), [{"platform_slug": "gba", "path": "/saves/gba"}]
-        )
-
-        assert [save.file_name for save in saves] == ["zelda.srm"]
-
-
-class TestUploadSave:
-    async def test_creates_the_directory_and_uploads(self, handler: SSHSyncHandler):
-        sftp = _ListingSFTP({})
-
-        await handler.upload_save(_conn(sftp), "/tmp/local.srm", "/saves/gba/a.srm")
-
-        assert sftp.mkdirs == ["/saves/gba"]
-        assert sftp.puts == [("/tmp/local.srm", "/saves/gba/a.srm")]
-
-    async def test_an_existing_directory_does_not_stop_the_upload(
-        self, handler: SSHSyncHandler
-    ):
-        sftp = _ListingSFTP({})
-        sftp.mkdir_error = asyncssh.SFTPFailure("already exists")
-
-        await handler.upload_save(_conn(sftp), "/tmp/local.srm", "/saves/gba/a.srm")
-
-        assert sftp.puts == [("/tmp/local.srm", "/saves/gba/a.srm")]
 
 
 def test_the_handler_is_created_once(keys_dir: Path):

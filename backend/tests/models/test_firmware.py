@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from handler.fixture_store import KNOWN_BIOS_FILE, KNOWN_BIOS_TABLE
+from handler.lookup.fixture_store import KNOWN_BIOS_FILE, KNOWN_BIOS_TABLE
 from models.firmware import Firmware
 
 NAOMI_BIOS = {"size": 100, "md5": "abc", "sha1": "def", "crc": "123"}

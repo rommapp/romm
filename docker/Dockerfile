@@ -20,7 +20,7 @@ ARG ALPINE_VERSION=3.24
 ARG ALPINE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # Pins the base image tag, so it cannot read ../.python-version; keep the two in sync.
 ARG PYTHON_VERSION=3.14
-ARG PYTHON_ALPINE_DIGEST=sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+ARG PYTHON_ALPINE_DIGEST=sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa
 # Build stages get pip from CPython's bundled ensurepip, which lags pip's security releases.
 ARG PIP_VERSION=26.2.2
 ARG NODE_VERSION=26.13
@@ -63,7 +63,7 @@ RUN apk upgrade --no-cache && \
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS frontend-build
 WORKDIR /front
 
-COPY ./frontend/package*.json ./
+COPY ./frontend/package*.json ./frontend/.npmrc ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY ./frontend ./
@@ -73,7 +73,7 @@ RUN npm run build
 # BACKEND NODE HELPERS BUILD (server-side ROM patching via RomPatcher.js)
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS backend-node-build
 WORKDIR /backend-node/rom_patcher
-COPY ./backend/utils/rom_patcher/package*.json ./
+COPY ./backend/utils/rom_patcher/package*.json ./backend/utils/rom_patcher/.npmrc ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 
@@ -179,10 +179,10 @@ RUN /romm-gme/build.sh /libgme /gme
 # Keep the version and both sums in sync with the dev image's copy in ../Dockerfile.
 FROM alpine:${ALPINE_VERSION}@${ALPINE_DIGEST} AS rom-converto-fetch
 ARG TARGETARCH
-ARG ROM_CONVERTO_VERSION=v0.26.0
+ARG ROM_CONVERTO_VERSION=v0.28.0
 RUN case "${TARGETARCH}" in \
-        amd64) rc="linux-x64-musl"; sum="dc8780b14c270aa865c887acb3e510512e08120e286b5b4a9b575413be97e57f" ;; \
-        arm64) rc="linux-arm64-musl"; sum="9442cb34954917a958e3bab0670b6d5b1622fc0836c45474ac43320e6349ed1f" ;; \
+        amd64) rc="linux-x64-musl"; sum="9b05100f65f2a7a6af63553575b25bfc0d43dd680aa0130aba581c216e3b2016" ;; \
+        arm64) rc="linux-arm64-musl"; sum="032d1ab95066469b57ea9b8aacb9becc737b8442223b05720db9dc504823177a" ;; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     wget -qO /rom-converto \
@@ -424,6 +424,12 @@ VOLUME ["/romm", "/redis-data"]
 # Expose non-privileged ports
 EXPOSE 8080 6379/tcp
 WORKDIR /romm
+
+# The shell form expands the port at probe time. The probe doesn't see the entrypoint's
+# exports, so it reads ROMM_PORT_FILE itself. Migrations run first, hence the long start period.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5m --retries=3 \
+    CMD port="${ROMM_PORT:-$(cat "${ROMM_PORT_FILE:-/dev/null}" 2>/dev/null)}"; \
+    wget -q --proxy off -O /dev/null "http://127.0.0.1:${port:-8080}/api/heartbeat/live"
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["/init"]

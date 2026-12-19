@@ -5,6 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import type { SnapshotSchema } from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
+import {
+  channelFixture,
+  snapshotFixture,
+  bankStateFixture,
+} from "@/islands/snapshots/fixtures";
 import { RAlert, RButton, RSelect, RSegmentedControl } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
 import { propOf } from "@/test-utils/propOf";
@@ -13,11 +18,6 @@ import type { Events } from "@/types/emitter";
 import type { LaunchState, SaveSyncOutcome } from "@/types/rommNative";
 import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
-import {
-  channelFixture,
-  snapshotFixture,
-  bankStateFixture,
-} from "@/utils/snapshots.fixtures";
 import EmulatorJS from "./EmulatorJS.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -55,7 +55,7 @@ vi.mock("vue-router", async (importOriginal) => ({
   onBeforeRouteLeave: vi.fn(),
 }));
 
-vi.mock("@/services/api/snapshot", () => ({
+vi.mock("@/islands/snapshots/api", () => ({
   default: { getSnapshot: mocks.getSnapshot },
 }));
 
@@ -93,7 +93,10 @@ vi.mock("@/stores/playing", async () => {
   const { ref } = await import("vue");
   return { default: () => ({ playing: ref(false) }) };
 });
-vi.mock("@/stores/streaming", () => import("@/test-utils/streamingStore"));
+vi.mock(
+  "@/islands/streaming/store",
+  () => import("@/test-utils/streamingStore"),
+);
 
 vi.mock("@/stores/native", async () => {
   const { reactive } = await import("vue");

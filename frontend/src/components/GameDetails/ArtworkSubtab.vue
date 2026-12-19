@@ -7,14 +7,14 @@ import MediaShelf from "@/components/GameDetails/MediaShelf.vue";
 import { usePinnedMedia } from "@/composables/usePinnedMedia";
 import { REmptyState } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
-import { resolveRomArtwork } from "@/utils/romArtwork";
+import { romArtworkItems } from "@/utils/pinnedMedia";
 
 const props = defineProps<{ rom: DetailedRom; suspended?: boolean }>();
 
 const { t } = useI18n();
 const { isPinned, togglePin } = usePinnedMedia(() => props.rom);
 
-const artwork = computed(() => resolveRomArtwork(props.rom));
+const artwork = computed(() => romArtworkItems(props.rom));
 </script>
 
 <template>

@@ -15,7 +15,7 @@ from adapters.services.screenscraper import (
 )
 from adapters.services.screenscraper_types import SSGame, SSGameRom
 from config.config_manager import Config, MetadataMediaType
-from handler.fixture_store import PS1_SERIAL_TABLE
+from handler.lookup.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import ss_handler
 from handler.metadata.ss_handler import (
     PS1_SS_ID,
@@ -1240,6 +1240,13 @@ class TestGetPlatform:
 
         assert platform["ss_id"] == 231
         assert platform["name"] == "EasyRPG"
+
+    def test_visual_pinball_maps_to_its_own_system(self):
+        """System 197 ("Pinball") holds a handful of games; Visual Pinball tables are under 198."""
+        handler = SSHandler()
+
+        assert handler.get_platform("visual-pinball")["ss_id"] == 198
+        assert handler.get_platform("pinball")["ss_id"] == 197
 
     def test_win9x_maps_to_the_generic_windows_system(self):
         handler = SSHandler()

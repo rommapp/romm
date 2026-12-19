@@ -32,7 +32,7 @@ vi.mock("pinia", () => ({
 }));
 vi.mock("@/stores/config", () => ({ default: () => ({ config: {} }) }));
 vi.mock("@/stores/heartbeat", () => ({ default: () => ({}) }));
-vi.mock("@/stores/streaming", () => ({
+vi.mock("@/islands/streaming/store", () => ({
   useStreamingStore: () => ({
     containerForPlatform: () => streamContainer.value,
   }),

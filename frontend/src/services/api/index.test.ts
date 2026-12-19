@@ -19,7 +19,6 @@ describe("network-quiesced", () => {
 
   afterEach(() => {
     api.defaults.adapter = originalAdapter;
-    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 

@@ -4,10 +4,10 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import NotificationChannelsSection from "@/components/Notifications/NotificationChannelsSection.vue";
 import NotificationInbox from "@/components/Notifications/NotificationInbox.vue";
 import SendNotificationSection from "@/components/Notifications/SendNotificationSection.vue";
 import { useCan } from "@/composables/useCan";
+import NotificationChannelsSection from "@/islands/notification_channels/components/NotificationChannelsSection.vue";
 import { RTabNav, type RTabNavItem } from "@/lib";
 import storePermissions from "@/stores/permissions";
 import { syncQueryParam } from "@/utils/routeQuery";

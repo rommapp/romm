@@ -207,7 +207,6 @@ describe("Pico8 cart data", () => {
   const back = vi.fn();
 
   beforeEach(() => {
-    vi.clearAllMocks();
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", () => undefined);
     vi.stubGlobal(

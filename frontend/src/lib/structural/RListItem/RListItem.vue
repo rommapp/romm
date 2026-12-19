@@ -19,7 +19,7 @@
 // Title + subtitle render in a stacked block; subtitle is muted. Pair
 // with `density="compact"` on the parent RList for an inline single-
 // line look (subtitle wraps under).
-import { computed, useAttrs, useSlots } from "vue";
+import { type Component, computed, useAttrs, useSlots } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { ROUNDED_MAP } from "@/lib/style/tokenMaps";
 import RAvatar from "../../primitives/RAvatar/RAvatar.vue";
@@ -65,7 +65,7 @@ const attrs = useAttrs();
 // the item to a button.
 const hasClickHandler = computed(() => "onClick" in attrs);
 
-const elementType = computed(() => {
+const elementType = computed<Component | string>(() => {
   if (props.to !== undefined && props.to !== null) return RouterLink;
   if (props.href !== undefined && props.href !== null) return "a";
   if (hasClickHandler.value) return "button";

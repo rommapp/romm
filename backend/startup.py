@@ -17,8 +17,9 @@ from config import (
 )
 from config.config_manager import config_manager as cm
 from handler.database import db_save_handler
-from handler.dump_store import DumpStore
-from handler.fixture_store import fixture_store
+from handler.jobs.scan import drop_stale_scheduled_scans
+from handler.lookup.dump_store import DumpStore
+from handler.lookup.fixture_store import fixture_store
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from handler.redis_handler import (
     async_cache,
@@ -27,7 +28,6 @@ from handler.redis_handler import (
     low_prio_queue,
     redis_client,
 )
-from handler.scan_jobs import drop_stale_scheduled_scans
 from logger.logger import log
 from models.rom import sort_articles
 from tasks.manual.recompute_name_sort_keys import (

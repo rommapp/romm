@@ -71,6 +71,7 @@
   "in-library": "In libreria",
   "invalid-email": "Email non valida",
   "invalid-json": "Formato JSON non valido",
+  "invalid-port": "Inserisci una porta da 1 a 65535",
   "invalid-relative-path": "Inserisci un percorso di cartella relativo senza segmenti \"..\"",
   "jukebox": "Jukebox",
   "kind": "Tipo",

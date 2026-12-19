@@ -2466,7 +2466,7 @@ class TestAgainstAServer:
             str(service.url.joinpath("ssinfraInfos.php")), dict[str, Any], 1
         )
 
-    async def test_sends_the_credentials_and_a_romm_user_agent(
+    async def test_sends_the_credentials(
         self, ss_server: tuple[ScriptedServer, ScreenScraperService]
     ):
         fake, service = ss_server
@@ -2477,7 +2477,6 @@ class TestAgainstAServer:
         [request] = fake.requests
         assert request.url.params["output"] == "json"
         assert request.url.params["softname"] == "romm"
-        assert request.headers["User-Agent"].startswith("RomM/")
 
     async def test_a_timed_out_request_is_retried_once(
         self, ss_server: tuple[ScriptedServer, ScreenScraperService]

@@ -1,7 +1,13 @@
 import logging
 import sys
 
-from logger.formatter import STDOUT_ONLY_ATTR, Formatter, RedactFilter, redact_sensitive
+from logger.formatter import (
+    STDOUT_ONLY_ATTR,
+    Formatter,
+    RedactFilter,
+    redact_sensitive,
+    resolve_module_name,
+)
 
 
 def test_redacts_a_token_query_parameter() -> None:
@@ -17,6 +23,36 @@ def test_keeps_other_query_parameters() -> None:
     assert redact_sensitive("/api/roms?platform_id=3&limit=10") == (
         "/api/roms?platform_id=3&limit=10"
     )
+
+
+def test_redacts_a_password_and_its_short_form() -> None:
+    assert redact_sensitive("r=login2&u=alice&p=hunter2") == "r=login2&u=alice&p=***"
+    assert redact_sensitive("password=hunter2 next") == "password=*** next"
+
+
+def test_a_short_key_masks_no_longer_key_ending_in_it() -> None:
+    text = "/api/roms?step=2&group=4&mp=1&app=x"
+    assert redact_sensitive(text) == text
+
+
+def test_a_key_after_an_underscore_is_still_masked() -> None:
+    assert redact_sensitive("x?access_token=abc") == "x?access_token=***"
+
+
+def test_a_long_key_still_masks_as_a_suffix() -> None:
+    assert redact_sensitive("x?authtoken=abc") == "x?authtoken=***"
+
+
+def test_redacts_a_json_token_or_password() -> None:
+    text = 'b\'{"rom": 1, "retroachievements": {"username": "a", "Token": "tok"}}\''
+    assert redact_sensitive(text) == (
+        'b\'{"rom": 1, "retroachievements": {"username": "a", "Token": "***"}}\''
+    )
+    assert redact_sensitive('{"password": "hunter2"}') == '{"password": "***"}'
+
+
+def test_redacts_a_json_token_cut_short() -> None:
+    assert redact_sensitive('{"token": "abcdef') == '{"token": "***'
 
 
 def test_redact_filter_masks_the_record_itself() -> None:
@@ -131,3 +167,40 @@ def test_httpx2_request_lines_are_not_emitted() -> None:
     import logger.logger  # noqa: F401
 
     assert not logging.getLogger("httpx2").isEnabledFor(logging.INFO)
+
+
+def _record_from(pathname: str) -> logging.LogRecord:
+    return logging.LogRecord("romm", logging.INFO, pathname, 1, "msg", None, None)
+
+
+def test_an_island_route_or_task_logs_under_the_island() -> None:
+    for name in ("endpoints", "sockets", "tasks"):
+        record = _record_from(f"/backend/islands/streaming/{name}.py")
+        assert resolve_module_name(record) == "streaming"
+
+
+def test_an_island_route_package_logs_under_the_island() -> None:
+    for name in ("__init__", "claim", "sockets"):
+        record = _record_from(f"/backend/islands/streaming/endpoints/{name}.py")
+        assert resolve_module_name(record) == "streaming"
+
+
+def test_other_island_modules_keep_their_own_name() -> None:
+    assert (
+        resolve_module_name(_record_from("/backend/islands/streaming/broker.py"))
+        == "broker"
+    )
+    assert (
+        resolve_module_name(
+            _record_from("/backend/islands/streaming/containers/broker.py")
+        )
+        == "broker"
+    )
+    assert resolve_module_name(_record_from("/backend/tasks/tasks.py")) == "tasks"
+
+
+def test_a_package_init_logs_under_its_package() -> None:
+    assert (
+        resolve_module_name(_record_from("/backend/endpoints/roms/__init__.py"))
+        == "roms"
+    )

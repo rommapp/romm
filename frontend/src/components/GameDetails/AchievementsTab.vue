@@ -1,38 +1,57 @@
 <script setup lang="ts">
-// AchievementsTab: RetroAchievements summary + filter row + per-achievement
-// list. The "earned" set comes from the parent (computed off
-// auth.user.ra_progression so it stays reactive).
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { RAGameRomAchievement, RomRAMetadata } from "@/__generated__";
-import { REmptyState } from "@/lib";
-import { isAchievementEarned } from "@/utils/achievements";
+import { REmptyState, RSegmentedControl } from "@/lib";
+import { toBrowserLocale } from "@/utils";
+import type { AchievementRow } from "@/utils/achievements";
+
+export interface AchievementSource {
+  id: "retroachievements" | "steam";
+  name: string;
+  rows: AchievementRow[];
+}
 
 defineOptions({ inheritAttrs: false });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
-const props = withDefaults(
-  defineProps<{
-    metadata: RomRAMetadata | null | undefined;
-    apiBase?: string | undefined;
-    earnedAchievementIds?: ReadonlySet<string>;
-  }>(),
-  {
-    apiBase: undefined,
-    earnedAchievementIds: () => new Set<string>(),
-  },
-);
+const props = defineProps<{
+  sources: AchievementSource[];
+}>();
 
 type TypeFilter = "all" | "progression" | "missable" | "win_condition";
 type StatusFilter = "all" | "earned" | "locked";
 
+const sourceId = ref<AchievementSource["id"] | null>(
+  props.sources[0]?.id ?? null,
+);
 const typeFilter = ref<TypeFilter>("all");
 const statusFilter = ref<StatusFilter>("all");
 
-const achievements = computed<RAGameRomAchievement[]>(
-  () => props.metadata?.achievements ?? [],
+// A ROM switch can drop the chosen provider, so fall back to the first set.
+watch(
+  () => props.sources.map((s) => s.id),
+  (ids) => {
+    if (!sourceId.value || !ids.includes(sourceId.value)) {
+      sourceId.value = ids[0] ?? null;
+      typeFilter.value = "all";
+    }
+  },
 );
+
+const source = computed(
+  () => props.sources.find((s) => s.id === sourceId.value) ?? props.sources[0],
+);
+const sourceItems = computed(() =>
+  props.sources.map((s) => ({ id: s.id, label: s.name })),
+);
+
+const achievements = computed<AchievementRow[]>(() => source.value?.rows ?? []);
+
+const hasPoints = computed(() =>
+  achievements.value.some((a) => a.points !== null),
+);
+const hasTypes = computed(() => achievements.value.some((a) => a.type));
 
 const totalPoints = computed(() =>
   achievements.value.reduce((sum, a) => sum + (a.points ?? 0), 0),
@@ -43,33 +62,53 @@ const progressionCount = computed(
 const missableCount = computed(
   () => achievements.value.filter((a) => a.type === "missable").length,
 );
+const earnedCount = computed(
+  () => achievements.value.filter((a) => a.earned).length,
+);
+const completion = computed(() =>
+  achievements.value.length
+    ? Math.floor((earnedCount.value / achievements.value.length) * 100)
+    : 0,
+);
 
-function isEarned(a: RAGameRomAchievement) {
-  return isAchievementEarned(a, props.earnedAchievementIds);
-}
-const earnedCount = computed(() => achievements.value.filter(isEarned).length);
-
-const filtered = computed<RAGameRomAchievement[]>(() => {
+const filtered = computed<AchievementRow[]>(() => {
   let list = achievements.value;
-  if (typeFilter.value !== "all") {
+  // The type buttons are hidden for a set without types, so no filter applies.
+  if (hasTypes.value && typeFilter.value !== "all") {
     list = list.filter((a) => a.type === typeFilter.value);
   }
   if (statusFilter.value === "earned") {
-    list = list.filter(isEarned);
+    list = list.filter((a) => a.earned);
   } else if (statusFilter.value === "locked") {
-    list = list.filter((a) => !isEarned(a));
+    list = list.filter((a) => !a.earned);
   }
   return list;
 });
 
-function badgeSrc(a: RAGameRomAchievement) {
-  const path = isEarned(a) ? a.badge_path : a.badge_path_lock;
-  if (path && props.apiBase) return `${props.apiBase}${path}`;
-  return (isEarned(a) ? a.badge_url : a.badge_url_lock) ?? "";
+function selectSource(id: AchievementSource["id"]) {
+  sourceId.value = id;
+  typeFilter.value = "all";
 }
 
 function toggleStatus(target: StatusFilter) {
   statusFilter.value = statusFilter.value === target ? "all" : target;
+}
+
+function unlockedOn(seconds: number): string {
+  return new Date(seconds * 1000).toLocaleDateString(
+    toBrowserLocale(locale.value),
+    { day: "numeric", month: "short", year: "numeric" },
+  );
+}
+
+function globalPercent(percent: number): string {
+  // Rare unlocks read as 0.3%, common ones as 42%.
+  const digits = percent < 10 ? 1 : 0;
+  return t("rom.achievements-global-percent", {
+    percent: percent.toLocaleString(toBrowserLocale(locale.value), {
+      maximumFractionDigits: digits,
+    }),
+  });
 }
 
 function typeFilterLabel(f: TypeFilter): string {
@@ -101,6 +140,16 @@ function achievementTypeLabel(type: string | null | undefined): string {
 
 <template>
   <section class="r-det-ach">
+    <RSegmentedControl
+      v-if="sources.length > 1"
+      :model-value="source?.id ?? null"
+      :items="sourceItems"
+      variant="tab"
+      :aria-label="t('rom.achievements')"
+      class="r-det-ach__sources"
+      @update:model-value="selectSource"
+    />
+
     <REmptyState
       v-if="!achievements.length"
       icon="mdi-trophy-outline"
@@ -115,12 +164,18 @@ function achievementTypeLabel(type: string | null | undefined): string {
           </div>
           <div class="r-det-ach__stat-lbl">{{ t("rom.achievements") }}</div>
         </div>
-        <div class="r-det-ach__stat">
+        <div v-if="hasPoints" class="r-det-ach__stat">
           <div class="r-det-ach__stat-val">
             {{ totalPoints }}
           </div>
           <div class="r-det-ach__stat-lbl">
             {{ t("rom.achievements-total-points") }}
+          </div>
+        </div>
+        <div v-else class="r-det-ach__stat">
+          <div class="r-det-ach__stat-val">{{ completion }}%</div>
+          <div class="r-det-ach__stat-lbl">
+            {{ t("rom.achievements-completion") }}
           </div>
         </div>
         <div v-if="progressionCount" class="r-det-ach__stat">
@@ -142,22 +197,24 @@ function achievementTypeLabel(type: string | null | undefined): string {
       </header>
 
       <div class="r-det-ach__filters">
-        <button
-          v-for="f in [
-            'all',
-            'progression',
-            'missable',
-            'win_condition',
-          ] as TypeFilter[]"
-          :key="f"
-          type="button"
-          class="r-det-ach__filter"
-          :class="{ 'r-det-ach__filter--active': typeFilter === f }"
-          @click="typeFilter = f"
-        >
-          {{ typeFilterLabel(f) }}
-        </button>
-        <span class="r-det-ach__filter-sep" />
+        <template v-if="hasTypes">
+          <button
+            v-for="f in [
+              'all',
+              'progression',
+              'missable',
+              'win_condition',
+            ] as TypeFilter[]"
+            :key="f"
+            type="button"
+            class="r-det-ach__filter"
+            :class="{ 'r-det-ach__filter--active': typeFilter === f }"
+            @click="typeFilter = f"
+          >
+            {{ typeFilterLabel(f) }}
+          </button>
+          <span class="r-det-ach__filter-sep" />
+        </template>
         <button
           type="button"
           class="r-det-ach__filter r-det-ach__filter--earned"
@@ -179,15 +236,15 @@ function achievementTypeLabel(type: string | null | undefined): string {
       <div class="r-det-ach__grid">
         <article
           v-for="a in filtered"
-          :key="a.ra_id ?? a.title ?? undefined"
+          :key="a.key"
           class="r-det-ach__row"
-          :class="{ 'r-det-ach__row--locked': !isEarned(a) }"
+          :class="{ 'r-det-ach__row--locked': !a.earned }"
         >
           <div class="r-det-ach__badge">
             <img
-              v-if="badgeSrc(a)"
-              :src="badgeSrc(a)"
-              :alt="a.title ?? ''"
+              v-if="a.icon"
+              :src="a.icon"
+              :alt="a.hidden ? '' : a.title"
               loading="lazy"
               @error="
                 ($event.target as HTMLImageElement).style.visibility = 'hidden'
@@ -196,15 +253,29 @@ function achievementTypeLabel(type: string | null | undefined): string {
           </div>
           <div class="r-det-ach__text">
             <div class="r-det-ach__title">
-              {{ a.title }}
+              {{ a.hidden ? t("rom.achievements-hidden") : a.title }}
             </div>
             <div class="r-det-ach__desc">
-              {{ a.description }}
+              {{
+                a.hidden
+                  ? t("rom.achievements-hidden-description")
+                  : a.description
+              }}
+            </div>
+            <div v-if="a.unlockedAt !== null" class="r-det-ach__meta">
+              {{
+                t("rom.achievements-unlocked-on", {
+                  date: unlockedOn(a.unlockedAt),
+                })
+              }}
             </div>
           </div>
           <div class="r-det-ach__right">
-            <div class="r-det-ach__points">
-              {{ t("rom.achievements-points-n", { n: a.points ?? 0 }) }}
+            <div v-if="a.points !== null" class="r-det-ach__points">
+              {{ t("rom.achievements-points-n", { n: a.points }) }}
+            </div>
+            <div v-if="a.globalPercent !== null" class="r-det-ach__points">
+              {{ globalPercent(a.globalPercent) }}
             </div>
             <span
               v-if="a.type"
@@ -225,6 +296,9 @@ function achievementTypeLabel(type: string | null | undefined): string {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.r-det-ach__sources {
+  align-self: flex-start;
 }
 
 /* ── Summary ─────────────────────────────────────────── */
@@ -348,8 +422,16 @@ function achievementTypeLabel(type: string | null | undefined): string {
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-md);
 }
-.r-det-ach__row--locked {
+/* Only the badge fades: faded text would fall below 4.5:1 contrast. */
+.r-det-ach__row--locked .r-det-ach__badge {
   opacity: var(--r-opacity-inactive);
+}
+/* Steam has no locked icon for some achievements, so the unlocked one stands in. */
+.r-det-ach__row--locked .r-det-ach__badge img {
+  filter: grayscale(1);
+}
+.r-det-ach__row--locked .r-det-ach__title {
+  color: var(--r-color-fg-muted);
 }
 
 .r-det-ach__badge {
@@ -377,6 +459,11 @@ function achievementTypeLabel(type: string | null | undefined): string {
   color: var(--r-color-fg-muted);
   margin-top: 2px;
   line-height: 1.4;
+}
+.r-det-ach__meta {
+  font-size: 10.5px;
+  color: var(--r-color-fg-muted);
+  margin-top: 3px;
 }
 
 .r-det-ach__right {

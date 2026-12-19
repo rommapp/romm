@@ -20,8 +20,8 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
-from handler.rom_conversion import assert_promotable, promote_single_file_to_folder
-from handler.rom_upload import CATEGORY_UPLOAD_FOLDERS
+from handler.roms.conversion import assert_promotable, promote_single_file_to_folder
+from handler.roms.upload import CATEGORY_UPLOAD_FOLDERS
 from handler.walkthrough import fetch_gamefaqs_guide, validate_gamefaqs_url
 from handler.walkthrough.gamefaqs import GameFAQsFetchError
 from logger.formatter import BLUE

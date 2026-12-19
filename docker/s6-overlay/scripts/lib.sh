@@ -133,7 +133,7 @@ exec_rq_worker() {
 
 	exec rq worker \
 		--path /backend \
-		--worker-class "handler.rq_worker.${worker_class}" \
+		--worker-class "handler.jobs.worker.${worker_class}" \
 		--connection-class handler.redis_handler.RomMRedis \
 		--results-ttl "${TASK_RESULT_TTL:-86400}" \
 		--logging_level "${LOGLEVEL}" \

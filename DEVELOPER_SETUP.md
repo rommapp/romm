@@ -138,17 +138,17 @@ A manual task run is refused, and a scheduled job stays queued, until an RQ work
 
 ```sh
 cd backend
-uv run rq worker -c config --worker-class handler.rq_worker.RomMWorker --with-scheduler high default low
+uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler high default low
 ```
 
 ```sh
 cd backend
-uv run rq worker -c config --worker-class handler.rq_worker.RomMWorker --with-scheduler scans
+uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler scans
 ```
 
 ```sh
 cd backend
-uv run rq worker -c config --worker-class handler.rq_worker.PreloadingWorker --with-scheduler streaming
+uv run rq worker -c config --worker-class handler.jobs.worker.PreloadingWorker --with-scheduler streaming
 ```
 
 `--with-scheduler` releases delayed jobs, such as the rescans the filesystem watcher waits out, so each worker needs it. The recurring schedule is registered by the RQ cron process, which the workers then execute:
@@ -209,7 +209,7 @@ cd backend
 uv run tools/generate_test_data.py --roms 2000 --image-fidelity 2 --wipe
 ```
 
-That seeds 2,000 roms in under a minute. It prints the seed it used and a login (every seeded user's password is `password`). Useful flags, all listed in `--help`:
+That seeds 2,000 roms in under a minute. It prints the seed it used and a login (every seeded user's password is `password`). Two extra users test visibility: `parent_N`, an admin who sees every ROM, and `child_N`, with an age limit of 10 and unrated ROMs hidden. Useful flags, all listed in `--help`:
 
 - `--wipe` deletes the rows the script populates before seeding.
 - `--seed N` reproduces the same rows and images (default `1337`).

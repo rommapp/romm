@@ -14,6 +14,7 @@ import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useFetchState } from "@/composables/useFetchState";
 import { useThemeMode } from "@/composables/useThemeMode";
 import { RButton, RDialog, REmptyState, RIcon, RSpinner } from "@/lib";
+import { toBrowserLocale } from "@/utils";
 import { shortenGithubLinks } from "@/utils/githubLinks";
 
 defineOptions({ inheritAttrs: false });
@@ -73,7 +74,7 @@ const mdTheme = computed<"light" | "dark">(() =>
 
 const dateFormatter = computed(
   () =>
-    new Intl.DateTimeFormat(locale.value.replace("_", "-"), {
+    new Intl.DateTimeFormat(toBrowserLocale(locale.value), {
       year: "numeric",
       month: "short",
       day: "numeric",

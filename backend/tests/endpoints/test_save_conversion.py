@@ -28,11 +28,11 @@ from handler.database import (
     db_device_save_sync_handler,
     db_rom_handler,
     db_save_handler,
-    db_snapshot_handler,
 )
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler
-from handler.snapshots.file_key import FileKey
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.db import db_snapshot_handler
 from models.assets import Save, SaveFormat, SaveShape
 from models.device import Device
 from models.permission import HiddenEntity, PermEntity
@@ -98,7 +98,7 @@ def device(admin_user: User) -> Device:
 @pytest.fixture
 def stored_game() -> Iterator[mock.Mock]:
     with mock.patch(
-        "handler.snapshots.restore.SigilService.stored_game", return_value=GAME
+        "islands.snapshots.content.restore.SigilService.stored_game", return_value=GAME
     ) as patched:
         yield patched
 
@@ -106,7 +106,7 @@ def stored_game() -> Iterator[mock.Mock]:
 @pytest.fixture
 def restore() -> Iterator[mock.AsyncMock]:
     with mock.patch(
-        "handler.snapshots.restore.restore_per_game",
+        "islands.snapshots.content.restore.restore_per_game",
         new=mock.AsyncMock(return_value={"memcards/Chrono Cross (USA)_1.mcd": b"card"}),
     ) as patched:
         yield patched
@@ -115,7 +115,7 @@ def restore() -> Iterator[mock.AsyncMock]:
 @pytest.fixture
 def merge() -> Iterator[mock.AsyncMock]:
     with mock.patch(
-        "handler.snapshots.restore.merge_into_container",
+        "islands.snapshots.content.restore.merge_into_container",
         new=mock.AsyncMock(return_value={"pcsx-card1.mcd": b"merged"}),
     ) as patched:
         yield patched
@@ -350,6 +350,33 @@ class TestGetWithCore:
         assert response.status_code == status.HTTP_200_OK
         assert _awaited_args(restore)[2].core == "dolphin"
 
+    def test_an_xbox_save_converts_for_xemu(
+        self, client, headers, admin_user: User, stored_game, restore
+    ):
+        save = _stored(
+            make_save(_rom_on("xbox", "Game", admin_user), admin_user, "g.zip")
+        )
+
+        response = _get(client, save, headers, "core=xemu")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert _awaited_args(restore)[2].core == "xemu"
+
+    def test_an_xbox_360_save_converts_for_xenia_under_the_profile_asked(
+        self, client, headers, admin_user: User, stored_game, restore
+    ):
+        save = _stored(
+            make_save(_rom_on("xbox360", "Game", admin_user), admin_user, "g.zip")
+        )
+
+        response = _get(
+            client, save, headers, "core=xenia_canary&profile=E030000043414231"
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        target = _awaited_args(restore)[2]
+        assert (target.core, target.profile) == ("xenia_canary", "E030000043414231")
+
     def test_a_ds_save_converts_for_desmume(
         self, client, headers, admin_user: User, stored_game, restore
     ):
@@ -420,7 +447,8 @@ class TestGetWithCore:
         self, client, headers, psx_save: Save, restore
     ):
         with mock.patch(
-            "handler.snapshots.restore.SigilService.stored_game", return_value=None
+            "islands.snapshots.content.restore.SigilService.stored_game",
+            return_value=None,
         ):
             response = _get(client, psx_save, headers, "core=duckstation")
 
@@ -646,6 +674,18 @@ class TestLayouts:
         assert response.json()[0]["id"] == "libretro"
         assert rows["dolphin"]["platform"] == "wii"
         assert rows["dolphin_standalone"]["platform"] == "wii"
+
+    def test_the_binding_reports_xbox_360s_xenia_rows(self, client, headers):
+        pytest.importorskip("sigil")
+
+        response = client.get("/api/saves/layouts?platform=xbox360", headers=headers)
+
+        assert response.status_code == status.HTTP_200_OK
+        rows = {row["id"]: row for row in response.json()}
+        for core in ("xenia_canary", "xenia_edge", "xendroid"):
+            assert rows[core]["platform"] == "xbox360"
+            assert rows[core]["profiles"] is True
+        assert "xenia" not in rows
 
 
 class TestCompanionVisibility:

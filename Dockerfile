@@ -11,7 +11,7 @@ ARG ALPINE_VERSION=3.24
 ARG ALPINE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # Pins the base image tag, so it cannot read .python-version; keep the two in sync.
 ARG PYTHON_VERSION=3.14
-ARG PYTHON_ALPINE_DIGEST=sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+ARG PYTHON_ALPINE_DIGEST=sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa
 ARG NODE_VERSION=26.13
 ARG NODE_ALPINE_DIGEST=sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 ARG UV_VERSION=0.13.4
@@ -27,7 +27,6 @@ ARG GME_COMMIT=9e23d10f9fd2a6a2f33b10912dd8dc7153258995
 FROM --platform=linux/amd64 emscripten/emsdk:${EMSDK_VERSION}@sha256:${EMSDK_AMD64_SHA256} AS emsdk-amd64
 # trunk-ignore(hadolint/DL3029)
 FROM --platform=linux/arm64 emscripten/emsdk:${EMSDK_VERSION}-arm64@sha256:${EMSDK_ARM64_SHA256} AS emsdk-arm64
-# trunk-ignore(hadolint/DL3006)
 FROM emsdk-${BUILDARCH} AS gme-build
 ARG GME_VERSION
 ARG GME_COMMIT
@@ -90,10 +89,10 @@ RUN cmake -B ./build-python -S . -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF &
 # Keep the version and both sums in sync with docker/Dockerfile.
 FROM alpine:${ALPINE_VERSION}@${ALPINE_DIGEST} AS rom-converto-fetch
 ARG TARGETARCH
-ARG ROM_CONVERTO_VERSION=v0.26.0
+ARG ROM_CONVERTO_VERSION=v0.28.0
 RUN case "${TARGETARCH}" in \
-        amd64) rc="linux-x64-musl"; sum="dc8780b14c270aa865c887acb3e510512e08120e286b5b4a9b575413be97e57f" ;; \
-        arm64) rc="linux-arm64-musl"; sum="9442cb34954917a958e3bab0670b6d5b1622fc0836c45474ac43320e6349ed1f" ;; \
+        amd64) rc="linux-x64-musl"; sum="9b05100f65f2a7a6af63553575b25bfc0d43dd680aa0130aba581c216e3b2016" ;; \
+        arm64) rc="linux-arm64-musl"; sum="032d1ab95066469b57ea9b8aacb9becc737b8442223b05720db9dc504823177a" ;; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     wget -qO /rom-converto \
@@ -212,12 +211,12 @@ COPY --from=rahasher-build /RALibretro/bin64/RAHasher /usr/bin/RAHasher
 COPY --from=rom-converto-fetch /rom-converto /usr/bin/rom-converto
 
 # Install frontend dependencies
-COPY frontend/package*.json /app/frontend/
+COPY frontend/package*.json frontend/.npmrc /app/frontend/
 WORKDIR /app/frontend
 RUN npm ci --no-audit --no-fund
 
 # Install backend Node helpers (server-side ROM patching)
-COPY backend/utils/rom_patcher/package*.json /app/backend/utils/rom_patcher/
+COPY backend/utils/rom_patcher/package*.json backend/utils/rom_patcher/.npmrc /app/backend/utils/rom_patcher/
 WORKDIR /app/backend/utils/rom_patcher
 RUN npm ci --no-audit --no-fund
 

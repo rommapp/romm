@@ -6,10 +6,10 @@ export type Body_add_save_api_saves_post = {
     /**
      * Save file to upload.
      */
-    saveFile: string;
+    saveFile: Blob;
     /**
      * Screenshot file associated with this save.
      */
-    screenshotFile?: (string | null);
+    screenshotFile?: (Blob | null);
 };
 

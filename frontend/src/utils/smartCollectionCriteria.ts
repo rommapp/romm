@@ -16,6 +16,7 @@
 import type { Composer } from "vue-i18n";
 import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import type { Platform } from "@/stores/platforms";
+import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/utils/time";
 
 export type FilterLogic = "any" | "all" | "none";
@@ -41,6 +42,7 @@ export interface SmartFilterCriteria {
   has_soundtrack?: boolean;
   missing?: boolean;
   physical?: boolean;
+  owned_on_steam?: boolean;
   verified?: boolean;
   genres?: string[];
   genres_logic?: FilterLogic;
@@ -66,6 +68,8 @@ export interface SmartFilterCriteria {
   metadata_providers_logic?: FilterLogic;
   tags?: string[];
   tags_logic?: FilterLogic;
+  release_types?: string[];
+  release_types_logic?: FilterLogic;
   selected_status?: string[];
   statuses_logic?: FilterLogic;
   /** HowLongToBeat main-story bounds in seconds, the unit `filter_roms` takes. */
@@ -88,6 +92,7 @@ export interface GalleryFilterSnapshot {
   filterSoundtrack: boolean | null;
   filterMissing: boolean | null;
   filterPhysical: boolean | null;
+  filterOwnedOnSteam: boolean | null;
   filterVerified: boolean | null;
   selectedPlatforms: Platform[];
   platformsLogic: PlatformFilterLogic;
@@ -115,6 +120,8 @@ export interface GalleryFilterSnapshot {
   metadataProvidersLogic: FilterLogic;
   selectedTags: string[];
   tagsLogic: FilterLogic;
+  selectedReleaseTypes: string[];
+  releaseTypesLogic: FilterLogic;
   selectedStatuses: string[];
   statusesLogic: FilterLogic;
   selectedLengthMinHours: number | null;
@@ -181,6 +188,8 @@ export function buildSmartFilterCriteria(
     out.has_soundtrack = snap.filterSoundtrack;
   if (snap.filterMissing !== null) out.missing = snap.filterMissing;
   if (snap.filterPhysical !== null) out.physical = snap.filterPhysical;
+  if (snap.filterOwnedOnSteam !== null)
+    out.owned_on_steam = snap.filterOwnedOnSteam;
   if (snap.filterVerified !== null) out.verified = snap.filterVerified;
 
   if (snap.selectedGenres.length > 0) {
@@ -230,6 +239,10 @@ export function buildSmartFilterCriteria(
   if (snap.selectedTags.length > 0) {
     out.tags = snap.selectedTags;
     out.tags_logic = snap.tagsLogic;
+  }
+  if (snap.selectedReleaseTypes.length > 0) {
+    out.release_types = snap.selectedReleaseTypes;
+    out.release_types_logic = snap.releaseTypesLogic;
   }
   if (snap.selectedStatuses.length > 0) {
     out.selected_status = snap.selectedStatuses;
@@ -286,6 +299,8 @@ interface FieldSpec {
   negLabelKey?: string;
   negDefaultLabel?: string;
   kind: FieldKind;
+  /** "list" fields only: display label for a stored value, when it is a slug. */
+  valueLabel?: (value: string, t: Composer["t"]) => string;
 }
 
 // Order = visual order of the summary. Stable across renders.
@@ -416,6 +431,15 @@ const FIELDS: FieldSpec[] = [
     kind: "bool",
   },
   {
+    storage: "owned_on_steam",
+    icon: "mdi-steam",
+    labelKey: "platform.show-owned-on-steam",
+    defaultLabel: "Owned on Steam",
+    negLabelKey: "platform.show-not-owned-on-steam-only",
+    negDefaultLabel: "Show games not owned on Steam only",
+    kind: "bool",
+  },
+  {
     storage: "verified",
     icon: "mdi-shield-check-outline",
     labelKey: "platform.show-verified",
@@ -519,6 +543,15 @@ const FIELDS: FieldSpec[] = [
     labelKey: "platform.tag",
     defaultLabel: "Tags",
     kind: "list",
+  },
+  {
+    storage: "release_types",
+    logicStorage: "release_types_logic",
+    icon: "mdi-shape-plus-outline",
+    labelKey: "platform.release-type",
+    defaultLabel: "Release types",
+    kind: "list",
+    valueLabel: releaseTypeLabel,
   },
   {
     storage: "selected_status",
@@ -649,7 +682,9 @@ export function summarizeSmartFilterCriteria(
           key: f.storage,
           icon: f.icon,
           label,
-          values: raw as string[],
+          values: (raw as string[]).map((value) =>
+            f.valueLabel ? f.valueLabel(value, t) : value,
+          ),
           logic,
         });
       }

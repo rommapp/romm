@@ -6,7 +6,6 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from itertools import batched
-from types import SimpleNamespace
 from typing import Any, Literal, NamedTuple
 from typing import cast as typing_cast
 
@@ -47,7 +46,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql.dml import Insert
-from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Select
 
 from adapters.services.sigil import SIGIL_FILE_COLUMNS
@@ -55,7 +54,8 @@ from config.config_manager import config_manager as cm
 from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
-from handler.database.rom_filters import (
+from handler.database.roms.rom_filters import (
+    NO_STATUS,
     ROM_FILTER_SPECS,
     FilterKind,
     RomFilterParams,
@@ -64,12 +64,12 @@ from handler.database.rom_filters import (
 )
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.redis_handler import sync_cache
-from handler.snapshots.file_key import FileKey
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.queries import link_channels_to_keys, move_channels
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
 from models.collection import Collection, CollectionRom, SmartCollection
-from models.music import MusicFavoriteTrack, MusicPlaylistTrack
 from models.platform import Platform
 from models.rom import (
     ALTERNATIVE_NAME_SOURCES,
@@ -78,7 +78,7 @@ from models.rom import (
     ROM_IS_IDENTIFIED,
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
-    SEARCH_TITLE_SEPARATOR,
+    TOP_LEVEL_FILE_CLAUSE,
     Rom,
     RomDeletionTarget,
     RomFacets,
@@ -90,6 +90,7 @@ from models.rom import (
     RomInstallTarget,
     RomMetadata,
     RomNote,
+    RomSearch,
     RomSiblingGroup,
     RomUser,
     RomUserStatus,
@@ -97,20 +98,20 @@ from models.rom import (
     RomVisibilityLabel,
     SiblingRom,
     TrackMeta,
+    alternative_name_metadata,
     compute_full_path_hash,
     compute_name_sort_key,
     compute_search_titles,
-    fold_search_title,
+    rom_without_file,
 )
+from models.steam_library import SteamLibraryEntry
 from utils import get_version
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
-    ROMS_SEARCH_FULLTEXT_COLUMNS,
-    ROMS_SEARCH_FULLTEXT_INDEX,
+    ROMS_SEARCH_COVER_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
-    exact_collation,
     is_non_blank,
     is_postgresql,
     release_day_ranges,
@@ -123,10 +124,13 @@ from utils.fulltext import (
     fulltext_settings,
     split_fulltext_words,
 )
+from utils.media_types import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
+    exact_equals,
     force_index_on_mysql,
     fulltext_match,
     json_array_contains_all,
@@ -136,13 +140,23 @@ from utils.sql_dialect import (
     optimizer_hint_on_mysql,
     straight_join_on_mysql,
 )
+from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title, is_unspaced
 
-from . import sibling_groups
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
-from .sibling_groups import sibling_group_key
-from .snapshots_handler import link_channels_to_keys, move_channels
+from .roms import sibling_groups
+from .roms.gallery_buckets import (
+    BUCKETED_SORT_KEYS,
+    PLATFORM_KEY,
+    SortBucket,
+    sort_bucket,
+    splits_by_local_year,
+)
+from .roms.sibling_groups import sibling_group_key
 
 type RomSelect = Select[Rom]
+
+# Carries the column a grouped query orders by when it isn't the sort key's own.
+_GROUP_SORT_COLUMN_OPTION = "romm_group_sort_column"
 
 EJS_SUPPORTED_PLATFORMS = [
     UPS._3DO,
@@ -262,29 +276,35 @@ def _nulls_last_ordering(
     return None, nulls_last(sort_key, descending)
 
 
-# What a gallery search term is matched against, on every engine.
-ROM_SEARCH_COLUMNS: tuple[QueryableAttribute[Any], ...] = tuple(
-    getattr(Rom, column) for column in ROMS_SEARCH_FULLTEXT_COLUMNS
-)
+# What a gallery search matches: each ROM's folded name, aliases and filename.
+SEARCH_TITLES = RomSearch.titles
+
+# A one-word search shorter than this isn't ranked, which would sort every
+# match instead of walking the name index.
+SEARCH_RANK_MIN_LENGTH = 3
 
 
-def _name_like(word: str) -> ColumnElement[bool]:
-    return or_(
-        *(column.icontains(word, autoescape=True) for column in ROM_SEARCH_COLUMNS)
-    )
+def _word_like(word: str) -> ColumnElement[bool]:
+    """Whether a word in the titles starts with the folded `word`.
+
+    Every word in the titles follows a space. A script written without spaces
+    has no word starts to find, so its words match anywhere.
+    """
+    if is_unspaced(word):
+        return SEARCH_TITLES.contains(word, autoescape=True)
+    return SEARCH_TITLES.contains(f" {word}", autoescape=True)
 
 
 def _fulltext_match(boolean_query: str) -> ColumnElement[Any]:
-    """A MariaDB/MySQL FULLTEXT match of the ROM's name, filename and aliases."""
-    return fulltext_match(
-        *(column.expression for column in ROM_SEARCH_COLUMNS),
-        boolean_query=boolean_query,
-    )
+    """A MariaDB/MySQL FULLTEXT match of the titles."""
+    return fulltext_match(SEARCH_TITLES.expression, boolean_query=boolean_query)
 
 
-# A shorter one-word search matches most of a library, and ranking it would
-# sort every match instead of walking the name index.
-SEARCH_RANK_MIN_LENGTH = 3
+def _of_this_rom(value: ColumnElement[int]) -> ColumnElement[int]:
+    """`value`, computed from the outer query's ROM's titles; 0 if it has none."""
+    # A lookup by primary key in the narrow table, so a sort never reads `roms`.
+    looked_up = select(value).where(RomSearch.rom_id == Rom.id).scalar_subquery()
+    return func.coalesce(looked_up, 0)
 
 
 def _search_terms(search_term: str) -> list[str]:
@@ -293,41 +313,45 @@ def _search_terms(search_term: str) -> list[str]:
 
 
 def _name_starts_with(title: str) -> ColumnElement[bool]:
-    """Whether the ROM's folded name starts with `title`, ending a word there."""
+    """Whether the folded name in the titles starts with `title`, ending a word there."""
     sep = SEARCH_TITLE_SEPARATOR
     # The name comes first, so it is the title the column starts with.
-    starts = Rom.search_titles.startswith(f"{sep}{title}", autoescape=True)
-    # A title ending in punctuation has already ended its word.
-    if not title[-1].isalnum():
-        return starts
-    # Both engines' regex dialects read a backslash before a non-alphanumeric
-    # character as that character. The LIKE narrows the rows the regex reads.
-    escaped = "".join(char if char.isalnum() else f"\\{char}" for char in title)
-    return and_(starts, Rom.search_titles.regexp_match(f"^{sep}{escaped}[^[:alnum:]]"))
+    return or_(
+        SEARCH_TITLES.startswith(f"{sep} {title} ", autoescape=True),
+        SEARCH_TITLES.startswith(f"{sep} {title}{sep}", autoescape=True),
+    )
 
 
 def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
-    """2 when the name or an alias equals a term, 1 when the name starts with one, else 0."""
+    """2 when the name, an alias or the filename equals a term, 1 when the name starts with one, else 0."""
     sep = SEARCH_TITLE_SEPARATOR
     folded = [title for term in terms if (title := fold_search_title(term))]
     exact = or_(
         *(
-            Rom.search_titles.contains(f"{sep}{title}{sep}", autoescape=True)
+            SEARCH_TITLES.contains(f"{sep} {title}{sep}", autoescape=True)
             for title in folded
         )
     )
     prefix = or_(*(_name_starts_with(title) for title in folded))
-    return case((exact, 2), (prefix, 1), else_=0)
+    return _of_this_rom(case((exact, 2), (prefix, 1), else_=0))
 
 
-def _search_relevance(phrases: Sequence[str]) -> ColumnElement[Any]:
-    """How well the ROM's name, filename or aliases hold the phrases, words in order."""
-    holds_a_phrase = or_(*(_name_like(phrase) for phrase in phrases))
-    return DialectCase(
-        postgresql=case((holds_a_phrase, 1), else_=0),
-        mysql=_fulltext_match(" ".join(f'"{phrase}"' for phrase in phrases)),
+def _search_relevance(phrases: Sequence[str]) -> ColumnElement[int]:
+    """1 when the name, an alias or the filename holds a phrase, words in order, else 0."""
+    holds_a_phrase = or_(
+        *(SEARCH_TITLES.contains(phrase, autoescape=True) for phrase in phrases)
     )
+    return _of_this_rom(case((holds_a_phrase, 1), else_=0))
 
+
+# (column, the columns it is computed from, how) for the `roms` columns a
+# mapper event keeps in sync, which `update_rom` has to recompute itself.
+_DERIVED_ROM_COLUMNS: tuple[
+    tuple[str, tuple[str, ...], Callable[[Mapping[str, Any]], Any]], ...
+] = (
+    ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
+    ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
+)
 
 # Filter dropdowns read the narrow `roms_facets` mirror instead of `roms`,
 # whose rows carry the raw metadata blobs. Keys are `RomFiltersDict` fields.
@@ -343,6 +367,7 @@ _FILTER_JSON_COLUMNS = {
     "regions": RomFacets.regions,
     "languages": RomFacets.languages,
     "tags": RomFacets.tags,
+    "release_types": RomFacets.release_types,
 }
 # Cast to text in SQL: PostgreSQL's driver would otherwise decode JSONB itself.
 _FILTER_VALUES_SELECT = select(
@@ -905,16 +930,6 @@ def _queue_user_cache_bumps(
     )
 
 
-def _track_text_match(search: str) -> ColumnElement[bool]:
-    return or_(
-        TrackMeta.title.icontains(search, autoescape=True),
-        TrackMeta.artist.icontains(search, autoescape=True),
-        TrackMeta.album.icontains(search, autoescape=True),
-        # Untagged tracks, chiptunes among them, are named by file.
-        RomFile.file_name.icontains(search, autoescape=True),
-    )
-
-
 class DBRomsHandler(DBBaseHandler):
     @begin_session
     @with_details
@@ -1093,6 +1108,89 @@ class DBRomsHandler(DBBaseHandler):
         for file in files:
             buckets[file.rom_id].append(file)
 
+        return buckets
+
+    def get_roms_for_media(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+        limit: int,
+        offset: int,
+        session: Session,
+    ) -> tuple[Sequence[Rom], int]:
+        """A page of visible roms by id, with only the columns media resolution reads.
+
+        Returns:
+            The page's roms, and how many roms match across all pages.
+        """
+        clauses = list(visibility.clauses())
+        if rom_ids is not None:
+            clauses.append(Rom.id.in_(rom_ids))
+        if platform_id is not None:
+            clauses.append(Rom.platform_id == platform_id)
+
+        total = session.scalar(select(func.count(Rom.id)).where(*clauses)) or 0
+        roms = session.scalars(
+            select(Rom)
+            .where(*clauses)
+            .options(
+                load_only(
+                    Rom.platform_id,
+                    Rom.fs_path,
+                    Rom.fs_name,
+                    Rom.path_cover_l,
+                    Rom.path_cover_s,
+                    Rom.path_manual,
+                    Rom.path_screenshots,
+                    Rom.ss_metadata,
+                    Rom.gamelist_metadata,
+                    Rom.launchbox_metadata,
+                ),
+                raiseload("*"),
+            )
+            .order_by(Rom.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        return roms, total
+
+    def get_library_media_files_for_roms(
+        self,
+        rom_ids: list[int],
+        *,
+        session: Session,
+    ) -> dict[int, list[RomFile]]:
+        """The top-level image and video files of each rom, keyed by rom id.
+
+        Nested files are filtered out in SQL, so a large folder dump loads only
+        the few files beside its rom.
+        """
+        if not rom_ids:
+            return {}
+
+        extensions = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS
+        files = session.scalars(
+            select(RomFile)
+            .join(Rom, Rom.id == RomFile.rom_id)
+            .where(
+                RomFile.rom_id.in_(rom_ids),
+                RomFile.missing_from_fs.is_(False),
+                TOP_LEVEL_FILE_CLAUSE,
+                or_(
+                    *(
+                        func.lower(RomFile.file_name).like(f"%{extension}")
+                        for extension in sorted(extensions)
+                    )
+                ),
+            )
+            .options(raiseload(RomFile.track_meta), raiseload(RomFile.doc_meta))
+        ).all()
+
+        buckets: dict[int, list[RomFile]] = {rom_id: [] for rom_id in rom_ids}
+        for file in files:
+            buckets[file.rom_id].append(file)
         return buckets
 
     def get_siblings_for_roms(
@@ -1368,31 +1466,46 @@ class DBRomsHandler(DBBaseHandler):
         )
 
     def _build_search_phrases(self, search_term: str) -> list[str]:
-        """The multi-word terms of a search, which relevance ranks by."""
-        phrases: list[str] = []
-        for term in _search_terms(search_term):
-            words = FULLTEXT_TOKEN_REGEX.findall(term)
-            if len(words) > 1:
-                phrases.append(" ".join(words))
-        return phrases
+        """The multi-word terms of a search, folded, which relevance ranks by."""
+        return [
+            folded
+            for term in _search_terms(search_term)
+            if len(FULLTEXT_TOKEN_REGEX.findall(folded := fold_search_title(term))) > 1
+        ]
 
-    def _build_name_conditions(self, terms: Sequence[str]) -> list[Any]:
-        """One condition per term, matching it against the ROM's name, filename and aliases."""
+    def _build_name_conditions(self, terms: Sequence[str]) -> tuple[list[Any], bool]:
+        """One condition per term, matching it against the ROM's name, filename and aliases.
+
+        Returns:
+            The conditions, and whether a FULLTEXT match drives any of them on
+            MariaDB and MySQL.
+        """
         settings = fulltext_settings(sync_engine)
         conditions: list[Any] = []
+        uses_fulltext = False
         for term in terms:
-            words = term.split()
-            likes = {word: _name_like(word) for word in words}
+            # The titles are stored folded, and compared byte for byte.
+            words = fold_search_title(term).split()
+            if not words:
+                # Only punctuation, which the titles don't hold.
+                conditions.append(false())
+                continue
+            likes = {word: _word_like(word) for word in words}
             like = and_(*likes.values())
+            # FULLTEXT finds word starts only, so an unspaced word is left to LIKE.
+            spaced = [word for word in words if not is_unspaced(word)]
+            unspaced = [word for word in words if is_unspaced(word)]
             # Unreadable settings leave LIKE alone to decide.
             indexed, unindexed = (
-                split_fulltext_words(words, settings) if settings else ([], words)
+                split_fulltext_words(spaced, settings) if settings else ([], spaced)
             )
+            unindexed += unspaced
             if not indexed:
                 conditions.append(like)
                 continue
-            # PostgreSQL's pg_trgm indexes serve the ILIKE. On MariaDB and MySQL
+            # PostgreSQL's pg_trgm indexes serve the LIKE. On MariaDB and MySQL
             # FULLTEXT drives the query and LIKE checks the words it can't hold.
+            uses_fulltext = True
             match = _fulltext_match(" ".join(f"+{word}*" for word in indexed))
             conditions.append(
                 DialectCase(
@@ -1400,7 +1513,7 @@ class DBRomsHandler(DBBaseHandler):
                     mysql=and_(match, *(likes[word] for word in unindexed)),
                 )
             )
-        return conditions
+        return conditions, uses_fulltext
 
     def _build_hash_selects(self, terms: Iterable[str]) -> list[Select[int]]:
         """Id-yielding selects for terms shaped like a hash digest.
@@ -1438,19 +1551,25 @@ class DBRomsHandler(DBBaseHandler):
         if not terms:
             return query
 
-        name_conditions = self._build_name_conditions(terms)
+        # Matched off the narrow `roms_search`, so `roms` is read only through
+        # the gallery's own narrow indexes, or for the ROMs that match.
+        name_conditions, uses_fulltext = self._build_name_conditions(terms)
+        titled = select(RomSearch.rom_id.label("id")).where(or_(*name_conditions))
+        # Each side resolves through its own index, and the ids are unioned.
         hash_selects = self._build_hash_selects(terms)
-        if not hash_selects:
-            return query.filter(or_(*name_conditions))
-
-        # OR-ing the hash columns onto the name conditions would cost the
-        # full-text index its only chance to drive the query, scanning `roms`
-        # end to end. Resolving each side through its own index and unioning
-        # the ids searches both without giving up either index.
-        matches = union(
-            select(Rom.id).where(or_(*name_conditions)), *hash_selects
+        # Joined, and DISTINCT so MariaDB can't merge it into the query: either
+        # way, it would run the FULLTEXT search again for every row of `roms`.
+        matches = (
+            union(titled, *hash_selects) if hash_selects else titled.distinct()
         ).subquery()
-        return query.filter(Rom.id.in_(select(matches.c.id)))
+        query = query.join(matches, matches.c.id == Rom.id)
+        if uses_fulltext:
+            # MariaDB reads each FULLTEXT match's wide `roms` row by primary key
+            # otherwise. A shorter search matches broadly and walks a name index.
+            query = force_index_on_mysql(
+                query, Rom, ROMS_SEARCH_COVER_INDEX, for_join=True
+            )
+        return query
 
     def _filter_by_matched[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool
@@ -1536,6 +1655,25 @@ class DBRomsHandler(DBBaseHandler):
             predicate = not_(predicate)
         return query.filter(predicate)
 
+    def _filter_by_owned_on_steam[S: Select[*tuple[Any, ...]]](
+        self, query: S, value: bool, user_id: int | None = None
+    ) -> S:
+        """Filter based on whether the current user's Steam account owns the
+        rom's Steam app."""
+        if not user_id:
+            return query
+        predicate: ColumnElement[bool] = (
+            select(SteamLibraryEntry.id)
+            .where(
+                SteamLibraryEntry.user_id == user_id,
+                SteamLibraryEntry.steam_app_id == Rom.steam_id,
+            )
+            .exists()
+        )
+        if not value:
+            predicate = not_(predicate)
+        return query.filter(predicate)
+
     def _filter_by_has_states[S: Select[*tuple[Any, ...]]](
         self, query: S, value: bool, user_id: int | None = None
     ) -> S:
@@ -1556,10 +1694,10 @@ class DBRomsHandler(DBBaseHandler):
         # though, and this filter backs the Missing tab's whole-library scan.
         if not value:
             return query.filter(Rom.missing_from_fs == false())
-        # Physical games are never "missing"; exclude them so a stray flag can
+        # A game without a file is never "missing"; exclude it so a stray flag can
         # never make one eligible for the missing-roms cleanup that hard-deletes.
         return query.filter(
-            and_(Rom.missing_from_fs == true(), Rom.is_physical.is_(False))
+            and_(Rom.missing_from_fs == true(), not_(rom_without_file()))
         )
 
     def _filter_by_verified[S: Select[*tuple[Any, ...]]](
@@ -1605,6 +1743,9 @@ class DBRomsHandler(DBBaseHandler):
                 status_filters.append(RomUser.backlogged.is_(True))
             elif selected_status == "hidden":
                 status_filters.append(RomUser.hidden.is_(True))
+            elif selected_status == NO_STATUS:
+                # The outer join leaves status NULL for a rom with no rom_user row too.
+                status_filters.append(RomUser.status.is_(None))
             elif selected_status in _ROM_USER_STATUS_NAMES:
                 # A rom with no status compares as NULL, and negating NULL for "none" would drop it.
                 status_filters.append(
@@ -1779,6 +1920,11 @@ class DBRomsHandler(DBBaseHandler):
                 query, value=filters.has_saves, user_id=user_id
             )
 
+        if filters.owned_on_steam is not None:
+            query = self._filter_by_owned_on_steam(
+                query, value=filters.owned_on_steam, user_id=user_id
+            )
+
         if filters.has_states is not None:
             query = self._filter_by_has_states(
                 query, value=filters.has_states, user_id=user_id
@@ -1789,6 +1935,9 @@ class DBRomsHandler(DBBaseHandler):
 
         if filters.physical is not None:
             query = query.filter(Rom.is_physical.is_(filters.physical))
+
+        if filters.metadata_only is not None:
+            query = query.filter(Rom.is_metadata_only.is_(filters.metadata_only))
 
         if filters.verified is not None:
             query = self._filter_by_verified(query, value=filters.verified)
@@ -1908,13 +2057,19 @@ class DBRomsHandler(DBBaseHandler):
                     ),
                     else_=group_subquery.c.group_sort_value,
                 )
-                query = query.order_by(None).order_by(
-                    *self._gallery_order_clauses(
-                        order_by=order_by,
-                        order_dir=order_dir,
-                        sort_column=group_sort_value,
-                        nulls_last=sort_key.nullable,
-                        search_term=filters.search_term,
+                query = (
+                    query.execution_options(
+                        **{_GROUP_SORT_COLUMN_OPTION: group_sort_value}
+                    )
+                    .order_by(None)
+                    .order_by(
+                        *self._gallery_order_clauses(
+                            order_by=order_by,
+                            order_dir=order_dir,
+                            sort_column=group_sort_value,
+                            nulls_last=sort_key.nullable,
+                            search_term=filters.search_term,
+                        )
                     )
                 )
             else:
@@ -1974,10 +2129,7 @@ class DBRomsHandler(DBBaseHandler):
         if grouped_only:
             # Read roms off the narrow index, or MariaDB drives from
             # rom_sibling_groups and fetches each grouped ROM's wide row.
-            # A search's MATCH needs its FULLTEXT index in the list too.
-            base = force_index_on_mysql(
-                base, Rom, "idx_roms_sibling_cover", ROMS_SEARCH_FULLTEXT_INDEX
-            )
+            base = force_index_on_mysql(base, Rom, "idx_roms_sibling_cover")
         base_subquery = base.subquery()
         partition_key = base_subquery.c.group_key
 
@@ -2044,13 +2196,17 @@ class DBRomsHandler(DBBaseHandler):
         order_dir: str,
         user_id: int | None = None,
         session: Session,
+        bucket: SortBucket | None = None,
         **filter_kwargs: Any,
     ) -> Select[*tuple[Any, ...]]:
-        """Build the statement for each tile's ID and first letter, in gallery order.
+        """Build the statement for each tile's ID and group value, in gallery order.
 
         Returns:
-            Rows of ID and letter, plus the letter's collation weight on MariaDB.
+            Rows of the ID and the bucket value. Without a bucket, a row holds the
+            first letter instead, plus its collation weight on MariaDB.
         """
+        if bucket is not None:
+            return query.with_only_columns(Rom.id, bucket.expression)
         postgres = is_postgresql(session.get_bind())
         # The dedup window already carries the name, so a grouped name sort reads
         # it there instead of looking each tile up in `roms`. A search also
@@ -2115,28 +2271,32 @@ class DBRomsHandler(DBBaseHandler):
         order_by: str,
         visibility: RomVisibilityFilter,
         with_ids: bool = True,
-        with_letters: bool = True,
+        with_groups: bool = True,
+        utc_offset_minutes: int = 0,
         cache_key: str | None = None,
         session: Session = INJECTED_SESSION,
         **filter_kwargs: Any,
     ) -> tuple[list[int], list[tuple[str, int]]]:
-        """Return every tile's ID in gallery order and where each first letter starts.
+        """Return every tile's ID in gallery order and where each sort group starts.
 
         Args:
             query: the filtered gallery query.
             unfiltered_query: the same query before `filter_roms`.
+            utc_offset_minutes: the caller's offset, for the years of a timestamp sort.
             filter_kwargs: the rest of `filter_roms`'s arguments.
 
         Returns:
-            The IDs when `with_ids`, and the letters when `with_letters` and the
-            sort is lexical without search relevance leading it.
+            The IDs when `with_ids` is set, and the groups in gallery order when
+            `with_groups` is set. A text sort groups by first letter and the other
+            sorts by `sort_bucket`. There are no groups when search relevance leads.
         """
-        with_letters = (
-            with_letters
-            and _is_lexical(sort_key.column)
+        bucketed = sort_key.column.key in BUCKETED_SORT_KEYS
+        with_groups = (
+            with_groups
+            and (bucketed or _is_lexical(sort_key.column))
             and not self._search_relevance_leads(order_by, filters.search_term)
         )
-        if not with_letters:
+        if not with_groups:
             if not with_ids:
                 return [], []
             ids = self.get_rom_id_index(
@@ -2144,39 +2304,129 @@ class DBRomsHandler(DBBaseHandler):
             )
             return ids, []
 
+        if not splits_by_local_year(sort_key.column.key):
+            utc_offset_minutes = 0
         cached_ids: list[int] = []
         if cache_key:
             version = _filter_values_cache_version()
             id_key = _rom_id_index_redis_key(cache_key, version)
-            letter_key = _char_index_redis_key(cache_key, version)
+            group_key = _char_index_redis_key(cache_key, version)
+            if utc_offset_minutes:
+                group_key = f"{group_key}:utc{utc_offset_minutes:+d}"
             with sync_cache.pipeline(transaction=False) as pipe:
-                pipe.get(letter_key)
+                pipe.get(group_key)
                 pipe.lrange(id_key, 0, -1)
-                cached_letters, raw_ids = pipe.execute()
+                cached_groups, raw_ids = pipe.execute()
             cached_ids = [int(rom_id) for rom_id in raw_ids]
-            # An index request rebuilds letters cached without their id list.
-            if cached_letters is not None and (cached_ids or not with_ids):
-                return cached_ids if with_ids else [], json.loads(cached_letters)
+            # An index request rebuilds groups cached without their id list.
+            if cached_groups is not None and (cached_ids or not with_ids):
+                return cached_ids if with_ids else [], json.loads(cached_groups)
 
-        rows = self._gallery_index_rows(
-            query,
-            unfiltered_query,
-            filters,
-            sort_key=sort_key,
-            order_by=order_by,
-            visibility=visibility,
-            session=session,
-            **filter_kwargs,
+        bucket = (
+            self._gallery_bucket(query, sort_key, utc_offset_minutes, session=session)
+            if bucketed
+            else None
         )
-        fetched: Sequence[Any] = session.execute(rows).all()
-        ids = [row[0] for row in fetched]
-        if cached_ids:
-            # Pages read the cached id list, so the letters are placed along it.
-            by_id = {row[0]: row for row in fetched}
-            fetched = [by_id.get(rom_id, (rom_id, None)) for rom_id in cached_ids]
+        ids = []
+        if bucket is not None and not with_ids and not cached_ids:
+            groups = self._count_bucket_starts(
+                query,
+                bucket,
+                descending=filter_kwargs.get("order_dir") == "desc",
+                session=session,
+            )
+        else:
+            rows = self._gallery_index_rows(
+                query,
+                unfiltered_query,
+                filters,
+                sort_key=sort_key,
+                order_by=order_by,
+                visibility=visibility,
+                bucket=bucket,
+                session=session,
+                **filter_kwargs,
+            )
+            fetched: Sequence[Any] = session.execute(rows).all()
+            ids = [row[0] for row in fetched]
+            if cached_ids:
+                # Pages read the cached id list, so the groups are placed along it.
+                by_id = {row[0]: row for row in fetched}
+                fetched = [by_id.get(rom_id) for rom_id in cached_ids]
+            groups = self._group_starts(fetched, bucket)
+
+        if cache_key:
+            # Only an index request builds the id list that pages read.
+            if with_ids and not cached_ids:
+                _store_versioned_id_list(id_key, version, ids)
+            _store_versioned_cache(group_key, version, groups)
+        return (cached_ids or ids) if with_ids else [], groups
+
+    def _gallery_bucket(
+        self,
+        query: RomSelect,
+        sort_key: _GallerySortKey,
+        utc_offset_minutes: int,
+        *,
+        session: Session,
+    ) -> SortBucket | None:
+        """Group by whatever `query` orders by, which a grouped query may replace."""
+        column = query.get_execution_options().get(_GROUP_SORT_COLUMN_OPTION)
+        if column is None:
+            column = _zero_unset_folded(sort_key.column)
+        platform_names: dict[int, str] = {}
+        if sort_key.column.key == PLATFORM_KEY:
+            platforms = session.execute(
+                select(
+                    Platform.id, Platform.custom_name, Platform.name, Platform.fs_slug
+                )
+            ).all()
+            names = {row.id: row.custom_name or row.name for row in platforms}
+            shared = Counter(names.values())
+            # A shared label would file one platform's games under the other's.
+            platform_names = {
+                row.id: (
+                    f"{names[row.id]} ({row.fs_slug})"
+                    if shared[names[row.id]] > 1
+                    else names[row.id]
+                )
+                for row in platforms
+            }
+        return sort_bucket(
+            sort_key.column.key, column, platform_names, utc_offset_minutes
+        )
+
+    @staticmethod
+    def _group_starts(
+        rows: Sequence[Any], bucket: SortBucket | None
+    ) -> list[tuple[str, int]]:
+        """Return each group's label and first position along `rows`, in order.
+
+        Args:
+            rows: `_gallery_index_rows` results, with None for a tile the query lost.
+            bucket: the grouping those rows carry, or None for first letters.
+        """
+        if bucket is not None:
+            lost = object()
+            values = [lost if row is None else row[1] for row in rows]
+            # Building the map from the end keeps each value's first position
+            # without a Python loop over every tile.
+            first = dict(
+                zip(reversed(values), range(len(values) - 1, -1, -1), strict=True)
+            )
+            first.pop(lost, None)
+            # A label two values share keeps its first position.
+            labelled: dict[str, int] = {}
+            for value, start in sorted(first.items(), key=lambda item: item[1]):
+                labelled.setdefault(bucket.label(value), start)
+            return list(labelled.items())
+
         # Maps each letter group to its label and first position.
         starts: dict[Any, tuple[str, int]] = {}
-        for position, (_, letter, *weight) in enumerate(fetched):
+        for position, row in enumerate(rows):
+            if row is None:
+                continue
+            _, letter, *weight = row
             if letter is None:
                 continue
             group = weight[0] if weight else letter
@@ -2184,14 +2434,35 @@ class DBRomsHandler(DBBaseHandler):
             # The lowest spelling labels the group, so a plain letter covers its
             # accented forms.
             starts[group] = (min(label, letter), start)
-        letters = sorted(starts.values())
+        return sorted(starts.values(), key=lambda group: group[1])
 
-        if cache_key:
-            # Only an index request builds the id list that pages read.
-            if with_ids and not cached_ids:
-                _store_versioned_id_list(id_key, version, ids)
-            _store_versioned_cache(letter_key, version, letters)
-        return (cached_ids or ids) if with_ids else [], letters
+    @staticmethod
+    def _count_bucket_starts(
+        query: RomSelect,
+        bucket: SortBucket,
+        *,
+        descending: bool,
+        session: Session,
+    ) -> list[tuple[str, int]]:
+        """Like `_group_starts`, but from a count per bucket instead of every tile."""
+        # Grouping a subquery's column keeps the expression's binds in one place,
+        # which PostgreSQL needs to match SELECT against GROUP BY.
+        values = (
+            query.with_only_columns(bucket.expression.label("bucket"))
+            .order_by(None)
+            .subquery()
+        )
+        counts = (
+            select(values.c.bucket, func.count())
+            .group_by(values.c.bucket)
+            .order_by(nulls_last(values.c.bucket, descending))
+        )
+        labelled: dict[str, int] = {}
+        offset = 0
+        for value, count in session.execute(counts).all():
+            labelled.setdefault(bucket.label(value), offset)
+            offset += count
+        return list(labelled.items())
 
     def _search_relevance_leads(self, order_by: str, search_term: str | None) -> bool:
         """Whether a gallery query orders by search relevance ahead of its sort key."""
@@ -2607,24 +2878,32 @@ class DBRomsHandler(DBBaseHandler):
                         column: data.get(column, getattr(stored, column))
                         for column, _ in ALTERNATIVE_NAME_SOURCES
                     },
+                    fs_name=data.get("fs_name", stored.fs_name),
                 ),
             }
 
-        if data.keys() & MIN_AGE_SOURCE_COLUMNS:
-            # The bulk update() skips the mapper event that keeps this in sync.
-            missing = [c for c in MIN_AGE_SOURCE_COLUMNS if c not in data]
-            sources: dict[str, Any] = {
-                c: data[c] for c in MIN_AGE_SOURCE_COLUMNS if c in data
-            }
-            if missing:
-                sources |= (
-                    session.execute(
-                        select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
-                    )
-                    .one()
-                    ._asdict()
-                )
-            data = {**data, "min_age": compute_min_age(sources)}
+        # The bulk update() skips the mapper events that keep these in sync.
+        derived = [d for d in _DERIVED_ROM_COLUMNS if data.keys() & d[1]]
+        missing = list(
+            dict.fromkeys(c for _, cols, _ in derived for c in cols if c not in data)
+        )
+        stored_sources: dict[str, Any] = (
+            session.execute(
+                select(*(getattr(Rom, c) for c in missing)).where(Rom.id == id)
+            )
+            .one()
+            ._asdict()
+            if missing
+            else {}
+        )
+        sources = {**stored_sources, **data}
+        data = {
+            **data,
+            **{
+                target: compute({c: sources[c] for c in cols})
+                for target, cols, compute in derived
+            },
+        }
 
         if "fs_name" in data:
             parts = compute_file_name_parts(data["fs_name"])
@@ -2647,7 +2926,10 @@ class DBRomsHandler(DBBaseHandler):
                     data.get("fs_name", stored.fs_name),
                 ),
             }
-            if stored.is_physical and data.get("fs_name") not in (None, stored.fs_name):
+            if stored.never_has_file and data.get("fs_name") not in (
+                None,
+                stored.fs_name,
+            ):
                 physical_key = FileKey.of_physical(stored)
 
         session.execute(
@@ -2684,6 +2966,9 @@ class DBRomsHandler(DBBaseHandler):
                 fs_name_no_ext=parts.no_ext,
                 fs_extension=parts.extension,
                 full_path_hash=compute_full_path_hash(stored.fs_path, folder),
+                search_titles=compute_search_titles(
+                    stored.name, alternative_name_metadata(stored), fs_name=folder
+                ),
             )
         )
         session.execute(
@@ -2787,11 +3072,11 @@ class DBRomsHandler(DBBaseHandler):
             How many keys were replaced.
         """
         replaced = 0
-        # Exact, so an accent-only rename still counts as a change of name.
-        collation = exact_collation(session.get_bind())
-        stored_name = Rom.name.collate(collation) if collation else Rom.name
         for rom_id, (name, new) in replacements.items():
-            same_name = stored_name.is_(None) if name is None else stored_name == name
+            # Exact, so an accent-only rename still counts as a change of name.
+            same_name = (
+                Rom.name.is_(None) if name is None else exact_equals(Rom.name, name)
+            )
             replaced += affected_rows(
                 session.execute(
                     update(Rom)
@@ -2823,12 +3108,12 @@ class DBRomsHandler(DBBaseHandler):
         changes, so a re-scan of an unchanged platform issues no updates.
         """
         keep_set = set(fs_roms_to_keep)
-        # Physical games have no file on disk, so they must never be flagged missing.
+        # Games without a file on disk must never be flagged missing.
         rows = session.execute(
             select(Rom.id, Rom.fs_path, Rom.fs_name, Rom.missing_from_fs).where(
                 and_(
                     Rom.platform_id == platform_id,
-                    Rom.is_physical.is_(False),
+                    not_(rom_without_file()),
                 )
             )
         ).all()
@@ -2858,7 +3143,7 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        Rom.is_physical.is_(False),
+                        not_(rom_without_file()),
                     )
                 )
                 .order_by(Rom.fs_name.asc())
@@ -3479,487 +3764,6 @@ class DBRomsHandler(DBBaseHandler):
         session.flush()
         return existing
 
-    # ----------------------------------------------------------------- music
-
-    def _music_where(
-        self,
-        *,
-        visibility: RomVisibilityFilter,
-        search: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-        genre: str | None = None,
-        game_genre: str | None = None,
-        platform_ids: Sequence[int] | None = None,
-        rom_id: int | None = None,
-        year: int | None = None,
-        min_year: int | None = None,
-        max_year: int | None = None,
-        min_duration: float | None = None,
-        max_duration: float | None = None,
-        exclude_field: str | None = None,
-    ) -> list[Any]:
-        clauses: list[Any] = visibility.clauses()
-        if rom_id is not None:
-            clauses.append(Rom.id == rom_id)
-        if search:
-            clauses.append(_track_text_match(search))
-        if artist and exclude_field != "artist":
-            clauses.append(func.lower(TrackMeta.artist) == artist.lower())
-        if album and exclude_field != "album":
-            clauses.append(func.lower(TrackMeta.album) == album.lower())
-        if genre and exclude_field != "genre":
-            clauses.append(func.lower(TrackMeta.genre) == genre.lower())
-        if platform_ids:
-            clauses.append(Rom.platform_id.in_(platform_ids))
-        if game_genre and exclude_field != "game_genre":
-            clauses.append(json_array_contains_value(RomMetadata.genres, game_genre))
-        if year is not None and exclude_field != "year":
-            clauses.append(TrackMeta.year == year)
-        if min_year is not None and exclude_field != "year":
-            clauses.append(TrackMeta.year >= min_year)
-        if max_year is not None and exclude_field != "year":
-            clauses.append(TrackMeta.year <= max_year)
-        if min_duration is not None:
-            clauses.append(TrackMeta.duration_seconds >= min_duration)
-        if max_duration is not None:
-            clauses.append(TrackMeta.duration_seconds <= max_duration)
-        return clauses
-
-    @begin_session
-    def get_music_tracks(
-        self,
-        *,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
-        search: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-        genre: str | None = None,
-        game_genre: str | None = None,
-        platform_ids: Sequence[int] | None = None,
-        rom_id: int | None = None,
-        year: int | None = None,
-        min_year: int | None = None,
-        max_year: int | None = None,
-        min_duration: float | None = None,
-        max_duration: float | None = None,
-        order_by: str = "title",
-        order_dir: str = "asc",
-        limit: int = 50,
-        offset: int = 0,
-        is_favorite_user_id: int | None = None,
-        only_favorites: bool = False,
-        playlist_id: int | None = None,
-        session: Session = INJECTED_SESSION,
-    ) -> tuple[Sequence[Any], int]:
-        if only_favorites and is_favorite_user_id is None:
-            return [], 0
-        where = self._music_where(
-            visibility=visibility,
-            search=search,
-            artist=artist,
-            album=album,
-            genre=genre,
-            game_genre=game_genre,
-            platform_ids=platform_ids,
-            rom_id=rom_id,
-            year=year,
-            min_year=min_year,
-            max_year=max_year,
-            min_duration=min_duration,
-            max_duration=max_duration,
-        )
-        is_favorite_col = (
-            MusicFavoriteTrack.user_id.is_not(None)
-            if is_favorite_user_id is not None
-            else false()
-        )
-        base = (
-            select(
-                TrackMeta.rom_file_id,
-                TrackMeta.rom_id,
-                TrackMeta.title,
-                TrackMeta.artist,
-                TrackMeta.album,
-                TrackMeta.genre,
-                TrackMeta.year,
-                TrackMeta.track,
-                TrackMeta.disc,
-                TrackMeta.duration_seconds,
-                TrackMeta.has_embedded_cover,
-                TrackMeta.cover_path,
-                RomFile.file_name.label("file_name"),
-                is_favorite_col.label("is_favorite"),
-                Rom.name.label("game_name"),
-                Rom.path_cover_l.label("path_cover_l"),
-                RomMetadata.genres.label("game_genres"),
-                RomFile.created_at.label("added_at"),
-                Platform.id.label("platform_id"),
-                Platform.slug.label("platform_slug"),
-                Platform.name.label("platform_name"),
-            )
-            .select_from(TrackMeta)
-            .join(RomFile, TrackMeta.rom_file_id == RomFile.id)
-            .join(Rom, TrackMeta.rom_id == Rom.id)
-            .outerjoin(RomMetadata, RomMetadata.rom_id == Rom.id)
-            .join(Platform, Rom.platform_id == Platform.id)
-        )
-        if is_favorite_user_id is not None:
-            favorite_on = and_(
-                MusicFavoriteTrack.user_id == is_favorite_user_id,
-                MusicFavoriteTrack.rom_file_id == TrackMeta.rom_file_id,
-            )
-            base = (
-                base.join(MusicFavoriteTrack, favorite_on)
-                if only_favorites
-                else base.outerjoin(MusicFavoriteTrack, favorite_on)
-            )
-        if playlist_id is not None:
-            base = base.join(
-                MusicPlaylistTrack,
-                and_(
-                    MusicPlaylistTrack.playlist_id == playlist_id,
-                    MusicPlaylistTrack.rom_file_id == TrackMeta.rom_file_id,
-                ),
-            )
-        base = base.where(*where)
-        # Count over a single-column projection: the full select carries a JSON
-        # genres blob that would otherwise be materialized just to be counted.
-        count_subquery = base.with_only_columns(TrackMeta.rom_file_id).subquery()
-        total = session.scalar(select(func.count()).select_from(count_subquery)) or 0
-        order_map: dict[str, SQLColumnExpression[Any]] = {
-            # Untagged tracks, chiptunes among them, are shown by file name.
-            "title": func.coalesce(TrackMeta.title, RomFile.file_name),
-            "artist": TrackMeta.artist,
-            "album": TrackMeta.album,
-            "year": TrackMeta.year,
-            "duration": TrackMeta.duration_seconds,
-            "platform": Platform.name,
-            "added": RomFile.created_at,
-        }
-        if playlist_id is not None:
-            order_map["position"] = MusicPlaylistTrack.position
-        col = order_map.get(order_by, order_map["title"])
-        rows = session.execute(
-            base.order_by(nulls_last(col, order_dir == "desc"), TrackMeta.rom_file_id)
-            .limit(limit)
-            .offset(offset)
-        ).all()
-        return rows, total
-
-    @begin_session
-    def get_music_facet(
-        self,
-        *,
-        field: str,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
-        search: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-        genre: str | None = None,
-        platform_ids: Sequence[int] | None = None,
-        year: int | None = None,
-        min_duration: float | None = None,
-        max_duration: float | None = None,
-        order_by: str = "count",
-        order_dir: str = "desc",
-        limit: int = 50,
-        offset: int = 0,
-        session: Session = INJECTED_SESSION,
-    ) -> tuple[Sequence[Any], int]:
-        facet_columns = {
-            "artists": (TrackMeta.artist, "artist"),
-            "albums": (TrackMeta.album, "album"),
-            "genres": (TrackMeta.genre, "genre"),
-            "years": (TrackMeta.year, "year"),
-        }
-        col, own = facet_columns[field]
-        where = self._music_where(
-            visibility=visibility,
-            artist=artist,
-            album=album,
-            genre=genre,
-            platform_ids=platform_ids,
-            year=year,
-            min_duration=min_duration,
-            max_duration=max_duration,
-            exclude_field=own,
-        )
-        where.append(col.is_not(None))
-        if field != "years":
-            where.append(func.length(func.trim(col)) > 0)
-        if search:
-            target = cast(col, String) if field == "years" else col
-            where.append(target.icontains(search, autoescape=True))
-        count_col = func.count().label("count")
-        base = (
-            select(col.label("value"), count_col)
-            .select_from(TrackMeta)
-            .join(RomFile, TrackMeta.rom_file_id == RomFile.id)
-            .join(Rom, TrackMeta.rom_id == Rom.id)
-            .join(Platform, Rom.platform_id == Platform.id)
-            .where(*where)
-            .group_by(col)
-        )
-        total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
-        primary: UnaryExpression[Any]
-        if order_by == "value":
-            primary = col.asc() if order_dir != "desc" else col.desc()
-        else:
-            primary = count_col.asc() if order_dir == "asc" else count_col.desc()
-        rows = session.execute(
-            base.order_by(primary, col.asc()).limit(limit).offset(offset)
-        ).all()
-        return rows, total
-
-    def _music_facet_joins[S: Select[*tuple[Any, ...]]](self, statement: S) -> S:
-        return (
-            statement.select_from(TrackMeta)
-            .join(RomFile, TrackMeta.rom_file_id == RomFile.id)
-            .join(Rom, TrackMeta.rom_id == Rom.id)
-            .outerjoin(RomMetadata, RomMetadata.rom_id == Rom.id)
-            .join(Platform, Rom.platform_id == Platform.id)
-        )
-
-    @begin_session
-    def get_music_stats(
-        self,
-        *,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
-        session: Session = INJECTED_SESSION,
-    ) -> tuple[int, float]:
-        """Total track count and total duration, for the jukebox home cards.
-
-        A count and a SUM beat shipping the catalog to the client just to
-        derive two numbers from it.
-        """
-        where = self._music_where(
-            visibility=visibility,
-        )
-        row = session.execute(
-            self._music_facet_joins(
-                select(
-                    func.count().label("total"),
-                    func.coalesce(func.sum(TrackMeta.duration_seconds), 0.0).label(
-                        "duration"
-                    ),
-                )
-            ).where(*where)
-        ).one()
-        return int(row.total or 0), float(row.duration or 0.0)
-
-    @begin_session
-    def get_music_game_genre_facet(
-        self,
-        *,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
-        search: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-        genre: str | None = None,
-        platform_ids: Sequence[int] | None = None,
-        year: int | None = None,
-        min_year: int | None = None,
-        max_year: int | None = None,
-        min_duration: float | None = None,
-        max_duration: float | None = None,
-        order_by: str = "count",
-        order_dir: str = "desc",
-        limit: int = 50,
-        offset: int = 0,
-        session: Session = INJECTED_SESSION,
-    ) -> tuple[Sequence[Any], int]:
-        """Distinct *game* genres over the tracked roms, with track counts.
-
-        `RomMetadata.genres` is a JSON array, so it can't be grouped in SQL the
-        way the scalar tag facets are. Counting per rom first keeps the rows
-        proportional to games rather than tracks, then the arrays are folded in
-        Python -- the same shape `_collect_filter_values` uses for ROM filters.
-        """
-        where = self._music_where(
-            visibility=visibility,
-            artist=artist,
-            album=album,
-            genre=genre,
-            platform_ids=platform_ids,
-            year=year,
-            min_year=min_year,
-            max_year=max_year,
-            min_duration=min_duration,
-            max_duration=max_duration,
-        )
-        per_rom = self._music_facet_joins(
-            select(Rom.id.label("rom_id"), func.count().label("total"))
-        ).where(*where)
-        counts_by_rom = {
-            row.rom_id: row.total
-            for row in session.execute(per_rom.group_by(Rom.id)).all()
-        }
-        if not counts_by_rom:
-            return [], 0
-
-        totals: Counter[str] = Counter()
-        genre_rows = session.execute(
-            select(RomMetadata.rom_id, RomMetadata.genres).where(
-                RomMetadata.rom_id.in_(counts_by_rom.keys())
-            )
-        ).all()
-        needle = search.lower() if search else None
-        for rom_id, genres in genre_rows:
-            for value in genres or []:
-                name = (value or "").strip()
-                if not name:
-                    continue
-                if needle and needle not in name.lower():
-                    continue
-                totals[name] += counts_by_rom[rom_id]
-
-        items = list(totals.items())
-        if order_by == "value":
-            items.sort(key=lambda kv: kv[0].lower(), reverse=order_dir == "desc")
-        else:
-            items.sort(key=lambda kv: (-kv[1], kv[0].lower()))
-            if order_dir == "asc":
-                items.reverse()
-        rows = [
-            SimpleNamespace(value=name, count=count)
-            for name, count in items[offset : offset + limit]
-        ]
-        return rows, len(items)
-
-    @begin_session
-    def get_music_platform_facet(
-        self,
-        *,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
-        search: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-        genre: str | None = None,
-        game_genre: str | None = None,
-        year: int | None = None,
-        min_year: int | None = None,
-        max_year: int | None = None,
-        min_duration: float | None = None,
-        max_duration: float | None = None,
-        order_by: str = "value",
-        order_dir: str = "asc",
-        limit: int = 50,
-        offset: int = 0,
-        session: Session = INJECTED_SESSION,
-    ) -> tuple[Sequence[Any], int]:
-        """Platforms that have soundtrack tracks, with per-platform counts."""
-        where = self._music_where(
-            visibility=visibility,
-            artist=artist,
-            album=album,
-            genre=genre,
-            game_genre=game_genre,
-            year=year,
-            min_year=min_year,
-            max_year=max_year,
-            min_duration=min_duration,
-            max_duration=max_duration,
-        )
-        if search:
-            where.append(Platform.name.icontains(search, autoescape=True))
-        count_col = func.count().label("count")
-        base = self._music_facet_joins(
-            select(
-                Platform.id.label("id"),
-                Platform.slug.label("slug"),
-                Platform.name.label("name"),
-                count_col,
-            )
-        ).where(*where)
-        base = base.group_by(Platform.id, Platform.slug, Platform.name)
-        total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
-        primary: UnaryExpression[Any]
-        if order_by == "count":
-            primary = count_col.asc() if order_dir == "asc" else count_col.desc()
-        else:
-            primary = (
-                Platform.name.desc() if order_dir == "desc" else Platform.name.asc()
-            )
-        rows = session.execute(
-            base.order_by(primary, Platform.name.asc()).limit(limit).offset(offset)
-        ).all()
-        return rows, total
-
-    @begin_session
-    def get_music_game_facet(
-        self,
-        *,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
-        search: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-        genre: str | None = None,
-        game_genre: str | None = None,
-        platform_ids: Sequence[int] | None = None,
-        year: int | None = None,
-        min_year: int | None = None,
-        max_year: int | None = None,
-        min_duration: float | None = None,
-        max_duration: float | None = None,
-        order_by: str = "value",
-        order_dir: str = "asc",
-        limit: int = 50,
-        offset: int = 0,
-        session: Session = INJECTED_SESSION,
-    ) -> tuple[Sequence[Any], int]:
-        """Games that have soundtrack tracks -- the jukebox's album list."""
-        where = self._music_where(
-            visibility=visibility,
-            artist=artist,
-            album=album,
-            genre=genre,
-            game_genre=game_genre,
-            platform_ids=platform_ids,
-            year=year,
-            min_year=min_year,
-            max_year=max_year,
-            min_duration=min_duration,
-            max_duration=max_duration,
-        )
-        if search:
-            where.append(
-                or_(
-                    Rom.name.icontains(search, autoescape=True),
-                    _track_text_match(search),
-                )
-            )
-        count_col = func.count().label("count")
-        base = self._music_facet_joins(
-            select(
-                Rom.id.label("rom_id"),
-                Rom.name.label("name"),
-                Rom.path_cover_l.label("path_cover_l"),
-                Platform.id.label("platform_id"),
-                Platform.slug.label("platform_slug"),
-                Platform.name.label("platform_name"),
-                count_col,
-            )
-        ).where(*where)
-        base = base.group_by(
-            Rom.id,
-            Rom.name,
-            Rom.path_cover_l,
-            Platform.id,
-            Platform.slug,
-            Platform.name,
-        )
-        total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
-        primary: UnaryExpression[Any]
-        if order_by == "count":
-            primary = count_col.asc() if order_dir == "asc" else count_col.desc()
-        else:
-            primary = Rom.name.desc() if order_dir == "desc" else Rom.name.asc()
-        rows = session.execute(
-            base.order_by(primary, Rom.name.asc()).limit(limit).offset(offset)
-        ).all()
-        return rows, total
-
     @begin_session
     def delete_rom_file(
         self,
@@ -4161,14 +3965,16 @@ class DBRomsHandler(DBBaseHandler):
         pouet_id: int | None = None,
         csdb_id: int | None = None,
         steam_id: int | None = None,
+        gog_id: int | None = None,
         *,
+        visibility: RomVisibilityFilter,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """
         Get a ROM by any metadata ID.
 
-        Returns the first ROM that matches any of the provided metadata IDs.
+        Returns the first visible ROM that matches any of the provided metadata IDs.
         """
         # Build filters for non-nil IDs
         filters = [
@@ -4187,6 +3993,7 @@ class DBRomsHandler(DBBaseHandler):
                 (pouet_id, Rom.pouet_id),
                 (csdb_id, Rom.csdb_id),
                 (steam_id, Rom.steam_id),
+                (gog_id, Rom.gog_id),
             ]
             if value is not None
         ]
@@ -4195,7 +4002,9 @@ class DBRomsHandler(DBBaseHandler):
             return None
 
         # Return the first ROM matching any of the provided metadata IDs
-        return session.scalar(query.filter(or_(*filters)).limit(1))
+        return session.scalar(
+            query.filter(or_(*filters), *visibility.clauses()).limit(1)
+        )
 
     @begin_session
     @with_details
@@ -4269,10 +4078,10 @@ class DBRomsHandler(DBBaseHandler):
             identities.append((Rom.title_id == title_id,))
         if fs_name:
             # The plain comparison can use the (platform_id, fs_name) index.
-            by_name: list[ColumnElement[bool]] = [Rom.fs_name == fs_name]
-            collation = exact_collation(session.get_bind())
-            if collation:
-                by_name.append(Rom.fs_name.collate(collation) == fs_name)
+            by_name: list[ColumnElement[bool]] = [
+                Rom.fs_name == fs_name,
+                exact_equals(Rom.fs_name, fs_name),
+            ]
             # The checks above found no entry with these values, so an entry that
             # stores any of them holds a different file.
             if has_hashes:
@@ -4295,8 +4104,8 @@ class DBRomsHandler(DBBaseHandler):
                     and_(
                         Rom.platform_id == platform_id,
                         Rom.missing_from_fs.is_(True),
-                        # A physical game has no file to reassociate.
-                        Rom.is_physical.is_(False),
+                        # A physical or metadata-only game has no file to reassociate.
+                        not_(rom_without_file()),
                         *identity,
                     )
                 )
