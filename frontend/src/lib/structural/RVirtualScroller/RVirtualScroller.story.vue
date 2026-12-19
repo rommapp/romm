@@ -620,7 +620,9 @@ function jump(requested: number) {
 
 .demo__band--sticky {
   height: 48px;
-  background: var(--r-color-bg-elevated);
+  background:
+    linear-gradient(var(--r-color-bg-elevated), var(--r-color-bg-elevated)),
+    var(--r-color-bg);
 }
 
 .demo__band--head {
