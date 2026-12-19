@@ -14,11 +14,14 @@
 import { useMutationObserver, useResizeObserver } from "@vueuse/core";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
+import { useDocumentRtl } from "@/composables/useDocumentRtl";
 import { RButton, RTag } from "@/lib";
+import { inlineSign } from "@/utils/direction";
 
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const rtl = useDocumentRtl();
 
 interface Props {
   title?: string | undefined;
@@ -69,20 +72,26 @@ const resolvedTitleWeight = computed(() =>
 );
 
 const scrollEl = ref<HTMLElement | null>(null);
-const canLeft = ref(false);
-const canRight = ref(false);
+const canStart = ref(false);
+const canEnd = ref(false);
 
+// scrollLeft runs from 0 down to negative values in right-to-left layouts.
 function updateScroll() {
   const el = scrollEl.value;
   if (!el) return;
-  canLeft.value = el.scrollLeft > 8;
-  canRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 8;
+  const offset = Math.abs(el.scrollLeft);
+  canStart.value = offset > 8;
+  canEnd.value = offset + el.clientWidth < el.scrollWidth - 8;
 }
 
+/** Scrolls toward the inline start (-1) or end (1) of the row. */
 function scrollBy(dir: -1 | 1) {
   const el = scrollEl.value;
   if (!el) return;
-  el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
+  el.scrollBy({
+    left: dir * inlineSign(el) * el.clientWidth * 0.8,
+    behavior: "smooth",
+  });
 }
 
 // The cards are observed too: a card resize can change the track's
@@ -138,19 +147,19 @@ onMounted(() => {
 
     <div class="card-row__wrap">
       <RButton
-        v-if="canLeft"
+        v-if="canStart"
         icon="mdi-chevron-left"
         variant="translucent"
-        class="card-row__arrow card-row__arrow--left"
-        :aria-label="t('common.scroll-left')"
+        class="card-row__arrow card-row__arrow--start"
+        :aria-label="t(rtl ? 'common.scroll-right' : 'common.scroll-left')"
         @click="scrollBy(-1)"
       />
       <RButton
-        v-if="canRight"
+        v-if="canEnd"
         icon="mdi-chevron-right"
         variant="translucent"
-        class="card-row__arrow card-row__arrow--right"
-        :aria-label="t('common.scroll-right')"
+        class="card-row__arrow card-row__arrow--end"
+        :aria-label="t(rtl ? 'common.scroll-left' : 'common.scroll-right')"
         @click="scrollBy(1)"
       />
 
@@ -223,11 +232,11 @@ onMounted(() => {
   transform: translateY(-50%);
   z-index: 10;
 }
-.card-row__arrow--left {
-  left: 8px;
+.card-row__arrow--start {
+  inset-inline-start: 8px;
 }
-.card-row__arrow--right {
-  right: 8px;
+.card-row__arrow--end {
+  inset-inline-end: 8px;
 }
 .card-row__arrow.r-button {
   background: var(--r-color-overlay-scrim-strong) !important;

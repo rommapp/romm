@@ -177,7 +177,7 @@ html:not([data-input="pad"]) .coll-tile:hover .coll-tile__cover,
 .coll-tile__kind {
   position: absolute;
   top: 8px;
-  left: 8px;
+  inset-inline-start: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -202,7 +202,7 @@ html:not([data-input="pad"]) .coll-tile:hover .coll-tile__cover,
 .coll-tile__public {
   position: absolute;
   top: 8px;
-  right: 8px;
+  inset-inline-end: 8px;
 }
 
 .coll-tile__name {

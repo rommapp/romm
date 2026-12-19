@@ -470,6 +470,7 @@ watch(show, (val) => {
           readonly
           hide-details
           class="r-tok-dialog__token-input"
+          dir="ltr"
         >
           <template #append-inner>
             <button
@@ -507,7 +508,9 @@ watch(show, (val) => {
               />
             </template>
           </div>
-          <div class="r-tok-dialog__pair-code">{{ formattedPairCode }}</div>
+          <div class="r-tok-dialog__pair-code" dir="ltr">
+            {{ formattedPairCode }}
+          </div>
           <div class="r-tok-dialog__pair-counter">{{ pairCountdown }}s</div>
         </template>
         <template v-else-if="pairStatus === 'claimed'">
@@ -679,6 +682,7 @@ html[data-bp~="lg-and-up"] .r-tok-dialog__qr {
 .r-tok-dialog__qr-logo {
   position: absolute;
   top: 50%;
+  /* physical: centered */
   left: 50%;
   box-sizing: content-box;
   width: 24%;

@@ -316,11 +316,11 @@ function achievementTypeLabel(type: string | null | undefined): string {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
   padding: 0 12px;
 }
 .r-det-ach__stat:last-child {
-  border-right: none;
+  border-inline-end: none;
 }
 .r-det-ach__stat-val {
   font-size: 20px;

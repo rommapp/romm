@@ -572,7 +572,7 @@ html[data-bp~="sm-and-down"] .r-pico8__stage:fullscreen {
 
 .r-pico8__actions {
   position: absolute;
-  right: 16px;
+  inset-inline-end: 16px;
   bottom: 16px;
   z-index: 2;
   display: flex;

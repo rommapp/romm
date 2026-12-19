@@ -318,7 +318,7 @@ const detectedPlatformCount = computed(
               : t("setup.no-structure-banner-title")
           }}
         </strong>
-        <code class="r-setup-platforms__banner-pattern">
+        <code class="r-setup-platforms__banner-pattern" dir="ltr">
           {{ structurePattern }}
         </code>
         <span v-if="!libraryReady" class="r-setup-platforms__banner-meta">
@@ -768,7 +768,7 @@ html[data-bp~="sm-and-down"] .r-setup-platforms__pane {
 html[data-bp~="sm-and-down"] .r-setup-platforms__pane-scroll {
   flex: 0 0 auto;
   overflow: visible;
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 
 .r-setup-platforms__pane {
@@ -782,7 +782,7 @@ html[data-bp~="sm-and-down"] .r-setup-platforms__pane-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-right: var(--r-space-1);
+  padding-inline-end: var(--r-space-1);
 }
 
 .r-setup-platforms__section-head {

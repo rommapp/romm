@@ -495,7 +495,7 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-/* Right cluster: count chip + kebab menu. `margin-left: auto` pushes
+/* End cluster: count chip + kebab menu. `margin-inline-start: auto` pushes
    the group to the trailing edge regardless of how much horizontal
    slack the platform-select absorbs. */
 .r-missing__actions {
@@ -503,7 +503,7 @@ onBeforeUnmount(() => {
   align-self: stretch;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Stretched to the toolbar row and pill-shaped to pair with the kebab. */

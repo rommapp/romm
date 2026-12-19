@@ -2,6 +2,7 @@
 import noColorLiteral from "./rules/no-color-literal.js";
 import noDynamicMdiName from "./rules/no-dynamic-mdi-name.js";
 import noLayoutMediaQuery from "./rules/no-layout-media-query.js";
+import noPhysicalDirection from "./rules/no-physical-direction.js";
 import noRedundantMockReset from "./rules/no-redundant-mock-reset.js";
 import noSafeAreaEnv from "./rules/no-safe-area-env.js";
 import noUnscopedLocalStorage from "./rules/no-unscoped-local-storage.js";
@@ -14,6 +15,7 @@ export default {
     "no-dynamic-mdi-name": noDynamicMdiName,
     "no-layout-media-query": noLayoutMediaQuery,
     "no-redundant-mock-reset": noRedundantMockReset,
+    "no-physical-direction": noPhysicalDirection,
     "no-safe-area-env": noSafeAreaEnv,
     "no-unscoped-local-storage": noUnscopedLocalStorage,
   },

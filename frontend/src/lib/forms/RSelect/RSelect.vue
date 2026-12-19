@@ -1462,7 +1462,7 @@ const describedBy = computed(() => {
   --r-tf-color: var(--r-color-brand-primary);
   color: var(--r-color-fg);
   font-family: inherit;
-  text-align: left;
+  text-align: start;
   transition: opacity var(--r-motion-med) var(--r-motion-ease-out);
 }
 .r-select--density-default {
@@ -1494,7 +1494,7 @@ const describedBy = computed(() => {
   cursor: pointer;
   outline: 0;
   padding: 0;
-  text-align: left;
+  text-align: start;
   transition:
     background var(--r-motion-med) var(--r-motion-ease-out),
     border-color var(--r-motion-med) var(--r-motion-ease-out),
@@ -1584,7 +1584,7 @@ const describedBy = computed(() => {
   visibility: hidden;
   pointer-events: none;
   top: 0;
-  left: 0;
+  inset-inline-start: 0;
   display: inline-flex;
   gap: 6px;
   white-space: nowrap;
@@ -1783,24 +1783,24 @@ const describedBy = computed(() => {
     color var(--r-motion-fast) var(--r-motion-ease-out);
 }
 .r-select__label--inline {
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
 }
 .r-select__label--append {
   flex-shrink: 0;
-  border-left: 1px solid var(--r-color-border);
+  border-inline-start: 1px solid var(--r-color-border);
   cursor: default;
 }
 .r-select--inline.r-select--focused .r-select__label--inline {
-  border-right-color: var(--r-tf-color);
+  border-inline-end-color: var(--r-tf-color);
 }
 .r-select--inline.r-select--error .r-select__label--inline {
-  border-right-color: var(--r-color-danger);
+  border-inline-end-color: var(--r-color-danger);
 }
 .r-select--focused .r-select__label--append {
-  border-left-color: var(--r-tf-color);
+  border-inline-start-color: var(--r-tf-color);
 }
 .r-select--error .r-select__label--append {
-  border-left-color: var(--r-color-danger);
+  border-inline-start-color: var(--r-color-danger);
 }
 .r-select__field:has(.r-select__label--append) {
   overflow: hidden;

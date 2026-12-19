@@ -128,14 +128,14 @@ onMounted(() => reroll({ notify: false }));
         responsive
       />
       <div class="r-widget-pick__info">
-        <div class="r-widget-pick__name">{{ title }}</div>
+        <div class="r-widget-pick__name" dir="auto">{{ title }}</div>
         <div class="r-widget-pick__platform">
           <CachedPlatformIcon
             :slug="pick.platform_slug"
             :name="pick.platform_display_name"
             :size="14"
           />
-          <span class="r-widget-pick__platform-name">
+          <span class="r-widget-pick__platform-name" dir="auto">
             {{ pick.platform_display_name }}
           </span>
         </div>
@@ -188,6 +188,8 @@ onMounted(() => reroll({ notify: false }));
 }
 
 .r-widget-pick__name {
+  /* dir="auto" text keeps the alignment of the surrounding layout. */
+  text-align: var(--r-start-side);
   font-size: 12.5px;
   font-weight: var(--r-font-weight-semibold);
   line-height: 1.2;
@@ -218,6 +220,7 @@ html:not([data-input="pad"]) .r-widget-pick__body:hover .r-widget-pick__name,
 }
 
 .r-widget-pick__platform-name {
+  text-align: var(--r-start-side);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

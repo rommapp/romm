@@ -209,10 +209,10 @@ const wrapperStyle = computed(() => {
 }
 @keyframes r-progress-stream {
   from {
-    transform: translateX(-100%);
+    transform: translateX(calc(-100% * var(--r-inline-sign)));
   }
   to {
-    transform: translateX(250%);
+    transform: translateX(calc(250% * var(--r-inline-sign)));
   }
 }
 html.r-reduced-motion .r-progress-linear__stream::after {

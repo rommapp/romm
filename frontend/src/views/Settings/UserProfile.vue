@@ -505,7 +505,7 @@ onMounted(reset);
 /* Change-password button lives inside the password field's append-inner
    area: keep it compact so it doesn't blow out the row height. */
 .r-profile__pwd-btn {
-  margin-right: 4px;
+  margin-inline-end: 4px;
 }
 
 .r-profile__actions {

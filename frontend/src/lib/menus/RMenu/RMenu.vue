@@ -35,9 +35,11 @@ import type { Placement } from "@floating-ui/vue";
 import { useTimeoutFn } from "@vueuse/core";
 import { computed, nextTick, provide, ref, useAttrs, watch } from "vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
+import { useDocumentRtl } from "@/composables/useDocumentRtl";
 import { useInputModality } from "@/composables/useInputModality";
 import { usePopoverDismiss } from "@/composables/usePopoverDismiss";
 import { focusFromInput } from "@/utils/autofocus";
+import { mirrorPlacement } from "@/utils/direction";
 import { opensInNewContext } from "@/utils/mouseGestures";
 import RTextField from "../../forms/RTextField/RTextField.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
@@ -209,8 +211,12 @@ const PLACEMENT_MAP: Record<Anchor, Placement> = {
   "end top": "right-start",
   "end bottom": "right-end",
 };
-const placement = computed<Placement>(
-  () => PLACEMENT_MAP[props.location] ?? "bottom-start",
+const documentRtl = useDocumentRtl();
+const placement = computed<Placement>(() =>
+  mirrorPlacement(
+    PLACEMENT_MAP[props.location] ?? "bottom-start",
+    documentRtl.value,
+  ),
 );
 
 // ── Sizing ──────────────────────────────────────────────────────

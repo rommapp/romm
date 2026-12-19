@@ -45,7 +45,7 @@ const style = {
   content: "";
   position: absolute;
   inset: 0;
-  transform: translateX(-100%);
+  transform: translateX(calc(-100% * var(--r-inline-sign)));
   background: linear-gradient(
     90deg,
     transparent,
@@ -57,7 +57,7 @@ const style = {
 
 @keyframes r-skeleton-shimmer {
   100% {
-    transform: translateX(100%);
+    transform: translateX(calc(100% * var(--r-inline-sign)));
   }
 }
 

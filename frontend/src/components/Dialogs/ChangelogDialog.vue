@@ -297,7 +297,7 @@ function closeDialog() {
   height: auto;
 }
 .r-changelog__body :deep(.md-editor-preview blockquote) {
-  border-left-color: var(--r-color-border-strong);
+  border-inline-start-color: var(--r-color-border-strong);
 }
 .r-changelog__body :deep(.md-editor-preview code),
 .r-changelog__body :deep(.md-editor-preview pre) {

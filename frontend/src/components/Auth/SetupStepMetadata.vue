@@ -184,7 +184,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--r-space-5);
-  padding-right: var(--r-space-1);
+  padding-inline-end: var(--r-space-1);
 }
 
 /* ── Group chrome ────────────────────────────────────────────────── */

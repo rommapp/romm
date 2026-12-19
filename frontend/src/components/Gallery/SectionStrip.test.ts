@@ -1,9 +1,12 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LetterRange } from "@/composables/useGalleryVirtualItems";
 import SectionStrip from "./SectionStrip.vue";
 
 vi.mock("vue-i18n");
+
+const { moveFocus } = vi.hoisted(() => ({ moveFocus: vi.fn() }));
+vi.mock("@/composables/useSpatialNav", () => ({ moveFocus }));
 
 // 2024 holds the first half of 100 roms, then a quarter each.
 const RANGES: LetterRange[] = [
@@ -12,8 +15,9 @@ const RANGES: LetterRange[] = [
   { letter: "Unknown", start: 75, end: 100 },
 ];
 
-function mountStrip(current = "2023") {
+function mountStrip(current = "2023", attachTo?: HTMLElement) {
   const wrapper = mount(SectionStrip, {
+    ...(attachTo ? { attachTo } : {}),
     props: {
       ranges: RANGES,
       total: 100,
@@ -36,6 +40,11 @@ function picks(wrapper: ReturnType<typeof mountStrip>["wrapper"]) {
 }
 
 describe("SectionStrip", () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute("dir");
+    moveFocus.mockClear();
+  });
+
   it("places each tick where its section starts", () => {
     const { wrapper } = mountStrip();
 
@@ -93,5 +102,27 @@ describe("SectionStrip", () => {
 
     expect(track.attributes("aria-valuenow")).toBe("1");
     expect(track.attributes("aria-valuetext")).toBe("label:2023");
+  });
+
+  it("hands the arrow toward the grid back to it", async () => {
+    const { track } = mountStrip();
+
+    await track.trigger("keydown", { key: "ArrowRight" });
+    await track.trigger("keydown", { key: "ArrowLeft" });
+
+    expect(moveFocus).toHaveBeenCalledOnce();
+    expect(moveFocus).toHaveBeenCalledWith(track.element, "left");
+  });
+
+  it("hands ArrowRight back to the grid in right-to-left layouts", async () => {
+    document.documentElement.setAttribute("dir", "rtl");
+    const { wrapper, track } = mountStrip("2023", document.body);
+
+    await track.trigger("keydown", { key: "ArrowLeft" });
+    await track.trigger("keydown", { key: "ArrowRight" });
+
+    expect(moveFocus).toHaveBeenCalledOnce();
+    expect(moveFocus).toHaveBeenCalledWith(track.element, "right");
+    wrapper.unmount();
   });
 });

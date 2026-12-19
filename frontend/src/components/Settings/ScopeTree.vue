@@ -156,7 +156,7 @@ const groups = computed<Group[]>(() => {
   /* Indent the branch glyphs so they sit under the label's first
      letter rather than flush with the column edge: reads as a
      proper child indent. */
-  padding-left: 4px;
+  padding-inline-start: 4px;
 }
 
 .r-scope-tree__leaf {

@@ -127,6 +127,7 @@ function onRetry() {
 .r-backend-banner {
   position: fixed;
   top: calc(var(--r-nav-h, 58px) + 14px);
+  /* physical: centered */
   left: 50%;
   transform: translateX(-50%);
   z-index: calc(var(--r-z-snackbar) + 10);
@@ -134,7 +135,8 @@ function onRetry() {
   align-items: center;
   gap: 10px;
   max-width: min(440px, calc(100vw - 32px));
-  padding: 8px 8px 8px 14px;
+  padding-block: 8px;
+  padding-inline: 14px 8px;
   background: color-mix(
     in srgb,
     var(--r-color-status-base-danger) 16%,
@@ -156,11 +158,11 @@ function onRetry() {
    into a corner the player's own toasts leave free. */
 .r-backend-banner--in-game {
   top: calc(16px + var(--r-safe-t));
-  left: calc(16px + var(--r-safe-l));
-  right: auto;
+  inset-inline-start: calc(16px + var(--r-safe-s));
+  inset-inline-end: auto;
   transform: none;
   max-width: min(420px, calc(100vw - 32px));
-  /* The retry button is what pads the right edge out; without it the text
+  /* The retry button is what pads the end edge out; without it the text
      needs the same room the icon gets. */
   padding: 8px 14px;
 }
@@ -228,8 +230,7 @@ function onRetry() {
 
 /* On phones keep it centred but allow the safe full width. */
 html[data-bp~="xs"] .r-backend-banner {
-  left: 12px;
-  right: 12px;
+  inset-inline: 12px;
   transform: none;
   max-width: none;
   justify-content: center;
@@ -239,8 +240,8 @@ html[data-bp~="xs"] .r-backend-banner-leave-to {
   transform: translateY(-12px);
 }
 html[data-bp~="xs"] .r-backend-banner--in-game {
-  left: 12px;
-  right: auto;
+  inset-inline-start: 12px;
+  inset-inline-end: auto;
   max-width: calc(100vw - 24px);
   justify-content: flex-start;
 }

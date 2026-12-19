@@ -113,8 +113,7 @@ const scrolled = computed(
 .r-nav-bar {
   position: fixed;
   top: 0;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   z-index: 100;
   height: var(--r-nav-h);
   padding: var(--r-safe-t) var(--r-safe-r) 0 var(--r-safe-l);

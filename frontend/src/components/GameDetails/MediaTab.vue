@@ -380,7 +380,7 @@ async function deleteSoundtrack(fileId: number) {
   flex-shrink: 0;
 }
 .r-media__section-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 6px;

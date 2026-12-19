@@ -158,7 +158,9 @@ const downloadUrls = computed(() => {
       <h3 class="metadata-tab__heading">{{ t("rom.download") }}</h3>
       <ul class="metadata-tab__downloads">
         <li v-for="url in downloadUrls" :key="url">
-          <a :href="url" target="_blank" rel="noopener noreferrer">{{ url }}</a>
+          <a :href="url" target="_blank" rel="noopener noreferrer" dir="ltr">{{
+            url
+          }}</a>
         </li>
       </ul>
     </section>

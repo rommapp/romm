@@ -620,13 +620,13 @@ async function setVisibility(next: boolean) {
   font-weight: var(--r-font-weight-semibold);
 }
 .r-coll-set__filter-logic {
-  margin-left: 4px;
+  margin-inline-start: 4px;
   text-transform: uppercase;
 }
 .r-coll-set__filter-values {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 </style>

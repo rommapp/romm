@@ -1576,7 +1576,7 @@ html[data-bp~="md-and-up"]
    under the rounded screen corners on phones. */
 .r-ejs__stage :deep(.ejs_virtualGamepad_open) {
   top: 10px;
-  right: 14px;
+  inset-inline-end: 14px;
   width: var(--r-touch-target);
   height: var(--r-touch-target);
   padding: 10px;
@@ -1624,7 +1624,7 @@ html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__panel {
 html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__assets {
   overflow-y: auto;
   /* Keeps the rows off the app-wide scrollbar. */
-  padding-right: 10px;
+  padding-inline-end: 10px;
 }
 /* The hero cannot shrink, so on a short viewport it scrolls instead of clipping. */
 html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__hero {
@@ -1650,7 +1650,7 @@ html[data-bp~="sm-and-down"] .r-ejs__config {
 html[data-bp~="sm-and-down"] .r-ejs__hero {
   flex-direction: row;
   flex-wrap: wrap;
-  text-align: left;
+  text-align: start;
   align-items: center;
 }
 html[data-bp~="sm-and-down"] .r-ejs__cover {

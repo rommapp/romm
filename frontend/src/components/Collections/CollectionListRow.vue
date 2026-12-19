@@ -258,7 +258,7 @@ function onRowClick(e: MouseEvent) {
 .coll-list-row__public {
   position: absolute;
   top: 4px;
-  left: 4px;
+  inset-inline-start: 4px;
 }
 
 .coll-list-row__meta {

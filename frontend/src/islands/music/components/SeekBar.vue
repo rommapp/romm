@@ -78,6 +78,6 @@ function onSeek(value: number) {
 }
 
 .r-seek__time--right {
-  text-align: right;
+  text-align: end;
 }
 </style>

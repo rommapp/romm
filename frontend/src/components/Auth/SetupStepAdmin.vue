@@ -341,7 +341,7 @@ html[data-bp~="sm-and-down"] .r-setup-admin__avatar-row {
   color: var(--r-color-fg-secondary);
   font-size: var(--r-font-size-sm);
   line-height: var(--r-line-height-normal);
-  text-align: left;
+  text-align: start;
 }
 
 .r-setup-admin__ability :deep(.r-icon) {

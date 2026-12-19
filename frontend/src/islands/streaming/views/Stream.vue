@@ -2868,7 +2868,7 @@ onBeforeUnmount(() => {
   margin-top: 4px;
 }
 .r-stream__strip-views {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -3008,7 +3008,7 @@ onBeforeUnmount(() => {
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: var(--r-radius-md);
-  border-left: 3px solid var(--r-color-warning);
+  border-inline-start: 3px solid var(--r-color-warning);
   background: var(--r-color-surface);
   font-size: var(--r-font-size-sm);
   color: var(--r-color-fg);
@@ -3063,7 +3063,7 @@ html[data-bp~="sm-and-down"] .r-stream__config {
 html[data-bp~="sm-and-down"] .r-stream__hero {
   flex-direction: row;
   flex-wrap: wrap;
-  text-align: left;
+  text-align: start;
   align-items: center;
 }
 html[data-bp~="sm-and-down"] .r-stream__cover {

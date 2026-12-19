@@ -76,11 +76,11 @@ function toggle() {
     </button>
 
     <div v-if="rom" class="rename-toggle__preview">
-      <code class="rename-toggle__name rename-toggle__name--old">
+      <code class="rename-toggle__name rename-toggle__name--old" dir="ltr">
         {{ rom.fs_name }}
       </code>
       <RIcon icon="mdi-arrow-right" size="13" class="rename-toggle__arrow" />
-      <code class="rename-toggle__name rename-toggle__name--new">
+      <code class="rename-toggle__name rename-toggle__name--new" dir="ltr">
         {{ newName }}
       </code>
     </div>
@@ -129,7 +129,7 @@ function toggle() {
   font: inherit;
   color: var(--r-color-fg);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 .rename-toggle__head:disabled {
   cursor: not-allowed;

@@ -392,7 +392,7 @@ html[data-bp~="sm-and-up"] .r-csc__grid {
   scrollbar-width: thin;
   scrollbar-color: var(--r-color-border-strong) transparent;
   /* Keep chips off the scrollbar gutter. */
-  padding-right: 4px;
+  padding-inline-end: 4px;
 }
 .r-csc__preview-list::-webkit-scrollbar {
   width: 8px;
@@ -418,7 +418,7 @@ html[data-bp~="sm-and-up"] .r-csc__grid {
 }
 
 .r-csc__preview-logic {
-  margin-left: 4px;
+  margin-inline-start: 4px;
   text-transform: uppercase;
 }
 
@@ -426,6 +426,6 @@ html[data-bp~="sm-and-up"] .r-csc__grid {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 </style>

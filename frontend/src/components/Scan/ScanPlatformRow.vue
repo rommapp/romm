@@ -174,7 +174,7 @@ function coverFor(rom: SimpleRom): string {
 @keyframes scan-row-in {
   0% {
     opacity: 0;
-    transform: translateX(-26px);
+    transform: translateX(calc(-26px * var(--r-inline-sign)));
   }
   60% {
     opacity: 1;

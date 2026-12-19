@@ -207,7 +207,7 @@ function onDelete(fileId: number, romId: number) {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--r-color-border);
+  border-inline-end: 1px solid var(--r-color-border);
   background: color-mix(in srgb, var(--r-color-bg-elevated) 70%, transparent);
 }
 

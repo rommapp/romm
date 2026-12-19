@@ -110,6 +110,7 @@ async function copyCode() {
       </p>
       <div
         class="r-pair__code"
+        dir="ltr"
         :aria-label="t('settings.pair-enter-code-prompt')"
       >
         {{ formattedCode }}

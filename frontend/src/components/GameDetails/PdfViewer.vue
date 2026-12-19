@@ -354,7 +354,7 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
   font-family: inherit;
   font-size: 12px;
   padding: 2px 4px;
-  margin-left: 6px;
+  margin-inline-start: 6px;
   -moz-appearance: textfield;
   appearance: textfield;
   transition: border-color var(--r-motion-fast) var(--r-motion-ease-out);
@@ -371,7 +371,8 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
 .r-pdfv__page-total {
   font-size: 12px;
   color: var(--r-color-fg-muted);
-  margin: 0 6px 0 4px;
+  margin-block: 0;
+  margin-inline: 4px 6px;
   font-variant-numeric: tabular-nums;
 }
 

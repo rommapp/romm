@@ -574,13 +574,13 @@ function downloadTrack(track: PanelTrack) {
   display: none;
   position: absolute;
   top: 50%;
-  left: 0;
+  inset-inline-start: 0;
   width: 92%;
   aspect-ratio: 1;
   border-radius: var(--r-radius-full);
   /* Individual transform properties: `translate` composes before `rotate`,
      so the slide-out offset stays fixed while the spin turns in place. */
-  translate: 2% -50%;
+  translate: calc(2% * var(--r-inline-sign)) -50%;
   transition:
     translate var(--r-motion-slow) var(--r-motion-ease-out),
     opacity var(--r-motion-slow) var(--r-motion-ease-out);
@@ -615,6 +615,7 @@ function downloadTrack(track: PanelTrack) {
 .r-stp__vinyl-label {
   position: absolute;
   top: 50%;
+  /* physical: centered */
   left: 50%;
   width: 38%;
   height: 38%;
@@ -629,6 +630,7 @@ function downloadTrack(track: PanelTrack) {
   content: "";
   position: absolute;
   top: 50%;
+  /* physical: centered */
   left: 50%;
   width: 7%;
   height: 7%;
@@ -640,7 +642,7 @@ function downloadTrack(track: PanelTrack) {
 
 .r-stp__vinyl--out {
   opacity: 1;
-  translate: 34% -50%;
+  translate: calc(34% * var(--r-inline-sign)) -50%;
 }
 
 @keyframes r-stp-vinyl-spin {
@@ -791,7 +793,7 @@ function downloadTrack(track: PanelTrack) {
   border-radius: 2px;
 }
 
-/* Wide layout: now-playing rail on the left, queue on the right. Only
+/* Wide layout: now-playing rail at the start, queue at the end. Only
    engages when the host opted in AND the container has the room. */
 @container (min-width: 860px) {
   .r-stp--wide {
@@ -815,11 +817,11 @@ function downloadTrack(track: PanelTrack) {
     padding: var(--r-space-2);
   }
 
-  /* Room on the right for the vinyl to slide into. */
+  /* Room at the inline end for the vinyl to slide into. */
   .r-stp--wide .r-stp__stage {
     width: 236px;
     height: 236px;
-    margin-right: 72px;
+    margin-inline-end: 72px;
   }
 
   .r-stp--wide .r-stp__art {

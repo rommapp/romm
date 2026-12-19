@@ -506,7 +506,7 @@ function onCardKeydown(e: KeyboardEvent) {
         </div>
       </template>
     </GameCover>
-    <div v-if="showTitle" class="r-gc__label">
+    <div v-if="showTitle" class="r-gc__label" dir="auto">
       {{ title }}
     </div>
     <!-- Full-name tooltip: the label below the cover truncates at one
@@ -642,7 +642,7 @@ function onCardKeydown(e: KeyboardEvent) {
 .r-gc__platform-icon {
   position: absolute !important;
   top: 7px;
-  right: 7px;
+  inset-inline-end: 7px;
   z-index: 2;
   /* Shrink-wrap around the platform icon. RButton's size classes try to
      impose a fixed `height` / `width: var(--r-button-rest-h)`, we have
@@ -684,7 +684,7 @@ function onCardKeydown(e: KeyboardEvent) {
 .r-gc__badge {
   position: absolute;
   bottom: 7px;
-  left: 7px;
+  inset-inline-start: 7px;
   background: var(--r-color-overlay-scrim-strong);
   border: 1px solid var(--r-color-overlay-border);
   border-radius: var(--r-radius-sm);
@@ -704,6 +704,7 @@ function onCardKeydown(e: KeyboardEvent) {
 .r-gc__rating {
   position: absolute;
   top: 11px;
+  /* physical: centered */
   left: 50%;
   transform: translateX(-50%);
   background: color-mix(in srgb, black 78%, transparent);
@@ -756,7 +757,7 @@ html:not([data-input="pad"]) .r-gc:hover .r-gc__overlay,
 .r-gc__overlay-slot {
   position: absolute;
   top: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   z-index: 3;
   display: flex;
   align-items: center;
@@ -805,7 +806,7 @@ html:not([data-input="pad"]) .r-gc:hover .r-gc__rating,
 .r-gc :deep(.r-game-btn--action-status) {
   position: absolute;
   top: 7px;
-  left: 7px;
+  inset-inline-start: 7px;
   z-index: 2;
   opacity: 0;
 }
@@ -814,8 +815,8 @@ html:not([data-input="pad"]) .r-gc:hover .r-gc__rating,
      ≈ 39px). Right-edge alignment matches the platform icon above
      so the two badges read as a vertical stack. */
   top: 40px;
-  left: auto;
-  right: 7px;
+  inset-inline-start: auto;
+  inset-inline-end: 7px;
 }
 html:not([data-input="pad"]) .r-gc:hover :deep(.r-game-btn--action-status),
 .r-gc:focus-visible :deep(.r-game-btn--action-status),
@@ -835,7 +836,7 @@ html:not([data-input="pad"]) .r-gc:hover :deep(.r-game-btn--action-status),
 .r-gc :deep(.sibling-badge) {
   position: absolute;
   top: 7px;
-  right: 7px;
+  inset-inline-end: 7px;
   z-index: 3;
 }
 .r-gc--has-platform-icon :deep(.sibling-badge) {
@@ -927,7 +928,7 @@ html:not([data-input="pad"]) .r-gc:hover .r-gc__label,
 .r-gc__check {
   position: absolute;
   top: 7px;
-  left: 7px;
+  inset-inline-start: 7px;
   z-index: 4;
   opacity: 0;
   pointer-events: none;

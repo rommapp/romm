@@ -17,6 +17,7 @@
 import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useReducedMotion } from "@/composables/useReducedMotion";
+import { inlineSign } from "@/utils/direction";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RImage from "../../primitives/RImage/RImage.vue";
 import type { RTabNavItem } from "./types";
@@ -104,20 +105,26 @@ function updateOverflow() {
   }
   // 1px slack: fractional tab widths leave a sub-pixel scroll range that
   // would otherwise keep the end hint lit at the very end of the strip.
+  // scrollLeft runs from 0 toward -maxScroll in RTL.
   const maxScroll = track.scrollWidth - track.clientWidth;
-  overflowStart.value = track.scrollLeft > 1;
-  overflowEnd.value = track.scrollLeft < maxScroll - 1;
+  const scrolled = Math.abs(track.scrollLeft);
+  overflowStart.value = scrolled > 1;
+  overflowEnd.value = scrolled < maxScroll - 1;
 }
 
 function reveal(el: HTMLElement | null | undefined, behavior: ScrollBehavior) {
   const track = trackEl.value;
   if (!track || !el || props.orientation !== "horizontal") return;
-  const start = el.offsetLeft - EDGE_PX;
-  const end = el.offsetLeft + el.offsetWidth + EDGE_PX - track.clientWidth;
-  if (start < track.scrollLeft) {
-    track.scrollTo({ left: Math.max(start, 0), behavior });
-  } else if (end > track.scrollLeft) {
-    track.scrollTo({ left: end, behavior });
+  if (track.scrollWidth <= track.clientWidth) return;
+  // Visible-edge overlap in viewport pixels, so it holds in both directions.
+  const view = track.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  const pastLeft = rect.left - EDGE_PX - view.left;
+  const pastRight = rect.right + EDGE_PX - view.right;
+  if (pastLeft < 0) {
+    track.scrollBy({ left: pastLeft, behavior });
+  } else if (pastRight > 0) {
+    track.scrollBy({ left: pastRight, behavior });
   }
 }
 
@@ -135,7 +142,7 @@ function scrollPage(direction: 1 | -1) {
   const track = trackEl.value;
   if (!track) return;
   track.scrollBy({
-    left: direction * (track.clientWidth - EDGE_PX * 2),
+    left: direction * inlineSign(track) * (track.clientWidth - EDGE_PX * 2),
     behavior: scrollBehavior(),
   });
 }
@@ -333,7 +340,7 @@ onMounted(async () => {
 .r-tab-nav--overflow-start .r-tab-nav__track,
 .r-tab-nav--overflow-end .r-tab-nav__track {
   mask-image: linear-gradient(
-    to right,
+    calc(90deg * var(--r-inline-sign)),
     transparent,
     black var(--r-tab-nav-fade-start, 0px),
     black calc(100% - var(--r-tab-nav-fade-end, 0px)),
@@ -360,11 +367,11 @@ onMounted(async () => {
   color: var(--r-color-fg);
 }
 .r-tab-nav__edge--start {
-  left: 0;
+  inset-inline-start: 0;
   justify-items: start;
 }
 .r-tab-nav__edge--end {
-  right: 0;
+  inset-inline-end: 0;
   justify-items: end;
 }
 
@@ -414,7 +421,7 @@ onMounted(async () => {
 }
 .r-tab-nav__label {
   flex: 1;
-  text-align: left;
+  text-align: start;
 }
 
 /* ---------- Focus ----------
@@ -480,6 +487,7 @@ html[data-input="pad"] .r-tab-nav__btn:focus-visible::before {
    buttons on modelValue change (parallels RSegmentedControl's indicator). */
 .r-tab-nav__indicator {
   position: absolute;
+  /* physical: translated by a viewport-measured x offset */
   left: 0;
   bottom: -1px;
   height: 2px;

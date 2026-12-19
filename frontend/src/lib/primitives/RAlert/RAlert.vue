@@ -267,7 +267,7 @@ function close(evt: MouseEvent) {
   flex-shrink: 0;
   width: 26px;
   height: 26px;
-  margin-right: -4px;
+  margin-inline-end: -4px;
   background: transparent;
   border: none;
   color: inherit;

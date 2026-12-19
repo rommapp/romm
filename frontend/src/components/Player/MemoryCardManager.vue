@@ -518,7 +518,7 @@ const hasCards = computed(() => cards.value.length > 0);
   gap: 8px;
 }
 .r-mc-mgr__count {
-  margin-right: auto;
+  margin-inline-end: auto;
   font-size: var(--r-font-size-sm);
   font-weight: var(--r-font-weight-semibold);
   color: var(--r-color-fg-secondary);
@@ -595,7 +595,8 @@ const hasCards = computed(() => cards.value.length > 0);
 
 /* ── Versions ──────────────────────────────────────────────────── */
 .r-mc-mgr__versions {
-  padding: 4px 12px 10px 38px;
+  padding-block: 4px 10px;
+  padding-inline: 38px 12px;
   background: var(--r-color-bg);
 }
 .r-mc-mgr__versions-empty {

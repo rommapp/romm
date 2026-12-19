@@ -272,7 +272,7 @@ function formatTime(t: number) {
             size="12"
             color="var(--r-color-fg-faint)"
           />
-          <code class="r-ctrl__legend-to">{{ bind.key }}</code>
+          <code class="r-ctrl__legend-to" dir="ltr">{{ bind.key }}</code>
         </div>
       </div>
     </SettingsSection>
@@ -315,7 +315,7 @@ function formatTime(t: number) {
           >
             {{ entry.from }}
           </span>
-          <code class="r-ctrl__log-key">{{ entry.key }}</code>
+          <code class="r-ctrl__log-key" dir="ltr">{{ entry.key }}</code>
         </li>
       </ul>
       <div v-else class="r-ctrl__log-empty">
@@ -340,10 +340,11 @@ function formatTime(t: number) {
   font-size: 12px;
   color: var(--r-color-fg-muted);
 }
-/* Fills left-to-right as a back button is held, then exits at 100%. */
+/* Fills in reading order as a back button is held, then exits at 100%. */
 .r-ctrl__hold-fill {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset-block: 0;
+  inset-inline: 0 auto;
   background: color-mix(in srgb, var(--r-color-brand-primary) 14%, transparent);
   pointer-events: none;
   transition: width 60ms linear;
@@ -513,6 +514,7 @@ function formatTime(t: number) {
 .r-ctrl__axis-track::after {
   content: "";
   position: absolute;
+  /* physical: axis zero, matching the inline fill math */
   left: 50%;
   top: -2px;
   bottom: -2px;
@@ -529,7 +531,7 @@ function formatTime(t: number) {
 .r-ctrl__axis-value {
   font-family: var(--r-font-family-mono, monospace);
   color: var(--r-color-fg-secondary);
-  text-align: right;
+  text-align: end;
 }
 
 /* Mapping legend --------------------------------------------------- */
@@ -562,7 +564,7 @@ html[data-bp~="xs"] .r-ctrl__legend {
   font-family: var(--r-font-family-mono, monospace);
   color: var(--r-color-brand-primary);
   font-size: 11px;
-  text-align: left;
+  text-align: start;
 }
 
 /* Keydown log ------------------------------------------------------ */

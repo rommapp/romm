@@ -595,6 +595,7 @@ function clear() {
   /* Same brand edge a selected card carries, a hair thinner. */
   --r-color-selection-edge: var(--r-color-brand-primary);
   position: fixed;
+  /* physical: centered */
   left: 50%;
   bottom: max(24px, var(--r-safe-b));
   transform: translateX(-50%);
@@ -623,7 +624,7 @@ function clear() {
 
 .selection-bar__outline {
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   z-index: 3;
   overflow: visible;
   fill: none;
@@ -660,6 +661,7 @@ html[data-bp~="sm-and-down"] .selection-bar {
 .selection-bar__notch {
   position: absolute;
   z-index: 1;
+  /* physical: centered */
   left: 50%;
   bottom: calc(100% - 6px);
   transform: translateX(-50%);
@@ -694,6 +696,7 @@ html[data-bp~="sm-and-down"] .selection-bar {
 }
 .selection-bar__notch::before {
   /* 1px under the hill, so no hairline survives between the two fills. */
+  /* physical: fillet curve is drawn for the left foot */
   right: calc(100% - 1px);
   background: radial-gradient(
     circle var(--r-notch-fillet) at top left,
@@ -702,6 +705,7 @@ html[data-bp~="sm-and-down"] .selection-bar {
   );
 }
 .selection-bar__notch::after {
+  /* physical: fillet curve is drawn for the right foot */
   left: calc(100% - 1px);
   background: radial-gradient(
     circle var(--r-notch-fillet) at top right,

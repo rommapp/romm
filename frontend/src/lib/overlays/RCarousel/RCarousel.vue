@@ -27,6 +27,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
+import { arrowInlineStep } from "@/utils/direction";
 import { isEditable } from "@/utils/editable";
 import type { RCarouselProps } from "./types";
 
@@ -129,13 +130,12 @@ function onKeydown(event: KeyboardEvent) {
 
   switch (event.key) {
     case "ArrowRight":
+    case "ArrowLeft": {
       event.preventDefault();
-      go(1);
+      const step = arrowInlineStep(event.key);
+      if (step) go(step);
       break;
-    case "ArrowLeft":
-      event.preventDefault();
-      go(-1);
-      break;
+    }
     case "Home":
       if (total.value > 0) {
         event.preventDefault();
@@ -465,7 +465,7 @@ function onBackdropClick(event: MouseEvent) {
 .r-carousel__close {
   position: absolute;
   top: calc(18px + var(--r-safe-t));
-  right: calc(22px + var(--r-safe-r));
+  inset-inline-end: calc(22px + var(--r-safe-e));
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -520,11 +520,11 @@ function onBackdropClick(event: MouseEvent) {
   cursor: not-allowed;
 }
 .r-carousel--fullscreen .r-carousel__nav--prev {
-  left: calc(22px + var(--r-safe-l));
+  inset-inline-start: calc(22px + var(--r-safe-s));
   transform: translateY(-50%);
 }
 .r-carousel--fullscreen .r-carousel__nav--next {
-  right: calc(22px + var(--r-safe-r));
+  inset-inline-end: calc(22px + var(--r-safe-e));
   transform: translateY(-50%);
 }
 
@@ -537,16 +537,17 @@ function onBackdropClick(event: MouseEvent) {
   z-index: 2;
 }
 .r-carousel--inline .r-carousel__nav--prev {
-  left: 8px;
+  inset-inline-start: 8px;
 }
 .r-carousel--inline .r-carousel__nav--next {
-  right: 8px;
+  inset-inline-end: 8px;
 }
 
 /* Counter ------------------------------------------------------------------ */
 .r-carousel__counter {
   position: absolute;
   bottom: 14px;
+  /* physical: centered */
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 12px;
@@ -680,19 +681,19 @@ function onBackdropClick(event: MouseEvent) {
 
 .r-carousel-next-enter-from {
   opacity: 0;
-  transform: translateX(40px) scale(0.96);
+  transform: translateX(calc(40px * var(--r-inline-sign))) scale(0.96);
 }
 .r-carousel-next-leave-to {
   opacity: 0;
-  transform: translateX(-30px) scale(0.98);
+  transform: translateX(calc(-30px * var(--r-inline-sign))) scale(0.98);
 }
 .r-carousel-prev-enter-from {
   opacity: 0;
-  transform: translateX(-40px) scale(0.96);
+  transform: translateX(calc(-40px * var(--r-inline-sign))) scale(0.96);
 }
 .r-carousel-prev-leave-to {
   opacity: 0;
-  transform: translateX(30px) scale(0.98);
+  transform: translateX(calc(30px * var(--r-inline-sign))) scale(0.98);
 }
 
 /* Reduced motion ----------------------------------------------------------- */
@@ -729,10 +730,10 @@ html[data-bp~="sm-and-down"] .r-carousel--fullscreen .r-carousel__nav {
   height: 44px;
 }
 html[data-bp~="sm-and-down"] .r-carousel--fullscreen .r-carousel__nav--prev {
-  left: calc(8px + var(--r-safe-l));
+  inset-inline-start: calc(8px + var(--r-safe-s));
 }
 html[data-bp~="sm-and-down"] .r-carousel--fullscreen .r-carousel__nav--next {
-  right: calc(8px + var(--r-safe-r));
+  inset-inline-end: calc(8px + var(--r-safe-e));
 }
 html[data-bp~="sm-and-down"] .r-carousel__thumb {
   width: 72px;

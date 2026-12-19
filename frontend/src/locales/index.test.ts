@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { nextTick } from "vue";
 import i18n, {
   availableLocales,
   czechPluralIndex,
   loadLocale,
+  localeDirection,
   matchPreferredLocale,
   ukrainianPluralIndex,
 } from "@/locales";
@@ -22,6 +24,32 @@ describe("czechPluralIndex", () => {
     expect([0, 1, 2, 5].map((n) => czechPluralIndex(n, 2))).toEqual([
       1, 0, 1, 1,
     ]);
+  });
+});
+
+describe("localeDirection", () => {
+  it("reads the direction from the language subtag", () => {
+    expect(localeDirection("fa_IR")).toBe("rtl");
+    expect(localeDirection("he-IL")).toBe("rtl");
+    expect(localeDirection("ar")).toBe("rtl");
+    expect(localeDirection("en_US")).toBe("ltr");
+    expect(localeDirection("fr_FR")).toBe("ltr");
+  });
+});
+
+describe("document language", () => {
+  afterEach(() => {
+    i18n.global.locale.value = "en_US";
+  });
+
+  it("mirrors the active locale onto <html>", async () => {
+    expect(document.documentElement.lang).toBe("en-US");
+    expect(document.documentElement.dir).toBe("ltr");
+
+    i18n.global.locale.value = "fa_IR";
+    await nextTick();
+    expect(document.documentElement.lang).toBe("fa-IR");
+    expect(document.documentElement.dir).toBe("rtl");
   });
 });
 

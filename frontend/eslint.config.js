@@ -289,6 +289,7 @@ export default withVueTs(
       "romm/no-color-literal": "error",
       "romm/no-dynamic-mdi-name": "error",
       "romm/no-layout-media-query": "error",
+      "romm/no-physical-direction": "error",
       "romm/no-safe-area-env": "error",
     },
   },

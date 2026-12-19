@@ -28,7 +28,7 @@ const { t } = useI18n();
 
 <style scoped>
 .auth-back {
-  text-align: right;
+  text-align: end;
 }
 
 .auth-back a {

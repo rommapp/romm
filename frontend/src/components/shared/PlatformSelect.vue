@@ -446,7 +446,7 @@ function showPromoteRomBadge(platform: Platform): boolean {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--r-color-fg-muted);
 }
 
@@ -472,10 +472,10 @@ function showPromoteRomBadge(platform: Platform): boolean {
   white-space: nowrap;
 }
 .r-platsel__missing {
-  margin-left: 4px;
+  margin-inline-start: 4px;
 }
 .r-platsel__count {
-  margin-left: 4px;
+  margin-inline-start: 4px;
 }
 .r-platsel__fs-slug {
   font-family: var(--r-font-family-mono);
@@ -489,21 +489,21 @@ function showPromoteRomBadge(platform: Platform): boolean {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: 4px;
+  margin-inline-start: 4px;
 }
 .r-platsel__scrapper {
   background: var(--r-color-surface);
   flex-shrink: 0;
 }
 .r-platsel__not-identified {
-  margin-left: 4px;
+  margin-inline-start: 4px;
 }
 .r-platsel__chip-icon {
   display: inline-flex;
   align-items: center;
 }
 .r-platsel__rom-badge {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
 }
 </style>

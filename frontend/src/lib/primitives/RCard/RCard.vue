@@ -224,8 +224,7 @@ const hasHeader = computed(
 .r-card__loading {
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   height: 2px;
   overflow: hidden;
   background: color-mix(
@@ -239,7 +238,7 @@ const hasHeader = computed(
   position: absolute;
   inset: 0;
   background: var(--r-card-color, var(--r-color-brand-primary));
-  /* Sliding bar from off-left to off-right. The 30% width keeps the
+  /* Sliding bar from off-start to off-end. The 30% width keeps the
      bar readable without filling the whole track. */
   width: 30%;
   animation: r-card-loading 1.4s ease-in-out infinite;
@@ -259,10 +258,10 @@ const hasHeader = computed(
 
 @keyframes r-card-loading {
   0% {
-    transform: translateX(-100%);
+    transform: translateX(calc(-100% * var(--r-inline-sign)));
   }
   100% {
-    transform: translateX(400%);
+    transform: translateX(calc(400% * var(--r-inline-sign)));
   }
 }
 

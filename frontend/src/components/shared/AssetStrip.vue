@@ -404,7 +404,7 @@ const fadeIndex = computed(() =>
   padding: 5px 8px;
   border-radius: var(--r-radius-sm);
   scroll-snap-align: none;
-  text-align: left;
+  text-align: start;
 }
 .r-asset-strip--list .r-asset-strip__tile:hover {
   transform: none;
@@ -450,7 +450,7 @@ const fadeIndex = computed(() =>
   scroll-snap-align: start;
   display: flex;
   flex-direction: column;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   border-radius: var(--r-radius-md);
   transition:
@@ -531,13 +531,13 @@ const fadeIndex = computed(() =>
 .r-asset-strip__fav {
   position: absolute;
   top: 4px;
-  left: 6px;
+  inset-inline-start: 6px;
   filter: drop-shadow(0 1px 3px color-mix(in srgb, black 75%, transparent));
 }
 .r-asset-strip__public {
   position: absolute;
   top: 6px;
-  left: 6px;
+  inset-inline-start: 6px;
 }
 .r-asset-strip__body {
   display: flex;
@@ -611,7 +611,7 @@ const fadeIndex = computed(() =>
 .r-asset-strip__check {
   display: inline-flex;
   align-items: center;
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 /* The `--static` hover reset outranks a single class, so it is listed too. */
 .r-asset-strip__tile--checked,

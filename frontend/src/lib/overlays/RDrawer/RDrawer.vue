@@ -274,11 +274,11 @@ const transitionName = computed(() =>
 }
 .r-drawer--left .r-drawer__panel {
   border-inline-start: 0;
-  padding-inline-start: var(--r-safe-l);
+  padding-inline-start: var(--r-safe-s);
 }
 .r-drawer--right .r-drawer__panel {
   border-inline-end: 0;
-  padding-inline-end: var(--r-safe-r);
+  padding-inline-end: var(--r-safe-e);
 }
 
 /* On phones the drawer goes full-screen: there's a close button in the
@@ -368,7 +368,7 @@ html[data-bp~="xs"] .r-drawer__panel {
 }
 
 /* ── Open / close motion ──────────────────────────────────────── */
-/* Right-anchored: panel slides in from the right; scrim fades. */
+/* The panel slides in from its own edge (`right` is the inline end); scrim fades. */
 .r-drawer-slide-right-enter-active .r-drawer__scrim,
 .r-drawer-slide-right-leave-active .r-drawer__scrim,
 .r-drawer-slide-left-enter-active .r-drawer__scrim,
@@ -389,11 +389,11 @@ html[data-bp~="xs"] .r-drawer__panel {
 }
 .r-drawer-slide-right-enter-from .r-drawer__panel,
 .r-drawer-slide-right-leave-to .r-drawer__panel {
-  transform: translateX(100%);
+  transform: translateX(calc(100% * var(--r-inline-sign)));
 }
 .r-drawer-slide-left-enter-from .r-drawer__panel,
 .r-drawer-slide-left-leave-to .r-drawer__panel {
-  transform: translateX(-100%);
+  transform: translateX(calc(-100% * var(--r-inline-sign)));
 }
 
 @media (prefers-reduced-motion: reduce) {

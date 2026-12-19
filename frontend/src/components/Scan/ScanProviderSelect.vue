@@ -136,7 +136,7 @@ const { t } = useI18n();
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .r-provider-select__lb-label {

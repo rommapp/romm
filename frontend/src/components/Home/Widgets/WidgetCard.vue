@@ -73,7 +73,7 @@ const slots = useSlots();
 .r-widget__action {
   position: absolute;
   top: 10px;
-  right: 10px;
+  inset-inline-end: 10px;
 }
 
 .r-widget__loading {

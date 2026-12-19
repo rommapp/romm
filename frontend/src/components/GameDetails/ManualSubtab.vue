@@ -326,7 +326,7 @@ function requestDeleteManual() {
 }
 
 .r-manual__upload {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Overlay-mode RDropzone wrapping the viewer must fill the panel height so

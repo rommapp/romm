@@ -328,6 +328,7 @@ const overflow = computed(() => actions.value.slice(1));
           <dt>{{ row.label }}</dt>
           <dd
             :class="{ 'r-snapshot-viewer__mono': row.mono }"
+            :dir="row.mono ? 'ltr' : undefined"
             :tabindex="row.tooltip ? 0 : undefined"
           >
             {{ row.value }}
@@ -380,7 +381,7 @@ const overflow = computed(() => actions.value.slice(1));
                 <span class="r-snapshot-viewer__slot-name">{{
                   slotLabel(slot)
                 }}</span>
-                <span class="r-snapshot-viewer__mono">{{
+                <span class="r-snapshot-viewer__mono" dir="ltr">{{
                   state.content_hash?.slice(0, 8)
                 }}</span>
               </figcaption>
@@ -587,12 +588,12 @@ const overflow = computed(() => actions.value.slice(1));
 .r-snapshot-viewer__slot-remove {
   position: absolute;
   top: var(--r-space-1);
-  right: var(--r-space-1);
+  inset-inline-end: var(--r-space-1);
 }
 .r-snapshot-viewer__slot-play {
   position: absolute;
   top: var(--r-space-1);
-  left: var(--r-space-1);
+  inset-inline-start: var(--r-space-1);
 }
 .r-snapshot-viewer__actions {
   display: flex;
@@ -604,6 +605,6 @@ const overflow = computed(() => actions.value.slice(1));
   display: flex;
   align-items: center;
   gap: var(--r-space-1);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 </style>

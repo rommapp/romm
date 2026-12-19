@@ -345,6 +345,7 @@ function downloadLogs() {
         <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- row click is a pointer convenience for copying a single line; keyboard/AT users have the toolbar's Copy-all and Download actions -->
         <div
           class="r-logs__row"
+          dir="ltr"
           :class="{
             'r-logs__row--first': index === 0,
             'r-logs__row--last': index === shown.length - 1,
@@ -397,11 +398,11 @@ function downloadLogs() {
   min-height: 0;
 }
 
-/* Pinned to the left edge while the lines scroll sideways under it. */
+/* Pinned to the start edge while the lines scroll sideways under it. */
 .r-logs__toolbar,
 .r-logs__empty {
   position: sticky;
-  left: 0;
+  inset-inline-start: 0;
 }
 
 .r-logs__toolbar {
@@ -437,7 +438,7 @@ function downloadLogs() {
   flex: 0 0 auto;
 }
 
-/* Phones: the single control row overflows off the right edge. Wrap it into
+/* Phones: the single control row overflows off the end edge. Wrap it into
    two: the level + module selectors share the first row; the search field and
    the action buttons share the second. */
 html[data-bp~="sm-and-down"] .r-logs__toolbar {
@@ -512,7 +513,7 @@ html[data-bp~="sm-and-down"] .r-logs__spacer {
 .r-logs__level {
   flex: 0 0 72px;
   font-weight: var(--r-font-weight-bold);
-  text-align: left;
+  text-align: start;
 }
 
 .r-logs__level--debug {
@@ -553,6 +554,7 @@ html[data-bp~="sm-and-down"] .r-logs__spacer {
 .r-logs__jump {
   position: absolute;
   top: 12px;
+  /* physical: centered */
   left: 50%;
   transform: translateX(-50%);
   box-shadow: 0 4px 16px color-mix(in srgb, black 30%, transparent);

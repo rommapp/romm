@@ -39,6 +39,8 @@ import {
 import type { Placement } from "@floating-ui/vue";
 import { useEventListener, useTimeoutFn } from "@vueuse/core";
 import { computed, onBeforeUnmount, ref, useSlots } from "vue";
+import { useDocumentRtl } from "@/composables/useDocumentRtl";
+import { mirrorPlacement } from "@/utils/direction";
 import {
   isUnderOpenEscapable,
   onEscapableOpen,
@@ -132,8 +134,9 @@ const PLACEMENT_MAP: Record<Anchor, Placement> = {
   "end top": "right-start",
   "end bottom": "right-end",
 };
-const placement = computed<Placement>(
-  () => PLACEMENT_MAP[props.location] ?? "bottom",
+const documentRtl = useDocumentRtl();
+const placement = computed<Placement>(() =>
+  mirrorPlacement(PLACEMENT_MAP[props.location] ?? "bottom", documentRtl.value),
 );
 
 const offsetPx = computed<number>(() => Number(props.offset) || 0);
@@ -481,24 +484,28 @@ const bodyStyle = computed(() => {
 /* Tooltip above the activator → arrow at the bottom → bottom-right
    pair of borders ends up pointing down after the rotation. */
 .r-tooltip--side-top .r-tooltip__arrow {
+  /* physical: follows floating-ui's physical side */
   border-right: 1px solid var(--r-color-tooltip-border);
   border-bottom: 1px solid var(--r-color-tooltip-border);
 }
 /* Tooltip below → arrow at the top → top-left pair points up. */
 .r-tooltip--side-bottom .r-tooltip__arrow {
   border-top: 1px solid var(--r-color-tooltip-border);
+  /* physical: follows floating-ui's physical side */
   border-left: 1px solid var(--r-color-tooltip-border);
 }
 /* Tooltip on the left → arrow at the right → top-right pair points
    right. */
 .r-tooltip--side-left .r-tooltip__arrow {
   border-top: 1px solid var(--r-color-tooltip-border);
+  /* physical: follows floating-ui's physical side */
   border-right: 1px solid var(--r-color-tooltip-border);
 }
 /* Tooltip on the right → arrow at the left → bottom-left pair points
    left. */
 .r-tooltip--side-right .r-tooltip__arrow {
   border-bottom: 1px solid var(--r-color-tooltip-border);
+  /* physical: follows floating-ui's physical side */
   border-left: 1px solid var(--r-color-tooltip-border);
 }
 

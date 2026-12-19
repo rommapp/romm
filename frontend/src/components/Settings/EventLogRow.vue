@@ -105,7 +105,7 @@ const actorAvatar = computed(() => {
           class="r-audit-event__item r-audit-event__ip"
         >
           <RIcon icon="mdi-ip-network-outline" size="14" />
-          {{ event.ip_address }}
+          <span dir="ltr">{{ event.ip_address }}</span>
         </span>
       </span>
     </span>
@@ -154,6 +154,7 @@ const actorAvatar = computed(() => {
   position: absolute;
   top: calc(-1 * var(--r-audit-pad-block));
   bottom: calc(-1 * var(--r-audit-pad-block));
+  /* physical: centered */
   left: 50%;
   width: 2px;
   transform: translateX(-50%);

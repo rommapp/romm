@@ -116,7 +116,7 @@ const lineStyle = computed(() => {
 .r-divider--vertical:not(.r-divider--with-text) {
   align-self: stretch;
   width: 0;
-  border-left: 1px solid var(--r-color-border);
+  border-inline-start: 1px solid var(--r-color-border);
 }
 
 /* ── With text ─────────────────────────────────────────────────── */

@@ -742,7 +742,7 @@ html[data-bp~="xs"] .r-sgdb__content-toggles {
 .r-sgdb__cover-provider {
   position: absolute;
   top: 6px;
-  right: 6px;
+  inset-inline-end: 6px;
   width: 22px;
   height: 22px;
   display: grid;

@@ -39,7 +39,7 @@ describe("CardRow overflow", () => {
     return { wrapper, cards };
   }
 
-  it("shows the right arrow once a resize makes the track overflow", async () => {
+  it("shows the end arrow once a resize makes the track overflow", async () => {
     const { wrapper } = render();
     await nextTick();
     const track = wrapper.get(".card-row__track").element;
@@ -51,6 +51,21 @@ describe("CardRow overflow", () => {
     await nextTick();
 
     expect(arrows()).toBe(1);
+    expect(wrapper.find(".card-row__arrow--end").exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("reads a right-to-left scroll offset, which runs negative", async () => {
+    const { wrapper } = render();
+    await nextTick();
+    const track = wrapper.get(".card-row__track");
+    overflow(track.element, 900);
+    track.element.scrollLeft = -600;
+
+    await track.trigger("scroll");
+
+    expect(wrapper.find(".card-row__arrow--start").exists()).toBe(true);
+    expect(wrapper.find(".card-row__arrow--end").exists()).toBe(false);
     wrapper.unmount();
   });
 

@@ -51,7 +51,8 @@ function magnitude(x: number, y: number) {
 </script>
 
 <template>
-  <div class="r-pad__wrap">
+  <div class="r-pad__wrap" dir="ltr">
+    <!-- Drawn like the physical controller, so it never flips with the locale. -->
     <div class="r-pad">
       <!-- Triggers + bumpers (left) -->
       <div class="r-pad__corner r-pad__corner--left">
@@ -378,8 +379,7 @@ function magnitude(x: number, y: number) {
 }
 .r-pad__trigger-fill {
   position: absolute;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   bottom: 0;
   background: color-mix(in srgb, var(--r-color-brand-primary) 35%, transparent);
   transition: height 40ms linear;
@@ -459,8 +459,7 @@ function magnitude(x: number, y: number) {
   content: "";
   display: block;
   height: 100%;
-  border-left: 1px solid var(--r-color-border);
-  border-right: 1px solid var(--r-color-border);
+  border-inline: 1px solid var(--r-color-border);
   margin: 0 -1px;
 }
 
@@ -555,13 +554,13 @@ function magnitude(x: number, y: number) {
 }
 .r-pad__stick-axis--h {
   top: 50%;
-  left: 8%;
-  right: 8%;
+  inset-inline: 8%;
   height: 1px;
 }
 .r-pad__stick-axis--v {
   top: 8%;
   bottom: 8%;
+  /* physical: centered */
   left: 50%;
   width: 1px;
 }
@@ -592,7 +591,7 @@ function magnitude(x: number, y: number) {
 }
 .r-pad__stick-click {
   color: var(--r-color-brand-primary);
-  margin-left: 2px;
+  margin-inline-start: 2px;
 }
 .r-pad__stick-values {
   margin: 0;

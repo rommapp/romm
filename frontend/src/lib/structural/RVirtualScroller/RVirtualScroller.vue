@@ -507,7 +507,6 @@ const innerStyle = computed(() => {
 .r-virtual-scroller__item {
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
 }
 </style>

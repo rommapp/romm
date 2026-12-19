@@ -5,8 +5,8 @@
 // `clearable` is on.
 //
 // Half-increment support: when `halfIncrements` is on, each star is
-// split into left/right halves: hovering / clicking the left half
-// reports `i + 0.5`, the right half reports `i + 1`.
+// split into start/end halves: hovering / clicking the start half
+// reports `i + 0.5`, the end half reports `i + 1`.
 //
 // Motion vocabulary matches the rest of the lib: hover lift + scale
 // via cubic-bezier(0.34, 1.56, 0.64, 1), active press squash, filled
@@ -105,7 +105,7 @@ const items = computed<ItemState[]>(() => {
 });
 
 function valueForClick(i: number, half: boolean): number {
-  // Half-increments: left half = i + 0.5, right half = i + 1.
+  // Half-increments: start half = i + 0.5, end half = i + 1.
   const base = props.halfIncrements && half ? i + 0.5 : i + 1;
   // `clearable`: clicking on the current value clears it (→ 0).
   if (props.clearable && props.modelValue === base) return 0;
@@ -196,14 +196,14 @@ const gap = computed(() => GAP_MAP[props.density]);
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/mouse-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- pointer-only half-increment hot zone; keyboard users set whole values via the focusable star buttons -->
       <span
         v-if="halfIncrements"
-        class="r-rating__half r-rating__half--left"
+        class="r-rating__half r-rating__half--start"
         @click.stop="onClick(item.index, true)"
         @mouseenter="onMouseEnter(item.index, true)"
       />
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/mouse-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- pointer-only half-increment hot zone; keyboard users set whole values via the focusable star buttons -->
       <span
         v-if="halfIncrements"
-        class="r-rating__half r-rating__half--right"
+        class="r-rating__half r-rating__half--end"
         @click.stop="onClick(item.index, false)"
         @mouseenter="onMouseEnter(item.index, false)"
       />
@@ -280,6 +280,10 @@ const gap = computed(() => GAP_MAP[props.density]);
      instead of staying put. */
   animation: r-rating-pop var(--r-motion-med) var(--r-motion-ease-out);
 }
+/* The half glyph fills its left side, which is the end side in RTL. */
+.r-rating__icon--half::before {
+  transform: scaleX(var(--r-inline-sign));
+}
 @keyframes r-rating-pop {
   0% {
     transform: scale(0.6);
@@ -300,11 +304,11 @@ const gap = computed(() => GAP_MAP[props.density]);
   width: 50%;
   z-index: 1;
 }
-.r-rating__half--left {
-  left: 0;
+.r-rating__half--start {
+  inset-inline-start: 0;
 }
-.r-rating__half--right {
-  right: 0;
+.r-rating__half--end {
+  inset-inline-end: 0;
 }
 
 /* Modality-gated focus ring: only on key/pad input. */

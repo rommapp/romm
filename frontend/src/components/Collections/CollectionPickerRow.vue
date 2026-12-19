@@ -90,7 +90,7 @@ const isFull = computed(() => props.state === "all");
   gap: 14px;
   padding: 8px 16px;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   color: inherit;
   font-family: inherit;
   transition:
@@ -121,7 +121,7 @@ const isFull = computed(() => props.state === "all");
 .pick-row__public {
   position: absolute;
   top: 4px;
-  left: 4px;
+  inset-inline-start: 4px;
 }
 
 .pick-row__name {

@@ -255,7 +255,7 @@ function closeDialog() {
               <p class="r-del-rom__name" :title="rom.name ?? undefined">
                 {{ rom.name || rom.fs_name }}
               </p>
-              <p class="r-del-rom__file" :title="rom.fs_name">
+              <p class="r-del-rom__file" dir="ltr" :title="rom.fs_name">
                 {{ rom.fs_name }}
               </p>
             </div>

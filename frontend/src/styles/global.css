@@ -59,11 +59,31 @@ html[data-bp~="xs"].r-app {
   --r-safe-r: env(safe-area-inset-right, 0px);
   --r-safe-b: env(safe-area-inset-bottom, 0px);
   --r-safe-l: env(safe-area-inset-left, 0px);
-  --r-gutter-l: calc(var(--r-row-pad) + var(--r-safe-l));
-  --r-gutter-r: calc(var(--r-row-pad) + var(--r-safe-r));
+  /* Inline-start and inline-end insets, for logical properties. */
+  --r-safe-s: var(--r-safe-l);
+  --r-safe-e: var(--r-safe-r);
+  --r-gutter-s: calc(var(--r-row-pad) + var(--r-safe-s));
+  --r-gutter-e: calc(var(--r-row-pad) + var(--r-safe-e));
   /* A player stage's box: below the top bar, clear of the other insets. */
   --r-stage-inset: var(--r-nav-h) var(--r-safe-r) var(--r-safe-b)
     var(--r-safe-l);
+}
+
+html[dir="rtl"].r-app {
+  --r-safe-s: var(--r-safe-r);
+  --r-safe-e: var(--r-safe-l);
+}
+
+/* `--r-inline-sign` multiplies a translateX toward the inline end, and
+   `--r-start-side` aligns `dir="auto"` text with the layout around it. */
+:root,
+[dir="ltr"] {
+  --r-inline-sign: 1;
+  --r-start-side: left;
+}
+[dir="rtl"] {
+  --r-inline-sign: -1;
+  --r-start-side: right;
 }
 
 /* The nav chrome unmounts while a player stage owns the viewport, so its
@@ -71,6 +91,22 @@ html[data-bp~="xs"].r-app {
 html.r-app.r-stage-active {
   --r-nav-h: var(--r-safe-t);
   --r-bottom-nav-h: 0px;
+}
+
+/* Arrows that mean back/forward point along the reading direction. Media
+   controls and the controller d-pad (mdi-menu-*) stay physical. */
+.mdi:is(
+    .mdi-chevron-left,
+    .mdi-chevron-right,
+    .mdi-chevron-double-left,
+    .mdi-chevron-double-right,
+    .mdi-arrow-left,
+    .mdi-arrow-right,
+    .mdi-arrow-right-thin,
+    .mdi-page-first,
+    .mdi-page-last
+  )::before {
+  transform: scaleX(var(--r-inline-sign));
 }
 
 /* Focus rings are modality-gated: invisible for mouse/touch so we don't
@@ -369,8 +405,8 @@ html.r-reduced-motion {
   content: "";
   position: absolute;
   /* Out through the gutter and the shell's safe-area padding to the screen edges. */
-  inset: calc(-1 * var(--r-nav-h)) calc(-1 * var(--r-gutter-r)) 0
-    calc(-1 * var(--r-gutter-l));
+  inset-block: calc(-1 * var(--r-nav-h)) 0;
+  inset-inline: calc(-1 * var(--r-gutter-s)) calc(-1 * var(--r-gutter-e));
   z-index: -1;
   background: var(--r-glass-bar-bg);
   backdrop-filter: var(--r-glass-bar-filter);
@@ -390,7 +426,8 @@ html.r-reduced-motion {
 .r-pinned-list-header::before {
   content: "";
   position: absolute;
-  inset: 0 calc(-1 * var(--r-gutter-r)) 0 calc(-1 * var(--r-gutter-l));
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--r-gutter-s)) calc(-1 * var(--r-gutter-e));
   z-index: -1;
   background: var(--r-glass-bar-bg);
   backdrop-filter: var(--r-glass-bar-filter);

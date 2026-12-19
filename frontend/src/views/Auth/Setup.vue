@@ -421,20 +421,20 @@ onMounted(loadLibraryInfo);
 
 .r-setup-step-forward-enter-from {
   opacity: 0;
-  transform: translateX(40px);
+  transform: translateX(calc(40px * var(--r-inline-sign)));
 }
 .r-setup-step-forward-leave-to {
   opacity: 0;
-  transform: translateX(-40px);
+  transform: translateX(calc(-40px * var(--r-inline-sign)));
 }
 
 .r-setup-step-back-enter-from {
   opacity: 0;
-  transform: translateX(-40px);
+  transform: translateX(calc(-40px * var(--r-inline-sign)));
 }
 .r-setup-step-back-leave-to {
   opacity: 0;
-  transform: translateX(40px);
+  transform: translateX(calc(40px * var(--r-inline-sign)));
 }
 
 /* Small tablets (sm): the fixed-height card keeps header + footer pinned and

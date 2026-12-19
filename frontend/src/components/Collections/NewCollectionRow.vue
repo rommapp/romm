@@ -219,7 +219,7 @@ function onInput(e: Event) {
   font-size: 14px;
   font-weight: var(--r-font-weight-semibold);
   color: var(--r-color-brand-primary);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -263,7 +263,7 @@ function onInput(e: Event) {
   color: color-mix(in srgb, var(--r-color-fg) 35%, transparent);
 }
 
-/* Cancel/Create transition: slides in from the right on expand and
+/* Cancel/Create transition: slides in from the inline end on expand and
    slides back out on cancel. Both directions animate because the
    actions cluster lives outside the form, so its Vue Transition leave
    isn't cut short by a form unmount. */
@@ -276,6 +276,6 @@ function onInput(e: Event) {
 .new-row-actions-enter-from,
 .new-row-actions-leave-to {
   opacity: 0;
-  transform: translateX(8px);
+  transform: translateX(calc(8px * var(--r-inline-sign)));
 }
 </style>

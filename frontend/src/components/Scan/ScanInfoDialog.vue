@@ -267,7 +267,7 @@ function paragraphs(text: string): string[] {
 }
 
 .r-scan-info__doc-link {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;

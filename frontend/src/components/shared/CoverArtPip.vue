@@ -49,7 +49,7 @@ withDefaults(defineProps<Props>(), {
    squares the inner GameCover so the wrapper's corners win. */
 .cover-art-pip {
   position: absolute;
-  right: 6px;
+  inset-inline-end: 6px;
   bottom: 6px;
   width: 55px;
   z-index: 2;

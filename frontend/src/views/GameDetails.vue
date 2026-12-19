@@ -527,8 +527,7 @@ watch(
      ultrawide displays. Below the cap this is a no-op. */
   max-width: var(--r-page-max-w);
   width: 100%;
-  margin-left: auto;
-  margin-right: auto;
+  margin-inline: auto;
 }
 
 .r-det__info {
@@ -559,7 +558,7 @@ watch(
   scrollbar-width: thin;
   scrollbar-color: var(--r-color-border-strong) transparent;
   margin-top: 10px;
-  padding-right: 6px;
+  padding-inline-end: 6px;
 }
 .r-det__panel::-webkit-scrollbar {
   width: 4px;
@@ -605,7 +604,7 @@ html[data-bp~="sm-and-down"] .r-det__panel {
   min-height: 0;
   height: auto;
   overflow: visible;
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 html[data-bp~="sm-and-down"] .r-det__tabs {
   margin: 28px 0 12px;

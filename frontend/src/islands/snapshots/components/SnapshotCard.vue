@@ -81,7 +81,7 @@ const emit = defineEmits<{ open: [] }>();
   appearance: none;
   font: inherit;
   color: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   display: flex;
   flex-direction: column;

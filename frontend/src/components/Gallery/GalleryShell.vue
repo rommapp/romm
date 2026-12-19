@@ -1395,14 +1395,14 @@ defineExpose({
   /* Jump strip footprint = its column (`--r-jump-strip-w`, a global token)
      + gap to the viewport edge. */
   --r-jump-strip-gap: var(--r-space-3);
-  /* The strip's footprint, added to the scroller's right gutter. */
+  /* The strip's footprint, added to the scroller's end gutter. */
   --r-shell-strip: calc(var(--r-jump-strip-w) + var(--r-jump-strip-gap));
   /* Where the viewport-fixed overlays sit: clear of the inset. */
-  --r-shell-edge-r: var(--r-safe-r);
-  --r-shell-pad-r: var(--r-gutter-r);
+  --r-shell-edge-e: var(--r-safe-e);
+  --r-shell-pad-e: var(--r-gutter-e);
   /* Out of the app shell's safe-area padding to the screen edges, so the pinned
      glass spans them; the scroller pads back in. */
-  margin-inline: calc(-1 * var(--r-safe-l)) calc(-1 * var(--r-safe-r));
+  margin-inline: calc(-1 * var(--r-safe-s)) calc(-1 * var(--r-safe-e));
   position: relative;
 }
 /* No strip to leave room for: phones and tablets jump from the toolbar, and
@@ -1427,8 +1427,8 @@ html[data-bp~="sm-and-down"] .r-shell__list-header {
 html[data-bp~="sm-and-down"] .r-shell--list {
   overflow-x: clip;
 }
-/* Desktop list mode: the column rows and their header run out to the left
-   screen edge the same way. The right gutter stays, under the jump strip. */
+/* Desktop list mode: the column rows and their header run out to the start
+   screen edge the same way. The end gutter stays, under the jump strip. */
 html[data-bp~="md-and-up"] .r-shell {
   --r-list-bleed-start: var(--r-row-pad);
 }
@@ -1443,8 +1443,9 @@ html[data-bp~="md-and-up"] .r-shell__list-header {
 /* The horizontal pads live here so all in-flow content (header, toolbar,
    rows) shares one column. */
 .r-shell__scroller {
-  padding: 0 calc(var(--r-shell-pad-r) + var(--r-shell-strip)) 60px
-    var(--r-gutter-l);
+  padding-block: 0 60px;
+  padding-inline: var(--r-gutter-s)
+    calc(var(--r-shell-pad-e) + var(--r-shell-strip));
 }
 
 .r-shell__item {
@@ -1495,24 +1496,24 @@ html[data-bp~="md-and-up"] .r-shell__list-header {
 }
 
 /* Only the rows share their width with the strip column; the header band
-   and the toolbar run to the right edge over it. */
+   and the toolbar run to the end edge over it. */
 .r-shell__header,
 .r-shell__toolbar {
-  margin-right: calc(-1 * var(--r-shell-strip));
+  margin-inline-end: calc(-1 * var(--r-shell-strip));
 }
 
 /* When the list scrolls horizontally (columns wider than the viewport), the
    page chrome (header band and in-flow toolbar) belongs to the
-   page, not the table, so pin them at the left gutter. They stay in place
-   while only the column header and rows scroll sideways. `left` engages only
+   page, not the table, so pin them at the start gutter. They stay in place
+   while only the column header and rows scroll sideways. The inset engages only
    while the page has horizontal overflow, i.e. in list mode. */
 .r-shell--list .r-shell__header,
 .r-shell--list .r-shell__toolbar {
   position: sticky;
-  left: var(--r-gutter-l);
+  inset-inline-start: var(--r-gutter-s);
   /* The list widens the scroller past the viewport; these keep its width. */
   box-sizing: border-box;
-  width: calc(var(--r-shell-w) - var(--r-gutter-l) - var(--r-shell-pad-r));
+  width: calc(var(--r-shell-w) - var(--r-gutter-s) - var(--r-shell-pad-e));
 }
 
 /* List column header: sticky just below the pinned toolbar, and under it
@@ -1522,17 +1523,17 @@ html[data-bp~="md-and-up"] .r-shell__list-header {
   top: calc(var(--r-nav-h) + var(--r-shell-toolbar-h));
   z-index: 3;
 }
-/* Its pinned glass also runs under the strip column, out to the right edge. */
+/* Its pinned glass also runs under the strip column, out to the end edge. */
 .r-shell__list-header::before {
-  right: calc(-1 * (var(--r-shell-pad-r) + var(--r-shell-strip)));
+  inset-inline-end: calc(-1 * (var(--r-shell-pad-e) + var(--r-shell-strip)));
 }
 
-/* The strip overlays the right gutter from the pinned toolbar's bottom edge,
+/* The strip overlays the end gutter from the pinned toolbar's bottom edge,
    shifted down with the toolbar until it pins. */
 .r-shell .r-shell__strip {
   position: fixed;
   top: calc(var(--r-nav-h) + var(--r-shell-toolbar-h));
-  right: var(--r-shell-edge-r);
+  inset-inline-end: var(--r-shell-edge-e);
   bottom: 0;
   z-index: 5;
   transform: translateY(var(--r-shell-strip-shift, 0px));
@@ -1580,16 +1581,18 @@ html[data-bp~="md-and-up"] .r-shell__list-header {
   }
 }
 
-/* Bottom right, just inside the strip column. */
+/* Bottom end corner, just inside the strip column. */
 .r-shell__back-to-top {
   position: fixed;
-  right: calc(var(--r-shell-strip) + var(--r-shell-edge-r) + var(--r-space-2));
+  inset-inline-end: calc(
+    var(--r-shell-strip) + var(--r-shell-edge-e) + var(--r-space-2)
+  );
   bottom: var(--r-space-6);
   z-index: 6;
 }
-/* No strip: line up with the cards' right edge instead. */
+/* No strip: line up with the cards' end edge instead. */
 .r-shell--no-strip .r-shell__back-to-top {
-  right: var(--r-shell-pad-r);
+  inset-inline-end: var(--r-shell-pad-e);
 }
 html[data-bp~="sm-and-down"] .r-shell__back-to-top {
   bottom: calc(var(--r-bottom-nav-h) + var(--r-safe-b) + var(--r-space-4));
@@ -1599,7 +1602,7 @@ html[data-bp~="sm-and-down"] .r-shell__back-to-top {
 .r-shell .r-shell__floating {
   position: fixed;
   top: calc(var(--r-nav-h) + 14px);
-  margin-right: var(--r-shell-edge-r);
+  margin-inline-end: var(--r-shell-edge-e);
 }
 
 /* Smaller cards on phones. Matches GameCard's own xs `--r-card-art-w` so

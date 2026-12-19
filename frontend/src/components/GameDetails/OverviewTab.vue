@@ -219,7 +219,9 @@ const coverSource = computed(() => {
 <template>
   <section class="overview-tab">
     <!-- Summary -->
-    <p v-if="summaryText" class="overview-tab__summary">{{ summaryText }}</p>
+    <p v-if="summaryText" class="overview-tab__summary" dir="auto">
+      {{ summaryText }}
+    </p>
 
     <!-- Per-ROM fact rows (left-labelled). Revision, Version, Last
          played + the per-game characteristics (Players, Age rating, RomM

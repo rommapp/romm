@@ -274,7 +274,8 @@ html[data-bp~="xs"] .r-plat__panel-icon {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 10px 2px 4px;
+  padding-block: 2px;
+  padding-inline: 4px 10px;
   border-radius: var(--r-radius-pill);
   background: var(--r-color-bg-elevated);
   border: 1px solid var(--r-color-border);

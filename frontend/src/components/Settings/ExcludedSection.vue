@@ -509,7 +509,7 @@ function onSort({ key, dir }: RTableSortPayload) {
   font-weight: var(--r-font-weight-medium);
 }
 .r-excluded__defaults-type {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--r-color-fg-faint);
   font-size: 11px;
 }
@@ -540,7 +540,7 @@ function onSort({ key, dir }: RTableSortPayload) {
   border-radius: 8px;
   color: var(--r-color-fg-secondary);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   transition:
     background var(--r-motion-fast) var(--r-motion-ease-out),
     border-color var(--r-motion-fast) var(--r-motion-ease-out),

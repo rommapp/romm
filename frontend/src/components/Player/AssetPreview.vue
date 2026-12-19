@@ -479,13 +479,13 @@ const emptyText = computed(() =>
 .r-asset-preview__stage .r-asset-preview__clear {
   position: absolute;
   top: 10px;
-  right: 10px;
+  inset-inline-end: 10px;
 }
 
 .r-asset-preview__stage-fav {
   position: absolute;
   top: 12px;
-  left: 12px;
+  inset-inline-start: 12px;
   filter: drop-shadow(0 1px 4px color-mix(in srgb, black 75%, transparent));
 }
 

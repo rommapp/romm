@@ -187,7 +187,7 @@ const showPrependIcon = computed(
   width: 100%;
   background: transparent;
   color: inherit;
-  text-align: left;
+  text-align: start;
   text-decoration: none;
   font: inherit;
   border: 1px solid transparent;

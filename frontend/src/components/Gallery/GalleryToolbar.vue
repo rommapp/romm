@@ -532,7 +532,7 @@ const { smAndUp } = useBreakpoint();
 .gallery-toolbar--floating {
   position: absolute;
   top: 14px;
-  right: 14px;
+  inset-inline-end: 14px;
   z-index: 5;
   padding: 4px;
   background: var(--r-color-bg-elevated);
@@ -546,7 +546,7 @@ const { smAndUp } = useBreakpoint();
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 /* Search: bounded width so the pills stay visible on wide screens. */

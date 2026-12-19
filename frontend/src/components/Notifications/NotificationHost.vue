@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
 .r-toasts {
   position: fixed;
   top: calc(var(--r-nav-h, 64px) + 14px);
-  right: calc(16px + var(--r-safe-r));
+  inset-inline-end: calc(16px + var(--r-safe-e));
   z-index: var(--r-z-snackbar, 2700);
   display: flex;
   flex-direction: column;
@@ -168,12 +168,12 @@ onBeforeUnmount(() => {
   object-fit: cover;
 }
 
-/* Tone accents: a tinted icon + a coloured left edge. Keeps the glass
+/* Tone accents: a tinted icon + a coloured start edge. Keeps the glass
    panel neutral so text stays highly legible. */
-/* .r-toast--success { border-left: 3px solid var(--r-color-success); }
-.r-toast--error { border-left: 3px solid var(--r-color-danger-fg); }
-.r-toast--warning { border-left: 3px solid var(--r-color-warning-fg); }
-.r-toast--info { border-left: 3px solid var(--r-color-brand-primary); } */
+/* .r-toast--success { border-inline-start: 3px solid var(--r-color-success); }
+.r-toast--error { border-inline-start: 3px solid var(--r-color-danger-fg); }
+.r-toast--warning { border-inline-start: 3px solid var(--r-color-warning-fg); }
+.r-toast--info { border-inline-start: 3px solid var(--r-color-brand-primary); } */
 
 .r-toast--success .r-toast__icon {
   color: var(--r-color-success);
@@ -217,11 +217,11 @@ onBeforeUnmount(() => {
    and slides out. */
 .r-toast-enter-from {
   opacity: 0;
-  transform: translateX(20px);
+  transform: translateX(calc(20px * var(--r-inline-sign)));
 }
 .r-toast-leave-to {
   opacity: 0;
-  transform: translateX(20px);
+  transform: translateX(calc(20px * var(--r-inline-sign)));
 }
 .r-toast-enter-active,
 .r-toast-leave-active {
@@ -231,14 +231,12 @@ onBeforeUnmount(() => {
 }
 .r-toast-leave-active {
   position: absolute;
-  right: 0;
-  left: 0;
+  inset-inline: 0;
 }
 
 html[data-bp~="xs"] .r-toasts {
   top: calc(var(--r-nav-h, 64px) + 8px);
-  left: 16px;
-  right: 16px;
+  inset-inline: 16px;
   max-width: none;
   align-items: stretch;
 }

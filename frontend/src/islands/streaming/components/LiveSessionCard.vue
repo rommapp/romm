@@ -102,7 +102,7 @@ async function join(): Promise<void> {
   background: none;
   color: var(--r-color-fg);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -122,7 +122,7 @@ async function join(): Promise<void> {
 .r-live-card__live {
   position: absolute;
   top: 8px;
-  left: 8px;
+  inset-inline-start: 8px;
   display: inline-flex;
   align-items: center;
   gap: 4px;

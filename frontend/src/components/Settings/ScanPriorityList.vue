@@ -282,7 +282,8 @@ function onDragEnd() {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 8px 6px 10px;
+  padding-block: 6px;
+  padding-inline: 10px 8px;
   background: var(--r-color-surface);
   border: 1px solid var(--r-color-border);
   border-radius: 8px;

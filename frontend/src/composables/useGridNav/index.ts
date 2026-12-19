@@ -15,7 +15,8 @@
 // Mechanics:
 //   * The focusable target for a cell is the cell itself if it matches a
 //     focusable selector, otherwise the first focusable descendant.
-//   * ArrowLeft / ArrowRight → prev / next cell in the current row.
+//   * ArrowLeft / ArrowRight → the cell beside it in the current row; the
+//     row runs in reading order, so the keys swap meaning under RTL.
 //   * ArrowUp / ArrowDown → same column in the prev / next row (clamped).
 //   * Home / End → first / last cell in the row; with Ctrl (or a row of
 //     one cell), the first cell of the grid / the last.
@@ -38,6 +39,7 @@ import { useRoute } from "vue-router";
 import { useInputModality } from "@/composables/useInputModality";
 import storeFocusRestoration from "@/stores/focusRestoration";
 import { focusFromInput } from "@/utils/autofocus";
+import { arrowInlineStep, isRtl } from "@/utils/direction";
 import { FOCUSABLE_SELECTOR } from "@/utils/spatialNav";
 
 export interface UseGridNavOptions {
@@ -114,16 +116,18 @@ interface Row {
   el?: HTMLElement;
 }
 
-// Groups visible tiles into visual rows by their top edge, each row read
-// left to right.
-function rowsByPosition(tiles: HTMLElement[]): Row[] {
+// Groups visible tiles into visual rows by their top edge, each row in
+// reading order.
+function rowsByPosition(tiles: HTMLElement[], rtl: boolean): Row[] {
   const placed = tiles
     .filter((el) => el.offsetParent !== null)
     .map((el) => ({ el, box: el.getBoundingClientRect() }))
     .sort((a, b) =>
       Math.abs(a.box.top - b.box.top) > ROW_TOP_TOLERANCE
         ? a.box.top - b.box.top
-        : a.box.left - b.box.left,
+        : rtl
+          ? b.box.right - a.box.right
+          : a.box.left - b.box.left,
     );
   const rows: Row[] = [];
   let rowTop = 0;
@@ -188,6 +192,7 @@ export function useGridNav(
       if (!root) return [];
       return rowsByPosition(
         Array.from(root.querySelectorAll<HTMLElement>(options.cellSelector)),
+        isRtl(root),
       );
     }
     const rowEls = options.getRows
@@ -430,11 +435,12 @@ export function useGridNav(
     if (rowCells[colIdx] !== navCell) preferredCol = colIdx;
     let verticalJump = false;
 
-    if (e.key === "ArrowLeft") {
+    const step = arrowInlineStep(e.key, rootRef.value);
+    if (step === -1) {
       if (colIdx === 0) return;
       colIdx -= 1;
       preferredCol = colIdx;
-    } else if (e.key === "ArrowRight") {
+    } else if (step === 1) {
       if (colIdx === rowCells.length - 1) return;
       colIdx += 1;
       preferredCol = colIdx;

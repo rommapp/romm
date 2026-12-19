@@ -194,45 +194,47 @@ const locationClass = computed(
 
 .r-badge--at-top-start {
   top: var(--r-badge-inset);
-  left: var(--r-badge-inset);
-  transform: translate(-50%, -50%);
+  inset-inline-start: var(--r-badge-inset);
+  transform: translate(calc(-50% * var(--r-inline-sign)), -50%);
 }
 .r-badge--at-top-end {
   top: var(--r-badge-inset);
-  right: var(--r-badge-inset);
-  transform: translate(50%, -50%);
+  inset-inline-end: var(--r-badge-inset);
+  transform: translate(calc(50% * var(--r-inline-sign)), -50%);
 }
 .r-badge--at-bottom-start {
   bottom: var(--r-badge-inset);
-  left: var(--r-badge-inset);
-  transform: translate(-50%, 50%);
+  inset-inline-start: var(--r-badge-inset);
+  transform: translate(calc(-50% * var(--r-inline-sign)), 50%);
 }
 .r-badge--at-bottom-end {
   bottom: var(--r-badge-inset);
-  right: var(--r-badge-inset);
-  transform: translate(50%, 50%);
+  inset-inline-end: var(--r-badge-inset);
+  transform: translate(calc(50% * var(--r-inline-sign)), 50%);
 }
 
 /* Side anchors: center along the edge. */
 .r-badge--at-top {
   top: var(--r-badge-inset);
+  /* physical: centered */
   left: 50%;
   transform: translate(-50%, -50%);
 }
 .r-badge--at-bottom {
   bottom: var(--r-badge-inset);
+  /* physical: centered */
   left: 50%;
   transform: translate(-50%, 50%);
 }
 .r-badge--at-start {
   top: 50%;
-  left: var(--r-badge-inset);
-  transform: translate(-50%, -50%);
+  inset-inline-start: var(--r-badge-inset);
+  transform: translate(calc(-50% * var(--r-inline-sign)), -50%);
 }
 .r-badge--at-end {
   top: 50%;
-  right: var(--r-badge-inset);
-  transform: translate(50%, -50%);
+  inset-inline-end: var(--r-badge-inset);
+  transform: translate(calc(50% * var(--r-inline-sign)), -50%);
 }
 
 /* ── Pop animation: spring overshoot in / quick fade out ──────── */

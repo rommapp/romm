@@ -731,7 +731,7 @@ function refreshRom() {
   flex: 1;
 }
 .r-files__section-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -801,7 +801,8 @@ function refreshRom() {
   gap: 6px;
   list-style: none;
   margin: 0;
-  padding: 0 4px 4px 0;
+  padding-block: 0 4px;
+  padding-inline: 0 4px;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;

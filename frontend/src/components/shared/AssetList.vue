@@ -381,7 +381,8 @@ const fadeIndex = computed(() =>
 .r-asset-list--scroll .r-asset-list__groups {
   overflow-y: auto;
   max-height: 380px;
-  padding: 4px 10px 4px 0;
+  padding-block: 4px;
+  padding-inline: 0 10px;
 }
 
 .r-asset-list__group {
@@ -426,7 +427,7 @@ const fadeIndex = computed(() =>
   padding: 10px 12px;
   border-radius: var(--r-radius-md);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   font: inherit;
   color: var(--r-color-fg);
   transition:
@@ -471,7 +472,7 @@ const fadeIndex = computed(() =>
 /* Rides the thumbnail's corner, which is too small to hold it inside. */
 .r-asset-list__public {
   position: absolute;
-  right: -6px;
+  inset-inline-end: -6px;
   bottom: -6px;
 }
 /* A 16:9 thumbnail at the icon's height. */

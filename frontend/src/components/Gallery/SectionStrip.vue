@@ -4,6 +4,7 @@
 import { computed, ref } from "vue";
 import type { LetterRange } from "@/composables/useGalleryVirtualItems";
 import { moveFocus } from "@/composables/useSpatialNav";
+import { arrowInlineStep, isRtl } from "@/utils/direction";
 
 defineOptions({ inheritAttrs: false });
 
@@ -126,10 +127,11 @@ function onKeydown(event: KeyboardEvent) {
       pickIndex(props.ranges.length - 1);
       break;
     case "ArrowLeft":
-      // The slider owns the arrows, so it hands Left back to the grid itself.
-      if (trackEl.value) moveFocus(trackEl.value, "left");
-      break;
     case "ArrowRight":
+      // The slider owns the arrows, so it hands the key toward the grid
+      // (inline start) back to it itself.
+      if (trackEl.value && arrowInlineStep(event.key, trackEl.value) === -1)
+        moveFocus(trackEl.value, isRtl(trackEl.value) ? "right" : "left");
       break;
     default:
       return;
@@ -195,7 +197,7 @@ function onKeydown(event: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   padding: var(--r-space-3) 0;
-  margin-right: var(--r-jump-strip-gap, 12px);
+  margin-inline-end: var(--r-jump-strip-gap, 12px);
   user-select: none;
 }
 
@@ -220,6 +222,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .section-strip__tick {
   position: absolute;
+  /* physical: centered */
   left: 50%;
   width: 10px;
   height: 2px;
@@ -232,6 +235,7 @@ function onKeydown(event: KeyboardEvent) {
 /* The section on screen, drawn over the stretch of the rail it covers. */
 .section-strip__thumb {
   position: absolute;
+  /* physical: centered */
   left: 50%;
   width: 4px;
   min-height: 6px;
@@ -246,7 +250,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .section-strip__bubble {
   position: absolute;
-  right: calc(100% + var(--r-space-2));
+  inset-inline-end: calc(100% + var(--r-space-2));
   transform: translateY(-50%);
   padding: var(--r-space-1) var(--r-space-3);
   white-space: nowrap;

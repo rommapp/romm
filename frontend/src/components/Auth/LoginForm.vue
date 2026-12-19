@@ -115,7 +115,7 @@ defineExpose({ loggingIn });
 }
 
 .r-login-form__forgot {
-  text-align: right;
+  text-align: end;
   margin-top: var(--r-space-2);
 }
 
