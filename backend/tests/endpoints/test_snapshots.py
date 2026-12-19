@@ -394,7 +394,7 @@ def test_a_neutral_single_unit_keeps_the_name_sigil_gave_it(
     )
 
     assert response.status_code == status.HTTP_201_CREATED, response.text
-    # Sigil restore strips this tag and reads the save type from the name's end.
+    # Sigil restore strips this tag, and the `_Cont_1` suffix puts the pak in pak 1.
     assert (
         strip_datetime_tag(response.json()["save"]["file_name"])
         == "Paper Mario (USA)_Cont_1.mpk"

@@ -114,8 +114,9 @@ async def check_native_unit(
 ) -> None:
     """Refuse a one-file native unit whose bytes sigil can't read as `core`'s save.
 
-    A download converted for `core` would refuse the same bytes. Refusals about
-    the target rather than the bytes, such as a missing option or profile, pass.
+    A download converted for a core sigil has a layout row for would refuse the
+    same bytes. Refusals about the target rather than the bytes, such as a missing
+    option or profile, pass.
 
     Raises:
         NativeUnitRejected: with the reason a client can show.
@@ -140,7 +141,9 @@ async def check_native_unit(
         await restore_per_game(unit, game, target)
     except SigilRefusal as exc:
         if exc.code is RefusalCode.UNSUPPORTED_FORMAT:
-            raise NativeUnitRejected(f"this isn't a {core} save: {exc}") from exc
+            raise NativeUnitRejected(
+                f"{exc.problem or unit_name} isn't a {core} save: {exc}"
+            ) from exc
     except SaveRestoreError:
         return
 

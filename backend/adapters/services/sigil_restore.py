@@ -53,8 +53,8 @@ class RestoreTarget:
     Attributes:
         core: sigil's layout id, a libretro core name or an emulator id.
         content_path: the ROM file name the emulator loads; `{stem}` comes from it.
-        unit_name: the stored save's file name, which tells sigil a one-file
-            unit's save type and byte order.
+        unit_name: the stored save's file name, which places a lone N64 pak or a
+            volume and picks N64 SRAM's and flash's byte order.
     """
 
     core: str

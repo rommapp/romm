@@ -613,7 +613,7 @@ async def test_companions_on_a_cartridge_are_refused(binding, tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_a_one_file_n64_unit_is_read_by_its_stored_name(binding):
+async def test_a_one_file_n64_unit_named_as_another_save_type_is_refused(binding):
     game = SigilGame(
         result=binding.SigilResult.persisted("n64", "", "", 0), game_ids=()
     )

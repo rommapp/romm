@@ -877,7 +877,12 @@ def conversion_params(
     ] = None,
     companion: Annotated[
         list[int] | None,
-        Query(description="A save whose game this game reads saves of. Repeatable."),
+        Query(
+            description=(
+                "A save naming a game whose saves this game reads. Only its game"
+                " reaches the conversion. Repeatable."
+            )
+        ),
     ] = None,
 ) -> ConversionParams:
     options: dict[str, str] = {}
@@ -1004,8 +1009,7 @@ async def _restore_for_core(
 
 
 def _restored_response(restored: RestoredFiles, save: Save) -> Response:
-    """One file raw, named by `X-Save-Path`; several, or a file with empty folders,
-    as a zip of save-root paths."""
+    """One file raw, named by `X-Save-Path`; anything more as a zip of save-root paths."""
     if len(restored) == 1:
         ((path, data),) = restored.items()
         return Response(
@@ -1049,7 +1053,7 @@ _DOWNLOAD_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     status.HTTP_403_FORBIDDEN: {"description": DEVICE_READ_FORBIDDEN},
     status.HTTP_404_NOT_FOUND: {
         "description": (
-            "No save the caller can read has this ID or an ID in `companion`, a save's"
+            "No save the caller can read has this ID or an ID in `companion`, the save's"
             " file is missing, or the caller has no device with this `device_id`."
         )
     },
@@ -1083,7 +1087,7 @@ async def download_save(
     session_id: SessionIdQuery = None,
     optimistic: OptimisticQuery = True,
 ) -> Response:
-    """Download a save, or with `core` the files that emulator reads for a per-game target, one raw with its path in `X-Save-Path` or several zipped."""
+    """Download a save, or with `core` the files that emulator reads for a per-game target, one file raw with its path in `X-Save-Path`, or a zip when it has more than one file or any empty folders."""
     device = resolve_device(request, device_id, Scope.DEVICES_READ)
     save = _readable_save_or_404(request, id)
     file_path = _stored_save_path(save)
