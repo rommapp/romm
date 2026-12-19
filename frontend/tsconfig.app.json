@@ -26,6 +26,23 @@
   "vueCompilerOptions": {
     "strictTemplates": true,
     "strictVModel": true,
-    "dataAttributes": ["data-*"]
+    "dataAttributes": ["data-*"],
+    // STORYBOOK: keeps these out of every docs props table. Not type-checked in templates.
+    "htmlAttributes": [
+      "aria-*",
+      "autofocus",
+      "contenteditable",
+      "dir",
+      "draggable",
+      "form",
+      "hidden",
+      "inert",
+      "lang",
+      "rel",
+      "role",
+      "spellcheck",
+      "tabindex",
+      "title"
+    ]
   }
 }
