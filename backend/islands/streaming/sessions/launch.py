@@ -351,8 +351,8 @@ async def hydrate_saves(
     card: MemoryCard | None,
     save: Save | None = None,
     save_foreign: bool = False,
-    import_state: State | None = None,
     resume_state: State | None = None,
+    resume_via_import: bool = False,
 ) -> imports.ImportHydration:
     """Put the player's save data on the container before the game reads it.
 
@@ -361,8 +361,8 @@ async def hydrate_saves(
 
     Returns:
         The container path of an uploaded archive (for the protocols that
-        restore one as part of the launch), whether `import_state`
-        specifically made it onto the container, and the native archive
+        restore one as part of the launch), whether `resume_state`, resumed
+        via import, made it onto the container, and the native archive
         it restores.
     """
     if card is not None:
@@ -382,6 +382,7 @@ async def hydrate_saves(
             )
 
     if container.is_webstation:
+        import_state = resume_state if resume_via_import else None
         defaulted = save is None
         if defaulted:
             save, save_foreign = await asyncio.to_thread(

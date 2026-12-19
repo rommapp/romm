@@ -628,8 +628,8 @@ async def claim_session(
                 memory_card,
                 picked_save,
                 save_foreign=save_foreign,
-                import_state=resume_state if resume_via_import else None,
                 resume_state=resume_state,
+                resume_via_import=resume_via_import,
             )
         finally:
             claim_hold.cancel()

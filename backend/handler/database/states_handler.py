@@ -147,7 +147,7 @@ class DBStatesHandler(DBBaseHandler):
                 to the bytes and device sync reads it to detect staleness.
         """
         data = with_file_name_parts(data)
-        if "content_hash" in data and "save_id" not in data:
+        if "content_hash" in data:
             # New bytes no longer match the archive their exit filed.
             session.execute(
                 update(State)

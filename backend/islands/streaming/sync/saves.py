@@ -243,24 +243,16 @@ async def _store_save_file(
     return _FiledSave(db_save_handler.add_save(save=scanned_save), new=True)
 
 
-async def _store_archive(
+async def store_save_asset(
     user: User, rom: Rom, emulator: str, content: bytes
 ) -> _FiledSave:
+    """Store a pulled save archive as a new Save asset, unless its content is already stored."""
     # Timestamped, so each pull is a new row and the user keeps a history.
     ts = datetime.now().strftime("%Y-%m-%d %H-%M-%S")
     filename = sanitize_filename(
         fit_filename(rom.fs_name_no_ext, f" [{emulator} {ts}]{BROKER_ARCHIVE_SUFFIX}")
     )
     return await _store_save_file(user, rom, emulator, filename, content)
-
-
-async def store_save_asset(user: User, rom: Rom, emulator: str, content: bytes) -> bool:
-    """Store a pulled save archive as a new Save asset.
-
-    Returns:
-        Whether it was new, rather than a copy of one already stored.
-    """
-    return (await _store_archive(user, rom, emulator, content)).new
 
 
 class _ExitState(NamedTuple):
@@ -492,7 +484,7 @@ async def _store_raw_exit(
             lost_state = True
     # The zip is the state's only other copy, so it stays when one didn't file.
     if lost_state:
-        stored = await store_save_asset(user, rom, emulator, content) or stored
+        stored = (await store_save_asset(user, rom, emulator, content)).new or stored
     return stored
 
 
@@ -612,7 +604,7 @@ async def pull_saves_to_library(
                     user, rom, emulator, raw, content, disc_file_id, disc_swaps
                 )
             else:
-                filed = await _store_archive(
+                filed = await store_save_asset(
                     user,
                     rom,
                     emulator,
@@ -707,15 +699,15 @@ def newest_restorable(user_id: int, rom_id: int, emulator: str) -> Save | None:
 
 
 def paired_save(
-    user_id: int, rom_id: int, container: ResolvedContainer, state: State
+    user_id: int, rom_id: int, container: ResolvedContainer, state_id: int
 ) -> Save | None:
-    """The archive filed at the same exit as `state`, when this container restores it."""
+    """The archive filed at the same exit as the state, when this container restores it."""
     # An archive-resume container already resumes from the archive's own state,
     # and one that keeps its own newer files would ignore an older archive.
     if not container.supports_save_picker or container.resumes_from_archive:
         return None
     # Read again: the last exit's save pull may have paired it since the caller loaded it.
-    current = db_state_handler.get_state_by_id(state.id)
+    current = db_state_handler.get_state_by_id(state_id)
     if current is None:
         return None
     save = _own_archive(user_id, rom_id, container.emulator, current.save_id)
@@ -739,7 +731,7 @@ def default_save(
         HTTPException: 503 when the broker can't say whether a newer `.srm` imports.
     """
     if resume_state is not None:
-        paired = paired_save(user_id, rom_id, container, resume_state)
+        paired = paired_save(user_id, rom_id, container, resume_state.id)
         if paired is not None:
             return paired, False
     stored = db_save_handler.get_saves(

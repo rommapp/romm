@@ -16088,7 +16088,7 @@ async def test_store_save_asset_fits_a_long_multibyte_rom_name(
         patch.object(saves, "scan_save", new=AsyncMock(return_value=scanned)),
         patch("islands.streaming.sync.saves.db_save_handler.add_save") as add_save,
     ):
-        assert await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")
+        assert (await saves.store_save_asset(admin_user, rom, "pcsx2", b"zip")).new
 
     filename = write.call_args.kwargs["filename"]
     assert len(filename.encode()) <= 255
@@ -17345,7 +17345,7 @@ def test_exit_after_a_swap_files_the_second_games_archive_under_its_rom(
             patch(
                 "islands.streaming.sync.saves._importable_raw_exit", return_value=None
             ),
-            patch("islands.streaming.sync.saves._store_archive", new=_store),
+            patch("islands.streaming.sync.saves.store_save_asset", new=_store),
             patch(
                 "islands.streaming.background.spawn_sync_task",
                 side_effect=spawned.append,
