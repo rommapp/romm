@@ -144,6 +144,7 @@ def _file(
             emulators=[emulator],
             cores=(),
             same_lineage=lambda booted: saves._is_restorable(booted, emulator),
+            is_copy=saves._copy_rule(emulator, save.file_name),
         )
     )
 
@@ -1371,6 +1372,7 @@ def test_a_raw_rollback_is_refused_when_an_older_held_sav_shares_its_hash(
             emulators=["snes9x"],
             cores=(),
             same_lineage=lambda _booted: True,
+            is_copy=saves._copy_rule("snes9x", older_sav.file_name),
         )
     )
     lane_b, _ = _named_lane(admin_user, rom, "Speedrun", b"seed")
@@ -1489,6 +1491,7 @@ def test_a_raw_exit_advances_a_channel_stored_under_a_retroarch_alias(
             emulators=[prior_emulator],
             cores=[prior_core] if prior_core else (),
             same_lineage=lambda _booted: True,
+            is_copy=saves._copy_rule(prior_emulator, prior.file_name),
         )
     )
     lane = _lane(_default_lane_id(admin_user, rom))
@@ -2742,6 +2745,7 @@ def test_an_explicit_channel_pick_re_resolves_after_wait_for_save_pull(
             emulators=[EMULATOR],
             cores=(),
             same_lineage=lambda booted: saves._is_restorable(booted, EMULATOR),
+            is_copy=saves._copy_rule(EMULATOR, saves.BROKER_ARCHIVE_SUFFIX),
         )
         return True
 
@@ -2789,6 +2793,7 @@ def test_an_explicit_snapshot_pick_refreshes_the_lane_current_after_wait_for_sav
             emulators=[EMULATOR],
             cores=(),
             same_lineage=lambda booted: saves._is_restorable(booted, EMULATOR),
+            is_copy=saves._copy_rule(EMULATOR, saves.BROKER_ARCHIVE_SUFFIX),
         )
         return True
 

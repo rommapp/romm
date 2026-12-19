@@ -240,6 +240,7 @@ class DBSavesHandler(DBBaseHandler):
         with_unslotted: bool = False,
         file_name_prefix: str | None = None,
         lineages: Collection[SaveLineage] | None = None,
+        content_hash: str | None = None,
         order_by: Literal["updated_at", "created_at"] | None = None,
         order_dir: Literal["asc", "desc"] = "desc",
         *,
@@ -281,6 +282,9 @@ class DBSavesHandler(DBBaseHandler):
         if lineages is not None:
             query = query.where(_in_lineages(lineages))
 
+        if content_hash is not None:
+            query = query.filter(Save.content_hash == content_hash)
+
         if order_by:
             order_col = getattr(Save, order_by)
             order_fn = asc if order_dir == "asc" else desc
@@ -301,6 +305,7 @@ class DBSavesHandler(DBBaseHandler):
         with_unslotted: bool = False,
         file_name_prefix: str | None = None,
         lineages: Collection[SaveLineage] | None = None,
+        content_hash: str | None = None,
         order_by: Literal["updated_at", "created_at"] | None = None,
         order_dir: Literal["asc", "desc"] = "desc",
         *,
@@ -317,6 +322,7 @@ class DBSavesHandler(DBBaseHandler):
             with_unslotted=with_unslotted,
             file_name_prefix=file_name_prefix,
             lineages=lineages,
+            content_hash=content_hash,
             order_by=order_by,
             order_dir=order_dir,
             visibility=visibility,

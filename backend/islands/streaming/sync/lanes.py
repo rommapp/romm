@@ -1,6 +1,5 @@
 """Save channels (lanes) as a stream sees them."""
 
-import os
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import NamedTuple, TypeGuard
@@ -347,6 +346,7 @@ async def file_exit(
     emulators: Sequence[str],
     cores: Sequence[str | None] = (),
     same_lineage: Callable[[Save], bool],
+    is_copy: Callable[[Save], bool],
     publish_autosave: bool = False,
 ) -> bool:
     """File a stored exit save as the next snapshot on its lane, branching if the lane moved.
@@ -359,6 +359,8 @@ async def file_exit(
         cores: core names that wrote the save.
         same_lineage: predicate checking whether a save on the lane shares
             this exit's format lineage.
+        is_copy: whether a held save with the exit's bytes can stand in for it,
+            the rule the exit's deduplication used.
         publish_autosave: whether to assign `slot=autosave` on the default
             lane once the channel update commits.
 
@@ -425,16 +427,13 @@ async def file_exit(
             user.id, rom.id, {content_hash}
         ).get(content_hash)
         if reused is not None:
-            reused_reason: str | None
+            reused_reason: str | None = None
             if reused.missing_from_fs:
                 reused_reason = "is missing from disk"
-            elif (
-                os.path.splitext(reused.file_name)[1].lower()
-                != os.path.splitext(save.file_name)[1].lower()
-            ):
-                reused_reason = "has another file extension"
-            else:
-                reused_reason = _refusal(reused, emulators, cores, same_lineage)
+            elif reused.format == SaveFormat.NEUTRAL:
+                reused_reason = "is neutral"
+            elif not is_copy(reused):
+                reused_reason = "is not a copy this exit can stand for"
             if reused_reason is not None:
                 log.warning(
                     "kept exit save %s out of lane %s: matched held save %s %s",

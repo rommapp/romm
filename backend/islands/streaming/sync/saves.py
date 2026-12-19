@@ -158,39 +158,41 @@ class StoredSave(NamedTuple):
     save: Save | None
 
 
+def _copy_rule(
+    emulator: str, filename: str, aliases: Sequence[str] = ()
+) -> Callable[[Save], bool]:
+    """Whether a stored save with an exit's bytes can stand in for the exit `filename`."""
+    if filename.lower().endswith(BROKER_ARCHIVE_SUFFIX):
+        return lambda save: _is_restorable(save, emulator.lower())
+    ext = os.path.splitext(filename)[1].lower()
+    allowed = [name for name in (aliases or retroarch_aliases(emulator)) if name]
+    return lambda save: (
+        not _is_archive(save)
+        and os.path.splitext(save.file_name)[1].lower() == ext
+        and may_load(save, allowed, allowed)
+    )
+
+
 def _matching_stored_save(
     user_id: int,
     rom_id: int,
     content_hash: str,
-    emulator: str,
-    filename: str,
-    *,
-    aliases: Sequence[str] = (),
+    is_copy: Callable[[Save], bool],
 ) -> Save | None:
     """An existing compatible save row with the same bytes, preferring a
     snapshot-held row over an unheld legacy one."""
-    matches = [
+    candidates = [
         save
         for save in db_save_handler.get_saves(
-            user_id=user_id, rom_ids=[rom_id], visibility=UNRESTRICTED
+            user_id=user_id,
+            rom_ids=[rom_id],
+            content_hash=content_hash,
+            visibility=UNRESTRICTED,
         )
-        if save.content_hash == content_hash
-        and save.format != SaveFormat.NEUTRAL
+        if save.format != SaveFormat.NEUTRAL
         and not save.missing_from_fs
+        and is_copy(save)
     ]
-    if filename.lower().endswith(BROKER_ARCHIVE_SUFFIX):
-        target = emulator.lower()
-        candidates = [save for save in matches if _is_restorable(save, target)]
-    else:
-        ext = os.path.splitext(filename)[1].lower()
-        allowed = [name for name in (aliases or retroarch_aliases(emulator)) if name]
-        candidates = [
-            save
-            for save in matches
-            if not _is_archive(save)
-            and os.path.splitext(save.file_name)[1].lower() == ext
-            and may_load(save, allowed, allowed)
-        ]
     if not candidates:
         return None
     held_ids = db_snapshot_handler.get_held_save_ids([save.id for save in candidates])
@@ -252,9 +254,7 @@ async def _store_save_file(
                 user.id,
                 rom.id,
                 scanned_save.content_hash,
-                emulator,
-                filename,
-                aliases=aliases,
+                _copy_rule(emulator, filename, aliases),
             )
         if existing is not None:
             try:
@@ -514,6 +514,7 @@ async def _store_raw_exit(
             emulators=emulators,
             cores=aliases,
             same_lineage=lambda _booted: True,
+            is_copy=_copy_rule(raw.folder, filename, aliases),
             publish_autosave=True,
         )
         if filed and kept.created and kept.save is not None and MAX_SAVES_PER_SLOT:
@@ -684,7 +685,7 @@ async def pull_saves_to_library(
                     ),
                 )
                 stored = kept.created
-                if lane is not None and not lane.unfiled:
+                if lane is not None and not lane.unfiled and kept.save is not None:
                     await _file_on_lane(
                         user,
                         rom,
@@ -692,6 +693,7 @@ async def pull_saves_to_library(
                         lane,
                         emulators=[emulator],
                         cores=(),
+                        is_copy=_copy_rule(emulator, kept.save.file_name),
                         # A device fed from this lane would be handed a zip it
                         # cannot read.
                         same_lineage=lambda booted: _is_restorable(booted, emulator),
@@ -718,6 +720,7 @@ async def _file_on_lane(
     emulators: Sequence[str],
     cores: Sequence[str | None] = (),
     same_lineage: Callable[[Save], bool],
+    is_copy: Callable[[Save], bool],
     publish_autosave: bool = False,
 ) -> bool:
     """File an exit's stored save on its lane, keeping the save on failure."""
@@ -734,6 +737,7 @@ async def _file_on_lane(
             emulators=emulators,
             cores=cores,
             same_lineage=same_lineage,
+            is_copy=is_copy,
             publish_autosave=publish_autosave,
         )
     except Exception:
