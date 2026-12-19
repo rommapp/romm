@@ -573,7 +573,11 @@ def test_state_picks_without_a_known_core_take_the_streams_own(
 
     r = _picks(client, access_token, rom, "retroarch")
 
-    assert r.json() == {"native": [own.id], "pickable": [own.id]}
+    assert r.json() == {
+        "native": [own.id],
+        "pickable": [own.id],
+        "default_channel_id": None,
+    }
 
 
 def test_state_picks_list_states_newest_first(

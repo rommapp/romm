@@ -79,7 +79,6 @@ import StreamSavePicker, {
 } from "@/islands/streaming/components/StreamSavePicker.vue";
 import StreamStage from "@/islands/streaming/components/StreamStage.vue";
 import {
-  BROKER_ARCHIVE_SUFFIX,
   type SessionStatus,
   type SessionTermination,
   snapshotBootBlocker,
@@ -452,30 +451,6 @@ const legacySaves = computed<SaveSchema[]>(() =>
   pickableSaves.value.filter((s) => s.channel_id == null),
 );
 
-// Mirrors the backend's `default_save`: the user's first non-hardcore lane whose
-// current snapshot this container restores natively or imports as a RetroArch `.srm`.
-const defaultLane = computed<ChannelSchema | null>(() => {
-  const emulator = emulatorKey(container.value?.emulator);
-  if (!emulator) return null;
-  const importsRaw =
-    emulator === "retroarch" &&
-    (container.value?.import_kinds.includes("save") ?? false);
-  for (const channel of ownLanes.value) {
-    const save = channel.current?.save;
-    if (!save || save.format === "neutral") continue;
-    if (missingSaveIds.value.has(save.id)) continue;
-    const lower = save.file_name.toLowerCase();
-    if (
-      emulatorKey(save.emulator) === emulator &&
-      lower.endsWith(BROKER_ARCHIVE_SUFFIX)
-    ) {
-      return channel;
-    }
-    if (importsRaw && lower.endsWith(".srm")) return channel;
-  }
-  return null;
-});
-
 // A pick only lands where the broker empties the save tree first; elsewhere
 // the container's newer files survive the restore and the pick does nothing.
 const showSavePicker = computed(
@@ -736,7 +711,11 @@ const statePicksKey = computed(() => {
     .map((s) => `${s.id}:${s.file_name}`)
     .join(",");
   const kinds = current.import_kinds.join(",");
-  return `${rom.value.id}|${current.emulator}|${kinds}|${ids}`;
+  // A lane's new current can change which lane boots by default.
+  const lanes = ownLanes.value
+    .map((c) => `${c.id}:${c.current_snapshot_id}`)
+    .join(",");
+  return `${rom.value.id}|${current.emulator}|${kinds}|${ids}|${lanes}`;
 });
 watch(
   statePicksKey,
@@ -763,6 +742,12 @@ function statesById(ids: number[] | undefined): UserStateSchema[] {
   const wanted = new Set(ids);
   return (rom.value?.all_user_states ?? []).filter((s) => wanted.has(s.id));
 }
+
+// The lane a launch with no pick boots, as the backend decides it.
+const defaultLane = computed<ChannelSchema | null>(() => {
+  const id = statePicks.value?.default_channel_id;
+  return id ? (ownLanes.value.find((c) => c.id === id) ?? null) : null;
+});
 
 const nativeStreamStates = computed(() => statesById(statePicks.value?.native));
 const pickableStates = computed(() => statesById(statePicks.value?.pickable));

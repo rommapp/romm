@@ -8,5 +8,9 @@
 export type StreamStatePicksSchema = {
     native: Array<number>;
     pickable: Array<number>;
+    /**
+     * The save channel a launch with no pick boots. None when it boots the newest save instead.
+     */
+    default_channel_id?: (string | null);
 };
 

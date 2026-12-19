@@ -822,12 +822,21 @@ def _imports_raw(container: ResolvedContainer) -> bool:
 
 
 def _lane_default(
-    user_id: int, rom_id: int, container: ResolvedContainer
+    user_id: int,
+    rom_id: int,
+    container: ResolvedContainer,
+    imports_raw: Callable[[], bool] | None = None,
 ) -> tuple[Save, bool, lanes.LaneRef] | None:
     """The current save of the first lane, by newest current snapshot, that this
     container restores as a native archive or imports as a RetroArch `.srm`,
-    with that lane."""
-    imports_raw: bool | None = None
+    with that lane.
+
+    Args:
+        imports_raw: whether the container imports a raw save, asked only when
+            a lane needs it. Defaults to asking the broker.
+    """
+    asks_raw = imports_raw or (lambda: _imports_raw(container))
+    takes_raw: bool | None = None
     for channel, current, save in lanes.lanes_by_current(user_id, rom_id):
         if save.missing_from_fs:
             continue
@@ -836,11 +845,21 @@ def _lane_default(
             return save, False, ref
         if not _is_raw_retroarch(save, container):
             continue
-        if imports_raw is None:
-            imports_raw = _imports_raw(container)
-        if imports_raw:
+        if takes_raw is None:
+            takes_raw = asks_raw()
+        if takes_raw:
             return save, True, ref
     return None
+
+
+def default_lane_id(
+    user_id: int, rom_id: int, container: ResolvedContainer, *, imports_raw: bool
+) -> uuid.UUID | None:
+    """The save channel a launch with no pick boots, or None when it boots the newest save."""
+    if not lanes.supports_lanes(container):
+        return None
+    found = _lane_default(user_id, rom_id, container, lambda: imports_raw)
+    return found[2].channel_id if found is not None else None
 
 
 def default_save(

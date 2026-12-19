@@ -1729,6 +1729,43 @@ def test_a_raw_exit_skips_autosave_publish_when_default_turns_hardcore_after_wri
 # ── The claim route ───────────────────────────────────────────────────────────
 
 
+def test_state_picks_name_the_lane_a_launch_with_no_pick_boots(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """The play screen highlights the backend's default rather than guessing it."""
+    _first_on_default(admin_user, rom, b"a1")
+    lane_b, _b_save = _named_lane(admin_user, rom, "Speedrun", b"b1")
+
+    with _streaming(_webstation_entry(rom)), TestClient(app) as client:
+        with (
+            patch(
+                "islands.streaming.containers.webstation.require_import_spec",
+                return_value=None,
+            ),
+            patch(
+                "islands.streaming.containers.webstation.default_core",
+                return_value=None,
+            ),
+        ):
+            resp = client.get(
+                f"/api/streaming/states/{rom.id}", headers=bearer(_token(admin_user))
+            )
+
+    assert resp.status_code == 200
+    assert resp.json()["default_channel_id"] == str(lane_b.id)
+
+
+def test_no_default_lane_when_the_newest_save_boots(rom: Rom, admin_user: User):
+    _archive(rom, admin_user, b"legacy")
+
+    assert (
+        saves.default_lane_id(
+            admin_user.id, rom.id, _webstation(rom), imports_raw=False
+        )
+        is None
+    )
+
+
 @contextmanager
 def _streaming(container: dict[str, Any]) -> Iterator[None]:
     cfg = MagicMock()

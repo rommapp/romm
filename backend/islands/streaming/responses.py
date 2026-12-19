@@ -4,6 +4,7 @@ Declared rather than returned as bare dicts, so they reach the OpenAPI schema
 and generate into the frontend's types.
 """
 
+import uuid
 from typing import Literal
 
 from endpoints.responses.base import BaseModel
@@ -44,6 +45,8 @@ class StreamStatePicksSchema(BaseModel):
     native: list[int]
     # Native ones plus the foreign ones the broker imports.
     pickable: list[int]
+    default_channel_id: uuid.UUID | None = None
+    """The save channel a launch with no pick boots. None when it boots the newest save instead."""
 
 
 class StreamingConfigSchema(BaseModel):

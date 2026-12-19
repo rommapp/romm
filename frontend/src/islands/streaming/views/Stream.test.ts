@@ -769,6 +769,7 @@ describe("Stream save channels picker", () => {
       picker: true,
       saves: [heldSave, legacySave],
       channels: [olderLane, newerLane, hardcoreLane, otherUserLane],
+      picks: { native: [], pickable: [], default_channel_id: "lane-new" },
     });
 
     const picker = wrapper.findComponent(StreamSavePicker);
@@ -929,6 +930,7 @@ describe("Stream save channels picker", () => {
       imports: ["save"],
       saves: [],
       channels: [nativeLane, foreignLane],
+      picks: { native: [], pickable: [], default_channel_id: "lane-native" },
     });
     const picker = wrapper.findComponent(StreamSavePicker);
 
@@ -1036,6 +1038,7 @@ describe("Stream save channels picker", () => {
       picker: true,
       saves: [],
       channels: [laneA],
+      picks: { native: [], pickable: [], default_channel_id: "lane-a" },
     });
     await flushPromises();
 
