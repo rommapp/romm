@@ -28,15 +28,17 @@ def bind(mocker):
 
 
 def _session(mocker, **session):
-    mocker.patch.object(
-        auth_utils, "get_session_from_environ", AsyncMock(return_value=session)
+    return mocker.patch.object(
+        auth_utils, "get_session_from_ticket", AsyncMock(return_value=session)
     )
 
 
 async def test_ties_the_socket_to_its_login_session(mocker, user, enter_room, bind):
-    _session(mocker, iss="romm:auth", sub="player", session_id="s1")
+    session = _session(mocker, iss="romm:auth", sub="player", session_id="s1")
 
-    await logs.connect("sid-1", {})
+    await logs.connect("sid-1", {}, {"ticket": "t"})
+
+    session.assert_awaited_once_with({"ticket": "t"})
 
     enter_room.assert_awaited_once_with("sid-1", "user:3")
     bind.assert_awaited_once_with("sid-1", "s1")

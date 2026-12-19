@@ -622,9 +622,9 @@ class TestConnectIdentity:
         user = _user(Scope.ROMS_READ)
         authenticate.return_value = user
 
-        await connect("sid", {"HTTP_COOKIE": "c"})
+        await connect("sid", {}, {"ticket": "t"})
 
-        authenticate.assert_awaited_once_with("sid", {"HTTP_COOKIE": "c"})
+        authenticate.assert_awaited_once_with("sid", {"ticket": "t"})
         assert server.sessions["sid"][AUTH_USER_SESSION_KEY] == user.id
 
     async def test_leaves_an_anonymous_socket_unidentified(self, server, authenticate):

@@ -23,7 +23,11 @@ from config import (
 )
 from decorators.auth import oauth
 from endpoints.forms.identity import OAuth2RequestForm
-from endpoints.responses.oauth import OIDCLogoutResponse, TokenResponse
+from endpoints.responses.oauth import (
+    OIDCLogoutResponse,
+    SocketTicketResponse,
+    TokenResponse,
+)
 from exceptions.auth_exceptions import (
     AuthCredentialsException,
     OIDCDisabledException,
@@ -47,7 +51,7 @@ from logger.formatter import highlight as hl
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.user import User
-from utils.auth import create_or_find_web_device
+from utils.auth import create_or_find_web_device, issue_socket_ticket
 from utils.router import APIRouter
 from utils.validation import ValidationError, validate_password
 
@@ -214,6 +218,19 @@ async def logout(request: Request) -> Optional[OIDCLogoutResponse]:
             return {"oidc_logout_url": f"{end_session_endpoint}?{params}"}
 
     return None
+
+
+@router.post("/auth/socket-ticket")
+async def socket_ticket(request: Request) -> SocketTicketResponse:
+    """Get a single-use ticket that signs the next Socket.IO connection in as this session. It expires within seconds. Without a signed-in session the ticket is null, and the socket connects anonymously."""
+    session_id = request.session.get("session_id")
+    if (
+        request.session.get("iss") != "romm:auth"
+        or not request.session.get("sub")
+        or not session_id
+    ):
+        return {"ticket": None}
+    return {"ticket": await issue_socket_ticket(session_id)}
 
 
 @router.post(

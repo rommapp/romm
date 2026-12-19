@@ -1,42 +1,51 @@
-from unittest.mock import AsyncMock
-
 import pytest
 from fastapi import HTTPException, status
 from starlette.requests import HTTPConnection
 
-from handler.auth.constants import SESSION_COOKIE_NAME
-from utils import auth, json_module
-from utils.auth import get_session_from_environ, require_unbound_token
+from handler.redis_handler import async_cache
+from utils import json_module
+from utils.auth import (
+    get_session_from_ticket,
+    issue_socket_ticket,
+    require_unbound_token,
+)
 
 
-async def test_prefers_the_session_the_middleware_attached():
-    session = {"sub": "admin", "session_id": "abc"}
-
-    assert await get_session_from_environ({"asgi.scope": {"session": session}}) == (
-        session
-    )
+async def _store_session(session_id: str, **session: str) -> None:
+    await async_cache.set(f"session:{session_id}", json_module.dumps(session))
 
 
-async def test_reads_the_cookies_session_and_names_it(mocker):
-    cache = mocker.patch.object(auth, "async_cache")
-    cache.get = AsyncMock(return_value=json_module.dumps({"sub": "admin"}))
+async def test_a_ticket_names_its_login_session():
+    await _store_session("abc", iss="romm:auth", sub="admin")
+    ticket = await issue_socket_ticket("abc")
 
-    session = await get_session_from_environ(
-        {"HTTP_COOKIE": f"{SESSION_COOKIE_NAME}=abc"}
-    )
+    assert await get_session_from_ticket({"ticket": ticket}) == {
+        "iss": "romm:auth",
+        "sub": "admin",
+        "session_id": "abc",
+    }
 
-    cache.get.assert_awaited_once_with("session:abc")
-    assert session == {"sub": "admin", "session_id": "abc"}
+
+async def test_a_ticket_works_once():
+    await _store_session("abc", iss="romm:auth", sub="admin")
+    ticket = await issue_socket_ticket("abc")
+
+    await get_session_from_ticket({"ticket": ticket})
+
+    assert await get_session_from_ticket({"ticket": ticket}) == {}
 
 
-async def test_a_cookie_for_a_missing_session_is_no_session(mocker):
-    cache = mocker.patch.object(auth, "async_cache")
-    cache.get = AsyncMock(return_value=None)
+async def test_a_ticket_for_a_revoked_session_is_no_session():
+    ticket = await issue_socket_ticket("gone")
 
-    assert (
-        await get_session_from_environ({"HTTP_COOKIE": f"{SESSION_COOKIE_NAME}=abc"})
-        == {}
-    )
+    assert await get_session_from_ticket({"ticket": ticket}) == {}
+
+
+@pytest.mark.parametrize(
+    "auth_payload", [None, {}, {"ticket": ""}, {"ticket": 3}, {"ticket": "unknown"}]
+)
+async def test_a_handshake_without_a_valid_ticket_is_no_session(auth_payload):
+    assert await get_session_from_ticket(auth_payload) == {}
 
 
 def _conn(device_id: str | None) -> HTTPConnection:

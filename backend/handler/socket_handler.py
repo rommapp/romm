@@ -76,7 +76,6 @@ class SocketHandler:
             ping_timeout=60,
             ping_interval=25,
             max_http_buffer_size=1e6,  # 1MB
-            cors_credentials=True,
         )
 
         self.socket_app = socketio.ASGIApp(self.socket_server, socketio_path=path)
@@ -143,13 +142,13 @@ class SocketHandler:
         except KeyError:
             return {}
 
-    async def authenticate(self, sid: str, environ: dict[str, Any]) -> "User | None":
-        """The enabled user behind a handshake's login session, binding the socket to it."""
+    async def authenticate(self, sid: str, auth: Any) -> "User | None":
+        """The enabled user behind the login session a handshake's ticket names, binding the socket to it."""
         # Deferred: both import the auth middleware, which imports this module.
         from handler.database import db_user_handler
-        from utils.auth import get_session_from_environ
+        from utils.auth import get_session_from_ticket
 
-        session = await get_session_from_environ(environ)
+        session = await get_session_from_ticket(auth)
         username = session.get("sub")
         if session.get("iss") != "romm:auth" or not username:
             return None

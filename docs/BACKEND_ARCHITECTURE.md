@@ -403,6 +403,7 @@ Files under `/assets/romm/resources/` are served by nginx without auth and are o
 - Cookie: `romm_session` (httponly, samesite lax with OIDC, strict otherwise)
 - `clear_user_sessions(user_id)` on password change clears all sessions
 - Removing a session (logout, revoke) disconnects the sockets it opened on both `/ws` and `/netplay`, which would otherwise keep their `user:{id}` and `admin` rooms or their netplay access
+- Sockets never read the session cookie, which a browser also sends from other origins on the same site. The page posts to `/api/auth/socket-ticket` (CSRF-protected, unreadable cross-origin) and sends the single-use ticket in the handshake's `auth` payload; a handshake without one connects anonymously
 
 ---
 
@@ -627,7 +628,7 @@ Sent to the user's own `user:{id}` room: `notifications:new` when one is stored,
 ### Netplay (`/netplay`, `islands/netplay/`)
 
 Rooms are authorized per ROM. A socket is identified once, at `connect`, from its
-session cookie or, failing that, a client token sent the same way as on
+session ticket or, failing that, a client token sent the same way as on
 `/devices`. It is closed when that login session or token is revoked (token
 sockets are tracked under `netplay_token_sockets:{id}`). The identity is reloaded on
 every gated event so a disabled account, or an expired or deleted token, loses

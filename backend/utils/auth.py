@@ -1,16 +1,16 @@
+import secrets
 import uuid
 from datetime import datetime, timezone
-from http.cookies import SimpleCookie
-from typing import Any, cast
+from typing import Any, Final
 
 from fastapi import HTTPException, Request, status
 from starlette.requests import HTTPConnection
 from ua_parser import Result as UAResult
 from ua_parser import parse as parse_ua
 
-from handler.auth.constants import SESSION_COOKIE_NAME, Scope
+from handler.auth.constants import Scope
 from handler.database import db_device_handler
-from handler.redis_handler import async_cache
+from handler.redis_handler import as_text, async_cache
 from logger.formatter import CYAN
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -101,38 +101,46 @@ def current_device_id(conn: HTTPConnection) -> str | None:
     return token_device_id(conn) or (conn.scope.get("session") or {}).get("device_id")
 
 
-async def get_session_from_environ(environ: dict[str, Any]) -> dict[str, Any]:
-    """Resolve the auth session for a socket handshake.
+# Long enough for a slow handshake, short enough that a leaked ticket is useless.
+SOCKET_TICKET_TTL_SECONDS: Final = 30
 
-    Tries the session the middleware attached to the ASGI scope first; if it's
-    absent (scope not propagated to the mounted socket app), falls back to
-    parsing the session cookie and reading the session straight from Redis —
-    the same lookup RedisSessionMiddleware performs.
+
+def _socket_ticket_key(ticket: str) -> str:
+    return f"socket_ticket:{ticket}"
+
+
+async def issue_socket_ticket(session_id: str) -> str:
+    """A single-use ticket that lets one socket handshake act as this login session."""
+    ticket = secrets.token_urlsafe(32)
+    await async_cache.set(
+        _socket_ticket_key(ticket), session_id, ex=SOCKET_TICKET_TTL_SECONDS
+    )
+    return ticket
+
+
+async def get_session_from_ticket(auth: Any) -> dict[str, Any]:
+    """Redeem the ticket in a socket handshake's auth payload for its login session.
+
+    Sockets don't read the session cookie: a browser sends it from any origin
+    on the same site, while only a page served by RomM can read a ticket.
     """
-    scope = environ.get("asgi.scope", {})
-    session = scope.get("session")
-    if session:
-        return cast(dict[str, Any], session)
-
-    raw_cookie = environ.get("HTTP_COOKIE", "")
-    if not raw_cookie:
+    ticket = auth.get("ticket") if isinstance(auth, dict) else None
+    if not isinstance(ticket, str) or not ticket:
         return {}
 
-    cookie: SimpleCookie = SimpleCookie()
-    cookie.load(raw_cookie)
-    morsel = cookie.get(SESSION_COOKIE_NAME)
-    if morsel is None:
+    session_id = await async_cache.getdel(_socket_ticket_key(ticket))
+    if not session_id:
         return {}
+    session_id = as_text(session_id)
 
-    session_data = await async_cache.get(f"session:{morsel.value}")
+    session_data = await async_cache.get(f"session:{session_id}")
     if not session_data:
         return {}
     try:
         session = json_module.loads(session_data)
     except Exception:  # noqa: BLE001 - malformed session is "no session"
         return {}
-    # The middleware adds the same key on the scope path.
-    return {**session, "session_id": morsel.value}
+    return {**session, "session_id": session_id}
 
 
 def _get_device_name(user_agent: UAResult) -> str | None:

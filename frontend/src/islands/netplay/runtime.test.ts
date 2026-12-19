@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { socketAuth } from "@/services/socket-auth";
 import { installNetplayHostAudioTap, patchNetplaySocketIo } from "./runtime";
 
 describe("patchNetplaySocketIo", () => {
@@ -16,6 +17,7 @@ describe("patchNetplaySocketIo", () => {
     expect(io).toHaveBeenCalledWith("https://romm.example", {
       path: "/netplay/socket.io",
       transports: ["websocket"],
+      auth: socketAuth,
     });
   });
 

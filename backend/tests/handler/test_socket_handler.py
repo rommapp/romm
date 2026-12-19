@@ -381,7 +381,7 @@ class TestAuthenticate:
 
     def _session(self, mocker, **session) -> None:
         mocker.patch.object(
-            auth_utils, "get_session_from_environ", AsyncMock(return_value=session)
+            auth_utils, "get_session_from_ticket", AsyncMock(return_value=session)
         )
 
     async def test_resolves_and_binds_a_login_session(
@@ -389,7 +389,7 @@ class TestAuthenticate:
     ):
         self._session(mocker, iss="romm:auth", sub="sam", session_id="s1")
 
-        assert await handler.authenticate("sid-1", {}) is user
+        assert await handler.authenticate("sid-1", {"ticket": "t"}) is user
         bind.assert_awaited_once_with("sid-1", "s1")
 
     async def test_rejects_a_session_revoked_while_binding(
@@ -398,17 +398,17 @@ class TestAuthenticate:
         bind.return_value = False
         self._session(mocker, iss="romm:auth", sub="sam", session_id="s1")
 
-        assert await handler.authenticate("sid-1", {}) is None
+        assert await handler.authenticate("sid-1", {"ticket": "t"}) is None
 
     async def test_rejects_a_foreign_issuer(self, mocker, handler, bind, user):
         self._session(mocker, iss="other", sub="sam", session_id="s1")
 
-        assert await handler.authenticate("sid-1", {}) is None
+        assert await handler.authenticate("sid-1", {"ticket": "t"}) is None
         bind.assert_not_awaited()
 
     async def test_rejects_a_disabled_user(self, mocker, handler, bind, user):
         user.enabled = False
         self._session(mocker, iss="romm:auth", sub="sam", session_id="s1")
 
-        assert await handler.authenticate("sid-1", {}) is None
+        assert await handler.authenticate("sid-1", {"ticket": "t"}) is None
         bind.assert_not_awaited()

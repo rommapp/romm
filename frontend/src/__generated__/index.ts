@@ -315,6 +315,7 @@ export type { SnapshotSaveSchema } from './models/SnapshotSaveSchema';
 export type { SnapshotSchema } from './models/SnapshotSchema';
 export type { SnapshotStateSchema } from './models/SnapshotStateSchema';
 export type { SnapshotUpdatePayload } from './models/SnapshotUpdatePayload';
+export type { SocketTicketResponse } from './models/SocketTicketResponse';
 export type { SoundtrackTrackMetaSchema } from './models/SoundtrackTrackMetaSchema';
 export type { SSAgeRating } from './models/SSAgeRating';
 export type { SSPhysicalDisc } from './models/SSPhysicalDisc';

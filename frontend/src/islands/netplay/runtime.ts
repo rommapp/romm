@@ -1,3 +1,5 @@
+import { socketAuth } from "@/services/socket-auth";
+
 /** Points EmulatorJS netplay at RomM's mounted Socket.IO server. */
 export function patchNetplaySocketIo() {
   if (!window.io || window.io.__rommNetplayPatched) return;
@@ -9,6 +11,7 @@ export function patchNetplaySocketIo() {
       // Gunicorn runs several workers without sticky sessions, so a polling
       // request can land on a worker that never saw the handshake.
       transports: ["websocket"],
+      auth: socketAuth,
     })) as NonNullable<Window["io"]>;
   patchedIo.__rommNetplayPatched = true;
   window.io = patchedIo;

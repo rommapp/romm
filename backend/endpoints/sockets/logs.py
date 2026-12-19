@@ -44,7 +44,7 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     identity storage and room membership are gated.
     """
     try:
-        user = await socket_handler.authenticate(sid, environ)
+        user = await socket_handler.authenticate(sid, auth)
         if user is None:
             return
 

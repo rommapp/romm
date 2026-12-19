@@ -18,6 +18,7 @@ from handler.auth.constants import ALGORITHM, SESSION_COOKIE_NAME
 from handler.database import db_user_handler
 from handler.redis_handler import redis_client
 from models.user import User
+from utils.auth import get_session_from_ticket
 
 
 def _basic(username: str, password: str) -> dict[str, str]:
@@ -305,3 +306,30 @@ def test_oidc_endpoints_refuse_when_oidc_is_disabled(client: TestClient, path: s
 
     assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
     assert response.json()["detail"] == "OAuth disabled"
+
+
+async def test_a_session_gets_a_socket_ticket_for_itself(
+    client: TestClient, admin_user: User
+):
+    login = client.post(
+        "/api/login", headers=_basic("test_admin", "test_admin_password")
+    )
+    session_id = login.cookies.get(SESSION_COOKIE_NAME)
+
+    response = client.post(
+        "/api/auth/socket-ticket",
+        headers={"Cookie": f"{SESSION_COOKIE_NAME}={session_id}"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    session = await get_session_from_ticket({"ticket": response.json()["ticket"]})
+    assert (session["sub"], session["session_id"]) == ("test_admin", session_id)
+
+
+def test_a_socket_ticket_needs_a_session(client: TestClient, admin_user: User):
+    response = client.post(
+        "/api/auth/socket-ticket", headers=_basic("test_admin", "test_admin_password")
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == {"ticket": None}

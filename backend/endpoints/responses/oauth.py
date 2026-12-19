@@ -11,3 +11,7 @@ class TokenResponse(TypedDict):
 
 class OIDCLogoutResponse(TypedDict):
     oidc_logout_url: str
+
+
+class SocketTicketResponse(TypedDict):
+    ticket: str | None
