@@ -29,9 +29,9 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
   },
   argTypes: {
     count: {
-      control: "radio",
-      options: [1_000, 25_000, 100_000],
-      description: "How many items the list holds.",
+      control: false,
+      description:
+        "Starting length of the list. Change it with the Items slider in the canvas, which runs on a log scale from 0 to 100,000.",
     },
     perLine: {
       control: { type: "range", min: 1, max: 8, step: 1 },
@@ -75,14 +75,14 @@ export const Playground: Story = {
   args: { readout: true, keysPanel: true },
   parameters: {
     controls: {
-      include: ["count", "perLine", "block", "overscanLines", "height"],
+      include: ["perLine", "block", "overscanLines", "height"],
     },
     ...introduce({
       topic: "Drive a list of 100,000 buttons from the keyboard.",
       juice:
         "Only a few hundred cells exist at once, but it acts like a plain list. Focus is real DOM focus. The focused cell never disappears. One Tab goes in and one goes out. Home and End reach either end in one key press.",
       tryIt:
-        "Click a cell or Tab into the list, then use the keys listed above. Change the item count, the cells per line, or how the view follows focus (`block`).",
+        "Click a cell or Tab into the list, then use the keys listed above. Drag Items, change the cells per line, or change how the view follows focus (`block`).",
     }),
   },
 };
@@ -104,7 +104,7 @@ export const FocusSurvivesScrolling: Story = {
 export const KeyboardTravel: Story = {
   args: { keysPanel: true, block: "nearest" },
   parameters: {
-    controls: { include: ["block", "perLine", "count"] },
+    controls: { include: ["block", "perLine"] },
     ...introduce({
       topic: "Move real focus anywhere in 100,000 items with one key press.",
       juice:

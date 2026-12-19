@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import { focusFromInput } from "@/utils/autofocus";
 import RVirtualScroller from "../RVirtualScroller.vue";
+import RVirtualScrollerCount from "../RVirtualScrollerCount.story.vue";
 import RVirtualScrollerLegend, {
   type LegendEntry,
 } from "../RVirtualScrollerLegend.story.vue";
@@ -42,7 +43,13 @@ const props = withDefaults(
 const CELL = 56;
 const GAP = 8;
 
-const items = computed(() => Array.from({ length: props.count }, (_, n) => n));
+const total = ref(props.count);
+watch(
+  () => props.count,
+  (n) => (total.value = n),
+);
+
+const items = computed(() => Array.from({ length: total.value }, (_, n) => n));
 const scroller = ref<InstanceType<typeof RVirtualScroller> | null>(null);
 const rootEl = ref<HTMLElement | null>(null);
 const cursor = ref(0);
@@ -64,7 +71,7 @@ const STEPS: Record<string, (from: number, page: number) => number> = {
   PageDown: (from, page) => from + page,
   PageUp: (from, page) => from - page,
   Home: () => 0,
-  End: () => props.count - 1,
+  End: () => total.value - 1,
 };
 
 const cellOf = (index: number) =>
@@ -100,7 +107,7 @@ function onKeydown(event: KeyboardEvent) {
     props.perLine,
     visible.value.last - visible.value.first + 1,
   );
-  const to = Math.min(props.count - 1, Math.max(0, step(cursor.value, page)));
+  const to = Math.min(total.value - 1, Math.max(0, step(cursor.value, page)));
   void travelTo(to);
 }
 
@@ -222,9 +229,10 @@ const rows = computed(() => [
         {{ selectionNote }}
       </span>
     </div>
+    <RVirtualScrollerCount v-if="readout || keysPanel" v-model="total" />
     <RVirtualScrollerReadout
       v-if="readout"
-      :item-count="count"
+      :item-count="total"
       :mounted="mounted.cells"
       :rendered="rendered"
       :viewport="viewport"
