@@ -3,7 +3,6 @@ import os
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, Final
-from urllib.parse import urlsplit
 
 import socketio
 
@@ -26,10 +25,16 @@ def is_allowed_origin(origin: str, environ: dict[str, Any]) -> bool:
     if "*" in ROMM_CORS_ALLOWED_ORIGINS or origin in ROMM_CORS_ALLOWED_ORIGINS:
         return True
     host = environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_HOST", "")
-    return (
-        bool(host)
-        and urlsplit(origin).netloc.lower() == host.split(",")[0].strip().lower()
-    )
+    scheme = environ.get("HTTP_X_FORWARDED_PROTO") or environ.get("wsgi.url_scheme")
+    if not host or not scheme:
+        return False
+    own = f"{_first(scheme)}://{_first(host)}"
+    return origin.lower() == own.lower()
+
+
+def _first(header: str) -> str:
+    """The first value of a header a chain of proxies may have appended to."""
+    return header.split(",")[0].strip()
 
 
 def client_token_sockets_key(token_id: int) -> str:

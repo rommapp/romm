@@ -35,27 +35,45 @@ class TestIsAllowedOrigin:
     @pytest.mark.parametrize(
         "origin, environ",
         [
-            ("http://localhost:3000", {"HTTP_HOST": "localhost:3000"}),
-            ("https://RomM.example.com", {"HTTP_HOST": "romm.example.com"}),
+            (
+                "http://localhost:3000",
+                {"wsgi.url_scheme": "http", "HTTP_HOST": "localhost:3000"},
+            ),
+            (
+                "https://RomM.example.com",
+                {"HTTP_X_FORWARDED_PROTO": "https", "HTTP_HOST": "romm.example.com"},
+            ),
             (
                 "https://romm.example.com",
                 {
+                    "wsgi.url_scheme": "http",
                     "HTTP_HOST": "romm:8080",
                     "HTTP_X_FORWARDED_HOST": "romm.example.com, proxy",
+                    "HTTP_X_FORWARDED_PROTO": "https, http",
                 },
             ),
         ],
     )
-    def test_accepts_the_instances_own_host(self, mocker, origin, environ):
+    def test_accepts_the_instances_own_origin(self, mocker, origin, environ):
         mocker.patch("handler.socket_handler.ROMM_CORS_ALLOWED_ORIGINS", [])
         assert is_allowed_origin(origin, environ)
 
     @pytest.mark.parametrize(
         "origin, environ",
         [
-            ("http://localhost:8080", {"HTTP_HOST": "localhost:3000"}),
-            ("https://other.example.com", {"HTTP_HOST": "romm.example.com"}),
-            ("https://romm.example.com", {}),
+            (
+                "http://localhost:8080",
+                {"wsgi.url_scheme": "http", "HTTP_HOST": "localhost:3000"},
+            ),
+            (
+                "https://other.example.com",
+                {"HTTP_X_FORWARDED_PROTO": "https", "HTTP_HOST": "romm.example.com"},
+            ),
+            (
+                "http://romm.example.com",
+                {"HTTP_X_FORWARDED_PROTO": "https", "HTTP_HOST": "romm.example.com"},
+            ),
+            ("https://romm.example.com", {"wsgi.url_scheme": "https"}),
         ],
     )
     def test_rejects_another_origin(self, mocker, origin, environ):
