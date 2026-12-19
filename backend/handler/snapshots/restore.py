@@ -10,6 +10,7 @@ from adapters.services.sigil import (
     SIGIL_RESTORE_PLATFORM_SLUGS,
     SigilGame,
     SigilService,
+    sigil_binding,
 )
 from adapters.services.sigil_restore import (
     RefusalCode,
@@ -123,7 +124,13 @@ async def check_native_unit(
         game, rom_files = _stored_game(rom)
     except NotConvertible, ConversionUnavailable:
         return
-    if core not in {row.id for row in restore_layouts(game.result.platform)}:
+    try:
+        layouts = restore_layouts(game.result.platform)
+    except SaveRestoreError:
+        return
+    except sigil_binding().SigilError:
+        return
+    if core not in {row.id for row in layouts}:
         return
     content_file = rom_file or sync_file(rom_files)
     target = RestoreTarget(

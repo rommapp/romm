@@ -118,3 +118,23 @@ async def test_a_server_without_sigil_does_not_check(
     await check(rom_on("n64"))
 
     restore_per_game.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_layout_lookup_sigil_refuses_does_not_check(
+    restore_per_game: AsyncMock, monkeypatch: pytest.MonkeyPatch
+):
+    class SigilError(Exception):
+        pass
+
+    def refused(platform: str) -> None:
+        raise SigilError()
+
+    monkeypatch.setattr(
+        restore, "sigil_binding", lambda: SimpleNamespace(SigilError=SigilError)
+    )
+    monkeypatch.setattr(restore, "restore_layouts", refused)
+
+    await check(rom_on("n64"))
+
+    restore_per_game.assert_not_awaited()
