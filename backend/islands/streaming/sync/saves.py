@@ -25,7 +25,12 @@ from fastapi import HTTPException
 from config import MAX_SAVES_PER_SLOT
 from handler.assets.store import prune_save_slot, reserve_version_name
 from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import db_rom_handler, db_save_handler, db_user_handler
+from handler.database import (
+    db_rom_handler,
+    db_save_handler,
+    db_state_handler,
+    db_user_handler,
+)
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import MAX_ARCHIVE_ENTRIES
 from handler.redis_handler import async_cache
@@ -37,7 +42,7 @@ from islands.snapshots.legacy.slots import may_load
 from islands.streaming.config import ResolvedContainer
 from islands.streaming.containers import broker, webstation
 from islands.streaming.session_store import DiscSwap, delete_if_holds
-from islands.streaming.sync import archive, lanes, states
+from islands.streaming.sync import archive, exit_pairing, lanes, states
 from logger.logger import log
 from models.assets import AUTOSAVE_SLOT, Save, SaveFormat, SaveLineage, State
 from models.rom import Rom
@@ -108,13 +113,20 @@ def archive_belongs_to(name: str, game_id: str) -> bool:
     return re.fullmatch(rf"{re.escape(game_id)}-\d+\.zip", name) is not None
 
 
+class SaveFetchError(Exception):
+    """The broker failed to say whether the session's saves changed."""
+
+
 def fetch_save_archive(
     container: ResolvedContainer, broker_session_id: str | None = None
 ) -> bytes | None:
-    """GET /save-file from the broker. Returns the zip bytes or None.
+    """GET the session's changed saves from the broker.
 
-    404 means nothing changed since the game launched (the normal "no new
-    saves" case); any other failure is logged and treated the same way.
+    Returns:
+        The zip bytes, or None when nothing changed since the game launched.
+
+    Raises:
+        SaveFetchError: the broker failed to answer.
     """
     if container.is_webstation:
         # Exit already built the delta archive and left it on the container,
@@ -122,20 +134,29 @@ def fetch_save_archive(
         # archive or a room's later game from being filed under this one.
         if not broker_session_id:
             return None
-        for export in webstation.exports(container):
+        listed = webstation.exports(container)
+        if listed is None:
+            raise SaveFetchError("export list")
+        for export in listed:
             name = str(export.get("name", ""))
             if archive_belongs_to(name, broker_session_id):
-                return webstation.collect_export(container, name)
+                content = webstation.collect_export(container, name)
+                if content is None:
+                    raise SaveFetchError("export download")
+                return content
         return None
 
-    result = broker.get_binary_safe(
-        container,
-        "/save-file",
-        "save-file GET",
-        max_bytes=broker.SAVE_FILE_MAX_BYTES,
-        timeout=broker.TRANSFER_TIMEOUT,
-    )
-    return result[1] if result else None
+    try:
+        result = broker.get_binary_unless_missing(
+            container,
+            "/save-file",
+            "save-file GET",
+            max_bytes=broker.SAVE_FILE_MAX_BYTES,
+            timeout=broker.TRANSFER_TIMEOUT,
+        )
+    except Exception as exc:
+        raise SaveFetchError("save-file GET") from exc
+    return result[1] if result is not None else None
 
 
 def push_save_archive(container: ResolvedContainer, content: bytes) -> bool:
@@ -275,11 +296,8 @@ async def _store_save_file(
 async def store_save_asset(
     user: User, rom: Rom, emulator: str, content: bytes
 ) -> StoredSave:
-    """Store a pulled save archive as a new Save asset.
-
-    Each pull creates a fresh row (timestamped filename), so the user keeps a
-    history of save snapshots rather than overwriting.
-    """
+    """Store a pulled save archive as a new Save asset, unless its content is already stored."""
+    # Timestamped, so each pull is a new row and the user keeps a history.
     ts = datetime.now().strftime("%Y-%m-%d %H-%M-%S")
     filename = sanitize_filename(
         fit_filename(rom.fs_name_no_ext, f" [{emulator} {ts}]{BROKER_ARCHIVE_SUFFIX}")
@@ -571,6 +589,32 @@ async def _store_raw_exit(
     return stored
 
 
+def _own_archive(
+    user_id: int, rom_id: int, emulator: str, save_id: int | None
+) -> Save | None:
+    """The user's archive of this ROM under `save_id`, when this emulator restores it."""
+    if save_id is None:
+        return None
+    save = db_save_handler.get_save(user_id=user_id, id=save_id)
+    if save is None or save.rom_id != rom_id or not _is_restorable(save, emulator):
+        return None
+    return save
+
+
+def _unchanged_base(
+    user_id: int,
+    rom_id: int,
+    emulator: str,
+    base_save_id: int | None,
+    base_save_hash: str | None,
+) -> Save | None:
+    """The archive a session restored, while it still holds what was restored."""
+    base = _own_archive(user_id, rom_id, emulator, base_save_id)
+    if base is None or base.content_hash != base_save_hash:
+        return None
+    return base
+
+
 async def _over_restored_archive(
     user: User,
     rom: Rom,
@@ -585,13 +629,8 @@ async def _over_restored_archive(
         return content
     # The export is already gone from the container, so any failure files the delta.
     try:
-        base = db_save_handler.get_save(user_id=user.id, id=base_save_id)
-        if (
-            base is None
-            or base.rom_id != rom.id
-            or base.content_hash != base_save_hash
-            or not _is_restorable(base, emulator)
-        ):
+        base = _unchanged_base(user.id, rom.id, emulator, base_save_id, base_save_hash)
+        if base is None:
             return content
         stored = await read_restorable_archive(base)
         if stored is None:
@@ -648,12 +687,18 @@ async def pull_saves_to_library(
         return False
     emulator = container.emulator
 
+    fetch_failed = False
     for attempt in range(1 if settled else broker.PULL_ATTEMPTS):
         if attempt > 0:
             await asyncio.sleep(broker.PULL_RETRY_DELAY)
-        content = await asyncio.to_thread(
-            fetch_save_archive, container, broker_session_id
-        )
+        try:
+            content = await asyncio.to_thread(
+                fetch_save_archive, container, broker_session_id
+            )
+        except SaveFetchError:
+            fetch_failed = True
+            continue
+        fetch_failed = False
         if content is None:
             continue
         try:
@@ -685,6 +730,8 @@ async def pull_saves_to_library(
                     ),
                 )
                 stored = kept.created
+                if kept.save is not None:
+                    await exit_pairing.save_filed(broker_session_id, kept.save)
                 if lane is not None and not lane.unfiled and kept.save is not None:
                     await _file_on_lane(
                         user,
@@ -707,7 +754,15 @@ async def pull_saves_to_library(
             log.info("pulled saves unchanged, rom=%s", rom.name)
         return True
 
+    if fetch_failed:
+        log.warning("could not pull saves, rom_id=%d", rom_id)
+        return False
     log.info("no save changes to pull, rom_id=%d", rom_id)
+    # Nothing changed since launch, so the archive the session restored still holds its saves.
+    if broker_session_id:
+        base = _unchanged_base(user.id, rom.id, emulator, base_save_id, base_save_hash)
+        if base is not None:
+            await exit_pairing.save_filed(broker_session_id, base)
     return False
 
 
@@ -862,15 +917,46 @@ def default_lane_id(
     return found[2].channel_id if found is not None else None
 
 
+def paired_save(
+    user_id: int, rom_id: int, container: ResolvedContainer, state_id: int
+) -> Save | None:
+    """The archive filed at the same exit as the state, when this container restores it."""
+    # An archive-resume container already resumes from the archive's own state,
+    # and one that keeps its own newer files would ignore an older archive.
+    if not container.supports_save_picker or container.resumes_from_archive:
+        return None
+    # Read again: the last exit's save pull may have paired it since the caller loaded it.
+    current = db_state_handler.get_state_by_id(state_id)
+    if current is None:
+        return None
+    save = _own_archive(user_id, rom_id, container.emulator, current.save_id)
+    if save is None or save.missing_from_fs:
+        return None
+    return save
+
+
 def default_save(
-    user_id: int, rom_id: int, container: ResolvedContainer
+    user_id: int,
+    rom_id: int,
+    container: ResolvedContainer,
+    resume_state: State | None = None,
 ) -> tuple[Save | None, bool, lanes.LaneRef | None]:
     """The save a launch with no pick restores, whether it is foreign, and the
     lane whose current it is.
 
+    Returns:
+        The resumed state's paired archive if it has one, otherwise the current
+        save of the newest lane this container boots, otherwise the newest save.
+
     Raises:
         HTTPException: 503 when the broker can't say whether a newer `.srm` imports.
     """
+    # A resumed state boots with the archive filed at its exit; the exit's
+    # lane is then worked out from that archive.
+    if resume_state is not None:
+        paired = paired_save(user_id, rom_id, container, resume_state.id)
+        if paired is not None:
+            return paired, False, None
     # The newest lane this container can boot wins over the newest save.
     if lanes.supports_lanes(container):
         from_lane = _lane_default(user_id, rom_id, container)

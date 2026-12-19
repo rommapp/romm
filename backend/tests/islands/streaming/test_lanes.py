@@ -557,6 +557,23 @@ def test_a_launch_with_no_pick_boots_the_lane_with_the_newest_current(
     assert ref == _on(lane_b)
 
 
+def test_a_resume_boots_its_paired_archive_over_the_newest_lane(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """The state's own exit archive wins, and the exit lane is decided from it."""
+    paired = _archive(rom, admin_user, b"paired")
+    _first_on_default(admin_user, rom, b"a1")
+    state = make_state(rom, admin_user, "Game.state", save_id=paired.id)
+
+    save, foreign, ref = saves.default_save(
+        admin_user.id, rom.id, _webstation(rom), state
+    )
+
+    assert save is not None and save.id == paired.id
+    assert foreign is False
+    assert ref is None
+
+
 def test_a_launch_with_no_pick_skips_a_lane_this_container_cannot_boot(
     rom: Rom, admin_user: User, game_file: RomFile
 ):

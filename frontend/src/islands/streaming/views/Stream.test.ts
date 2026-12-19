@@ -322,6 +322,7 @@ function romWith(
 
 async function launch(opts: {
   picker: boolean;
+  resumesFromArchive?: boolean;
   saves?: SaveSchema[];
   channels?: ChannelSchema[];
   states?: StateSchema[];
@@ -339,6 +340,7 @@ async function launch(opts: {
     emulator: "retroarch",
     protocol: "webstation",
     supports_save_picker: opts.picker,
+    resumes_from_archive: opts.resumesFromArchive ?? false,
     supports_live_states: opts.liveStates ?? true,
     import_kinds: opts.imports ?? [],
     supports_memory_cards: opts.memoryCards ?? false,
@@ -558,6 +560,48 @@ describe("Stream save picker", () => {
     expect(mocks.claimSession).toHaveBeenCalledOnce();
     expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
   });
+
+  it("shows the archive paired with the state it resumes, not the newest", async () => {
+    const wrapper = await launch({
+      picker: true,
+      states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+    });
+
+    expect(vmOf(wrapper).selectedState?.id).toBe(7);
+    expect(vmOf(wrapper).selectedSave?.id).toBe(2);
+
+    // Still the backend's default, so the claim names no save.
+    await wrapper.find(".r-stream__play").trigger("click");
+    await flushPromises();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
+  });
+
+  it("shows the newest archive once the state is cleared", async () => {
+    const wrapper = await launch({
+      picker: true,
+      states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+    });
+
+    vmOf(wrapper).selectedState = null;
+    await flushPromises();
+
+    expect(vmOf(wrapper).selectedSave?.id).toBe(3);
+  });
+
+  it.each([
+    { picker: false, resumesFromArchive: false },
+    { picker: true, resumesFromArchive: true },
+  ])(
+    "keeps the newest where a paired archive would not be restored (%o)",
+    async (opts) => {
+      const wrapper = await launch({
+        ...opts,
+        states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+      });
+
+      expect(vmOf(wrapper).selectedSave?.id).toBe(3);
+    },
+  );
 
   it("skips a save whose file is missing when defaulting", async () => {
     const wrapper = await launch({
@@ -1167,6 +1211,7 @@ type StreamVm = {
   exitKeepPlaying: () => void;
   backToRom: () => void;
   container: { name: string; platform?: string } | null;
+  selectedSave: SaveSchema | null;
   handleSessionStatus: (
     status: SessionStatusSchema | null,
     fromNotice?: boolean,

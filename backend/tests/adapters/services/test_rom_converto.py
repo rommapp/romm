@@ -59,8 +59,10 @@ class FakeProc:
         self._delay = delay
         self.killed = False
         self.returncode = returncode
+        self.communicating = asyncio.Event()
 
     async def communicate(self) -> tuple[bytes, bytes]:
+        self.communicating.set()
         if self._delay and not self.killed:
             await asyncio.sleep(self._delay)
         return self._stdout, self._stderr
@@ -108,7 +110,7 @@ class TestRun:
             run = asyncio.create_task(
                 rom_converto._run(["info", "--json", "x"], timeout_seconds=10)
             )
-            await asyncio.sleep(0.01)
+            await asyncio.wait_for(proc.communicating.wait(), timeout=5)
             run.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await run

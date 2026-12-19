@@ -27,7 +27,7 @@ services:
       retries: 10
 
   valkey:
-    image: valkey/valkey:9.0.8
+    image: valkey/valkey:9.0.9
     ports:
       - "6379:6379"
     healthcheck:

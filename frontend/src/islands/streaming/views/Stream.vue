@@ -547,6 +547,23 @@ watch(
   { immediate: true },
 );
 
+// A state resumes with the archive filed at its own exit, so the claim
+// restores that archive by default rather than the newest.
+const pairedSave = computed<SaveSchema | null>(() => {
+  const paired = selectedState.value?.save_id;
+  if (
+    paired == null ||
+    !container.value?.supports_save_picker ||
+    container.value.resumes_from_archive
+  )
+    return null;
+  return (
+    nativeRestorableSaves.value.find(
+      (s) => s.id === paired && !s.missing_from_fs,
+    ) ?? null
+  );
+});
+
 // Active selection shown in the picker, falling back to the backend's default
 // when nothing was picked or the picked item disappeared on refresh.
 const activeSavePick = computed<StreamSavePick | null>(() => {
@@ -574,6 +591,7 @@ const activeSavePick = computed<StreamSavePick | null>(() => {
       return explicit;
     }
   }
+  if (pairedSave.value) return { kind: "save", saveId: pairedSave.value.id };
   if (defaultLane.value) {
     return {
       kind: "lane",

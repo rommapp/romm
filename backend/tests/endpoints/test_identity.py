@@ -301,15 +301,7 @@ def test_update_user_rejects_jpeg_xl_avatar(
     assert "PNG, JPEG, WebP, or GIF image" in response.json()["detail"]
 
 
-def test_update_user_accepts_png_avatar(
-    client, access_token: str, editor_user: User, tmp_path, monkeypatch
-):
-    # Redirect ASSETS_BASE_PATH to a per-test tmp dir so the written avatar
-    # doesn't leak into the repo's romm_test/ tree.
-    from handler.filesystem import fs_asset_handler
-
-    monkeypatch.setattr(fs_asset_handler, "base_path", str(tmp_path))
-
+def test_update_user_accepts_png_avatar(client, access_token: str, editor_user: User):
     # Minimal valid PNG (1x1 transparent pixel)
     png_bytes = (
         b"\x89PNG\r\n\x1a\n"

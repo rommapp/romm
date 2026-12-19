@@ -20,7 +20,7 @@ ARG ALPINE_VERSION=3.24
 ARG ALPINE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # Pins the base image tag, so it cannot read ../.python-version; keep the two in sync.
 ARG PYTHON_VERSION=3.14
-ARG PYTHON_ALPINE_DIGEST=sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+ARG PYTHON_ALPINE_DIGEST=sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa
 # Build stages get pip from CPython's bundled ensurepip, which lags pip's security releases.
 ARG PIP_VERSION=26.2.2
 ARG NODE_VERSION=26.13
@@ -63,7 +63,7 @@ RUN apk upgrade --no-cache && \
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS frontend-build
 WORKDIR /front
 
-COPY ./frontend/package*.json ./
+COPY ./frontend/package*.json ./frontend/.npmrc ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY ./frontend ./
@@ -73,7 +73,7 @@ RUN npm run build
 # BACKEND NODE HELPERS BUILD (server-side ROM patching via RomPatcher.js)
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS backend-node-build
 WORKDIR /backend-node/rom_patcher
-COPY ./backend/utils/rom_patcher/package*.json ./
+COPY ./backend/utils/rom_patcher/package*.json ./backend/utils/rom_patcher/.npmrc ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 
 

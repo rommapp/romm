@@ -8,6 +8,7 @@
 #
 # Maintainers edit it with `!vouch [@user]`, `!unvouch [@user]` or
 # `!denounce [@user] [reason]` comments; see CONTRIBUTING.md.
+AminAskariX
 andest01
 BrandonKowalski
 Casuallynoted
@@ -16,6 +17,8 @@ Covin90
 D-Kuzin
 DevYukine
 gantoine
+gnolnos
+heckpoint
 LoneAngelFayt
 milktoastrat
 MMagTech

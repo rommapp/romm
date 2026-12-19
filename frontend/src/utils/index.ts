@@ -119,6 +119,12 @@ export function formatBytes(bytes: number, decimals = 2) {
   return `${value} ${sizes[i]}`;
 }
 
+// fa-IR defaults to the Solar Hijri calendar, but release years and year
+// filters are Gregorian, so dates keep one calendar.
+const BROWSER_LOCALE_OVERRIDES: Record<string, string> = {
+  "fa-IR": "fa-IR-u-ca-gregory",
+};
+
 /**
  * Convert locale format from app format (fr_FR) to browser format (fr-FR).
  *
@@ -126,7 +132,8 @@ export function formatBytes(bytes: number, decimals = 2) {
  * @returns The browser-compatible locale string (e.g., "fr-FR").
  */
 export function toBrowserLocale(locale: string): string {
-  return locale.replace("_", "-");
+  const tag = locale.replace("_", "-");
+  return BROWSER_LOCALE_OVERRIDES[tag] ?? tag;
 }
 
 /**

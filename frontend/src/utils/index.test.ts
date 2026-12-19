@@ -14,6 +14,7 @@ import {
   isPico8Rom,
   jsDosBundleFileIds,
   languageToEmoji,
+  toBrowserLocale,
 } from "./index";
 import { detailedRomFixture, romFileFixture, romFixture } from "./rom.fixtures";
 
@@ -251,5 +252,20 @@ describe("formatBytes", () => {
     expect(formatBytes(1024 ** 3 - 1)).toBe("1 GB");
     expect(formatBytes(1024 ** 2 - 32)).toBe("1023.97 KB");
     expect(formatBytes(1024 ** 2 - 32, 1)).toBe("1 MB");
+  });
+});
+
+describe("toBrowserLocale", () => {
+  it("swaps the separator", () => {
+    expect(toBrowserLocale("fr_FR")).toBe("fr-FR");
+    expect(toBrowserLocale("en-US")).toBe("en-US");
+  });
+
+  it("keeps Persian dates on the Gregorian calendar", () => {
+    const tag = toBrowserLocale("fa_IR");
+    expect(tag).toBe("fa-IR-u-ca-gregory");
+    expect(new Intl.DateTimeFormat(tag).resolvedOptions().calendar).toBe(
+      "gregory",
+    );
   });
 });

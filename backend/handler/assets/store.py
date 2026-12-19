@@ -249,11 +249,13 @@ async def prune_save_slot(
     slot: str,
     keep: int,
     lineage: SaveLineage | None = None,
+    origin_device_id: str | None = None,
 ) -> None:
     """Drop every version of ``slot`` past the ``keep`` newest, files included.
 
     Args:
         lineage: Count and prune only this lineage's versions, not the whole slot's.
+        origin_device_id: Count and prune only the versions this device filed.
     """
     # Hashed outside the slot's lock, recorded by the prune that deletes them.
     # Each pass hashes only what the last one lacked.
@@ -267,6 +269,7 @@ async def prune_save_slot(
                 keep=keep,
                 fallback_hashes=file_hashes,
                 lineage=lineage,
+                origin_device_id=origin_device_id,
             )
             break
         except UnhashedVersions as unhashed:

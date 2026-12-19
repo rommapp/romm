@@ -37,6 +37,19 @@ export const email: Rule = (v) =>
     ? true
     : t("common.invalid-email");
 
+/** A TCP port number from 1 to 65535, or null for anything else. */
+export function portNumber(
+  v: string | number | null | undefined,
+): number | null {
+  const text = typeof v === "string" ? v.trim() : v;
+  if (text == null || text === "") return null;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null;
+}
+
+export const port: Rule = (v) =>
+  portNumber(v) !== null || t("common.invalid-port");
+
 // eslint-disable-next-line no-control-regex
 const asciiPattern = /^[\x00-\x7f]*$/;
 export const asciiOnly: Rule = (v) =>

@@ -221,7 +221,7 @@ def get_binary(
     return headers, content
 
 
-def get_binary_safe(
+def get_binary_unless_missing(
     container: ResolvedContainer,
     path: str,
     label: str,
@@ -230,20 +230,38 @@ def get_binary_safe(
     timeout: float,
 ) -> tuple[Message, bytes] | None:
     """
-    Best-effort variant of get_binary: returns None instead of raising.
-    A 404 is a normal answer on these routes (no state in the slot, no new
-    saves, no captured frame), so it is not logged.
+    Variant of get_binary that returns None on a 404, a normal answer on these
+    routes (no state in the slot, no new saves, no captured frame). Any other
+    failure is logged and raised.
     """
     try:
         return get_binary(container, path, max_bytes=max_bytes, timeout=timeout)
     except urllib.error.HTTPError as exc:
         # The error is a response too, and these routes are polled.
         exc.close()
-        if exc.code != 404:
-            log.warning("broker %s failed, HTTP %d", label, exc.code)
-        return None
+        if exc.code == 404:
+            return None
+        log.warning("broker %s failed, HTTP %d", label, exc.code)
+        raise
     except Exception as exc:
         log.warning("broker %s failed, %s", label, exc)
+        raise
+
+
+def get_binary_safe(
+    container: ResolvedContainer,
+    path: str,
+    label: str,
+    *,
+    max_bytes: int,
+    timeout: float,
+) -> tuple[Message, bytes] | None:
+    """Best-effort variant of get_binary_unless_missing: returns None instead of raising."""
+    try:
+        return get_binary_unless_missing(
+            container, path, label, max_bytes=max_bytes, timeout=timeout
+        )
+    except Exception:
         return None
 
 

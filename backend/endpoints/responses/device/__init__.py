@@ -55,3 +55,18 @@ class DeviceCreateResponse(BaseModel):
     device_id: str
     name: str | None
     created_at: UTCDatetime
+
+
+class ConsoleUserSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str | None
+
+
+class ConsoleProbeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    reachable: bool
+    is_ftp: bool
+    users: list[ConsoleUserSchema]

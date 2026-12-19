@@ -71,6 +71,7 @@
   "in-library": "已在遊戲庫",
   "invalid-email": "無效的電子郵件",
   "invalid-json": "JSON 格式無效",
+  "invalid-port": "請輸入 1 到 65535 之間的連接埠",
   "invalid-relative-path": "請輸入不包含 \"..\" 片段的相對資料夾路徑",
   "jukebox": "音樂盒",
   "kind": "種類",

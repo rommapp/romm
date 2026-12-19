@@ -285,6 +285,14 @@ class State(ChannelContent):
         default=None,
         index=True,
     )
+    # The saves archive a streaming exit filed alongside this state, which a
+    # resume restores so the in-game save matches the state.
+    save_id: Mapped[int | None] = mapped_column(
+        ForeignKey("saves.id", ondelete="SET NULL"),
+        nullable=True,
+        default=None,
+        index=True,
+    )
 
     rom: Mapped[Rom | None] = relationship(lazy="joined", back_populates="states")
     user: Mapped[User] = relationship(lazy="joined", back_populates="states")
