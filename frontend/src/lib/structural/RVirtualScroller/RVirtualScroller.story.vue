@@ -91,10 +91,14 @@ const mounted = ref(0);
 const scrollTop = ref(0);
 const innerOffsetTop = ref(0);
 const jumpIndex = ref(Math.max(0, Math.min(2500, props.itemCount - 1)));
-const jumpSmooth = ref(false);
+const jumpBlock = ref<ScrollLogicalPosition>("start");
+const jumpBehavior = ref<ScrollBehavior>("instant");
+const jumpGlideMs = ref(0);
 const landed = ref("none yet");
 const indexId = useId();
-const smoothId = useId();
+const blockId = useId();
+const behaviorId = useId();
+const glideId = useId();
 
 const items = computed(() =>
   Array.from({ length: props.itemCount }, (_, i) => ({ id: i })),
@@ -153,6 +157,11 @@ const fillCell = computed(
 // when horizontal.
 const stickyPx = computed(() => (vertical.value ? 48 : 64));
 const stickyOffset = computed(() => (props.showSticky ? stickyPx.value : 0));
+const scrollPadding = computed(() =>
+  vertical.value
+    ? { scrollPaddingTop: `${stickyOffset.value}px` }
+    : { scrollPaddingLeft: `${stickyOffset.value}px` },
+);
 
 // An inset overlay's size along the scroll axis.
 function insetStyle(px: number) {
@@ -234,10 +243,11 @@ function jump(requested: number) {
   );
   jumpIndex.value = index;
   scroller.value?.scrollToIndex(index, {
-    smooth: jumpSmooth.value,
-    stickyOffset: stickyOffset.value,
+    block: jumpBlock.value,
+    inline: jumpBlock.value,
+    behavior: jumpBehavior.value,
+    glideMs: jumpGlideMs.value,
   });
-  // A smooth scroll takes a moment to settle.
   setTimeout(
     () => {
       refreshDom();
@@ -260,7 +270,7 @@ function jump(requested: number) {
       const edge = vertical.value ? "top" : "left";
       landed.value = `item ${index} ${edge} edge sits ${px}px from the viewport ${edge}`;
     },
-    jumpSmooth.value ? 700 : 50,
+    Math.max(jumpGlideMs.value, jumpBehavior.value === "smooth" ? 700 : 0) + 50,
   );
 }
 </script>
@@ -305,6 +315,7 @@ function jump(requested: number) {
           :top-inset="topInset"
           :bottom-inset="bottomInset"
           :min-content-width="minContentWidth || undefined"
+          :style="scrollPadding"
           @update:viewport-range="onViewport"
           @update:visible-range="onVisible"
         >
@@ -436,9 +447,31 @@ function jump(requested: number) {
               :max="Math.max(0, itemCount - 1)"
             />
           </label>
-          <label :for="smoothId">
-            <input :id="smoothId" v-model="jumpSmooth" type="checkbox" />
-            smooth
+          <label :for="blockId">
+            block
+            <select :id="blockId" v-model="jumpBlock">
+              <option value="start">start</option>
+              <option value="center">center</option>
+              <option value="end">end</option>
+              <option value="nearest">nearest</option>
+            </select>
+          </label>
+          <label :for="behaviorId">
+            behavior
+            <select :id="behaviorId" v-model="jumpBehavior">
+              <option value="instant">instant</option>
+              <option value="smooth">smooth</option>
+            </select>
+          </label>
+          <label :for="glideId">
+            glideMs
+            <input
+              :id="glideId"
+              v-model.number="jumpGlideMs"
+              type="number"
+              min="0"
+              step="50"
+            />
           </label>
         </div>
         <div class="demo__row-controls">
@@ -460,7 +493,7 @@ function jump(requested: number) {
           </RButton>
         </div>
         <p v-if="showSticky" class="demo__note">
-          stickyOffset is {{ stickyPx }}px, the sticky band's
+          scroll-padding is {{ stickyPx }}px, the sticky band's
           {{ vertical ? "height" : "width" }}.
         </p>
         <p class="demo__note">Landed: {{ landed }}</p>

@@ -43,7 +43,7 @@ const props = withDefaults(
     jump?: boolean;
     /** Height of a `#prepend` band above the list (it sets `innerOffsetTop`). */
     prependPx?: number;
-    /** Height of a pinned `#sticky` band, also the jump's `stickyOffset`. */
+    /** Height of a pinned `#sticky` band, also the scroller's `scroll-padding-top`. */
     stickyPx?: number;
   }>(),
   {
@@ -282,7 +282,10 @@ const jumpClamped = computed(() =>
 const jumpTerms = computed(() => {
   const index = jumpClamped.value;
   const itemTop = props.itemCount === 0 ? 0 : lineTop(index);
-  const target = Math.max(0, itemTop + innerOffsetTop.value - props.stickyPx);
+  const target = Math.max(
+    0,
+    itemTop + innerOffsetTop.value - Math.max(props.topInset, props.stickyPx),
+  );
   return { index, itemTop, target };
 });
 const jumped = ref<{ target: number; landedAt: number | null } | null>(null);
@@ -290,8 +293,7 @@ const jumped = ref<{ target: number; landedAt: number | null } | null>(null);
 function runJump() {
   const { index, target } = jumpTerms.value;
   scroller.value?.scrollToIndex(index, {
-    stickyOffset: props.stickyPx,
-    smooth: jumpSmooth.value,
+    behavior: jumpSmooth.value ? "smooth" : "instant",
   });
   jumped.value = { target, landedAt: null };
   // The row's top edge, measured from the scroller's own top edge.
@@ -336,6 +338,7 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
           :overscan-lines="overscanLines"
           :height="height"
           :top-inset="topInset"
+          :style="{ scrollPaddingTop: `${stickyPx}px` }"
           @update:viewport-range="onViewport"
           @update:visible-range="visible = $event"
         >
@@ -633,8 +636,8 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
               </tr>
               <tr>
                 <td>- band the row must clear</td>
-                <td>options.stickyOffset</td>
-                <td>{{ stickyPx }}</td>
+                <td>max(topInset, scroll-padding-top)</td>
+                <td>{{ Math.max(topInset, stickyPx) }}</td>
               </tr>
               <tr class="anatomy__hit">
                 <td>= the offset to scroll to</td>

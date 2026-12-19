@@ -74,7 +74,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "",
           "- **Layout:** `perLine` (grid), `orientation`, `mainGap`, `crossGap`, `minContentWidth`, `pageScroll`.",
           "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, `overscanLines` included), `update:activeSection`.",
-          "- **Moving:** `scrollToIndex(index, { smooth, stickyOffset })` and `scrollTo(px)`.",
+          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, glideMs })`, the DOM's `scrollIntoView` options plus a linear glide, and `scrollTo(px)`.",
           "- **Slots:** `#prepend` scrolls away, `#sticky` pins, `#head` sits above the rows.",
           "- **Sections:** the Sections group.",
           "",
@@ -308,16 +308,18 @@ export const Slots: Story = {
 };
 
 /**
- * `scrollToIndex(index, { smooth, stickyOffset })` is exposed on the
- * component. The demo passes the sticky band's height as `stickyOffset`, so
- * the target row lands just below the pinned toolbar.
+ * `scrollToIndex(index, options)` takes the DOM's `scrollIntoView` options
+ * (`block`, `inline`, `behavior`) plus `glideMs`, a linear glide. The demo
+ * sets the sticky band's height as the scroller's CSS `scroll-padding-top`,
+ * so the target row lands just below the pinned toolbar.
  */
 export const ScrollToIndex: Story = {
   parameters: usage(
     `const scroller = useTemplateRef("scroller");
 
-// Lands row 2500 exactly, just below a 48px pinned toolbar.
-scroller.value?.scrollToIndex(2500, { stickyOffset: 48 });`,
+// With scroll-padding-top: 48px on the scroller, row 2500 lands just below a
+// 48px pinned toolbar; "center" holds it mid-view, glideMs moves linearly.
+scroller.value?.scrollToIndex(2500, { block: "center", glideMs: 200 });`,
   ),
   args: {
     itemCount: 5000,
@@ -441,8 +443,8 @@ export const Horizontal: Story = {
  * left, `#sticky` pins to the left edge, and `#head` sits right before the
  * columns. `topInset` is the left edge here: it is set to the sticky band's
  * width, so the columns sliding under it drop out of `visibleRange` (amber).
- * `bottomInset` is the right edge. Jumping passes the sticky band's width as
- * `stickyOffset`, so the target lands just right of it.
+ * `bottomInset` is the right edge. Jumping keeps the target clear of the
+ * inset, so it lands just right of the sticky band.
  */
 export const HorizontalSlotsAndInsets: Story = {
   parameters: { layout: "padded" },

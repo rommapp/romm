@@ -340,7 +340,7 @@ describe("RVirtualScroller pageScroll", () => {
   });
 
   it("scrolls the window", async () => {
-    const wrapper = await mountPage();
+    const wrapper = await mountPage(0, 50);
     const scrollTo = vi
       .spyOn(window, "scrollTo")
       .mockImplementation(((opts: ScrollToOptions) =>
@@ -350,7 +350,7 @@ describe("RVirtualScroller pageScroll", () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: "instant" });
     expect(wrapper.vm.scrollTop).toBe(700);
 
-    wrapper.vm.scrollToIndex(10, { smooth: true, stickyOffset: 50 });
+    wrapper.vm.scrollToIndex(10, { behavior: "smooth" });
     expect(scrollTo).toHaveBeenLastCalledWith({
       top: 950,
       behavior: "smooth",
@@ -367,7 +367,7 @@ describe("RVirtualScroller pageScroll", () => {
         setPageScroll(opts.top ?? 0)) as typeof window.scrollTo);
 
     // Row 30 sits 3000px down, six 500px viewports away.
-    wrapper.vm.scrollToIndex(30, { smooth: true });
+    wrapper.vm.scrollToIndex(30, { behavior: "smooth" });
     expect(scrollTo).toHaveBeenLastCalledWith({
       top: 3000,
       behavior: "instant",
@@ -566,7 +566,7 @@ describe("RVirtualScroller perLine", () => {
     wrapper.element.scrollTop = 300;
     await wrapper.trigger("scroll");
 
-    wrapper.vm.scrollToIndex(20, { align: "nearest" });
+    wrapper.vm.scrollToIndex(20, { block: "nearest" });
 
     expect(wrapper.element.scrollTop).toBe(300);
     wrapper.unmount();
@@ -577,7 +577,7 @@ describe("RVirtualScroller perLine", () => {
     wrapper.element.scrollTop = 300;
     await wrapper.trigger("scroll");
 
-    wrapper.vm.scrollToIndex(40, { align: "nearest" });
+    wrapper.vm.scrollToIndex(40, { block: "nearest" });
 
     expect(wrapper.element.scrollTop).toBe(600);
     wrapper.unmount();
@@ -588,9 +588,27 @@ describe("RVirtualScroller perLine", () => {
     wrapper.element.scrollTop = 300;
     await wrapper.trigger("scroll");
 
-    wrapper.vm.scrollToIndex(4, { align: "nearest" });
+    wrapper.vm.scrollToIndex(4, { block: "nearest" });
 
     expect(wrapper.element.scrollTop).toBe(100);
+    wrapper.unmount();
+  });
+
+  it("centres a line in the view", async () => {
+    const wrapper = await mountGrid({ perLine: 4 });
+
+    wrapper.vm.scrollToIndex(40, { block: "center" });
+
+    expect(wrapper.element.scrollTop).toBe(1000 + 50 - 250);
+    wrapper.unmount();
+  });
+
+  it("brings a line to the bottom edge with block end", async () => {
+    const wrapper = await mountGrid({ perLine: 4 });
+
+    wrapper.vm.scrollToIndex(40, { block: "end" });
+
+    expect(wrapper.element.scrollTop).toBe(1100 - 500);
     wrapper.unmount();
   });
 
@@ -837,10 +855,10 @@ describe("RVirtualScroller horizontal", () => {
     wrapper.unmount();
   });
 
-  it("lands an index past the sticky band", async () => {
-    const wrapper = await mountRow();
+  it("lands an index past the top inset", async () => {
+    const wrapper = await mountRow({ topInset: 64 });
 
-    wrapper.vm.scrollToIndex(20, { stickyOffset: 64 });
+    wrapper.vm.scrollToIndex(20);
 
     expect(wrapper.element.scrollLeft).toBe(2000 - 64);
     wrapper.unmount();

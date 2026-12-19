@@ -35,9 +35,9 @@
 //   * `#prepend`: flow content ABOVE the list. Scrolls away.
 //   * `#sticky`:  flow content between `#prepend` and the list, pinned with
 //                 native `position: sticky`: no JS scroll lag.
-// `scrollToIndex(idx, { stickyOffset })` accounts for both bands (the inner's
-// offset is in the math); pass the sticky band's height as `stickyOffset` so
-// the target lands just below it.
+// `scrollToIndex(idx, { block, behavior, glideMs })` accounts for both bands
+// (the inner's offset is in the math), and keeps the target clear of the
+// larger of `topInset`/`bottomInset` and the container's CSS `scroll-padding`.
 //
 // Performance contract:
 //   * Mounted lines are absolutely positioned via `transform: translate`. The
@@ -47,6 +47,7 @@
 //     scroll costs O(log n) probes.
 //   * A numeric `getItemHeight` skips the offset table: positions are
 //     arithmetic, so an items change costs no per-item callbacks.
+import { useEventListener } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import RVirtualScrollerLine from "./RVirtualScrollerLine";
 import {
@@ -55,6 +56,7 @@ import {
   type RenderSource,
   segmentOfItem,
 } from "./renderLines";
+import { scrollAlignTarget } from "./scrollAlign";
 import type {
   ItemKey,
   ItemRange,
@@ -66,6 +68,7 @@ import type {
   ScrollToIndexOptions,
 } from "./types";
 import { useLineGeometry } from "./useLineGeometry";
+import { useScrollGlide } from "./useScrollGlide";
 import { useScrollTracking } from "./useScrollTracking";
 import { useViewportRanges } from "./useViewportRanges";
 
@@ -263,43 +266,42 @@ watch(activeSection, (index) => emit("update:activeSection", index), {
 
 const SMOOTH_SCROLL_MAX_VIEWPORTS = 3;
 
-function nearestTarget(line: number, start: number): number | null {
-  if (start < scrollTop.value) return start;
-  const end =
-    innerOffsetTop.value +
-    geometry.lineEnd(line) -
-    containerExtent.value +
-    Math.max(0, props.bottomInset);
-  if (end <= scrollTop.value) return null;
-  return Math.min(start, end);
+function cssScrollPadding(): [number, number] {
+  const el = pageMode.value ? document.documentElement : containerEl.value;
+  if (!el) return [0, 0];
+  const style = getComputedStyle(el);
+  const [start, end] = vertical.value
+    ? [style.scrollPaddingTop, style.scrollPaddingBottom]
+    : [style.scrollPaddingLeft, style.scrollPaddingRight];
+  return [parseFloat(start) || 0, parseFloat(end) || 0];
 }
 
-function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
-  if (!containerEl.value) return;
-  if (index < 0 || index >= props.items.length) return;
-  const line = geometry.lineOfItem(index);
-  const itemTop = geometry.lineTop(line);
-  if (!Number.isFinite(itemTop)) return;
-  const stickyOffset = options.stickyOffset ?? 0;
-  // A body item lands below its section's pinned header, not behind it.
+function pinnedHeaderOf(index: number, line: number): number {
   const segment = segmentOfItem(geometry, index);
-  const pinned =
-    segment?.headed && line !== segment.firstLine
-      ? geometry.lineSize(segment.firstLine) + mainGap.value
-      : 0;
-  // The item's flow start in the scroller is `innerOffsetTop + itemTop`.
-  // Subtract the sticky band so the row lands below it.
-  const start = Math.max(
-    0,
-    innerOffsetTop.value + itemTop - stickyOffset - pinned,
-  );
-  const target =
-    options.align === "nearest" ? nearestTarget(line, start) : start;
-  if (target === null) return;
-  // A long smooth scroll mounts every row it passes, which crashes the
-  // iOS Safari tab deep into a large gallery.
-  const maxSmooth = SMOOTH_SCROLL_MAX_VIEWPORTS * containerExtent.value;
-  if (options.smooth && Math.abs(target - scrollTop.value) <= maxSmooth) {
+  return segment?.headed && line !== segment.firstLine
+    ? geometry.lineSize(segment.firstLine) + mainGap.value
+    : 0;
+}
+
+function prefersStill(target: number): boolean {
+  const far =
+    Math.abs(target - scrollTop.value) >
+    SMOOTH_SCROLL_MAX_VIEWPORTS * containerExtent.value;
+  const reduced =
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return far || reduced;
+}
+
+function moveTo(
+  target: number,
+  { behavior, glideMs = 0 }: ScrollToIndexOptions,
+) {
+  const still = prefersStill(target);
+  if (glideMs > 0 && !still) {
+    glide.glide(target, glideMs);
+  } else if (behavior === "smooth" && !still) {
+    glide.stop();
     scrollTarget()?.scrollTo(
       vertical.value
         ? { top: target, behavior: "smooth" }
@@ -310,9 +312,27 @@ function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
   }
 }
 
-/** Jumps to main-axis offset `top` and updates the rendered range in the
- *  same tick, without waiting for the scroll event. */
-function scrollTo(top: number) {
+function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
+  if (!containerEl.value) return;
+  if (index < 0 || index >= props.items.length) return;
+  const line = geometry.lineOfItem(index);
+  const itemStart = innerOffsetTop.value + geometry.lineTop(line);
+  if (!Number.isFinite(itemStart)) return;
+  const [cssStart, cssEnd] = cssScrollPadding();
+  const target = scrollAlignTarget({
+    block: (vertical.value ? options.block : options.inline) ?? "start",
+    itemStart,
+    itemEnd: innerOffsetTop.value + geometry.lineEnd(line),
+    scroll: scrollTop.value,
+    extent: containerExtent.value,
+    padStart:
+      Math.max(props.topInset, cssStart, 0) + pinnedHeaderOf(index, line),
+    padEnd: Math.max(props.bottomInset, cssEnd, 0),
+  });
+  if (target !== null) moveTo(target, options);
+}
+
+function writeOffset(top: number) {
   if (pageMode.value) {
     window.scrollTo({ top, behavior: "instant" });
     scrollTop.value = window.scrollY;
@@ -331,6 +351,21 @@ function scrollTo(top: number) {
 
 function scrollTarget(): HTMLElement | Window | null {
   return pageMode.value ? window : containerEl.value;
+}
+
+const glide = useScrollGlide(() => scrollTop.value, writeOffset);
+useEventListener(
+  scrollTarget,
+  ["wheel", "touchstart", "pointerdown"],
+  () => glide.stop(),
+  { passive: true },
+);
+
+/** Jumps to main-axis offset `top` and updates the rendered range in the
+ *  same tick, without waiting for the scroll event. */
+function scrollTo(top: number) {
+  glide.stop();
+  writeOffset(top);
 }
 
 defineExpose({

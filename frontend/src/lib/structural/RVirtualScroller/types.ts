@@ -29,13 +29,11 @@ export interface OffsetShift {
   px: number;
 }
 
-export interface ScrollToIndexOptions {
-  smooth?: boolean;
-  align?: "start" | "nearest";
-  /** Pixels of viewport to leave above the target item: typically the
-   * height of the `#sticky` band, so the row lands just below the
-   * pinned toolbar instead of behind it. Default 0. */
-  stickyOffset?: number;
+export interface ScrollToIndexOptions extends Pick<
+  ScrollIntoViewOptions,
+  "behavior" | "block" | "inline"
+> {
+  glideMs?: number;
 }
 
 /** One probe of a binary search over the offset table. */

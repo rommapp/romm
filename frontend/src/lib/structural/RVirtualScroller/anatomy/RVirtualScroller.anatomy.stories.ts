@@ -70,7 +70,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     stickyPx: {
       control: { type: "range", min: 0, max: 120, step: 4 },
       description:
-        "A pinned `#sticky` band, passed to the jump as `stickyOffset`.",
+        "A pinned `#sticky` band, set as the scroller's CSS `scroll-padding-top`.",
     },
   },
   render: (args) => ({
@@ -229,7 +229,7 @@ export const Jumping: Story = {
           "1. `lineOfItem(index)` finds the line holding the item. With `perLine` 1 that is the index itself.",
           "2. `lineTop(line)` reads where that line starts from `lineStarts`.",
           "3. `+ innerOffsetTop`: the list does not start at the top of the scroll content when a `#prepend` band sits above it.",
-          "4. `- stickyOffset`: leave room for a pinned `#sticky` band, so the row lands below it instead of behind it.",
+          "4. `- padding`: leave room for the larger of `topInset` and the scroller's CSS `scroll-padding-top` (here the pinned `#sticky` band), so the row lands below it instead of behind it.",
           "5. `scrollTo(target)` writes `scrollTop` once. The scroll event then runs `findFirstLine` and `findLastLine`, the rows around the target mount, and the jump is done.",
           "",
           "The table on the right fills in each term for the index you pick, and then measures where the row's top edge really landed. It should equal `stickyPx`.",

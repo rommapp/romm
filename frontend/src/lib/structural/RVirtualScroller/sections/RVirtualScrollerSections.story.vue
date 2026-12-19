@@ -149,7 +149,7 @@ const activeLabel = computed(
 function jumpTo(section: number) {
   const target = sections.value[section];
   if (!target) return;
-  scroller.value?.scrollToIndex(target.start, { stickyOffset: props.topInset });
+  scroller.value?.scrollToIndex(target.start);
 }
 const go = (step: number) =>
   jumpTo(Math.min(sections.value.length - 1, Math.max(0, active.value + step)));
