@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick, type Slots, type VNodeChild } from "vue";
 import type {
+  ChannelSchema,
   RomFileSchema,
   SaveSchema,
   SessionStatusSchema,
@@ -11,7 +12,9 @@ import type {
 import AssetPreview from "@/components/Player/AssetPreview.vue";
 import SaveDataPanel from "@/components/Player/SaveDataPanel.vue";
 import AssetList from "@/components/shared/AssetList.vue";
+import { channelFixture, snapshotFixture } from "@/islands/snapshots/fixtures";
 import GameSwapDialog from "@/islands/streaming/components/GameSwapDialog.vue";
+import StreamSavePicker from "@/islands/streaming/components/StreamSavePicker.vue";
 import { RButton, RSelect, RSlider } from "@/lib";
 import storeHeartbeat from "@/stores/heartbeat";
 import type { DetailedRom } from "@/stores/roms";
@@ -27,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   fetchConfig: vi.fn(() => Promise.resolve()),
   fetchStatePicks: vi.fn(),
   getRom: vi.fn(),
+  getSnapshot: vi.fn(),
   fetchSessionStatus: vi.fn(),
   heartbeatSession: vi.fn(),
   joinSession: vi.fn(),
@@ -98,6 +102,10 @@ vi.mock("@/services/api/rom", () => ({
   default: { getRom: mocks.getRom },
 }));
 
+vi.mock("@/islands/snapshots/api", () => ({
+  default: { getSnapshot: mocks.getSnapshot },
+}));
+
 vi.mock("@/islands/streaming/api", () => ({
   default: {
     fetchStatePicks: mocks.fetchStatePicks,
@@ -125,10 +133,13 @@ vi.mock("@/stores/galleryRoms", () => ({
   default: () => ({ getRomById: () => null }),
 }));
 
-vi.mock("@/islands/streaming/store", async () => {
+vi.mock("@/islands/streaming/store", async (importOriginal) => {
   const { ref } = await import("vue");
   mocks.streamingOff = ref(false);
+  const actual =
+    await importOriginal<typeof import("@/islands/streaming/store")>();
   return {
+    ...actual,
     useStreamingStore: () => ({
       claimSession: mocks.claimSession,
       // A test can hand each platform its own station; otherwise every
@@ -293,6 +304,7 @@ function romWith(
   saves: SaveSchema[],
   states: StateSchema[] = [],
   files: RomFileSchema[] = [],
+  channels: ChannelSchema[] = [],
 ): DetailedRom {
   return detailedRomFixture({
     id: 3,
@@ -302,6 +314,7 @@ function romWith(
     fs_name: "Archer Maclean's 3D Pool (USA).gba",
     files,
     user_saves: saves,
+    user_channels: channels,
     all_user_states: states.map((state) => ({ ...state, username: "admin" })),
     user_screenshots: [],
   });
@@ -309,9 +322,12 @@ function romWith(
 
 async function launch(opts: {
   picker: boolean;
+  resumesFromArchive?: boolean;
   saves?: SaveSchema[];
+  channels?: ChannelSchema[];
   states?: StateSchema[];
   liveStates?: boolean;
+  memoryCards?: boolean;
   imports?: ("save" | "state")[];
   // The backend's answer; every state is native unless a test says otherwise.
   picks?: StreamStatePicksSchema | Error | Promise<StreamStatePicksSchema>;
@@ -324,13 +340,19 @@ async function launch(opts: {
     emulator: "retroarch",
     protocol: "webstation",
     supports_save_picker: opts.picker,
+    resumes_from_archive: opts.resumesFromArchive ?? false,
     supports_live_states: opts.liveStates ?? true,
     import_kinds: opts.imports ?? [],
-    supports_memory_cards: false,
+    supports_memory_cards: opts.memoryCards ?? false,
     supports_multiplayer: false,
   };
   mocks.getRom.mockResolvedValue({
-    data: romWith(opts.saves ?? ARCHIVES, opts.states, opts.files),
+    data: romWith(
+      opts.saves ?? ARCHIVES,
+      opts.states,
+      opts.files,
+      opts.channels,
+    ),
   });
   const ids = (opts.states ?? []).map((state) => state.id);
   const picks = opts.picks ?? { native: ids, pickable: ids };
@@ -539,6 +561,48 @@ describe("Stream save picker", () => {
     expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
   });
 
+  it("shows the archive paired with the state it resumes, not the newest", async () => {
+    const wrapper = await launch({
+      picker: true,
+      states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+    });
+
+    expect(vmOf(wrapper).selectedState?.id).toBe(7);
+    expect(vmOf(wrapper).selectedSave?.id).toBe(2);
+
+    // Still the backend's default, so the claim names no save.
+    await wrapper.find(".r-stream__play").trigger("click");
+    await flushPromises();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
+  });
+
+  it("shows the newest archive once the state is cleared", async () => {
+    const wrapper = await launch({
+      picker: true,
+      states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+    });
+
+    vmOf(wrapper).selectedState = null;
+    await flushPromises();
+
+    expect(vmOf(wrapper).selectedSave?.id).toBe(3);
+  });
+
+  it.each([
+    { picker: false, resumesFromArchive: false },
+    { picker: true, resumesFromArchive: true },
+  ])(
+    "keeps the newest where a paired archive would not be restored (%o)",
+    async (opts) => {
+      const wrapper = await launch({
+        ...opts,
+        states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+      });
+
+      expect(vmOf(wrapper).selectedSave?.id).toBe(3);
+    },
+  );
+
   it("skips a save whose file is missing when defaulting", async () => {
     const wrapper = await launch({
       picker: true,
@@ -670,6 +734,468 @@ describe("Stream save picker", () => {
   });
 });
 
+describe("Stream save channels picker", () => {
+  beforeEach(() => {
+    mocks.claimSession.mockResolvedValue(CLAIM);
+  });
+
+  function lane(
+    id: string,
+    label: string,
+    snapshotId: number,
+    createdAt: string,
+    over: Partial<ChannelSchema> = {},
+    saveOver: { id?: number; file_name?: string; emulator?: string } = {},
+  ): ChannelSchema {
+    const snap = snapshotFixture({
+      id: snapshotId,
+      channel_id: id,
+      created_at: createdAt,
+      save: {
+        ...snapshotFixture().save!,
+        id: saveOver.id ?? snapshotId * 10,
+        file_name:
+          saveOver.file_name ?? `Pool [retroarch ${snapshotId}].saves.zip`,
+        emulator: saveOver.emulator ?? "retroarch",
+      },
+    });
+    return channelFixture({
+      id,
+      label,
+      is_own: true,
+      is_hardcore: false,
+      current_snapshot_id: snapshotId,
+      current: snap,
+      snapshot_count: 2,
+      ...over,
+    });
+  }
+
+  it("lists own non-hardcore lanes newest current first and defaults to the newest", async () => {
+    const olderLane = lane(
+      "lane-old",
+      "default",
+      10,
+      "2026-09-14T01:00:00Z",
+      {},
+      { id: 100 },
+    );
+    const newerLane = lane(
+      "lane-new",
+      "speedrun",
+      20,
+      "2026-09-14T05:00:00Z",
+      {},
+      { id: 200 },
+    );
+    const hardcoreLane = lane(
+      "lane-hc",
+      "hardcore",
+      30,
+      "2026-09-14T09:00:00Z",
+      { is_hardcore: true },
+    );
+    const otherUserLane = lane(
+      "lane-other",
+      "public",
+      40,
+      "2026-09-14T10:00:00Z",
+      { is_own: false, is_public: true },
+    );
+    const heldSave = save(200, "Pool [retroarch 20].saves.zip", {
+      channel_id: "lane-new",
+    });
+    const legacySave = save(1, "Pool [retroarch legacy].saves.zip", {
+      channel_id: null,
+    });
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [heldSave, legacySave],
+      channels: [olderLane, newerLane, hardcoreLane, otherUserLane],
+      picks: { native: [], pickable: [], default_channel_id: "lane-new" },
+    });
+
+    const picker = wrapper.findComponent(StreamSavePicker);
+    expect(picker.exists()).toBe(true);
+    expect((picker.props("lanes") as ChannelSchema[]).map((c) => c.id)).toEqual(
+      ["lane-new", "lane-old"],
+    );
+    expect(
+      (picker.props("legacySaves") as SaveSchema[]).map((s) => s.id),
+    ).toEqual([1]);
+    expect(picker.props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-new",
+      snapshotId: null,
+    });
+
+    // Untouched default leaves saveId, channelId, and snapshotId off the claim.
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    const call = mocks.claimSession.mock.calls[0]!;
+    expect(call[2]).toBeUndefined();
+    expect(call[7]).toBeUndefined();
+    expect(call[8]).toBeUndefined();
+  });
+
+  it("sends channel_id and optional snapshot_id on claim without save_id", async () => {
+    const laneA = lane("lane-a", "default", 10, "2026-09-14T01:00:00Z");
+    const laneB = lane("lane-b", "alt", 20, "2026-09-14T02:00:00Z");
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [],
+      channels: [laneA, laneB],
+    });
+    const picker = wrapper.findComponent(StreamSavePicker);
+
+    await picker.vm.$emit("select", {
+      kind: "lane",
+      channelId: "lane-a",
+      snapshotId: null,
+    });
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
+    expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
+
+    mocks.claimSession.mockClear();
+    const olderSnap = snapshotFixture({
+      id: 8,
+      channel_id: "lane-a",
+      save: {
+        ...snapshotFixture().save!,
+        id: 80,
+        file_name: "Pool [retroarch 8].saves.zip",
+        emulator: "retroarch",
+      },
+    });
+    await picker.vm.$emit("historyLoaded", "lane-a", [
+      laneA.current!,
+      olderSnap,
+    ]);
+    await picker.vm.$emit("select", {
+      kind: "lane",
+      channelId: "lane-a",
+      snapshotId: 8,
+    });
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
+    expect(mocks.claimSession.mock.calls[0]![8]).toBe(8);
+  });
+
+  it("sends save_id and omits channel_id when a legacy save is picked", async () => {
+    const laneA = lane("lane-a", "default", 10, "2026-09-14T01:00:00Z");
+    const legacy = save(5, "Pool [retroarch legacy].saves.zip", {
+      channel_id: null,
+    });
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [legacy],
+      channels: [laneA],
+    });
+    const picker = wrapper.findComponent(StreamSavePicker);
+
+    await picker.vm.$emit("select", { kind: "save", saveId: 5 });
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBe(5);
+    expect(mocks.claimSession.mock.calls[0]![7]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
+  });
+
+  it("does not show lanes for whole-memory-card containers", async () => {
+    const laneA = lane("lane-a", "default", 10, "2026-09-14T01:00:00Z");
+    const wrapper = await launch({
+      picker: true,
+      memoryCards: true,
+      saves: ARCHIVES,
+      channels: [laneA],
+    });
+
+    expect(wrapper.findComponent(StreamSavePicker).exists()).toBe(false);
+    expect(saveList(wrapper)).toBeDefined();
+  });
+
+  it("does not highlight a missing or non-default legacy save when no default lane exists", async () => {
+    const foreignLane = lane(
+      "lane-foreign",
+      "ps2",
+      10,
+      "2026-09-14T01:00:00Z",
+      {},
+      { file_name: "Pool [pcsx2].saves.zip", emulator: "pcsx2" },
+    );
+    const missingLegacy = save(5, "Pool [retroarch].saves.zip", {
+      channel_id: null,
+      missing_from_fs: true,
+    });
+    const foreignLegacy = save(6, "Pool [pcsx2].saves.zip", {
+      channel_id: null,
+      emulator: "pcsx2",
+    });
+
+    const wrapper = await launch({
+      picker: true,
+      imports: ["save"],
+      saves: [missingLegacy, foreignLegacy],
+      channels: [foreignLane],
+    });
+
+    const picker = wrapper.findComponent(StreamSavePicker);
+    expect(picker.props("selected")).toBeNull();
+
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    const call = mocks.claimSession.mock.calls[0]!;
+    expect(call[2]).toBeUndefined();
+    expect(call[7]).toBeUndefined();
+    expect(call[8]).toBeUndefined();
+  });
+
+  it("drops an explicit lane pick if config drops save imports or a picked snapshot vanishes", async () => {
+    const nativeLane = lane(
+      "lane-native",
+      "default",
+      10,
+      "2026-09-14T01:00:00Z",
+    );
+    const foreignLane = lane(
+      "lane-foreign",
+      "ps2",
+      20,
+      "2026-09-14T02:00:00Z",
+      {},
+      { file_name: "Pool [pcsx2].saves.zip", emulator: "pcsx2" },
+    );
+
+    const wrapper = await launch({
+      picker: true,
+      imports: ["save"],
+      saves: [],
+      channels: [nativeLane, foreignLane],
+      picks: { native: [], pickable: [], default_channel_id: "lane-native" },
+    });
+    const picker = wrapper.findComponent(StreamSavePicker);
+
+    await picker.vm.$emit("select", {
+      kind: "lane",
+      channelId: "lane-foreign",
+      snapshotId: null,
+    });
+    expect(picker.props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-foreign",
+      snapshotId: null,
+    });
+
+    // Broker stops advertising save imports; foreignLane is no longer restorable.
+    mocks.container = { ...mocks.container, import_kinds: [] };
+    mocks.streamingOff.value = true;
+    await nextTick();
+    mocks.streamingOff.value = false;
+    await nextTick();
+
+    const refreshedPicker = wrapper.findComponent(StreamSavePicker);
+    expect(refreshedPicker.props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-native",
+      snapshotId: null,
+    });
+
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
+
+    // Picking a snapshot that is not present in loaded history or current is also rejected.
+    mocks.claimSession.mockClear();
+    await refreshedPicker.vm.$emit("select", {
+      kind: "lane",
+      channelId: "lane-native",
+      snapshotId: 999,
+    });
+    expect(refreshedPicker.props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-native",
+      snapshotId: null,
+    });
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
+  });
+
+  it("honors channel and snapshot query params on mount and shows a rewind notice for older snapshots", async () => {
+    const laneA = lane("lane-a", "default", 20, "2026-09-14T02:00:00Z");
+    const olderSnap = snapshotFixture({
+      id: 19,
+      channel_id: "lane-a",
+      save: {
+        ...snapshotFixture().save!,
+        id: 190,
+        file_name: "Pool [retroarch 19].saves.zip",
+        emulator: "retroarch",
+      },
+    });
+    mocks.getSnapshot.mockResolvedValueOnce({ data: olderSnap });
+    mocks.query = { channel: "lane-a", snapshot: "19" };
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [],
+      channels: [laneA],
+    });
+    await flushPromises();
+
+    expect(mocks.getSnapshot).toHaveBeenCalledWith({ id: 19 });
+    const picker = wrapper.findComponent(StreamSavePicker);
+    expect(picker.props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-a",
+      snapshotId: 19,
+    });
+    expect(wrapper.findComponent({ name: "RAlert" }).props("text")).toBe(
+      "play.snapshot-rewinds",
+    );
+
+    await (wrapper.vm as unknown as StreamVm).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
+    expect(mocks.claimSession.mock.calls[0]![8]).toBe(19);
+  });
+
+  it("warns when a snapshot requested via query param is not restorable", async () => {
+    const laneA = lane("lane-a", "default", 20, "2026-09-14T02:00:00Z");
+    const foreignSnap = snapshotFixture({
+      id: 18,
+      channel_id: "lane-a",
+      save: {
+        ...snapshotFixture().save!,
+        id: 180,
+        file_name: "Pool [pcsx2].saves.zip",
+        emulator: "pcsx2",
+      },
+    });
+    mocks.getSnapshot.mockResolvedValueOnce({ data: foreignSnap });
+    mocks.query = { channel: "lane-a", snapshot: "18" };
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [],
+      channels: [laneA],
+      picks: { native: [], pickable: [], default_channel_id: "lane-a" },
+    });
+    await flushPromises();
+
+    expect(mocks.snackbar.error).toHaveBeenCalledWith(
+      "play.snapshot-unavailable",
+    );
+    expect(wrapper.findComponent(StreamSavePicker).props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-a",
+      snapshotId: null,
+    });
+  });
+
+  it("clears an auto-preselected native state when streaming from a queried snapshot", async () => {
+    const laneA = lane("lane-a", "default", 20, "2026-09-14T02:00:00Z");
+    const olderSnap = snapshotFixture({
+      id: 19,
+      channel_id: "lane-a",
+      save: {
+        ...snapshotFixture().save!,
+        id: 190,
+        file_name: "Pool [retroarch 19].saves.zip",
+        emulator: "retroarch",
+      },
+    });
+    const nativeState = stateFixture({
+      id: 700,
+      file_name: "Pool [retroarch].state",
+      emulator: "retroarch",
+    });
+    mocks.getSnapshot.mockResolvedValueOnce({ data: olderSnap });
+    mocks.query = { channel: "lane-a", snapshot: "19" };
+
+    let resolvePicks!: (picks: StreamStatePicksSchema) => void;
+    const deferredPicks = new Promise<StreamStatePicksSchema>((resolve) => {
+      resolvePicks = resolve;
+    });
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [],
+      channels: [laneA],
+      states: [nativeState],
+      picks: deferredPicks,
+    });
+    await flushPromises();
+
+    // Even when state picks resolve after applyLaunchQuery, native[0] must not
+    // auto-preselect over the requested snapshot.
+    resolvePicks({ native: [700], pickable: [700] });
+    await flushPromises();
+
+    expect(vmOf(wrapper).selectedState).toBeNull();
+    await vmOf(wrapper).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![1]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
+    expect(mocks.claimSession.mock.calls[0]![8]).toBe(19);
+  });
+
+  it("keeps a queried snapshot older than page 1 selected after history loads", async () => {
+    const laneA = lane("lane-a", "default", 30, "2026-09-14T02:00:00Z");
+    const oldQueriedSnap = snapshotFixture({
+      id: 5,
+      channel_id: "lane-a",
+      save: {
+        ...snapshotFixture().save!,
+        id: 50,
+        file_name: "Pool [retroarch 5].saves.zip",
+        emulator: "retroarch",
+      },
+    });
+    const page1 = Array.from({ length: 20 }, (_, i) =>
+      snapshotFixture({
+        id: 30 - i,
+        channel_id: "lane-a",
+        save: {
+          ...snapshotFixture().save!,
+          id: 300 - i,
+          file_name: `Pool [retroarch ${30 - i}].saves.zip`,
+          emulator: "retroarch",
+        },
+      }),
+    );
+    mocks.getSnapshot.mockResolvedValueOnce({ data: oldQueriedSnap });
+    mocks.query = { channel: "lane-a", snapshot: "5" };
+
+    const wrapper = await launch({
+      picker: true,
+      saves: [],
+      channels: [laneA],
+    });
+    await flushPromises();
+
+    const picker = wrapper.findComponent(StreamSavePicker);
+    picker.vm.$emit("historyLoaded", "lane-a", page1);
+    await flushPromises();
+
+    expect(picker.props("selected")).toEqual({
+      kind: "lane",
+      channelId: "lane-a",
+      snapshotId: 5,
+    });
+    expect(wrapper.findComponent({ name: "RAlert" }).props("text")).toBe(
+      "play.snapshot-rewinds",
+    );
+
+    await vmOf(wrapper).onPlay();
+    expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
+    expect(mocks.claimSession.mock.calls[0]![8]).toBe(5);
+  });
+});
+
 type UserState = DetailedRom["all_user_states"][number];
 
 type StreamVm = {
@@ -685,6 +1211,7 @@ type StreamVm = {
   exitKeepPlaying: () => void;
   backToRom: () => void;
   container: { name: string; platform?: string } | null;
+  selectedSave: SaveSchema | null;
   handleSessionStatus: (
     status: SessionStatusSchema | null,
     fromNotice?: boolean,

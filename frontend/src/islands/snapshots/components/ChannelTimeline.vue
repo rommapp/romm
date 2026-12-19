@@ -12,12 +12,22 @@ import { formatRelativeDate } from "@/utils";
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{
-  channels: ChannelSchema[];
-  /** Each channel's history, newest first, keyed by channel id. */
-  histories: Record<string, SnapshotSchema[] | null>;
-  legacySaves: Record<string, SaveSchema[]>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    channels: ChannelSchema[];
+    /** Each channel's history, newest first, keyed by channel id. */
+    histories: Record<string, SnapshotSchema[] | null>;
+    legacySaves: Record<string, SaveSchema[]>;
+    /** The snapshot to highlight when the timeline sits inside a picker. */
+    selectedSnapshotId?: number | null;
+    /** Returns why a snapshot cannot be picked, or null when it can. */
+    disabledReason?: ((snapshot: SnapshotSchema) => string | null) | undefined;
+  }>(),
+  {
+    selectedSnapshotId: null,
+    disabledReason: undefined,
+  },
+);
 
 const emit = defineEmits<{
   openSnapshot: [channel: ChannelSchema, snapshot: SnapshotSchema];
@@ -168,13 +178,28 @@ function headline(node: Node): string {
   return [node.channel.label, ...tags].join(" · ");
 }
 
+function isSelected(node: Node): boolean {
+  return (
+    props.selectedSnapshotId !== null &&
+    node.snapshot?.id === props.selectedSnapshotId
+  );
+}
+
+function nodeDisabledReason(node: Node): string | null {
+  if (!node.snapshot || !props.disabledReason) return null;
+  return props.disabledReason(node.snapshot);
+}
+
 function detail(node: Node): string {
-  return node.snapshot
+  const base = node.snapshot
     ? `${formatRelativeDate(node.snapshot.created_at)} · ${deviceLabel(node.snapshot.device)}`
     : formatRelativeDate(node.save!.updated_at);
+  const reason = nodeDisabledReason(node);
+  return reason ? `${base} · ${reason}` : base;
 }
 
 function open(node: Node) {
+  if (nodeDisabledReason(node) !== null) return;
   if (node.snapshot) emit("openSnapshot", node.channel, node.snapshot);
   else if (node.save) emit("openSave", node.channel, node.save);
 }
@@ -209,9 +234,16 @@ function onKey(event: KeyboardEvent, node: Node) {
         v-for="node in nodes"
         :key="node.key"
         class="r-channel-timeline__node"
-        :class="{ 'r-channel-timeline__node--abandoned': isAbandoned(node) }"
+        :class="{
+          'r-channel-timeline__node--abandoned': isAbandoned(node),
+          'r-channel-timeline__node--selected': isSelected(node),
+          'r-channel-timeline__node--disabled':
+            nodeDisabledReason(node) !== null,
+        }"
         role="button"
-        tabindex="0"
+        :tabindex="nodeDisabledReason(node) !== null ? -1 : 0"
+        :aria-disabled="nodeDisabledReason(node) !== null ? 'true' : undefined"
+        :aria-pressed="isSelected(node) ? 'true' : undefined"
         :aria-label="`${headline(node)}, ${detail(node)}`"
         @click="open(node)"
         @keydown="onKey($event, node)"
@@ -226,6 +258,15 @@ function onKey(event: KeyboardEvent, node: Node) {
               : node.color
           "
           :stroke="node.color"
+          stroke-width="2"
+        />
+        <circle
+          v-if="isSelected(node)"
+          :cx="node.x"
+          :cy="node.y"
+          :r="isCurrent(node) ? 12 : 10"
+          fill="none"
+          stroke="var(--r-color-brand-primary)"
           stroke-width="2"
         />
         <circle
@@ -267,6 +308,13 @@ function onKey(event: KeyboardEvent, node: Node) {
 .r-channel-timeline__node--abandoned circle:first-child {
   fill: var(--r-color-fg-muted);
   stroke: var(--r-color-fg-muted);
+}
+.r-channel-timeline__node--disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.r-channel-timeline__node--selected .r-channel-timeline__headline {
+  fill: var(--r-color-brand-primary);
 }
 .r-channel-timeline__headline {
   fill: var(--r-color-fg);

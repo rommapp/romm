@@ -28,6 +28,7 @@ from islands.streaming.session_store import (
 )
 from islands.streaming.sessions import launch, lifecycle
 from islands.streaming.sync import memory_cards, saves, states
+from islands.streaming.sync.lanes import lane_record, supports_lanes
 from logger.logger import log
 from models.assets import MemoryCard, State
 from models.rom import Rom
@@ -276,6 +277,8 @@ async def _swap_out_and_collect(
         "restored_save_id": None,
         "restored_save_hash": None,
         "restored_without_state": False,
+        # Nor may it file on the old game's save channel.
+        "lane": None,
     }
     if card_safe:
         # The card is filed and the slot blanked, so an exit from here must
@@ -365,7 +368,8 @@ class _SwappedIn(NamedTuple):
     # Whether the picked state was put back; None when none was picked.
     resumed: bool | None
     card: MemoryCard | None
-    # The restored archive, so the next game's exit delta merges over its own.
+    # The restored archive, so the next game's exit delta merges over its own,
+    # and the save channel its exit files on.
     restored_fields: StreamingSession
     state_core: states.StateCore | None
 
@@ -392,12 +396,27 @@ async def _swap_in(
                 user.id, target.emulator, rom.platform_id
             )
     await saves.wait_for_save_pull(user.id, rom.id)
+    if (
+        resume_state is not None
+        and not pick.resume_foreign
+        and target.resumes_from_archive
+        and supports_lanes(target)
+    ):
+        plan = await launch.plan_resume(
+            user.id,
+            rom,
+            target,
+            resume_state,
+            plan.resume_slot,
+            resume_foreign=False,
+        )
     hydrated = await launch.hydrate_saves(
         user.id,
         target,
         rom,
         card,
-        import_state=resume_state if plan.via_import else None,
+        resume_state=resume_state,
+        resume_via_import=plan.via_import,
     )
     resume_import: launch.ResumeImport = "none"
     if plan.via_import:
@@ -443,6 +462,7 @@ async def _swap_in(
                 hydrated.restored_save_id,
                 hydrated.restored_save_hash,
                 hydrated.restored_without_state,
+                hydrated.lane,
             ),
             hydrated.native_fallback,
             swap_in,
@@ -466,6 +486,7 @@ async def _swap_in(
         "restored_save_id": restored.save_id,
         "restored_save_hash": restored.save_hash,
         "restored_without_state": restored.without_state,
+        "lane": lane_record(restored.lane),
     }
     return _SwappedIn(report, resumed, card, restored_fields, state_core)
 
@@ -501,6 +522,7 @@ class SwapPick(NamedTuple):
     slot: int
     resume_state: State | None
     plan: launch.ResumePlan
+    resume_foreign: bool = False
 
 
 async def _assert_still_host(session_key: str, session: StreamingSession) -> None:

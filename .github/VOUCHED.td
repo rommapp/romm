@@ -17,6 +17,8 @@ Covin90
 D-Kuzin
 DevYukine
 gantoine
+gnolnos
+heckpoint
 LoneAngelFayt
 milktoastrat
 MMagTech

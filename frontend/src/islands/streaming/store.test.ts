@@ -25,6 +25,7 @@ describe("platformCapabilities disc flags", () => {
           emulator: "retroarch",
           supports_memory_cards: false,
           supports_save_picker: false,
+          resumes_from_archive: false,
           supports_live_states: true,
           import_kinds: [],
           capabilities: {

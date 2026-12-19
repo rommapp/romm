@@ -17,7 +17,7 @@
   "patch-file": "补丁文件",
   "powered-by": "由patcherjs提供支持",
   "rom-file": "ROM文件",
-  "select-archive-member": "Select file inside archive",
+  "select-archive-member": "选择压缩包内的文件",
   "select-file": "选择文件",
   "select-patch-file": "选择补丁文件",
   "status-downloading": "正在下载打过补丁的ROM...",

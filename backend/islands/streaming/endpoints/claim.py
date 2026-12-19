@@ -4,12 +4,13 @@ import asyncio
 import json
 import secrets
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Annotated, Literal, NamedTuple
 
 from fastapi import BackgroundTasks, Body, HTTPException, Request, status
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
@@ -56,6 +57,7 @@ from islands.streaming.session_store import (
 )
 from islands.streaming.sessions import access, launch, lifecycle
 from islands.streaming.sync import memory_cards, saves, states
+from islands.streaming.sync.lanes import LaneRef, supports_lanes
 from logger.logger import log
 from models.assets import MemoryCard, MemoryCardVersion
 from models.rom import Rom
@@ -71,9 +73,13 @@ class ClaimStreamingSessionRequest(BaseModel):
     # before launch and the broker loads its slot once the game is up. Must be
     # the claiming user's own state or a public one shared by another user.
     state_id: Annotated[int, Field(ge=1)] | None = None
-    # Optional save archive to restore, the claiming user's own on this ROM.
-    # Omitted = the newest one for the container's emulator.
+    # Optional save of the caller's to restore. If left out, the newest bootable
+    # save channel or archive boots.
     save_id: Annotated[int, Field(ge=1)] | None = None
+    # Optional save channel of the caller's to boot, with an optional snapshot on
+    # it. Can't be combined with `save_id`.
+    channel_id: uuid.UUID | None = None
+    snapshot_id: Annotated[int, Field(ge=1)] | None = None
     # Optional memory card to mount (whole-card sync containers only). Omitted =
     # the user's most-recently-used card for the emulator, or a fresh one on
     # first play. Must be one the claiming user owns.
@@ -88,6 +94,14 @@ class ClaimStreamingSessionRequest(BaseModel):
     # the session on GET /sessions/joinable and tells the room to show its
     # comms surface while the host is still alone.
     multiplayer: bool = False
+
+    @model_validator(mode="after")
+    def _one_save_pick(self) -> "ClaimStreamingSessionRequest":
+        if self.snapshot_id is not None and self.channel_id is None:
+            raise ValueError("snapshot_id requires channel_id")
+        if self.save_id is not None and self.channel_id is not None:
+            raise ValueError("send either save_id or channel_id, not both")
+        return self
 
 
 class DesktopStreamingSessionRequest(BaseModel):
@@ -408,17 +422,20 @@ async def _settle_memory_card(
     # parses, so it is declared rather than left as an undocumented `detail`.
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The chosen disc is not a disc of this rom, or the container cannot restore the chosen state or save."
+            "description": "The chosen disc is not a disc of this rom, the container does not support save channels or cannot restore the chosen state, save or save channel snapshot, the chosen save channel is hardcore, or the chosen save channel snapshot holds no save."
         },
         status.HTTP_403_FORBIDDEN: {
             "description": "The caller is not allowed to start a streaming session."
         },
         status.HTTP_404_NOT_FOUND: {
-            "description": "No rom the caller can see has this ID, no container serves its platform, or the chosen state, save or memory card is not one the caller can use for this rom."
+            "description": "No rom the caller can see has this ID, no container serves its platform, or the chosen state, save, save channel, save channel snapshot or memory card is not one the caller can use for this rom."
         },
         status.HTTP_409_CONFLICT: {
             "model": ContainerBusyDetail,
             "description": "Every container in the platform's first pool is occupied, or the caller already has a session on this platform.",
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "The request is malformed, names `snapshot_id` without `channel_id`, or names both `save_id` and `channel_id`."
         },
         status.HTTP_428_PRECONDITION_REQUIRED: {
             "model": MemoryCardImportRequired,
@@ -475,9 +492,19 @@ async def claim_session(
     # fail before the container is reserved, not during the launch.
     picked_save = None
     save_foreign = False
+    picked_lane: LaneRef | None = None
     if req.save_id is not None:
         picked_save, save_foreign = await asyncio.to_thread(
             saves.resolve_save_archive, request.user.id, rom, reference, req.save_id
+        )
+    elif req.channel_id is not None:
+        picked_save, save_foreign, picked_lane = await asyncio.to_thread(
+            saves.resolve_lane_pick,
+            request.user.id,
+            rom,
+            reference,
+            req.channel_id,
+            req.snapshot_id,
         )
 
     # Resolve the memory card to mount before claiming too, so a bad card id
@@ -554,6 +581,7 @@ async def claim_session(
             resume_foreign=resume_foreign,
             picked_save=picked_save,
             save_foreign=save_foreign,
+            picked_lane=picked_lane,
         )
 
         # The emulator containers mount the RomM library at the same path the
@@ -620,6 +648,37 @@ async def claim_session(
 
             # The last exit's detached save pull may still be filing the archive to hydrate.
             await saves.wait_for_save_pull(request.user.id, rom.id)
+            if req.channel_id is not None:
+                picked_save, save_foreign, picked_lane = await asyncio.to_thread(
+                    saves.resolve_lane_pick,
+                    request.user.id,
+                    rom,
+                    container,
+                    req.channel_id,
+                    req.snapshot_id,
+                )
+            if (
+                resume_state is not None
+                and not resume_foreign
+                and container.resumes_from_archive
+                and supports_lanes(container)
+                and req.save_id is None
+            ):
+                (
+                    resume_slot,
+                    state_off_archive,
+                    resume_via_import,
+                ) = await launch.plan_resume(
+                    request.user.id,
+                    rom,
+                    container,
+                    resume_state,
+                    resume_slot,
+                    resume_foreign=False,
+                    picked_save=picked_save,
+                    save_foreign=save_foreign,
+                    picked_lane=picked_lane,
+                )
 
             hydrated = await launch.hydrate_saves(
                 request.user.id,
@@ -628,7 +687,9 @@ async def claim_session(
                 memory_card,
                 picked_save,
                 save_foreign=save_foreign,
-                import_state=resume_state if resume_via_import else None,
+                resume_state=resume_state,
+                resume_via_import=resume_via_import,
+                lane=picked_lane,
             )
         finally:
             claim_hold.cancel()
@@ -660,6 +721,7 @@ async def claim_session(
         restored_save_id=hydrated.restored_save_id,
         restored_save_hash=hydrated.restored_save_hash,
         restored_without_state=hydrated.restored_without_state,
+        lane=hydrated.lane,
         native_fallback=hydrated.native_fallback,
         resume_state=resume_state,
         resume_slot=resume_slot,

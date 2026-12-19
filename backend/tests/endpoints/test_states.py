@@ -384,6 +384,27 @@ def test_state_list_detail_and_rom_detail_send_the_content_hash(
         ]
 
 
+def test_a_shared_state_names_its_paired_archive_to_its_owner_only(
+    client,
+    access_token: str,
+    viewer_access_token: str,
+    rom: Rom,
+    state: State,
+    save: Save,
+):
+    db_state_handler.update_state(
+        state.id, {"save_id": save.id, "is_public": True}, touch=False
+    )
+
+    mine = client.get(f"/api/roms/{rom.id}", headers=bearer(access_token))
+    theirs = client.get(f"/api/roms/{rom.id}", headers=bearer(viewer_access_token))
+
+    assert mine.status_code == status.HTTP_200_OK
+    assert [item["save_id"] for item in mine.json()["all_user_states"]] == [save.id]
+    assert theirs.status_code == status.HTTP_200_OK
+    assert [item["save_id"] for item in theirs.json()["all_user_states"]] == [None]
+
+
 def test_uploaded_state_reports_its_content_hash(
     client, access_token: str, rom: Rom, _isolated_assets_dir
 ):

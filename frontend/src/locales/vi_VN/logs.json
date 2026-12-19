@@ -1,0 +1,19 @@
+{
+  "clear": "Xoá hết",
+  "click-to-copy": "Bấm để sao chép",
+  "copied": "Đã sao chép nhật ký",
+  "copy": "Sao chép",
+  "download": "Tải về",
+  "empty": "Chưa có nhật ký",
+  "jump-to-latest": "Tới mục mới nhất",
+  "level-all": "Mọi mức",
+  "level-filter": "Lọc theo mức",
+  "line-copied": "Đã sao chép dòng",
+  "load-error": "Tải nhật ký thất bại",
+  "module-all": "Mọi module",
+  "module-filter": "Lọc theo module",
+  "no-matches": "Không có nhật ký nào khớp bộ lọc",
+  "pause": "Tạm dừng",
+  "resume": "Tiếp tục",
+  "search-placeholder": "Tìm trong nhật ký"
+}

@@ -8,11 +8,24 @@ import { formatRelativeDate } from "@/utils";
 
 defineOptions({ inheritAttrs: false });
 
-const props = defineProps<{
-  channel: ChannelSchema;
-  /** Saves older clients filed under the channel without a snapshot. */
-  legacySaves: SaveSchema[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    channel: ChannelSchema;
+    /** Saves older clients filed under the channel without a snapshot. */
+    legacySaves: SaveSchema[];
+    /** Highlighted as the active selection in a picker. */
+    selected?: boolean;
+    /** Prevent clicking when the channel cannot be picked directly. */
+    disabled?: boolean;
+    /** Short explanation shown under the subtitle when disabled. */
+    disabledReason?: string | null;
+  }>(),
+  {
+    selected: false,
+    disabled: false,
+    disabledReason: null,
+  },
+);
 
 const emit = defineEmits<{ open: [] }>();
 
@@ -51,7 +64,13 @@ const subtitle = computed(() => {
   <button
     type="button"
     class="r-channel-tile"
+    :class="{
+      'r-channel-tile--selected': selected,
+      'r-channel-tile--disabled': disabled,
+    }"
     v-bind="$attrs"
+    :disabled="disabled"
+    :aria-pressed="selected ? 'true' : undefined"
     :aria-label="t('channels.open-named', { label: channel.label })"
     @click="emit('open')"
   >
@@ -95,6 +114,9 @@ const subtitle = computed(() => {
       </RChip>
     </span>
     <span class="r-channel-tile__subtitle">{{ subtitle }}</span>
+    <span v-if="disabledReason" class="r-channel-tile__reason">{{
+      disabledReason
+    }}</span>
   </button>
 </template>
 
@@ -152,6 +174,21 @@ const subtitle = computed(() => {
 }
 .r-channel-tile:hover .r-channel-tile__thumb {
   filter: brightness(1.06);
+}
+.r-channel-tile--selected .r-channel-tile__thumb {
+  outline: 2px solid var(--r-color-brand-primary);
+  outline-offset: 2px;
+}
+.r-channel-tile--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.r-channel-tile--disabled:hover .r-channel-tile__thumb {
+  filter: none;
+}
+.r-channel-tile__reason {
+  font-size: var(--r-font-size-xs);
+  color: var(--r-color-fg-muted);
 }
 .r-channel-tile__count {
   position: absolute;

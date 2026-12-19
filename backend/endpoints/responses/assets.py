@@ -52,6 +52,10 @@ class AssetAnnotations(BaseModel):
 # Derived from the model so a field added there is masked without a second edit.
 HIDDEN_ASSET_ANNOTATIONS: dict[str, Any] = AssetAnnotations().model_dump()
 
+# A shared state hides its paired saves archive, which only its owner can see
+# and restore.
+HIDDEN_STATE_FIELDS: dict[str, Any] = {**HIDDEN_ASSET_ANNOTATIONS, "save_id": None}
+
 
 class ScreenshotSchema(BaseAsset):
     is_gallery: bool = False
@@ -165,6 +169,8 @@ class StateSchema(BaseAsset, AssetAnnotations, ManagedAsset):
     is_public: bool = False
     screenshot: ScreenshotSchema | None
     origin_device_id: str | None = None
+    save_id: int | None = None
+    """ID of the saves archive filed at the same streaming exit, restored on resume."""
 
 
 class UserStateSchema(StateSchema):

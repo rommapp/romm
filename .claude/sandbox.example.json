@@ -1,0 +1,40 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "enableWeakerNetworkIsolation": true,
+    "credentials": {
+      "preset": "standard"
+    },
+    "excludedCommands": [
+      "docker compose *",
+      "docker exec *",
+      "docker logs *",
+      "docker ps *"
+    ],
+    "network": {
+      "strictAllowlist": true,
+      "allowLocalBinding": true,
+      "allowedDomains": [
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "registry.npmjs.org",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "trunk.io",
+        "*.trunk.io"
+      ]
+    },
+    "filesystem": {
+      "allowWrite": [
+        "~/.cache/uv",
+        "~/.cache/trunk",
+        "~/.npm",
+        "/private/var/folders/**"
+      ]
+    }
+  }
+}

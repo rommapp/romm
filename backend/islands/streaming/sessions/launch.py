@@ -28,6 +28,12 @@ from islands.streaming.session_store import (
 )
 from islands.streaming.sessions import lifecycle
 from islands.streaming.sync import imports, memory_cards, saves, states
+from islands.streaming.sync.lanes import (
+    LaneRef,
+    exit_lane,
+    lane_record,
+    supports_lanes,
+)
 from logger.logger import log
 from models.assets import MemoryCard, Save, State
 from models.rom import Rom
@@ -64,6 +70,8 @@ class Restored(NamedTuple):
     save_id: int | None
     save_hash: str | None
     without_state: bool
+    # Where the exit files its save, as `lanes.exit_lane` decided.
+    lane: LaneRef | None = None
 
 
 def resumes_on_launch(
@@ -111,7 +119,18 @@ async def launch_with_fallback(
     )
     archive_path = await saves.hydrate_saves_to_webstation(rom.id, container, newest)
     save_id, save_hash = saves.restored_ref(newest, archive_path)
-    fallback = Restored(archive_path, save_id, save_hash, False)
+    # The newest archive boots in place of the refused save. If there is
+    # none, the game boots blank.
+    lane = await asyncio.to_thread(
+        exit_lane,
+        user_id,
+        rom.id,
+        [newest.id] if newest else [],
+        uses_lanes=supports_lanes(container),
+        booted=None,
+        lost=newest is None or not archive_path,
+    )
+    fallback = Restored(archive_path, save_id, save_hash, False, lane)
     return await asyncio.to_thread(launch, archive_path), fallback
 
 
@@ -160,6 +179,7 @@ async def run_launch(
     restored_save_id: int | None = None,
     restored_save_hash: str | None = None,
     restored_without_state: bool = False,
+    lane: LaneRef | None = None,
 ) -> None:
     """Start the game, then tell the player's tabs where to find it.
 
@@ -175,6 +195,7 @@ async def run_launch(
         restored_save_id: the native save archive `archive_path` restores.
         restored_save_hash: that archive's content hash when it was restored.
         restored_without_state: the archive's states stayed off the container.
+        lane: where the exit files its save, as `lanes.exit_lane` decided.
     """
     # Nothing beats for the player until the stream is up, so without this the
     # next claimant reads the record as abandoned and tears the container down
@@ -184,7 +205,7 @@ async def run_launch(
         _watch_launch_phase(container, session_key, session, platform)
     )
     restored = Restored(
-        archive_path, restored_save_id, restored_save_hash, restored_without_state
+        archive_path, restored_save_id, restored_save_hash, restored_without_state, lane
     )
 
     firmware: webstation.FirmwarePayload | None = None
@@ -279,6 +300,7 @@ async def run_launch(
         restored_save_id=restored.save_id,
         restored_save_hash=restored.save_hash,
         restored_without_state=restored.without_state,
+        lane=lane_record(restored.lane),
     )
     await lifecycle.publish_session_activity(session_key, session)
 
@@ -351,18 +373,26 @@ async def hydrate_saves(
     card: MemoryCard | None,
     save: Save | None = None,
     save_foreign: bool = False,
-    import_state: State | None = None,
+    resume_state: State | None = None,
+    resume_via_import: bool = False,
+    lane: LaneRef | None = None,
 ) -> imports.ImportHydration:
     """Put the player's save data on the container before the game reads it.
 
     Games read saves at boot, so unlike states this cannot be deferred to a
     background task.
 
+    Args:
+        lane: the save channel the player picked, whose snapshot `save` is.
+            When it and `save` are both left out, a container that supports
+            save channels boots the current snapshot of the newest channel
+            it can boot.
+
     Returns:
         The container path of an uploaded archive (for the protocols that
-        restore one as part of the launch), whether `import_state`
-        specifically made it onto the container, and the native archive
-        it restores.
+        restore one as part of the launch), whether `resume_state`, resumed
+        via import, made it onto the container, the native archive it
+        restores, and where the exit files its save.
     """
     if card is not None:
         # Whole-card sync: hydrate (or wipe to blank) is REQUIRED. If it fails
@@ -381,11 +411,34 @@ async def hydrate_saves(
             )
 
     if container.is_webstation:
-        defaulted = save is None
+        import_state = resume_state if resume_via_import else None
+        # A picked lane with nothing restorable boots with no save, rather than the newest.
+        defaulted = save is None and lane is None
         if defaulted:
-            save, save_foreign = await asyncio.to_thread(
-                saves.default_save, user_id, rom.id, container
+            save, save_foreign, lane = await asyncio.to_thread(
+                saves.default_save, user_id, rom.id, container, resume_state
             )
+        # The lane whose snapshot boots, until another archive boots instead.
+        booted = lane
+
+        async def exit_lane_for(
+            *booted_ids: int | None,
+            into: LaneRef | None = None,
+            lost: bool = False,
+        ) -> LaneRef | None:
+            return await asyncio.to_thread(
+                exit_lane,
+                user_id,
+                rom.id,
+                [save_id for save_id in booted_ids if save_id is not None],
+                uses_lanes=supports_lanes(container),
+                booted=into,
+                lost=lost,
+            )
+
+        # Set when a save meant for this launch never reached the container.
+        save_lost = False
+
         if save_foreign or import_state is not None:
             # A synced memory card is not special-cased: the broker refuses it
             # with memcard_synced_separately.
@@ -398,20 +451,39 @@ async def hydrate_saves(
                     save_is_foreign=save_foreign,
                     state=import_state,
                     native_fallback=defaulted,
+                    newest_base=booted is None or save is not None,
                 )
             except Exception:
                 log.exception("import archive hydration failed, continuing launch")
                 result = imports.ImportHydration()
             if result.path is not None:
+                # A state can upload without the save the launch meant to boot.
+                if (save is None and not result.base_lost) or result.save_included:
+                    stamped = await exit_lane_for(
+                        save.id if save else None,
+                        result.restored_save_id,
+                        into=booted,
+                    )
+                else:
+                    # The base archive, if one landed, boots in place of the lost save.
+                    stamped = await exit_lane_for(
+                        result.restored_save_id,
+                        lost=result.restored_save_id is None,
+                    )
                 return result._replace(
-                    native_fallback=defaulted and save_foreign and import_state is None
+                    native_fallback=defaulted and save_foreign and import_state is None,
+                    lane=stamped,
                 )
             if save_foreign and not defaulted:
-                # A picked foreign save has no native side to fall back to.
-                return imports.ImportHydration()
+                # A picked foreign save has no native side to fall back to, and
+                # the blank game it boots must not become the channel's save.
+                return imports.ImportHydration(lane=await exit_lane_for(lost=True))
             if save_foreign:
-                # The newest save didn't make it in, so the newest archive boots.
+                # The newest save didn't make it in, so the newest archive boots,
+                # which belongs to no channel.
                 save = None
+                booted = None
+                save_lost = True
             # Only the foreign part failed, so any native save still hydrates.
         # Restore runs inside activate on this protocol, so hydration only gets
         # the bytes onto the container and names the path activate restores.
@@ -419,16 +491,41 @@ async def hydrate_saves(
         # last session ended on, which the card does not.
         # Best-effort: a failed upload just means the container keeps its own.
         try:
-            restored = await asyncio.to_thread(
-                saves.restorable_for, user_id, rom.id, container, save
+            restored = (
+                save
+                if booted is not None
+                else await asyncio.to_thread(
+                    saves.restorable_for, user_id, rom.id, container, save
+                )
             )
             path = await saves.hydrate_saves_to_webstation(rom.id, container, restored)
+            if path is None and defaulted and booted is None and restored is not None:
+                # A resumed state's paired archive can be gone from disk.
+                newest = await asyncio.to_thread(
+                    saves.restorable_for, user_id, rom.id, container, None
+                )
+                if newest is not None and newest.id != restored.id:
+                    restored = newest
+                    path = await saves.hydrate_saves_to_webstation(
+                        rom.id, container, restored
+                    )
             restored_id, restored_hash = saves.restored_ref(restored, path)
+            # A save that didn't make it boots a blank game, whose exit must
+            # not become the channel's save.
+            stamped = await exit_lane_for(
+                restored.id if restored else None,
+                into=booted,
+                lost=not path and (restored is not None or save_lost),
+            )
             return imports.ImportHydration(
-                path, restored_save_id=restored_id, restored_save_hash=restored_hash
+                path,
+                restored_save_id=restored_id,
+                restored_save_hash=restored_hash,
+                lane=stamped,
             )
         except Exception:
             log.exception("save hydration failed, continuing launch")
+            return imports.ImportHydration(lane=await exit_lane_for(lost=True))
     elif card is None:
         # Legacy per-file save sync (containers without memory_card_sync).
         # Best-effort: a failed hydration just means the container keeps its own.
@@ -459,6 +556,7 @@ async def plan_resume(
     resume_foreign: bool,
     picked_save: Save | None = None,
     save_foreign: bool = False,
+    picked_lane: LaneRef | None = None,
 ) -> ResumePlan:
     """Decide how the picked state and save reach this container, for a claim or a swap.
 
@@ -479,15 +577,30 @@ async def plan_resume(
         # Capture order, since replacing a state's bytes bumps updated_at.
         newest_state = max(own_states, key=lambda s: (s.created_at, s.id), default=None)
         state_off_archive = newest_state is None or newest_state.id != resume_state.id
-        if not state_off_archive and picked_save is not None:
-            newest_save = (
-                None
-                if save_foreign
-                else await asyncio.to_thread(
-                    saves.newest_restorable, user_id, rom.id, container.emulator
+        if not state_off_archive:
+            boot_save: Save | None = None
+            boot_foreign = False
+            if picked_save is not None:
+                boot_save, boot_foreign = picked_save, save_foreign
+            elif picked_lane is not None:
+                state_off_archive = True
+            elif supports_lanes(container):
+                default_boot, default_foreign, boot_lane = await asyncio.to_thread(
+                    saves.default_save, user_id, rom.id, container
                 )
-            )
-            state_off_archive = newest_save is None or newest_save.id != picked_save.id
+                if boot_lane is not None:
+                    boot_save, boot_foreign = default_boot, default_foreign
+            if not state_off_archive and boot_save is not None:
+                newest_save = (
+                    None
+                    if boot_foreign
+                    else await asyncio.to_thread(
+                        saves.newest_restorable, user_id, rom.id, container.emulator
+                    )
+                )
+                state_off_archive = (
+                    newest_save is None or newest_save.id != boot_save.id
+                )
 
     # The pre-win checks asked the pool's reference; the won container's own
     # import-spec is what decides, and one answer covers both picks.

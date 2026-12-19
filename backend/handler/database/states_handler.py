@@ -7,11 +7,11 @@ from sqlalchemy.orm import Session
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import RomVisibilityFilter
 from islands.snapshots.queries import refresh_backup_digests, release_backup
-from models.assets import State
+from models.assets import Save, State
 from models.base import with_file_name_parts
 from models.rom import RomFacets
 
-from .base_handler import DBBaseHandler
+from .base_handler import DBBaseHandler, affected_rows
 
 
 class DBStatesHandler(DBBaseHandler):
@@ -147,6 +147,16 @@ class DBStatesHandler(DBBaseHandler):
                 to the bytes and device sync reads it to detect staleness.
         """
         data = with_file_name_parts(data)
+        if "content_hash" in data:
+            # Changed bytes break the pairing with the archive filed at the same exit.
+            session.execute(
+                update(State)
+                .where(
+                    State.id == id,
+                    State.content_hash.is_distinct_from(data["content_hash"]),
+                )
+                .values(save_id=None, updated_at=State.updated_at)
+            )
         values = data if touch else {**data, "updated_at": State.updated_at}
         session.execute(
             update(State)
@@ -157,6 +167,43 @@ class DBStatesHandler(DBBaseHandler):
         if "content_hash" in data:
             refresh_backup_digests(session, state_id=id)
         return session.scalars(select(State).filter_by(id=id)).one()
+
+    @begin_session
+    def pair_with_save(
+        self,
+        state_id: int,
+        state_hash: str | None,
+        save_id: int,
+        save_hash: str | None,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Link a state to its owner's archive of that ROM while both hold their filed bytes.
+
+        Returns:
+            Whether the link was written.
+        """
+        save_unchanged = (
+            select(Save.id)
+            .where(
+                Save.id == save_id,
+                Save.content_hash.is_not_distinct_from(save_hash),
+                Save.user_id == State.user_id,
+                Save.rom_id == State.rom_id,
+            )
+            .correlate(State)
+            .exists()
+        )
+        result = session.execute(
+            update(State)
+            .where(
+                State.id == state_id,
+                State.content_hash.is_not_distinct_from(state_hash),
+                save_unchanged,
+            )
+            .values(save_id=save_id, updated_at=State.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        return affected_rows(result) > 0
 
     @begin_session
     def backfill_content_hash(

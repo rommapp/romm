@@ -29,6 +29,7 @@ from adapters.services.sigil_restore import (
     RestoreTarget,
     SharedContainerRequired,
     SigilRefusal,
+    check_restore,
     merge_into_container,
     restore_layouts,
     restore_per_game,
@@ -422,7 +423,7 @@ async def test_companions_on_an_xbox_drive_keep_their_own_refusal(binding, core:
             unit,
             halo,
             target(core, "Halo (USA).iso"),
-            [RestoreCompanion(game_ids=("EM-009",), unit=unit)],
+            [RestoreCompanion(game_ids=("EM-009",))],
         )
 
     assert excinfo.value.code is RefusalCode.INVALID_ARG
@@ -594,10 +595,9 @@ def saturn_game(binding: ModuleType, *game_ids: str) -> SigilGame:
 
 
 @pytest.mark.asyncio
-async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
+async def test_a_shared_saturn_volume_merge_keeps_a_companions_save(
     binding, tmp_path: Path
 ):
-    per_game = {"beetle_saturn_save_method": "mednafen"}
     rayman = saturn_game(binding)
     unit = collected(
         binding,
@@ -606,16 +606,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
         "Rayman (USA) (R2).cue",
         {"Rayman (USA) (R2).bkr": saturn_volume([("RAYMAN_NTS", 0x11)])},
         tmp_path / "rayman",
-        options=per_game,
-    )
-    dwarves = collected(
-        binding,
-        saturn_game(binding),
-        "mednafen_saturn",
-        "Three Dirty Dwarves (USA).cue",
-        {"Three Dirty Dwarves (USA).bkr": saturn_volume([("THREE_DIRTY", 0x33)])},
-        tmp_path / "dwarves",
-        options=per_game,
+        options={"beetle_saturn_save_method": "mednafen"},
     )
     sent = saturn_volume(
         [("RAYMAN_NTS", 0x22), ("THREE_DIRTY", 0x44), ("PANDRA_ZWEI", 0x55)]
@@ -632,7 +623,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
         ),
         "mednafen_saturn_libretro_shared.bkr",
         sent,
-        [RestoreCompanion(game_ids=("T-30401H",), unit=dwarves)],
+        [RestoreCompanion(game_ids=("T-30401H",))],
     )
 
     saves = saturn_saves(
@@ -640,7 +631,7 @@ async def test_a_shared_saturn_volume_merge_replaces_a_companions_old_save(
     )
     assert saves == {
         "RAYMAN_NTS": bytes([0x11]) * SATURN_DATA,
-        "THREE_DIRTY": bytes([0x33]) * SATURN_DATA,
+        "THREE_DIRTY": bytes([0x44]) * SATURN_DATA,
         "PANDRA_ZWEI": bytes([0x55]) * SATURN_DATA,
     }
 
@@ -704,6 +695,34 @@ async def test_a_wii_unit_is_restored_under_its_title_category(
     restored = await restore_per_game(buffer.getvalue(), game, target(core, "Game.rvz"))
 
     assert restored == {written: b"wii save"}
+
+
+@pytest.mark.asyncio
+async def test_a_3ds_save_keeps_its_empty_folders(binding):
+    """Mario Kart 7 reports its save as corrupted without its two empty folders."""
+    reload_zipfile()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr("00040000/00030800/data/00000001/system1.dat", b"system one")
+        zf.writestr("00040000/00030800/data/00000001/replay/", b"")
+        zf.writestr("00040000/00030800/data/00000001/replay_/", b"")
+    game = SigilGame(
+        result=binding.SigilResult.persisted(
+            "3ds", "0004000000030800", "00040000/00030800", 0
+        ),
+        game_ids=("0004000000030800",),
+    )
+
+    restored = await restore_per_game(
+        buffer.getvalue(), game, target("azahar", "MK7.3ds")
+    )
+
+    save = f"sdmc/Nintendo 3DS/{'0' * 32}/{'0' * 32}/title/00040000/00030800/data/00000001/"
+    assert restored == {
+        f"{save}system1.dat": b"system one",
+        f"{save}replay/": b"",
+        f"{save}replay_/": b"",
+    }
 
 
 def xbox_360_header(title_id: int, name: str, file: str) -> bytes:
@@ -810,11 +829,46 @@ async def test_companions_on_a_cartridge_are_refused(binding, tmp_path: Path):
             unit,
             game,
             target("gambatte", "game.gbc"),
-            [RestoreCompanion(game_ids=("OTHER",), unit=unit)],
+            [RestoreCompanion(game_ids=("OTHER",))],
         )
 
     assert excinfo.value.code is RefusalCode.INVALID_ARG
     assert "memory cards and volumes" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_a_one_file_n64_unit_named_as_another_save_type_is_refused(binding):
+    game = SigilGame(
+        result=binding.SigilResult.persisted("n64", "", "", 0), game_ids=()
+    )
+    sram = bytes(range(256)) * 128
+    as_sram = replace(
+        target("mupen64plus_next", "Game.z64"),
+        unit_name="Game [2026-12-18_10-00-00-000].sra",
+    )
+    as_eeprom = replace(as_sram, unit_name="Game.eep")
+
+    restored = await restore_per_game(sram, game, as_sram)
+    with pytest.raises(SigilRefusal) as excinfo:
+        await restore_per_game(sram, game, as_eeprom)
+
+    assert list(restored) == ["Game.srm"]
+    assert excinfo.value.code is RefusalCode.UNSUPPORTED_FORMAT
+
+
+@pytest.mark.asyncio
+async def test_a_check_restore_refuses_what_a_restore_refuses(binding):
+    game = SigilGame(
+        result=binding.SigilResult.persisted("n64", "", "", 0), game_ids=()
+    )
+    sram = bytes(range(256)) * 128
+    as_sram = replace(target("mupen64plus_next", "Game.z64"), unit_name="Game.sra")
+
+    await check_restore(sram, game, as_sram)
+    with pytest.raises(SigilRefusal) as excinfo:
+        await check_restore(sram, game, replace(as_sram, unit_name="Game.eep"))
+
+    assert excinfo.value.code is RefusalCode.UNSUPPORTED_FORMAT
 
 
 def test_a_zip_unit_lists_each_volume(binding, tmp_path: Path):

@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 from adapters.services.sigil import SigilGame, sigil_binding
 from handler.filesystem.assets_handler import UnsafeArchive, unpack_save_unit
@@ -16,8 +16,6 @@ from utils.memory_cards import MEMORY_CARD_MAX_BYTES
 
 # Saves on these carry no game id, so a merge claims the unit's save names.
 VOLUME_PLATFORMS: Final = frozenset({"saturn", "segacd", "dreamcast"})
-
-_UNMANAGED: Final = "unmanaged"
 
 
 class RefusalCode(StrEnum):
@@ -55,20 +53,22 @@ class RestoreTarget:
     Attributes:
         core: sigil's layout id, a libretro core name or an emulator id.
         content_path: the ROM file name the emulator loads; `{stem}` comes from it.
+        unit_name: the stored save's file name, which sigil uses to place a lone
+            N64 pak or a volume and to choose the byte order of N64 SRAM and flash.
     """
 
     core: str
     options: Mapping[str, str]
     profile: str | None
     content_path: str
+    unit_name: str | None = None
 
 
 @dataclass(frozen=True)
 class RestoreCompanion:
-    """A game whose saves the restored game reads, with its stored unit."""
+    """A game whose saves the restored game reads, stored in the restored game's unit."""
 
     game_ids: tuple[str, ...]
-    unit: bytes
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,8 @@ class RestoreProfile:
     name: str
 
 
-# The files a restore produced, by path relative to the emulator's save root.
+# The files a restore produced, by path relative to the emulator's save root. An
+# empty folder in the save is listed as its path ending in "/", with empty bytes.
 RestoredFiles = dict[str, bytes]
 
 
@@ -161,6 +162,14 @@ def _files_under(root: Path) -> list[str]:
     )
 
 
+def _empty_folders_under(root: Path) -> list[str]:
+    return sorted(
+        f"{path.relative_to(root).as_posix()}/"
+        for path in root.rglob("*")
+        if path.is_dir() and not any(path.iterdir())
+    )
+
+
 def _sync_kwargs(game: SigilGame, target: RestoreTarget, root: Path) -> dict[str, Any]:
     return {
         "game": game.result,
@@ -209,7 +218,6 @@ def _restore(
     root: Path,
     companions: Sequence[RestoreCompanion],
     *,
-    mode: Literal["managed", "unmanaged"] = "managed",
     state: bytes | None = None,
     overwrite_local: bool = False,
 ) -> None:
@@ -219,12 +227,11 @@ def _restore(
             unit,
             **_sync_kwargs(game, target, root),
             companions=[
-                binding.SigilCompanion(game_ids=c.game_ids, unit=c.unit)
-                for c in companions
+                binding.SigilCompanion(game_ids=c.game_ids) for c in companions
             ],
-            mode=mode,
             state=state,
             overwrite_local=overwrite_local,
+            unit_name=target.unit_name,
         )
     except binding.SigilError as exc:
         raise _refusal(exc, companions) from exc
@@ -262,7 +269,9 @@ def _restore_per_game(
         shared = sorted(set(written) & set(located.unkeyed))
         if shared:
             raise SharedContainerRequired(shared[0])
-        return {path: (root / path).read_bytes() for path in written}
+        restored = {path: (root / path).read_bytes() for path in written}
+        restored.update(dict.fromkeys(_empty_folders_under(root), b""))
+        return restored
 
 
 def _unit_save_names(unit: bytes, scratch: Path) -> list[str]:
@@ -333,10 +342,8 @@ def _merge(
     try:
         located = _locate(binding, game, target, root)
         if game.result.platform in VOLUME_PLATFORMS:
-            # A managed merge would drop every other game's saves on the volume.
             seen = binding.collect(
                 **_sync_kwargs(game, target, root),
-                mode=_UNMANAGED,
                 claimed=_unit_save_names(unit, scratch),
                 companions=[
                     binding.SigilCompanion(game_ids=c.game_ids) for c in companions
@@ -348,7 +355,6 @@ def _merge(
                 target,
                 root,
                 companions,
-                mode=_UNMANAGED,
                 state=seen.state,
                 overwrite_local=True,
             )
@@ -424,6 +430,20 @@ async def restore_per_game(
         SigilRefusal: sigil refused the restore.
     """
     return await asyncio.to_thread(_restore_per_game, unit, game, target, companions)
+
+
+def _check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:
+    with tempfile.TemporaryDirectory(prefix="romm-restore-check-") as tmp:
+        _restore(unit, game, target, Path(tmp), ())
+
+
+async def check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:
+    """Restore a unit into a scratch save root and discard what it wrote.
+
+    Raises:
+        SigilRefusal: sigil refused the restore.
+    """
+    await asyncio.to_thread(_check_restore, unit, game, target)
 
 
 async def merge_into_container(

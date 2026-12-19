@@ -36,6 +36,7 @@ import {
   stateSlotLabel,
   withoutStateManifest,
 } from "@/islands/snapshots/utils";
+import { supportsLanes, useStreamingStore } from "@/islands/streaming/store";
 import { RButton, RSegmentedControl } from "@/lib";
 import type { SegmentedControlItem } from "@/lib";
 import storeConfig from "@/stores/config";
@@ -73,6 +74,7 @@ const { refetchRom } = useRomSync();
 const router = useRouter();
 const configStore = storeConfig();
 const heartbeatStore = storeHeartbeat();
+const streamingStore = useStreamingStore();
 const alive = useIsAlive();
 
 const view = ref<View>("tiles");
@@ -186,7 +188,7 @@ const viewerSaveOverTargets = computed(() =>
     : [],
 );
 
-const { canPlayEJS } = useCanPlay(() => props.rom);
+const { canPlayEJS, canPlayStream } = useCanPlay(() => props.rom);
 const playableCores = computed(() =>
   canPlayEJS.value
     ? [
@@ -199,6 +201,30 @@ const playableCores = computed(() =>
     : [],
 );
 
+const missingSaveIds = computed(() => {
+  const ids = new Set<number>();
+  for (const save of [...props.saves, ...(props.rom.user_saves ?? [])]) {
+    if (save.missing_from_fs) ids.add(save.id);
+  }
+  return ids;
+});
+
+const canStreamTarget = computed(() => {
+  if (!canPlayStream.value) return false;
+  if (
+    !supportsLanes(streamingStore.containerForPlatform(props.rom.platform_slug))
+  ) {
+    return false;
+  }
+  const target = viewerTarget.value;
+  if (target?.kind !== "snapshot") return false;
+  if (!target.channel.is_own || target.channel.is_hardcore) return false;
+  const save = target.snapshot.save;
+  return (
+    !!save && save.format !== "neutral" && !missingSaveIds.value.has(save.id)
+  );
+});
+
 function play(stateId: number | null) {
   const target = viewerTarget.value;
   if (target?.kind !== "snapshot") return;
@@ -207,6 +233,18 @@ function play(stateId: number | null) {
     query: {
       snapshot: String(target.snapshot.id),
       ...(stateId != null ? { state: String(stateId) } : {}),
+    },
+  });
+}
+
+function streamSnapshot() {
+  const target = viewerTarget.value;
+  if (target?.kind !== "snapshot") return;
+  void router.push({
+    path: playerPath(props.rom.id, "stream"),
+    query: {
+      channel: target.channel.id,
+      snapshot: String(target.snapshot.id),
     },
   });
 }
@@ -606,8 +644,10 @@ async function deleteChannel(channel: ChannelSchema) {
       :save-over-targets="viewerSaveOverTargets"
       :busy="busy"
       :playable-cores="playableCores"
+      :can-stream="canStreamTarget"
       @close="viewerTarget = null"
       @play="play"
+      @stream="streamSnapshot"
       @restore="restore"
       @remove-state="removeState"
       @fork="startFork"

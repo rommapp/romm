@@ -22,8 +22,20 @@ const props = withDefaults(
     legacySaves: SaveSchema[];
     hasMore?: boolean;
     loadingMore?: boolean;
+    /** Show the channel management menu (rename, share and delete). */
+    manageable?: boolean;
+    /** The snapshot to highlight when the fan sits inside a picker. */
+    selectedSnapshotId?: number | null;
+    /** Returns why a snapshot cannot be picked, or null when it can. */
+    disabledReason?: ((snapshot: SnapshotSchema) => string | null) | undefined;
   }>(),
-  { hasMore: false, loadingMore: false },
+  {
+    hasMore: false,
+    loadingMore: false,
+    manageable: true,
+    selectedSnapshotId: null,
+    disabledReason: undefined,
+  },
 );
 
 const emit = defineEmits<{
@@ -56,7 +68,11 @@ const cardCount = computed(
     <header class="r-channel-fan__head">
       <h4 class="r-channel-fan__title">{{ channel.label }}</h4>
       <div class="r-channel-fan__actions">
-        <RMenu v-if="channel.is_own" location="bottom end" :offset="6">
+        <RMenu
+          v-if="manageable && channel.is_own"
+          location="bottom end"
+          :offset="6"
+        >
           <template #activator="{ props: activatorProps }">
             <RButton
               v-bind="activatorProps"
@@ -129,6 +145,11 @@ const cardCount = computed(
         :badges="snapshotBadges(snapshot, channel, t)"
         :current="snapshot.id === channel.current_snapshot_id"
         :muted="snapshot.kind === 'branch'"
+        :selected="
+          selectedSnapshotId !== null && snapshot.id === selectedSnapshotId
+        "
+        :disabled="disabledReason ? disabledReason(snapshot) !== null : false"
+        :disabled-reason="disabledReason ? disabledReason(snapshot) : null"
         @open="emit('openSnapshot', snapshot)"
       />
       <SnapshotCard

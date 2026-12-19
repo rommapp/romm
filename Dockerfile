@@ -74,7 +74,7 @@ RUN apk add --no-cache \
     make \
     musl-dev
 
-ARG SIGIL_VERSION=a82df252bc48053edcf015da2362e626f34d56e3
+ARG SIGIL_VERSION=4a12eefd25afe5a0fb6c5197592873d193f013cc
 ADD "https://github.com/rommapp/argosy-sigil.git#${SIGIL_VERSION}" /argosy-sigil
 WORKDIR /argosy-sigil
 RUN cmake -B ./build-python -S . -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF && \
@@ -211,12 +211,12 @@ COPY --from=rahasher-build /RALibretro/bin64/RAHasher /usr/bin/RAHasher
 COPY --from=rom-converto-fetch /rom-converto /usr/bin/rom-converto
 
 # Install frontend dependencies
-COPY frontend/package*.json /app/frontend/
+COPY frontend/package*.json frontend/.npmrc /app/frontend/
 WORKDIR /app/frontend
 RUN npm ci --no-audit --no-fund
 
 # Install backend Node helpers (server-side ROM patching)
-COPY backend/utils/rom_patcher/package*.json /app/backend/utils/rom_patcher/
+COPY backend/utils/rom_patcher/package*.json backend/utils/rom_patcher/.npmrc /app/backend/utils/rom_patcher/
 WORKDIR /app/backend/utils/rom_patcher
 RUN npm ci --no-audit --no-fund
 

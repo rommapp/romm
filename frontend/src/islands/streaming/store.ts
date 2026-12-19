@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
+import type { SnapshotSchema } from "@/__generated__";
 import streamingApi from "@/islands/streaming/api";
 import type {
   LaunchingSession,
@@ -10,7 +11,7 @@ import type {
   StreamingConfig,
   StreamingContainer,
 } from "@/islands/streaming/api";
-import { emulatorLabelFrom } from "@/utils/assets";
+import { emulatorKey, emulatorLabelFrom } from "@/utils/assets";
 
 export type {
   LaunchingSession,
@@ -33,6 +34,51 @@ const NO_CAPABILITIES = {
   supportsDiscSwap: false,
   hasManualDiscSwap: false,
 } as const;
+
+export const BROKER_ARCHIVE_SUFFIX = ".saves.zip";
+
+export type SnapshotBootBlocker =
+  "no-save" | "neutral" | "missing" | "not-archive" | "other-emulator";
+
+/** Why a container cannot boot `snapshot`, or null when it can. */
+export function snapshotBootBlocker(
+  snapshot: SnapshotSchema | null,
+  container: {
+    emulator: string | null | undefined;
+    importsSaves: boolean;
+    missingSaveIds: ReadonlySet<number>;
+  },
+): SnapshotBootBlocker | null {
+  // An empty lane boots with no save and files the session's exit on it.
+  if (snapshot === null) return null;
+  const save = snapshot.save;
+  if (!save) return "no-save";
+  if (save.format === "neutral") return "neutral";
+  if (container.missingSaveIds.has(save.id)) return "missing";
+  const isArchive = save.file_name
+    .toLowerCase()
+    .endsWith(BROKER_ARCHIVE_SUFFIX);
+  const containerEmu = emulatorKey(container.emulator);
+  if (
+    containerEmu &&
+    emulatorKey(save.emulator) === containerEmu &&
+    isArchive
+  ) {
+    return null;
+  }
+  if (container.importsSaves) return null;
+  return isArchive ? "other-emulator" : "not-archive";
+}
+
+/** Whether a container boots and advances save channels; whole-card containers sync memory cards instead. */
+export function supportsLanes(
+  container:
+    | Pick<StreamingContainer, "supports_save_picker" | "supports_memory_cards">
+    | null
+    | undefined,
+): boolean {
+  return !!container?.supports_save_picker && !container.supports_memory_cards;
+}
 
 // ── Store ─────────────────────────────────────────────────────────────────────
 
@@ -170,7 +216,10 @@ export const useStreamingStore = defineStore("streaming", () => {
    * its file to the broker and the emulator loads it once the game is up.
    * The response's `resume` field reports whether that succeeded.
    * Pass saveId to restore a specific stored save archive, honoured only where
-   * `supports_save_picker` is set; without one the newest archive is restored.
+   * `supports_save_picker` is set; without one the state's paired archive is
+   * restored, or the newest where it has none.
+   * Pass channelId (and optionally snapshotId) to boot a specific save channel
+   * instead of a legacy save; saveId is omitted when channelId is set.
    * Pass memoryCardId to hydrate a specific memory card (else the backend
    * picks the user's newest card for the emulator, or auto-creates a blank
    * one). The chosen card is wiped-then-replaced onto the container at claim.
@@ -190,6 +239,8 @@ export const useStreamingStore = defineStore("streaming", () => {
     cardImport?: MemoryCardImport,
     multiplayer?: boolean,
     discFileId?: number,
+    channelId?: string,
+    snapshotId?: number,
   ): Promise<LaunchingSession> {
     const { data } = await streamingApi.claimSession(
       romId,
@@ -199,6 +250,8 @@ export const useStreamingStore = defineStore("streaming", () => {
       cardImport,
       multiplayer,
       discFileId,
+      channelId,
+      snapshotId,
     );
     return data;
   }

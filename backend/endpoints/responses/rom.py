@@ -20,6 +20,7 @@ from pydantic import (
 from config import FRONTEND_RESOURCES_PATH
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
+    HIDDEN_STATE_FIELDS,
     SaveSchema,
     ScreenshotSchema,
     StateSchema,
@@ -1038,7 +1039,7 @@ class DetailedRomSchema(RomSchema):
             UserStateSchema.model_validate(
                 {
                     **StateSchema.model_validate(s).model_dump(),
-                    **({} if s.user_id == user_id else HIDDEN_ASSET_ANNOTATIONS),
+                    **({} if s.user_id == user_id else HIDDEN_STATE_FIELDS),
                     "username": s.user.username,
                     "user_avatar_path": s.user.avatar_path,
                     "user_updated_at": s.user.updated_at,
