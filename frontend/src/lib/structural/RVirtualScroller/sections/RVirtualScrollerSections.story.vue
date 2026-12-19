@@ -1,0 +1,440 @@
+<script setup lang="ts">
+// Story-only harness for `sections`: builds bucketed data, draws opaque headers
+// and tinted rows, and reads the scroller back so each story can show one rule.
+import { computed, nextTick, ref } from "vue";
+import RButton from "@/lib/primitives/RButton/RButton.vue";
+import RVirtualScroller from "../RVirtualScroller.vue";
+import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
+import type { ItemRange } from "../types";
+
+export type SectionData = "alphabet" | "platforms" | "uneven" | "stress";
+
+type Range = ItemRange;
+
+interface HeadItem {
+  kind: "head";
+  label: string;
+  section: number;
+  count: number;
+}
+interface RowItem {
+  kind: "row";
+  n: number;
+  section: number;
+}
+type Item = HeadItem | RowItem;
+
+const props = withDefaults(
+  defineProps<{
+    data?: SectionData;
+    perLine?: number;
+    orientation?: "vertical" | "horizontal";
+    mainGap?: number;
+    crossGap?: number;
+    topInset?: number;
+    bottomInset?: number;
+    overscanLines?: number;
+    height?: number;
+    headSize?: number;
+    cellSize?: number;
+    readout?: boolean;
+    jumps?: boolean;
+    /** Draws a bar over the top inset, so the inset is visible. */
+    insetBar?: boolean;
+    /** Outlines each section's box and writes its position and size on it. */
+    xray?: boolean;
+  }>(),
+  {
+    data: "alphabet",
+    perLine: 1,
+    orientation: "vertical",
+    mainGap: 0,
+    crossGap: 0,
+    topInset: 0,
+    bottomInset: 0,
+    overscanLines: 3,
+    height: 420,
+    headSize: 36,
+    cellSize: 44,
+    readout: true,
+    jumps: false,
+    insetBar: false,
+    xray: false,
+  },
+);
+
+const ALPHABET = Array.from({ length: 26 }, (_, i) =>
+  String.fromCharCode(65 + i),
+);
+// Made-up consoles, so no real platform or brand is implied.
+const PLATFORMS = [
+  "Aurora 64",
+  "Blip Station",
+  "Cobalt Handheld",
+  "Dune Arcade",
+  "Ember Console",
+  "Flux Portable",
+  "Gizmo Deck",
+  "Helix 3000",
+  "Ion Cartridge",
+  "Jade Micro",
+  "Kite Pocket",
+  "Lumen Cube",
+  "Mosaic Pad",
+  "Nova Disc",
+];
+
+// A repeatable pseudo-random size, so the stories look the same on every load.
+const sizeFor = (i: number) => 3 + ((i * 7919) % 14);
+
+const buckets = computed<{ label: string; size: number }[]>(() => {
+  switch (props.data) {
+    case "platforms":
+      return PLATFORMS.map((label, i) => ({
+        label,
+        size: 6 + ((i * 37) % 40),
+      }));
+    case "uneven":
+      return [
+        { label: "Tiny (1)", size: 1 },
+        { label: "Small (2)", size: 2 },
+        { label: "Big (400)", size: 400 },
+        { label: "Single (1)", size: 1 },
+        { label: "Medium (60)", size: 60 },
+        { label: "Huge (1200)", size: 1200 },
+        { label: "Last (3)", size: 3 },
+      ];
+    case "stress":
+      return Array.from({ length: 5000 }, (_, i) => ({
+        label: `Group ${i + 1}`,
+        size: 10 + ((i * 13) % 21),
+      }));
+    default:
+      return ALPHABET.map((label, i) => ({ label, size: sizeFor(i) }));
+  }
+});
+
+const items = computed<Item[]>(() => {
+  const out: Item[] = [];
+  buckets.value.forEach(({ label, size }, section) => {
+    out.push({ kind: "head", label, section, count: size });
+    for (let n = 0; n < size; n++) out.push({ kind: "row", n, section });
+  });
+  return out;
+});
+
+const sections = computed(() => {
+  let start = 0;
+  return buckets.value.map(({ label, size }) => {
+    const bucket = { label, start, size };
+    start += size + 1;
+    return bucket;
+  });
+});
+
+const vertical = computed(() => props.orientation !== "horizontal");
+
+const sizeOf = (item: unknown) =>
+  (item as Item).kind === "head" ? props.headSize : props.cellSize;
+
+const scroller = ref<InstanceType<typeof RVirtualScroller> | null>(null);
+const active = ref(0);
+const viewport = ref<Range>({ first: 0, last: -1 });
+const visible = ref<Range>({ first: 0, last: -1 });
+
+const activeLabel = computed(
+  () => sections.value[active.value]?.label ?? "(lead-in)",
+);
+
+function jumpTo(section: number) {
+  const target = sections.value[section];
+  if (!target) return;
+  scroller.value?.scrollToIndex(target.start, { stickyOffset: props.topInset });
+}
+const go = (step: number) =>
+  jumpTo(Math.min(sections.value.length - 1, Math.max(0, active.value + step)));
+
+const rootEl = ref<HTMLElement | null>(null);
+// Counted from the DOM, so it shows what is mounted, not what is computed.
+const mounted = ref({ boxes: 0, heads: 0, rows: 0 });
+// Px of the viewport the pinned header covers, measured off the DOM.
+const pinnedCover = ref(0);
+function measure() {
+  const root = rootEl.value;
+  if (!root) return;
+  mounted.value = {
+    boxes: root.querySelectorAll(".r-virtual-scroller__section").length,
+    heads: root.querySelectorAll("[data-head]").length,
+    rows: root.querySelectorAll("[data-row]").length,
+  };
+  const scrollerEl = root.querySelector(".r-virtual-scroller");
+  if (!scrollerEl) return;
+  const start = vertical.value ? "top" : "left";
+  const end = vertical.value ? "bottom" : "right";
+  const pin = scrollerEl.getBoundingClientRect()[start] + props.topInset;
+  const covers = [...root.querySelectorAll("[data-head]")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((rect) => rect[start] < pin && rect[end] > pin)
+    .map((rect) => Math.round(rect[end] - pin));
+  pinnedCover.value = Math.max(0, ...covers);
+}
+</script>
+
+<template>
+  <div
+    ref="rootEl"
+    class="sections-demo"
+    :class="{ 'sections-demo--xray': xray }"
+  >
+    <RVirtualScrollerReadout
+      v-if="readout"
+      class="sections-demo__readout"
+      :item-count="items.length"
+      :mounted="mounted.heads + mounted.rows"
+      :viewport="viewport"
+      :visible="visible"
+      :rows="[
+        { name: 'activeSection', value: activeLabel },
+        { name: 'pinnedCover', value: `${pinnedCover} px` },
+        { name: 'sections', value: `${sections.length.toLocaleString()}` },
+        { name: 'section boxes mounted', value: `${mounted.boxes}` },
+        {
+          name: 'headers, rows mounted',
+          value: `${mounted.heads}, ${mounted.rows}`,
+        },
+      ]"
+    />
+
+    <div v-if="jumps" class="sections-demo__jumps">
+      <RButton size="small" variant="outlined" @click="go(-1)">
+        Previous section
+      </RButton>
+      <RButton size="small" variant="outlined" @click="go(1)">
+        Next section
+      </RButton>
+      <RButton size="small" variant="outlined" @click="jumpTo(0)">
+        First
+      </RButton>
+      <RButton
+        size="small"
+        variant="outlined"
+        @click="jumpTo(sections.length - 1)"
+      >
+        Last
+      </RButton>
+    </div>
+
+    <div
+      class="sections-demo__frame"
+      :class="{ 'sections-demo__frame--h': !vertical }"
+    >
+      <div
+        v-if="insetBar && topInset > 0"
+        class="sections-demo__inset"
+        :class="{ 'sections-demo__inset--h': !vertical }"
+        :style="
+          vertical ? { height: `${topInset}px` } : { width: `${topInset}px` }
+        "
+      >
+        Fixed chrome ({{ topInset }}px)
+      </div>
+      <RVirtualScroller
+        ref="scroller"
+        :items="items"
+        :sections="sections"
+        :get-item-size="sizeOf"
+        :orientation="orientation"
+        :per-line="perLine"
+        :main-gap="mainGap"
+        :cross-gap="crossGap"
+        :top-inset="topInset"
+        :bottom-inset="bottomInset"
+        :overscan-lines="overscanLines"
+        :height="height"
+        @update:active-section="
+          active = $event;
+          void nextTick(measure);
+        "
+        @update:viewport-range="
+          viewport = $event;
+          void nextTick(measure);
+        "
+        @update:visible-range="visible = $event"
+      >
+        <template #default="{ item, index }">
+          <div
+            v-if="(item as Item).kind === 'head'"
+            data-head
+            class="sections-demo__head"
+            :class="{ 'sections-demo__head--h': !vertical }"
+            :data-section="(item as Item).section % 2"
+          >
+            <strong>{{ (item as HeadItem).label }}</strong>
+            <span>{{ (item as HeadItem).count }}</span>
+          </div>
+          <div
+            v-else
+            data-row
+            class="sections-demo__row"
+            :class="{ 'sections-demo__row--tile': perLine > 1 }"
+            :style="{ height: vertical ? `${cellSize}px` : undefined }"
+            :data-section="(item as Item).section % 2"
+          >
+            #{{ index }}
+          </div>
+        </template>
+      </RVirtualScroller>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* The scroller on the left, what it is doing on the right. */
+.sections-demo {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(200px, 260px);
+  grid-template-rows: auto 1fr;
+  gap: var(--r-space-3) var(--r-space-4);
+  align-items: start;
+}
+.sections-demo__frame {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+.sections-demo__readout,
+.sections-demo__jumps {
+  grid-column: 2;
+}
+
+.sections-demo__jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--r-space-2);
+}
+
+.sections-demo__frame {
+  position: relative;
+  border: 1px solid var(--r-color-border-strong);
+  border-radius: var(--r-radius-md);
+  overflow: hidden;
+}
+
+/* A stand-in for a fixed toolbar: it covers the scroller's top edge. */
+.sections-demo__inset {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  padding-inline: var(--r-space-3);
+  font-size: var(--r-font-size-xs);
+  background: color-mix(
+    in srgb,
+    var(--r-color-warning) 35%,
+    var(--r-color-bg-elevated)
+  );
+  pointer-events: none;
+}
+.sections-demo__inset--h {
+  inset: 0 auto 0 0;
+  writing-mode: vertical-rl;
+  padding-inline: 0;
+  padding-block: var(--r-space-3);
+}
+
+/* X-ray: the box a header is stuck inside, with its own top and height. The
+   header can never leave this box, which is why the next one pushes it out. */
+.sections-demo--xray :deep(.r-virtual-scroller__section) {
+  outline: 2px dashed var(--r-color-info);
+  outline-offset: -2px;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--r-color-info) 18%, transparent) 6px 7px
+  );
+}
+.sections-demo--xray :deep(.r-virtual-scroller__section)::after {
+  content: "box " attr(style);
+  display: block;
+  position: sticky;
+  top: 44px;
+  height: 0;
+  padding-inline: var(--r-space-2);
+  text-align: right;
+  white-space: nowrap;
+  font:
+    10px/1 ui-monospace,
+    monospace;
+  pointer-events: none;
+}
+
+/* Opaque, so rows scrolling under a pinned header stay hidden. */
+.sections-demo__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--r-space-3);
+  height: 100%;
+  padding-inline: var(--r-space-3);
+  border-block: 1px solid var(--r-color-border-strong);
+  background: color-mix(
+    in srgb,
+    var(--r-color-info) 22%,
+    var(--r-color-bg-elevated)
+  );
+  font-size: var(--r-font-size-sm);
+}
+.sections-demo__head[data-section="1"] {
+  background: color-mix(
+    in srgb,
+    var(--r-color-success) 22%,
+    var(--r-color-bg-elevated)
+  );
+}
+/* A book spine: the text reads downwards, rotated 90 degrees clockwise. In a
+   vertical writing mode the logical properties and the flex axes turn with it,
+   so this rule sizes and pads with physical ones: the main axis runs down the
+   column, the name at the top and the count at the bottom. */
+.sections-demo__head--h {
+  writing-mode: vertical-rl;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: var(--r-space-3) 0;
+  border: 0;
+  border-right: 1px solid var(--r-color-border-strong);
+  overflow: hidden;
+}
+.sections-demo__head--h strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+
+.sections-demo__row {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-inline: var(--r-space-3);
+  border-bottom: 1px solid var(--r-color-border);
+  font-size: var(--r-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  background: var(--r-color-bg-elevated);
+}
+.sections-demo__row[data-section="1"] {
+  background: color-mix(
+    in srgb,
+    var(--r-color-success) 8%,
+    var(--r-color-bg-elevated)
+  );
+}
+.sections-demo__row--tile {
+  justify-content: center;
+  border: 1px solid var(--r-color-border);
+  border-radius: var(--r-radius-sm);
+}
+</style>
