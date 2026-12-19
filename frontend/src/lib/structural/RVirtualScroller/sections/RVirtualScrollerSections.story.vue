@@ -4,6 +4,9 @@
 import { computed, nextTick, ref } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "../RVirtualScroller.vue";
+import RVirtualScrollerLegend, {
+  type LegendEntry,
+} from "../RVirtualScrollerLegend.story.vue";
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
 import type { ItemRange } from "../types";
 
@@ -62,6 +65,38 @@ const props = withDefaults(
     xray: false,
   },
 );
+
+const LOOK = {
+  head: {
+    background:
+      "color-mix(in srgb, var(--r-color-info) 42%, var(--r-color-bg-elevated))",
+  },
+  headAlt: {
+    background:
+      "color-mix(in srgb, var(--r-color-success) 42%, var(--r-color-bg-elevated))",
+  },
+  row: { background: "var(--r-color-bg-elevated)" },
+  rowAlt: {
+    background:
+      "color-mix(in srgb, var(--r-color-success) 18%, var(--r-color-bg-elevated))",
+  },
+  box: {
+    background:
+      "repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--r-color-info) 40%, transparent) 6px 8px)",
+    outline: "2px dashed var(--r-color-info)",
+    outlineOffset: "-2px",
+  },
+};
+
+const legend = computed<LegendEntry[]>(() => [
+  { label: "header, sections 1, 3, 5…", swatch: LOOK.head },
+  { label: "header, sections 2, 4, 6…", swatch: LOOK.headAlt },
+  { label: "rows, sections 1, 3, 5…", swatch: LOOK.row },
+  { label: "rows, sections 2, 4, 6…", swatch: LOOK.rowAlt },
+  ...(props.xray
+    ? [{ label: "section box: its header cannot leave it", swatch: LOOK.box }]
+    : []),
+]);
 
 const ALPHABET = Array.from({ length: 26 }, (_, i) =>
   String.fromCharCode(65 + i),
@@ -205,6 +240,8 @@ function measure() {
       ]"
     />
 
+    <RVirtualScrollerLegend class="sections-demo__legend" :entries="legend" />
+
     <div v-if="jumps" class="sections-demo__jumps">
       <RButton size="small" variant="outlined" @click="go(-1)">
         Previous section
@@ -293,15 +330,16 @@ function measure() {
 .sections-demo {
   display: grid;
   grid-template-columns: minmax(300px, 1fr) minmax(200px, 260px);
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto auto 1fr;
   gap: var(--r-space-3) var(--r-space-4);
   align-items: start;
 }
 .sections-demo__frame {
   grid-column: 1;
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 4;
 }
 .sections-demo__readout,
+.sections-demo__legend,
 .sections-demo__jumps {
   grid-column: 2;
 }
@@ -345,13 +383,9 @@ function measure() {
 /* X-ray: the box a header is stuck inside, with its own top and height. The
    header can never leave this box, which is why the next one pushes it out. */
 .sections-demo--xray :deep(.r-virtual-scroller__section) {
-  outline: 2px dashed var(--r-color-info);
-  outline-offset: -2px;
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 6px,
-    color-mix(in srgb, var(--r-color-info) 18%, transparent) 6px 7px
-  );
+  outline: v-bind("LOOK.box.outline");
+  outline-offset: v-bind("LOOK.box.outlineOffset");
+  background: v-bind("LOOK.box.background");
 }
 .sections-demo--xray :deep(.r-virtual-scroller__section)::after {
   content: "box " attr(style);
@@ -377,19 +411,11 @@ function measure() {
   height: 100%;
   padding-inline: var(--r-space-3);
   border-block: 1px solid var(--r-color-border-strong);
-  background: color-mix(
-    in srgb,
-    var(--r-color-info) 22%,
-    var(--r-color-bg-elevated)
-  );
+  background: v-bind("LOOK.head.background");
   font-size: var(--r-font-size-sm);
 }
 .sections-demo__head[data-section="1"] {
-  background: color-mix(
-    in srgb,
-    var(--r-color-success) 22%,
-    var(--r-color-bg-elevated)
-  );
+  background: v-bind("LOOK.headAlt.background");
 }
 /* A book spine: the text reads downwards, rotated 90 degrees clockwise. In a
    vertical writing mode the logical properties and the flex axes turn with it,
@@ -423,14 +449,10 @@ function measure() {
   border-bottom: 1px solid var(--r-color-border);
   font-size: var(--r-font-size-xs);
   font-variant-numeric: tabular-nums;
-  background: var(--r-color-bg-elevated);
+  background: v-bind("LOOK.row.background");
 }
 .sections-demo__row[data-section="1"] {
-  background: color-mix(
-    in srgb,
-    var(--r-color-success) 8%,
-    var(--r-color-bg-elevated)
-  );
+  background: v-bind("LOOK.rowAlt.background");
 }
 .sections-demo__row--tile {
   justify-content: center;

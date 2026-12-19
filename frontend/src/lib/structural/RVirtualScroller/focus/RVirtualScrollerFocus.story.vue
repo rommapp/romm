@@ -2,6 +2,9 @@
 import { computed, nextTick, ref } from "vue";
 import { focusFromInput } from "@/utils/autofocus";
 import RVirtualScroller from "../RVirtualScroller.vue";
+import RVirtualScrollerLegend, {
+  type LegendEntry,
+} from "../RVirtualScrollerLegend.story.vue";
 import { VIRTUAL_SCROLLER_LINE_ATTRIBUTE } from "../RVirtualScrollerLine";
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
 import { EMPTY_RANGE, type ItemRange } from "../types";
@@ -121,6 +124,27 @@ function measure() {
 const isKept = (index: number) =>
   index < rendered.value.first || index > rendered.value.last;
 
+const RING = "calc(var(--r-focus-ring-width) * 2)";
+const LOOK = {
+  window: { background: "var(--r-color-bg)" },
+  kept: {
+    background:
+      "repeating-linear-gradient(135deg, color-mix(in srgb, var(--r-color-warning) 55%, var(--r-color-bg)) 0 5px, var(--r-color-bg) 5px 9px)",
+  },
+  focused: {
+    background:
+      "color-mix(in srgb, var(--r-color-focus) 40%, var(--r-color-bg))",
+    outline: `${RING} solid var(--r-color-focus)`,
+    outlineOffset: `calc(-1 * ${RING})`,
+  },
+};
+
+const legend: LegendEntry[] = [
+  { label: "focused (the Tab stop)", swatch: LOOK.focused },
+  { label: "mounted in the window", swatch: LOOK.window },
+  { label: "kept outside the window", swatch: LOOK.kept },
+];
+
 const rows = computed(() => [
   { name: "focus", value: mounted.value.focus },
   { name: "cursor (the Tab stop)", value: cursor.value.toLocaleString() },
@@ -155,6 +179,7 @@ function onRendered(range: ItemRange) {
       :visible="visible"
       :rows="rows"
     />
+    <RVirtualScrollerLegend :entries="legend" />
     <RVirtualScroller
       ref="scroller"
       class="focus-demo__list"
@@ -206,7 +231,7 @@ function onRendered(range: ItemRange) {
   height: 100%;
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-sm);
-  background: var(--r-color-bg);
+  background: v-bind("LOOK.window.background");
   color: var(--r-color-fg);
   font: inherit;
   font-size: var(--r-font-size-sm);
@@ -215,11 +240,13 @@ function onRendered(range: ItemRange) {
 }
 
 .focus-demo__cell[data-kept] {
-  background: color-mix(in srgb, var(--r-color-brand-primary) 18%, transparent);
+  background: v-bind("LOOK.kept.background");
 }
 
 .focus-demo__cell:focus {
-  outline: var(--r-focus-ring-width) solid var(--r-color-focus);
-  outline-offset: calc(-1 * var(--r-focus-ring-width));
+  background: v-bind("LOOK.focused.background");
+  outline: v-bind("LOOK.focused.outline");
+  outline-offset: v-bind("LOOK.focused.outlineOffset");
+  font-weight: var(--r-font-weight-bold);
 }
 </style>

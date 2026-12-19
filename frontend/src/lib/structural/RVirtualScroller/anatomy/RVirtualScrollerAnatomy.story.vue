@@ -11,6 +11,9 @@ import {
 } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "../RVirtualScroller.vue";
+import RVirtualScrollerLegend, {
+  type LegendEntry,
+} from "../RVirtualScrollerLegend.story.vue";
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
 import { findFirstLine, findLastLine } from "../search";
 import type { ItemRange, SearchStep } from "../types";
@@ -66,6 +69,50 @@ const props = withDefaults(
 );
 
 const MAP_GHOST_LIMIT = 300;
+
+const LOOK = {
+  in: {
+    background:
+      "color-mix(in srgb, var(--r-color-brand-primary) 55%, var(--r-color-bg-elevated))",
+  },
+  over: {
+    background:
+      "color-mix(in srgb, var(--r-color-brand-primary) 22%, var(--r-color-bg-elevated))",
+  },
+  spacer: {
+    background:
+      "repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--r-color-info) 45%, transparent) 6px 8px)",
+    outline: "2px dashed var(--r-color-info)",
+    outlineOffset: "-2px",
+  },
+  line: { outline: "2px solid var(--r-color-fg)", outlineOffset: "-2px" },
+  mapMounted: {
+    background:
+      "color-mix(in srgb, var(--r-color-brand-primary) 30%, var(--r-color-panel))",
+  },
+  mapViewport: { background: "var(--r-color-brand-primary)" },
+};
+
+const legend = computed<LegendEntry[]>(() => [
+  ...(props.bands
+    ? [
+        { label: "line in the viewport", swatch: LOOK.in },
+        { label: "overscan: mounted, off screen", swatch: LOOK.over },
+      ]
+    : []),
+  ...(props.xray
+    ? [
+        { label: "spacer: the inner, totalSize long", swatch: LOOK.spacer },
+        { label: "a mounted line, its transform beside it", swatch: LOOK.line },
+      ]
+    : []),
+  ...(props.minimap
+    ? [
+        { label: "strip: mounted", swatch: LOOK.mapMounted },
+        { label: "strip: what you see", swatch: LOOK.mapViewport },
+      ]
+    : []),
+]);
 
 const unevenSize = (i: number) => 28 + ((i * 37) % 5) * 12;
 const sizeAt = (i: number) =>
@@ -416,11 +463,11 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
           ]"
         />
 
+        <RVirtualScrollerLegend :entries="legend" />
+
         <p v-if="minimap" class="anatomy__legend">
-          The strip is the whole list to scale. Each tick is a line.
-          <span class="anatomy__swatch anatomy__swatch--mounted" /> mounted,
-          <span class="anatomy__swatch anatomy__swatch--viewport" /> what you
-          see<template v-if="itemCount > MAP_GHOST_LIMIT"
+          The strip is the whole list to scale. Each tick is a line<template
+            v-if="itemCount > MAP_GHOST_LIMIT"
             >. Above {{ MAP_GHOST_LIMIT }} lines the ticks are too small to
             draw</template
           >.
@@ -683,15 +730,17 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
   align-items: center;
   padding-inline: var(--r-space-3);
   font-size: var(--r-font-size-xs);
-  background: color-mix(
+  background-color: var(--r-color-bg);
+  --band: color-mix(
     in srgb,
     var(--r-color-info) 25%,
     var(--r-color-bg-elevated)
   );
+  background-image: linear-gradient(var(--band), var(--band));
   border-bottom: 1px solid var(--r-color-border-strong);
 }
 .anatomy__band--sticky {
-  background: color-mix(
+  --band: color-mix(
     in srgb,
     var(--r-color-warning) 30%,
     var(--r-color-bg-elevated)
@@ -756,34 +805,23 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
 }
 /* One hue, darker for closer to the viewport: the same ramp as the readout. */
 .anatomy__row--in {
-  background: color-mix(
-    in srgb,
-    var(--r-color-brand-primary) 40%,
-    var(--r-color-bg-elevated)
-  );
+  background: v-bind("LOOK.in.background");
 }
 .anatomy__row--over {
-  background: color-mix(
-    in srgb,
-    var(--r-color-brand-primary) 14%,
-    var(--r-color-bg-elevated)
-  );
+  background: v-bind("LOOK.over.background");
 }
 
 /* X-ray: rows keep to the left, so the spacer behind them shows on the right,
    with each line's own transform written beside it. */
 .anatomy--xray :deep(.r-virtual-scroller__inner) {
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 6px,
-    color-mix(in srgb, var(--r-color-info) 22%, transparent) 6px 7px
-  );
-  outline: 2px dashed var(--r-color-info);
-  outline-offset: -2px;
+  background: v-bind("LOOK.spacer.background");
+  outline: v-bind("LOOK.spacer.outline");
+  outline-offset: v-bind("LOOK.spacer.outlineOffset");
 }
 .anatomy--xray :deep(.r-virtual-scroller__item) {
   right: 46%;
-  outline: 1px solid var(--r-color-border-strong);
+  outline: v-bind("LOOK.line.outline");
+  outline-offset: v-bind("LOOK.line.outlineOffset");
 }
 .anatomy--xray :deep(.r-virtual-scroller__item)::after {
   content: attr(style);
@@ -873,23 +911,6 @@ const px = (n: number) => `${Math.round(n).toLocaleString()}px`;
   margin: 0;
   font-size: var(--r-font-size-xs);
   opacity: 0.8;
-}
-.anatomy__swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  vertical-align: middle;
-  border-radius: 2px;
-}
-.anatomy__swatch--mounted {
-  background: color-mix(
-    in srgb,
-    var(--r-color-brand-primary) 30%,
-    var(--r-color-panel)
-  );
-}
-.anatomy__swatch--viewport {
-  background: var(--r-color-brand-primary);
 }
 
 .anatomy__panel {

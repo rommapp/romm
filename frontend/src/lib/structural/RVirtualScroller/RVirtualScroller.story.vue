@@ -12,6 +12,9 @@ import {
 } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "./RVirtualScroller.vue";
+import RVirtualScrollerLegend, {
+  type LegendEntry,
+} from "./RVirtualScrollerLegend.story.vue";
 import RVirtualScrollerReadout from "./RVirtualScrollerReadout.story.vue";
 import type { ItemRange, ItemSize } from "./types";
 
@@ -231,6 +234,35 @@ function rowState(i: number): "visible" | "inset" | "overscan" {
   return "overscan";
 }
 
+const LOOK = {
+  visible: {
+    background: "color-mix(in srgb, var(--r-color-success) 42%, transparent)",
+  },
+  inset: {
+    background: "color-mix(in srgb, var(--r-color-warning) 50%, transparent)",
+  },
+  overscan: {
+    background: "color-mix(in srgb, var(--r-color-info) 38%, transparent)",
+  },
+  cover: {
+    background:
+      "repeating-linear-gradient(45deg, color-mix(in srgb, var(--r-color-warning) 60%, transparent) 0 6px, transparent 6px 12px)",
+  },
+};
+
+const legend = computed<LegendEntry[]>(() => [
+  ...(props.tint
+    ? [
+        { label: "visibleRange", swatch: LOOK.visible },
+        { label: "in the viewport, behind an inset", swatch: LOOK.inset },
+        { label: "overscan (mounted, off screen)", swatch: LOOK.overscan },
+      ]
+    : []),
+  ...((props.topInset > 0 || props.bottomInset > 0) && !props.chrome
+    ? [{ label: "covered by topInset or bottomInset", swatch: LOOK.cover }]
+    : []),
+]);
+
 function jump(requested: number) {
   if (props.itemCount === 0) {
     landed.value = "there are no items";
@@ -390,17 +422,7 @@ function jump(requested: number) {
           :style="insetStyle(bottomInset)"
         />
       </div>
-      <ul v-if="tint" class="demo__legend">
-        <li><i class="demo__swatch demo__swatch--visible" /> visibleRange</li>
-        <li>
-          <i class="demo__swatch demo__swatch--inset" /> in the viewport, behind
-          an inset
-        </li>
-        <li>
-          <i class="demo__swatch demo__swatch--overscan" /> overscan (mounted,
-          off screen)
-        </li>
-      </ul>
+      <RVirtualScrollerLegend :entries="legend" />
     </div>
 
     <div
@@ -640,6 +662,12 @@ function jump(requested: number) {
   opacity: 0.6;
 }
 
+.demo__row--visible .demo__index,
+.demo__row--inset .demo__index,
+.demo__row--overscan .demo__index {
+  opacity: 1;
+}
+
 .demo__row--fill {
   width: 100%;
   height: 100%;
@@ -658,19 +686,16 @@ function jump(requested: number) {
   width: auto;
 }
 
-.demo__row--visible,
-.demo__swatch--visible {
-  background: color-mix(in srgb, var(--r-color-success) 22%, transparent);
+.demo__row--visible {
+  background: v-bind("LOOK.visible.background");
 }
 
-.demo__row--inset,
-.demo__swatch--inset {
-  background: color-mix(in srgb, var(--r-color-warning) 28%, transparent);
+.demo__row--inset {
+  background: v-bind("LOOK.inset.background");
 }
 
-.demo__row--overscan,
-.demo__swatch--overscan {
-  background: color-mix(in srgb, var(--r-color-info) 22%, transparent);
+.demo__row--overscan {
+  background: v-bind("LOOK.overscan.background");
 }
 
 .demo__inset {
@@ -678,11 +703,7 @@ function jump(requested: number) {
   left: 0;
   right: 0;
   pointer-events: none;
-  background: repeating-linear-gradient(
-    45deg,
-    color-mix(in srgb, var(--r-color-warning) 35%, transparent) 0 6px,
-    transparent 6px 12px
-  );
+  background: v-bind("LOOK.cover.background");
 }
 
 .demo__inset--top {
@@ -707,23 +728,6 @@ function jump(requested: number) {
 
 .demo__inset--h.demo__inset--bottom {
   right: 0;
-}
-
-.demo__legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--r-space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--r-font-size-xs);
-}
-
-.demo__swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--r-color-border-strong);
 }
 
 .demo__side {
