@@ -14,7 +14,6 @@ import posixpath
 import re
 import secrets
 import time
-import urllib.error
 import zipfile
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
@@ -143,23 +142,16 @@ def fetch_save_archive(
         return None
 
     try:
-        _headers, content = broker.get_binary(
+        result = broker.get_binary_unless_missing(
             container,
             "/save-file",
+            "save-file GET",
             max_bytes=broker.SAVE_FILE_MAX_BYTES,
             timeout=broker.TRANSFER_TIMEOUT,
         )
-    except urllib.error.HTTPError as exc:
-        # The error is a response too, and this route is polled.
-        exc.close()
-        if exc.code == 404:
-            return None
-        log.warning("broker save-file GET failed, HTTP %d", exc.code)
-        raise SaveFetchError("save-file GET") from exc
     except Exception as exc:
-        log.warning("broker save-file GET failed, %s", exc)
         raise SaveFetchError("save-file GET") from exc
-    return content
+    return result[1] if result is not None else None
 
 
 def push_save_archive(container: ResolvedContainer, content: bytes) -> bool:

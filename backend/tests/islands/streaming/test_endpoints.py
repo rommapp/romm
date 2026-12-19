@@ -8514,6 +8514,23 @@ def test_fetch_save_archive_raises_when_the_broker_fails(rom: Rom, failure: str)
         saves.fetch_save_archive(container)
 
 
+@pytest.mark.parametrize("failure", ["http-404", "http-500", "timeout"])
+def test_get_binary_safe_answers_none_for_any_failure(rom: Rom, failure: str):
+    container = _resolved({**_container_for(rom), "label": "PCSX2"})
+    error = {
+        "http-404": _http_error(404),
+        "http-500": _http_error(500),
+        "timeout": TimeoutError("timed out"),
+    }[failure]
+    with patch("islands.streaming.containers.broker.get_binary", side_effect=error):
+        assert (
+            broker.get_binary_safe(
+                container, "/save-file", "save-file GET", max_bytes=1, timeout=1
+            )
+            is None
+        )
+
+
 def test_fetch_save_archive_on_a_webstation_tells_no_export_from_a_failure(rom: Rom):
     container = _resolved(_webstation_for(rom))
     with patch("islands.streaming.containers.webstation.exports", return_value=[]):
