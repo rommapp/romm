@@ -20,6 +20,12 @@ withDefaults(
     /** Kept but not current: a branch, or a save without a snapshot. */
     muted?: boolean;
     caption?: string | undefined;
+    /** Highlighted as the active selection in a picker. */
+    selected?: boolean;
+    /** Prevent clicking when this snapshot cannot be picked. */
+    disabled?: boolean;
+    /** Short explanation shown when disabled. */
+    disabledReason?: string | null;
   }>(),
   {
     thumbnail: undefined,
@@ -27,6 +33,9 @@ withDefaults(
     current: false,
     muted: false,
     caption: undefined,
+    selected: false,
+    disabled: false,
+    disabledReason: null,
   },
 );
 
@@ -40,9 +49,13 @@ const emit = defineEmits<{ open: [] }>();
     :class="{
       'r-snapshot-card--current': current,
       'r-snapshot-card--muted': muted,
+      'r-snapshot-card--selected': selected,
+      'r-snapshot-card--disabled': disabled,
     }"
     v-bind="$attrs"
+    :disabled="disabled"
     :aria-current="current ? 'true' : undefined"
+    :aria-pressed="selected ? 'true' : undefined"
     @click="emit('open')"
   >
     <RImage
@@ -72,6 +85,9 @@ const emit = defineEmits<{ open: [] }>();
           {{ badge.label }}
         </RChip>
       </span>
+      <span v-if="disabledReason" class="r-snapshot-card__reason">{{
+        disabledReason
+      }}</span>
     </span>
   </button>
 </template>
@@ -99,6 +115,23 @@ const emit = defineEmits<{ open: [] }>();
 .r-snapshot-card--muted {
   border-style: dashed;
   opacity: 0.85;
+}
+.r-snapshot-card--selected {
+  border-color: var(--r-color-brand-primary);
+  box-shadow: 0 0 0 2px var(--r-color-brand-primary);
+  background: color-mix(
+    in srgb,
+    var(--r-color-brand-primary) 8%,
+    var(--r-color-panel)
+  );
+}
+.r-snapshot-card--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.r-snapshot-card__reason {
+  font-size: var(--r-font-size-xs);
+  color: var(--r-color-fg-muted);
 }
 .r-snapshot-card__thumb {
   display: block;

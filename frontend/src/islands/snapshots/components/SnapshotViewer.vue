@@ -41,15 +41,24 @@ const props = withDefaults(
     saveOverTargets?: ChannelSchema[];
     /** The in-browser player's cores for this ROM; empty when it cannot run it. */
     playableCores?: string[];
+    /** True when the viewed snapshot can be launched in the streaming player. */
+    canStream?: boolean;
     busy?: boolean;
   }>(),
-  { saveOverTargets: () => [], playableCores: () => [], busy: false },
+  {
+    saveOverTargets: () => [],
+    playableCores: () => [],
+    canStream: false,
+    busy: false,
+  },
 );
 
 const emit = defineEmits<{
   close: [];
   /** Boot the snapshot, from one of its states when given. */
   play: [stateId: number | null];
+  /** Boot the snapshot in the streaming player. */
+  stream: [];
   restore: [];
   removeState: [core: string, slot: string];
   fork: [];
@@ -259,6 +268,15 @@ const actions = computed<Action[]>(() => {
       icon: "mdi-play",
       writes: false,
       run: () => emit("play", null),
+    });
+  }
+  if (props.canStream) {
+    list.push({
+      key: "stream",
+      label: t("channels.stream-from-here"),
+      icon: "mdi-cast",
+      writes: false,
+      run: () => emit("stream"),
     });
   }
   if (!isCurrent.value && canWrite.value) {

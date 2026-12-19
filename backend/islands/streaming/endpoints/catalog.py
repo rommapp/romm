@@ -38,7 +38,7 @@ from islands.streaming.session_store import (
     iter_live_sessions,
 )
 from islands.streaming.sessions import access
-from islands.streaming.sync import states
+from islands.streaming.sync import saves, states
 from utils.router import APIRouter, RomIdPath
 
 router = APIRouter()
@@ -166,7 +166,7 @@ async def get_state_picks(
     request: Request, rom_id: RomIdPath
 ) -> StreamStatePicksSchema:
     """The ROM's states the resume picker offers, checked as the claim checks a
-    pick."""
+    pick, and the save channel a launch with no pick boots."""
     rom, candidates = streamable_rom(request, rom_id)
     # The claim validates the pick against the pool's first container too.
     c = candidates[0]
@@ -185,7 +185,17 @@ async def get_state_picks(
         core,
         imports_states=spec is not None and spec.resume_slot() is not None,
     )
-    return StreamStatePicksSchema(**picks._asdict())
+    # route-errors: ignore, the broker's answer is passed in, so it is never asked.
+    default_channel_id = await asyncio.to_thread(
+        saves.default_lane_id,
+        request.user.id,
+        rom.id,
+        c,
+        imports_raw=spec is not None and spec.accepts("save"),
+    )
+    return StreamStatePicksSchema(
+        **picks._asdict(), default_channel_id=default_channel_id
+    )
 
 
 @protected_route(router.get, "/sessions/joinable", [Scope.ROMS_READ])

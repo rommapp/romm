@@ -70,6 +70,19 @@ class TestDBSavesHandlerPlatformFiltering:
         assert len(saves) == 1
         assert saves[0].id == save.id
 
+    def test_get_saves_with_content_hash_filter(self, admin_user: User, rom: Rom):
+        match = make_save(rom, admin_user, "a.srm", content_hash="aa")
+        make_save(rom, admin_user, "b.srm", content_hash="bb")
+
+        saves = db_save_handler.get_saves(
+            user_id=admin_user.id,
+            rom_ids=[rom.id],
+            content_hash="aa",
+            visibility=UNRESTRICTED,
+        )
+
+        assert [s.id for s in saves] == [match.id]
+
     def test_get_saves_with_nonexistent_platform(self, admin_user: User, save: Save):
         """Test that get_saves returns empty list for nonexistent platform."""
         saves = db_save_handler.get_saves(

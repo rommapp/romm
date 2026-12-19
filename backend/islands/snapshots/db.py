@@ -1029,6 +1029,19 @@ class DBSnapshotsHandler(DBBaseHandler):
         """Which of these saves a snapshot holds."""
         return held_save_ids(session, save_ids)
 
+    @begin_session
+    def get_holding_channel_ids(
+        self, save_ids: Collection[int], session: Session = INJECTED_SESSION
+    ) -> set[uuid.UUID]:
+        """The channels whose snapshots hold any of these saves."""
+        if not save_ids:
+            return set()
+        query = select(Snapshot.channel_id).where(
+            Snapshot.save_id.in_(save_ids), Snapshot.channel_id.is_not(None)
+        )
+        channel_ids = session.scalars(query.distinct()).all()
+        return {channel_id for channel_id in channel_ids if channel_id is not None}
+
     def is_asset_frozen(self, asset: Save | State) -> bool:
         """Whether a channel or branch snapshot holds the row, so its bytes must not change."""
         return bool(self.get_frozen_ids([asset]))  # type: ignore[arg-type]

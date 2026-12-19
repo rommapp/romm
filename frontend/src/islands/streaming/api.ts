@@ -132,16 +132,22 @@ async function claimSession(
   cardImport?: MemoryCardImport,
   multiplayer?: boolean,
   discFileId?: number,
+  channelId?: string,
+  snapshotId?: number,
 ) {
-  return api.post<LaunchingSession>("/streaming/sessions", {
+  const hasLane = channelId !== undefined;
+  const payload: ClaimStreamingSessionRequest = {
     rom_id: romId,
     ...(stateId !== undefined ? { state_id: stateId } : {}),
-    ...(saveId !== undefined ? { save_id: saveId } : {}),
+    ...(!hasLane && saveId !== undefined ? { save_id: saveId } : {}),
+    ...(hasLane ? { channel_id: channelId } : {}),
+    ...(hasLane && snapshotId !== undefined ? { snapshot_id: snapshotId } : {}),
     ...(memoryCardId !== undefined ? { memory_card_id: memoryCardId } : {}),
     ...(cardImport !== undefined ? { card_import: cardImport } : {}),
     ...(multiplayer !== undefined ? { multiplayer } : {}),
     ...(discFileId !== undefined ? { disc_file_id: discFileId } : {}),
-  });
+  };
+  return api.post<LaunchingSession>("/streaming/sessions", payload);
 }
 
 async function releaseSession(
