@@ -1,0 +1,19 @@
+{
+  "active-sessions": "Phiên hoạt động",
+  "days-ago": "{n} ngày trước",
+  "hours-ago": "{n} giờ trước",
+  "hours-minutes-ago": "{h} giờ {m} phút trước",
+  "just-now": "Vừa xong",
+  "minutes-ago": "{n} phút trước",
+  "no-activity": "Hiện không ai chơi",
+  "release-failed": "Không giải phóng được phiên",
+  "release-reason": "Lý do (không bắt buộc)",
+  "release-reason-placeholder": "Hiện cho người chơi bị kết thúc phiên",
+  "release-session": "Giải phóng",
+  "release-session-body": "Thao tác này dừng {game} ngay lập tức và ngắt kết nối {user}. Tiến trình chưa lưu sẽ mất.",
+  "release-session-title": "Giải phóng phiên streaming?",
+  "session-released": "Đã giải phóng phiên",
+  "streaming-sessions": "Phiên streaming",
+  "total-sessions": "Tổng số phiên",
+  "unknown-user": "Người dùng không rõ"
+}
