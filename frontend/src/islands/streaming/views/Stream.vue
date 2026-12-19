@@ -660,6 +660,9 @@ function queryPositiveInt(value: unknown): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+// Play waits on it, so a click before the query's pick lands can't boot the default.
+let launchQueryApplied: Promise<void> = Promise.resolve();
+
 async function applyLaunchQuery(freshConfig: Promise<void>): Promise<void> {
   const requestedChannel = queryString(route.query.channel);
   const requestedSnapshotId = queryPositiveInt(route.query.snapshot);
@@ -1343,6 +1346,7 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
   errorType.value = null;
   errorHint.value = "";
   occupiedBy.value = null;
+  await launchQueryApplied;
 
   // Launch flourish on the cover (disc drop / cartridge slot-in) while
   // the session claim is in flight.
@@ -2384,7 +2388,8 @@ onMounted(async () => {
     return;
   }
 
-  await applyLaunchQuery(freshConfig);
+  launchQueryApplied = applyLaunchQuery(freshConfig);
+  await launchQueryApplied;
 });
 
 onBeforeUnmount(() => {

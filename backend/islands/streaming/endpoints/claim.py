@@ -646,14 +646,14 @@ async def claim_session(
 
             # The last exit's detached save pull may still be filing the archive to hydrate.
             await saves.wait_for_save_pull(request.user.id, rom.id)
-            if req.channel_id is not None and req.snapshot_id is None:
+            if req.channel_id is not None:
                 picked_save, save_foreign, picked_lane = await asyncio.to_thread(
                     saves.resolve_lane_pick,
                     request.user.id,
                     rom,
                     container,
                     req.channel_id,
-                    None,
+                    req.snapshot_id,
                 )
             if (
                 resume_state is not None

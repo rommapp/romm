@@ -2768,6 +2768,54 @@ def test_an_explicit_channel_pick_re_resolves_after_wait_for_save_pull(
     assert _snapshot(s3).kind == SnapshotKind.CHANNEL
 
 
+def test_an_explicit_snapshot_pick_refreshes_the_lane_current_after_wait_for_save_pull(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    """A pick of an older snapshot expects the current the in-flight exit pull
+    files, so its exit rewinds the lane instead of branching."""
+    lane, _ = _first_on_default(admin_user, rom, _exit_zip(b"s1"))
+    s1 = lane.current_snapshot_id
+    assert _pull(
+        admin_user, rom, _webstation(rom), _exit_zip(b"s2"), _on(_lane(lane.id))
+    )
+
+    async def _finish_pull(_user_id: int, _rom_id: int) -> bool:
+        assert await lanes.file_exit(
+            admin_user,
+            rom,
+            _archive(rom, admin_user, _exit_zip(b"s3")),
+            _on(_lane(lane.id)),
+            new_row=True,
+            emulators=[EMULATOR],
+            cores=(),
+            same_lineage=lambda booted: saves._is_restorable(booted, EMULATOR),
+        )
+        return True
+
+    with patch(
+        "islands.streaming.sync.saves.wait_for_save_pull", side_effect=_finish_pull
+    ):
+        resp, upload, record = _claim(
+            admin_user, rom, {"channel_id": str(lane.id), "snapshot_id": s1}
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert _uploaded(upload)["data/save00"] == b"s1"
+    s3 = _lane(lane.id).current_snapshot_id
+    assert lanes.lane_ref_of(record["lane"]) == lanes.LaneRef(lane.id, s1, s3)
+    assert _pull(
+        admin_user,
+        rom,
+        _webstation(rom),
+        _exit_zip(b"s4"),
+        lanes.lane_ref_of(record["lane"]),
+    )
+    s4 = _lane(lane.id).current_snapshot_id
+    assert s4 != s3
+    assert _snapshot(s4).parent_snapshot_id == s1
+    assert _snapshot(s4).kind == SnapshotKind.CHANNEL
+
+
 def test_a_claim_on_an_archive_resume_picker_refreshes_resume_plan_after_save_pull(
     rom: Rom, admin_user: User, game_file: RomFile
 ):
