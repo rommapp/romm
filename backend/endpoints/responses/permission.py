@@ -40,6 +40,8 @@ class ActionKey(enum.StrEnum):
     ROM_MATCH = "rom.match"
     ROM_REFRESH = "rom.refresh"
     ROM_FAVORITE = "rom.favorite"
+    # User-owned assets
+    ASSET_EDIT = "asset.edit"
     # Platforms
     PLATFORM_VIEW = "platform.view"
     PLATFORM_CREATE = "platform.create"
@@ -84,6 +86,7 @@ _ENTITY_ACTION_KEYS: dict[tuple[PermEntity, PermAction], tuple[ActionKey, ...]] 
         ActionKey.ROM_REFRESH,
     ),
     (PermEntity.ROMS, PermAction.DELETE): (ActionKey.ROM_DELETE,),
+    (PermEntity.ASSETS, PermAction.WRITE): (ActionKey.ASSET_EDIT,),
     (PermEntity.PLATFORMS, PermAction.READ): (ActionKey.PLATFORM_VIEW,),
     (PermEntity.PLATFORMS, PermAction.WRITE): (
         ActionKey.PLATFORM_CREATE,

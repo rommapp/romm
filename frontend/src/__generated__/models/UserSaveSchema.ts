@@ -50,6 +50,7 @@ export type UserSaveSchema = {
     is_public?: boolean;
     screenshot: (ScreenshotSchema | null);
     origin_device_id?: (string | null);
+    identity_id?: (number | null);
     /**
      * The sync state of each device that has synced the save, starting with the device given in `device_id`. Empty when the request has no `device_id`.
      */

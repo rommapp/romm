@@ -6,6 +6,7 @@ from .resources_handler import FSResourcesHandler
 from .retroarch_sync_handler import FSRetroArchSyncHandler
 from .roms_handler import FSRomsHandler
 from .sync_handler import FSSyncHandler, get_fs_sync_handler
+from .user_identity_handler import FSUserIdentityHandler
 
 fs_asset_handler = FSAssetsHandler()
 fs_retroarch_sync_handler = FSRetroArchSyncHandler()
@@ -13,6 +14,7 @@ fs_firmware_handler = FSFirmwareHandler()
 fs_platform_handler = FSPlatformsHandler()
 fs_rom_handler = FSRomsHandler()
 fs_resource_handler = FSResourcesHandler()
+fs_user_identity_handler = FSUserIdentityHandler()
 
 __all__ = [
     "FSAssetsHandler",
@@ -29,6 +31,7 @@ __all__ = [
     "fs_platform_handler",
     "fs_resource_handler",
     "fs_rom_handler",
+    "fs_user_identity_handler",
     "get_fs_launchbox_handler",
     "get_fs_sync_handler",
 ]

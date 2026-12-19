@@ -52,6 +52,7 @@ from handler.auth.dependencies import (
     get_rom_visibility_filter,
     owned_rom_asset_or_404,
     readable_rom_asset_or_404,
+    visible_platform_or_404,
     visible_rom_or_404,
 )
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -62,6 +63,7 @@ from handler.database import (
     db_save_handler,
     db_screenshot_handler,
     db_sync_session_handler,
+    db_user_identity_handler,
 )
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
@@ -90,6 +92,7 @@ from models.base import FILE_NAME_MAX_LENGTH, FILE_PATH_MAX_LENGTH
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
 from models.rom import Rom
+from models.user_identity import UserIdentity
 from utils.assets import normalize_asset_labels
 from utils.auth import (
     DEVICE_READ_FORBIDDEN,
@@ -113,6 +116,7 @@ def _build_save_schema(
     save: Save,
     syncs: Sequence[tuple[DeviceSaveSync, str | None]] = (),
     device: Device | None = None,
+    viewer_id: int | None = None,
 ) -> SaveSchema:
     """Attach one ``DeviceSyncSchema`` per device that has synced this save.
 
@@ -155,7 +159,32 @@ def _build_save_schema(
         entries.sort(key=lambda entry: entry.device_id != device.id)
 
     save_schema.device_syncs = entries
+    if viewer_id is not None and save.user_id != viewer_id:
+        save_schema.identity_id = None
     return save_schema
+
+
+def _identity_for_save_or_404(
+    request: Request, identity_id: int | None, rom: Rom
+) -> UserIdentity | None:
+    if identity_id is None or identity_id <= 0:
+        return None
+    identity = db_user_identity_handler.get_user_identity(identity_id)
+    if (
+        identity is None
+        or identity.user_id != request.user.id
+        or identity.platform_id != rom.platform_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Identity with ID {identity_id} not found for this ROM",
+        )
+    visible_platform_or_404(
+        request,
+        identity.platform,
+        f"Identity with ID {identity_id} not found for this ROM",
+    )
+    return identity
 
 
 def _syncs_for_save(
@@ -385,6 +414,12 @@ async def add_save(
         ),
     ] = None,
     device_id: DeviceIdWriteQuery = None,
+    identity_id: Annotated[
+        int | None,
+        Query(
+            description="Optional user identity to associate with this save; 0 clears it."
+        ),
+    ] = None,
     # Over-long hashes are stored as unknown by upsert_sync.
     content_hash: ContentHashQuery = None,
     session_id: SessionIdQuery = None,
@@ -431,6 +466,7 @@ async def add_save(
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(rom_id), rom_id)
+    identity = _identity_for_save_or_404(request, identity_id, rom)
 
     if not saveFile.filename:
         log.error("Save file has no filename")
@@ -560,6 +596,14 @@ async def add_save(
                 await prune_save_slot(
                     request.user.id, rom.id, slot, keep, lineage=lineage
                 )
+            if identity_id is not None and db_save_handler.get_save(
+                user_id=request.user.id, id=existing_by_hash.id
+            ):
+                existing_by_hash = db_save_handler.update_save(
+                    existing_by_hash.id,
+                    {"identity_id": identity.id if identity else None},
+                    touch=False,
+                )
             # Pruning can drop the matched version when it is not among the newest.
             if device and db_save_handler.get_save(
                 user_id=request.user.id, id=existing_by_hash.id
@@ -568,7 +612,10 @@ async def add_save(
                     device.id, existing_by_hash, request.user.id, content_hash
                 )
             return _build_save_schema(
-                existing_by_hash, _syncs_for_save(existing_by_hash.id, device), device
+                existing_by_hash,
+                _syncs_for_save(existing_by_hash.id, device),
+                device,
+                request.user.id,
             )
 
     # Refresh hash if the file already exists to avoid mismatched metadata.
@@ -590,6 +637,8 @@ async def add_save(
             "core_version": core_version,
         }
         update_data |= {k: v for k, v in reported.items() if v is not None}
+        if identity_id is not None:
+            update_data["identity_id"] = identity.id if identity else None
         if slot is not None:
             update_data["slot"] = slot
         db_save = db_save_handler.update_save(
@@ -618,6 +667,7 @@ async def add_save(
         scanned_save.core_version = core_version
         scanned_save.slot = slot
         scanned_save.origin_device_id = device.id if device else None
+        scanned_save.identity_id = identity.id if identity else None
         db_save = db_save_handler.add_save(save=scanned_save)
 
     if device:
@@ -656,7 +706,9 @@ async def add_save(
 
     refresh_affected_smart_collections([rom.id], membership_only=True)
 
-    return _build_save_schema(db_save, _syncs_for_save(db_save.id, device), device)
+    return _build_save_schema(
+        db_save, _syncs_for_save(db_save.id, device), device, request.user.id
+    )
 
 
 @protected_route(
@@ -699,14 +751,16 @@ def get_saves(
     )
 
     if not device:
-        return [_build_save_schema(save) for save in saves]
+        return [_build_save_schema(save, viewer_id=request.user.id) for save in saves]
 
     syncs_by_save_id = db_device_save_sync_handler.get_syncs_for_saves(
         [s.id for s in saves]
     )
 
     return [
-        _build_save_schema(save, syncs_by_save_id.get(save.id, []), device)
+        _build_save_schema(
+            save, syncs_by_save_id.get(save.id, []), device, request.user.id
+        )
         for save in saves
     ]
 
@@ -735,7 +789,7 @@ def get_saves_summary(request: Request, rom_id: RomIdQuery) -> SaveSummarySchema
         SlotSummarySchema(
             slot=slot_data["slot"],
             count=slot_data["count"],
-            latest=_build_save_schema(slot_data["latest"]),
+            latest=_build_save_schema(slot_data["latest"], viewer_id=request.user.id),
         )
         for slot_data in summary_data["slots"]
     ]
@@ -794,7 +848,9 @@ def get_save(
         request, db_save_handler.get_save_by_id(id), f"Save with ID {id} not found"
     )
 
-    return _build_save_schema(save, _syncs_for_save(save.id, device), device)
+    return _build_save_schema(
+        save, _syncs_for_save(save.id, device), device, request.user.id
+    )
 
 
 def _readable_save_or_404(request: Request, id: int) -> Save:
@@ -1230,7 +1286,9 @@ def confirm_download(
     )
     db_device_handler.update_last_seen(device_id=device_id, user_id=request.user.id)
 
-    return _build_save_schema(save, _syncs_for_save(save.id, device), device)
+    return _build_save_schema(
+        save, _syncs_for_save(save.id, device), device, request.user.id
+    )
 
 
 @protected_route(
@@ -1257,6 +1315,12 @@ async def update_save(
     id: SaveIdPath,
     device_id: DeviceIdWriteQuery = None,
     content_hash: ContentHashQuery = None,
+    identity_id: Annotated[
+        int | None,
+        Query(
+            description="Optional user identity to associate with this save; 0 clears it."
+        ),
+    ] = None,
     saveFile: UploadFile | None = SAVE_FILE_UPDATE,
     screenshotFile: UploadFile | None = SAVE_SCREENSHOT_UPDATE,
 ) -> SaveSchema:
@@ -1279,6 +1343,10 @@ async def update_save(
     )
 
     rom = db_save.attached_rom
+    identity = _identity_for_save_or_404(request, identity_id, rom)
+    update_data: dict[str, Any] = {}
+    if identity_id is not None:
+        update_data["identity_id"] = identity.id if identity else None
     if saveFile:
         assert_backup(db_save)
         replaced_hash = await fs_asset_handler.unrecorded_hash(db_save)
@@ -1292,14 +1360,13 @@ async def update_save(
             rom_id=rom.id,
             emulator=db_save.emulator,
         )
+        update_data["file_size_bytes"] = scanned_save.file_size_bytes
+        update_data["content_hash"] = scanned_save.content_hash
         db_save = db_save_handler.update_save(
-            db_save.id,
-            {
-                "file_size_bytes": scanned_save.file_size_bytes,
-                "content_hash": scanned_save.content_hash,
-            },
-            replaced_hash=replaced_hash,
+            db_save.id, update_data, replaced_hash=replaced_hash
         )
+    elif update_data:
+        db_save = db_save_handler.update_save(db_save.id, update_data, touch=False)
 
     if screenshotFile and sanitized_screenshot_filename:
         await store_screenshot(
@@ -1323,7 +1390,9 @@ async def update_save(
         client_hash = content_hash if saveFile else None
         _record_device_sync(device.id, db_save, request.user.id, client_hash)
 
-    return _build_save_schema(db_save, _syncs_for_save(db_save.id, device), device)
+    return _build_save_schema(
+        db_save, _syncs_for_save(db_save.id, device), device, request.user.id
+    )
 
 
 @protected_route(
@@ -1365,7 +1434,7 @@ def update_save_visibility(
     if save.rom_id is not None:
         refresh_affected_smart_collections([save.rom_id], membership_only=True)
 
-    return _build_save_schema(updated)
+    return _build_save_schema(updated, viewer_id=request.user.id)
 
 
 @protected_route(
@@ -1388,7 +1457,8 @@ def update_save_favorite(
     )
 
     return _build_save_schema(
-        db_save_handler.update_save(id, {"is_favorite": is_favorite}, touch=False)
+        db_save_handler.update_save(id, {"is_favorite": is_favorite}, touch=False),
+        viewer_id=request.user.id,
     )
 
 
@@ -1417,7 +1487,8 @@ def update_save_labels(
     return _build_save_schema(
         db_save_handler.update_save(
             id, {"labels": normalize_asset_labels(labels)}, touch=False
-        )
+        ),
+        viewer_id=request.user.id,
     )
 
 
@@ -1460,7 +1531,9 @@ async def rename_save(
     )
 
     file_name = keep_broker_suffix(save.file_name, file_name)
-    return _build_save_schema(await rename_asset(save, file_name))
+    return _build_save_schema(
+        await rename_asset(save, file_name), viewer_id=request.user.id
+    )
 
 
 @protected_route(
@@ -1539,7 +1612,9 @@ def track_save(
         device_id=device_id, save_id=id, untracked=False
     )
 
-    return _build_save_schema(save, _syncs_for_save(save.id, device), device)
+    return _build_save_schema(
+        save, _syncs_for_save(save.id, device), device, request.user.id
+    )
 
 
 @protected_route(
@@ -1568,4 +1643,6 @@ def untrack_save(
         device_id=device_id, save_id=id, untracked=True
     )
 
-    return _build_save_schema(save, _syncs_for_save(save.id, device), device)
+    return _build_save_schema(
+        save, _syncs_for_save(save.id, device), device, request.user.id
+    )

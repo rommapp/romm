@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from models.platform import Platform
     from models.rom import Rom
     from models.user import User
+    from models.user_identity import UserIdentity
 
 
 SAVE_SLOT_MAX_LENGTH = 255
@@ -207,6 +208,11 @@ class Save(ChannelContent):
         default=None,
         index=True,
     )
+    identity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("user_identities.id", ondelete="SET NULL"),
+        default=None,
+        index=True,
+    )
     # `is_public` mirrors Screenshot/RomNote: it lets other users browse and
     # download a user's public saves (community). Defaults false (private).
     is_public: Mapped[bool] = mapped_column(default=False)
@@ -222,6 +228,7 @@ class Save(ChannelContent):
         cascade="all, delete-orphan",
         lazy="raise",
     )
+    identity: Mapped[UserIdentity | None] = relationship(lazy="joined")
 
     @property
     def lineage(self) -> SaveLineage:

@@ -63,8 +63,12 @@ _GRANT_SCOPES: dict[tuple[PermEntity, PermAction], frozenset[Scope]] = {
     (PermEntity.COLLECTIONS, PermAction.WRITE): frozenset({Scope.COLLECTIONS_WRITE}),
     (PermEntity.PLAYLISTS, PermAction.READ): frozenset({Scope.PLAYLISTS_READ}),
     (PermEntity.PLAYLISTS, PermAction.WRITE): frozenset({Scope.PLAYLISTS_WRITE}),
-    (PermEntity.ASSETS, PermAction.READ): frozenset({Scope.ASSETS_READ}),
-    (PermEntity.ASSETS, PermAction.WRITE): frozenset({Scope.ASSETS_WRITE}),
+    (PermEntity.ASSETS, PermAction.READ): frozenset(
+        {Scope.ASSETS_READ, Scope.USER_IDENTITIES_READ}
+    ),
+    (PermEntity.ASSETS, PermAction.WRITE): frozenset(
+        {Scope.ASSETS_WRITE, Scope.USER_IDENTITIES_WRITE}
+    ),
     (PermEntity.DEVICES, PermAction.READ): frozenset({Scope.DEVICES_READ}),
     (PermEntity.DEVICES, PermAction.WRITE): frozenset({Scope.DEVICES_WRITE}),
     (PermEntity.USERS, PermAction.READ): frozenset({Scope.USERS_READ}),

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from models.music import MusicPlaylist
     from models.play_session import PlaySession
     from models.rom import RomNote, RomUser
+    from models.user_identity import UserIdentity
 
 
 class Role(enum.StrEnum):
@@ -153,6 +154,9 @@ class User(BaseModel, SimpleUser):
     )
     play_sessions: Mapped[list["PlaySession"]] = relationship(
         lazy="raise", back_populates="user", cascade="all, delete-orphan"
+    )
+    user_identities: Mapped[list["UserIdentity"]] = relationship(
+        lazy="raise", back_populates="user"
     )
     # Loaded explicitly by the permission resolver; lazy="raise" keeps it off
     # every other user query so the schema-wide query shape is unchanged.

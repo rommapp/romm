@@ -25,6 +25,8 @@ class Scope(enum.StrEnum):
     DEVICES_WRITE = "devices.write"
     FIRMWARE_READ = "firmware.read"
     FIRMWARE_WRITE = "firmware.write"
+    USER_IDENTITIES_READ = "user_identities.read"
+    USER_IDENTITIES_WRITE = "user_identities.write"
     COLLECTIONS_READ = "collections.read"
     COLLECTIONS_WRITE = "collections.write"
     PLAYLISTS_READ = "playlists.read"
@@ -42,6 +44,7 @@ READ_SCOPES_MAP: Final = {
     Scope.ASSETS_READ: "View assets",
     Scope.DEVICES_READ: "View devices",
     Scope.FIRMWARE_READ: "View firmware",
+    Scope.USER_IDENTITIES_READ: "View user identities",
     Scope.ROMS_USER_READ: "View user-rom properties",
     Scope.COLLECTIONS_READ: "View collections",
     Scope.PLAYLISTS_READ: "View music playlists",
@@ -50,6 +53,7 @@ READ_SCOPES_MAP: Final = {
 WRITE_SCOPES_MAP: Final = {
     Scope.ME_WRITE: "Modify your profile",
     Scope.ASSETS_WRITE: "Modify assets",
+    Scope.USER_IDENTITIES_WRITE: "Modify user identities",
     Scope.DEVICES_WRITE: "Modify devices",
     Scope.ROMS_USER_WRITE: "Modify user-rom properties",
     Scope.COLLECTIONS_WRITE: "Modify collections",

@@ -2091,3 +2091,15 @@ def test_the_sort_key_backfill_keeps_its_original_rule(mocker):
     assert (
         migration._sort_key("The Legend of Zelda 2") == "legend of zelda 000000000002"
     )
+
+
+def test_the_user_identities_revision_replays():
+    migration = _load_migration("0173_user_identities.py")
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+            migration.upgrade()
+            migration.downgrade()
+            migration.downgrade()
+            migration.upgrade()

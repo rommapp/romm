@@ -10,6 +10,7 @@ from models.rom import Rom
 
 if TYPE_CHECKING:
     from models.firmware import Firmware
+    from models.user_identity import UserIdentity
 
 
 DEFAULT_COVER_ASPECT_RATIO = "2 / 3"
@@ -70,6 +71,9 @@ class Platform(BaseModel):
 
     roms: Mapped[list[Rom]] = relationship(lazy="raise", back_populates="platform")
     firmware: Mapped[list[Firmware]] = relationship(
+        lazy="raise", back_populates="platform"
+    )
+    user_identities: Mapped[list["UserIdentity"]] = relationship(
         lazy="raise", back_populates="platform"
     )
 

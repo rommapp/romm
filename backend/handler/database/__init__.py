@@ -18,8 +18,10 @@ from .states_handler import DBStatesHandler
 from .stats_handler import DBStatsHandler
 from .steam_library_handler import DBSteamLibraryHandler
 from .sync_sessions_handler import DBSyncSessionsHandler
+from .user_identity_handler import DBUserIdentityHandler
 from .users_handler import DBUsersHandler
 
+db_user_identity_handler = DBUserIdentityHandler()
 db_audit_event_handler = DBAuditEventsHandler()
 db_client_token_handler = DBClientTokensHandler()
 db_collection_handler = DBCollectionsHandler()
