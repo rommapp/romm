@@ -276,8 +276,6 @@ watch(activeSection, (index) => emit("update:activeSection", index), {
   immediate: true,
 });
 
-const SMOOTH_SCROLL_MAX_VIEWPORTS = 3;
-
 function cssScrollPadding(): [number, number] {
   const el = pageMode.value ? document.documentElement : containerEl.value;
   if (!el) return [0, 0];
@@ -295,21 +293,29 @@ function pinnedHeaderOf(index: number, line: number): number {
     : 0;
 }
 
-function prefersStill(target: number): boolean {
-  const far =
-    Math.abs(target - scrollTop.value) >
-    SMOOTH_SCROLL_MAX_VIEWPORTS * containerExtent.value;
-  const reduced =
+function prefersReducedMotion(): boolean {
+  return (
     typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return far || reduced;
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function jumpNear(target: number, screens: number | undefined) {
+  if (screens === undefined || screens < 0) return;
+  const reach = screens * containerExtent.value;
+  const gap = target - scrollTop.value;
+  if (Math.abs(gap) <= reach) return;
+  glide.stop();
+  writeOffset(target - Math.sign(gap) * reach);
 }
 
 function moveTo(
   target: number,
-  { behavior, glideMs = 0 }: ScrollToIndexOptions,
+  { behavior, glideMs = 0, jumpBeyond }: ScrollToIndexOptions,
 ) {
-  const still = prefersStill(target);
+  const still = prefersReducedMotion();
+  if (!still && (glideMs > 0 || behavior === "smooth"))
+    jumpNear(target, jumpBeyond);
   if (glideMs > 0 && !still) {
     glide.glide(target, glideMs);
   } else if (behavior === "smooth" && !still) {

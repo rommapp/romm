@@ -71,7 +71,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     glideMs: {
       control: { type: "range", min: 0, max: 600, step: 20 },
       description:
-        "How long each skip glides, in ms. Zero jumps at once. Skips longer than three screens always jump.",
+        "How long each skip glides, in ms. Zero jumps at once. A long glide mounts every line it passes: see Motion.",
     },
   },
   render: (args, { parameters }) => ({

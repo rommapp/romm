@@ -34,6 +34,7 @@ export interface ScrollToIndexOptions extends Pick<
   "behavior" | "block" | "inline"
 > {
   glideMs?: number;
+  jumpBeyond?: number;
 }
 
 /** One probe of a binary search over the offset table. */

@@ -784,6 +784,7 @@ function stickyOffset(): number {
 function scrollToItem(idx: number, smooth: boolean) {
   scrollerRef.value?.scrollToIndex(idx, {
     behavior: smooth ? "smooth" : "instant",
+    jumpBeyond: 1,
   });
 }
 

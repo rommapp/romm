@@ -50,7 +50,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "",
           "- **Layout:** `perLine` (grid), `orientation`, `mainGap`, `crossGap`, `minContentWidth`, `pageScroll`.",
           "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, `overscanLines` included), `update:activeSection`.",
-          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, glideMs })`, which takes the DOM's `scrollIntoView` options plus a linear glide, and `scrollTo(px)`.",
+          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, glideMs, jumpBeyond })`, which takes the DOM's `scrollIntoView` options plus a linear glide, and `scrollTo(px)`. A smooth move or glide animates the whole way and mounts every line it passes. `jumpBeyond` (in screens) jumps to that many screens short of a far target first, then animates the rest. Motion shows the difference.",
           "- **Slots:** `#prepend` scrolls away, `#sticky` pins, `#head` sits above the rows.",
           "- **Sections:** the Sections group.",
           "",

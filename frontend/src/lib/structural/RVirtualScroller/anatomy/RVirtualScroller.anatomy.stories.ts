@@ -195,7 +195,7 @@ export const Jumping: Story = {
           "",
           "The table on the right fills in each term for the index you pick, and then measures where the row's top edge really landed. It should equal `stickyPx`.",
           "",
-          "Try it: raise `prependPx` and watch `innerOffsetTop` and the target move together. Tick *smooth* and a long jump still goes straight there: past three viewports the scroller skips the animation, because animating would mount every row on the way.",
+          "Try it: raise `prependPx` and watch `innerOffsetTop` and the target move together. Tick *smooth* and a long jump animates the whole way, mounting every row it passes. Motion shows what that costs and how `jumpBeyond` avoids it.",
           "",
           "With `sections`, a body item also subtracts its section's header height, so it lands below the pinned header. That is shown under Sections.",
         ].join("\n"),

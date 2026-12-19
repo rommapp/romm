@@ -359,20 +359,47 @@ describe("RVirtualScroller pageScroll", () => {
     wrapper.unmount();
   });
 
-  it("jumps instead of smooth scrolling over more than three viewports", async () => {
+  it("smooth scrolls the whole way when asked, however far", async () => {
     const wrapper = await mountPage();
     const scrollTo = vi
       .spyOn(window, "scrollTo")
       .mockImplementation(((opts: ScrollToOptions) =>
         setPageScroll(opts.top ?? 0)) as typeof window.scrollTo);
 
-    // Row 30 sits 3000px down, six 500px viewports away.
     wrapper.vm.scrollToIndex(30, { behavior: "smooth" });
-    expect(scrollTo).toHaveBeenLastCalledWith({
-      top: 3000,
-      behavior: "instant",
-    });
-    expect(wrapper.vm.scrollTop).toBe(3000);
+
+    expect(scrollTo.mock.calls).toEqual([[{ top: 3000, behavior: "smooth" }]]);
+    scrollTo.mockRestore();
+    wrapper.unmount();
+  });
+
+  it("jumps to jumpBeyond screens short of a far target, then smooth scrolls", async () => {
+    const wrapper = await mountPage();
+    const scrollTo = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(((opts: ScrollToOptions) =>
+        setPageScroll(opts.top ?? 0)) as typeof window.scrollTo);
+
+    wrapper.vm.scrollToIndex(30, { behavior: "smooth", jumpBeyond: 1 });
+
+    expect(scrollTo.mock.calls).toEqual([
+      [{ top: 2500, behavior: "instant" }],
+      [{ top: 3000, behavior: "smooth" }],
+    ]);
+    scrollTo.mockRestore();
+    wrapper.unmount();
+  });
+
+  it("leaves a move within jumpBeyond screens whole", async () => {
+    const wrapper = await mountPage();
+    const scrollTo = vi
+      .spyOn(window, "scrollTo")
+      .mockImplementation(((opts: ScrollToOptions) =>
+        setPageScroll(opts.top ?? 0)) as typeof window.scrollTo);
+
+    wrapper.vm.scrollToIndex(30, { behavior: "smooth", jumpBeyond: 6 });
+
+    expect(scrollTo.mock.calls).toEqual([[{ top: 3000, behavior: "smooth" }]]);
     scrollTo.mockRestore();
     wrapper.unmount();
   });
