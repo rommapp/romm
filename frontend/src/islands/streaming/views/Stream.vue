@@ -421,7 +421,12 @@ const savePickId = ref<number | null>(null);
 // restores in place of the newest wherever a pick lands.
 const pairedSave = computed<SaveSchema | null>(() => {
   const paired = selectedState.value?.save_id;
-  if (paired == null || !container.value?.supports_save_picker) return null;
+  if (
+    paired == null ||
+    !container.value?.supports_save_picker ||
+    container.value.resumes_from_archive
+  )
+    return null;
   return (
     nativeRestorableSaves.value.find(
       (s) => s.id === paired && !s.missing_from_fs,

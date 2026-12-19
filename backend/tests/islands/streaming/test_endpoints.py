@@ -1113,6 +1113,31 @@ def test_clears_stale_saves_overrides_the_emulator_default(client, access_token,
     assert supported["gba"] is False
 
 
+def test_streaming_config_says_which_containers_resume_from_the_archive(
+    client, access_token, rom: Rom
+):
+    """The launch screen shows no paired archive where the claim restores the newest."""
+    archive_resume = {
+        **_container_for(rom),
+        "platform": "ps3",
+        "protocol": "webstation",
+        "emulator": "rpcs3",
+    }
+    state_file = {
+        **_container_for(rom),
+        "platform": "ps2",
+        "protocol": "webstation",
+        "emulator": "pcsx2",
+    }
+    with _streaming(archive_resume, state_file):
+        response = client.get("/api/streaming/config", headers=bearer(access_token))
+    assert response.status_code == 200
+    resumes = {
+        c["platform"]: c["resumes_from_archive"] for c in response.json()["containers"]
+    }
+    assert resumes == {"ps3": True, "ps2": False}
+
+
 @pytest.mark.parametrize(
     ("platform", "emulator"),
     [
@@ -8370,6 +8395,43 @@ def test_an_exit_state_repeating_the_last_capture_pairs_that_capture(
     assert state.id == manual.id and state.save_id == archive.id
 
 
+def test_an_exit_state_repeating_an_unhashed_capture_pairs_that_capture(
+    rom: Rom, admin_user: User
+):
+    content = b"state-bytes"
+    legacy = _add_state(
+        rom, admin_user, "Game.03.p2s", "pcsx2", file_size_bytes=len(content)
+    )
+    assert legacy.content_hash is None
+    archive = _add_save(rom, admin_user, "Game [pcsx2 a].saves.zip", "pcsx2", "a")
+    asyncio.run(exit_pairing.save_filed("exit-unhashed", archive))
+    container = {**_container_for(rom), "label": "PCSX2"}
+    with (
+        patch(
+            "islands.streaming.sync.states.fetch_state_file",
+            return_value=states.PulledState("Game.03.p2s", content),
+        ),
+        patch(
+            "islands.streaming.sync.states.fetch_state_screenshot", return_value=None
+        ),
+        patch(
+            "handler.filesystem.fs_asset_handler.read_file",
+            new=AsyncMock(return_value=content),
+        ),
+    ):
+        asyncio.run(
+            states.pull_state_to_library(
+                admin_user.id,
+                rom.id,
+                _resolved(container),
+                3,
+                exit_session="exit-unhashed",
+            )
+        )
+    [state] = states.user_states_for_emulator(admin_user.id, rom.id, "pcsx2")
+    assert state.id == legacy.id and state.save_id == archive.id
+
+
 def test_an_exit_state_repeating_a_paired_capture_keeps_its_archive(
     rom: Rom, admin_user: User
 ):
@@ -8656,6 +8718,20 @@ def test_resuming_a_state_whose_archive_is_gone_from_disk_restores_the_newest(
     assert r.status_code == 202, r.text
     tried = [call.args[2].id for call in hydrate.await_args_list]
     assert tried == [paired.id, newest.id]
+
+
+def test_an_exit_pair_skips_another_roms_archive(rom: Rom, admin_user: User):
+    """Only the broker's session id ties the two pulls, so the rows are checked too."""
+    state = _add_state(rom, admin_user, "Game.state", "retroarch")
+    other = _add_save(_rom_on("ngc"), admin_user, "Other [a].saves.zip", "retroarch")
+
+    async def file_both() -> None:
+        await exit_pairing.state_filed("exit-crossed", state)
+        await exit_pairing.save_filed("exit-crossed", other)
+
+    asyncio.run(file_both())
+    reread = db_state_handler.get_state_by_id(state.id)
+    assert reread is not None and reread.save_id is None
 
 
 @pytest.mark.parametrize("replaced", ["state", "save"])

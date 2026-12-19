@@ -11,7 +11,7 @@ from models.assets import Save, State
 from models.base import with_file_name_parts
 from models.rom import RomFacets
 
-from .base_handler import DBBaseHandler
+from .base_handler import DBBaseHandler, affected_rows
 
 
 class DBStatesHandler(DBBaseHandler):
@@ -177,7 +177,7 @@ class DBStatesHandler(DBBaseHandler):
         save_hash: str | None,
         session: Session = INJECTED_SESSION,
     ) -> bool:
-        """Link a state to a save while both still hold the bytes they were filed with.
+        """Link a state to its owner's archive of that ROM while both hold their filed bytes.
 
         Returns:
             Whether the link was written.
@@ -185,8 +185,12 @@ class DBStatesHandler(DBBaseHandler):
         save_unchanged = (
             select(Save.id)
             .where(
-                Save.id == save_id, Save.content_hash.is_not_distinct_from(save_hash)
+                Save.id == save_id,
+                Save.content_hash.is_not_distinct_from(save_hash),
+                Save.user_id == State.user_id,
+                Save.rom_id == State.rom_id,
             )
+            .correlate(State)
             .exists()
         )
         result = session.execute(
@@ -199,7 +203,7 @@ class DBStatesHandler(DBBaseHandler):
             .values(save_id=save_id, updated_at=State.updated_at)
             .execution_options(synchronize_session=False)
         )
-        return result.rowcount > 0
+        return affected_rows(result) > 0
 
     @begin_session
     def backfill_content_hash(

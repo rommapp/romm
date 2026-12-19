@@ -516,6 +516,8 @@ async def _backfill_hash(state: State, content: bytes) -> None:
             await asyncio.to_thread(
                 db_state_handler.backfill_content_hash, state.id, content_hash
             )
+            # A repeated capture returns this row, and pairing matches its hash.
+            state.content_hash = content_hash
     except Exception as exc:
         log.warning("could not record the hash of state %s: %s", state.id, exc)
 

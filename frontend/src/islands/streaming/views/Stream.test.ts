@@ -309,6 +309,7 @@ function romWith(
 
 async function launch(opts: {
   picker: boolean;
+  resumesFromArchive?: boolean;
   saves?: SaveSchema[];
   states?: StateSchema[];
   liveStates?: boolean;
@@ -324,6 +325,7 @@ async function launch(opts: {
     emulator: "retroarch",
     protocol: "webstation",
     supports_save_picker: opts.picker,
+    resumes_from_archive: opts.resumesFromArchive ?? false,
     supports_live_states: opts.liveStates ?? true,
     import_kinds: opts.imports ?? [],
     supports_memory_cards: false,
@@ -566,14 +568,20 @@ describe("Stream save picker", () => {
     expect(vmOf(wrapper).selectedSave?.id).toBe(3);
   });
 
-  it("keeps the newest where a paired archive would not be restored", async () => {
-    const wrapper = await launch({
-      picker: false,
-      states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
-    });
+  it.each([
+    { picker: false, resumesFromArchive: false },
+    { picker: true, resumesFromArchive: true },
+  ])(
+    "keeps the newest where a paired archive would not be restored (%o)",
+    async (opts) => {
+      const wrapper = await launch({
+        ...opts,
+        states: [stateFixture({ id: 7, emulator: "retroarch", save_id: 2 })],
+      });
 
-    expect(vmOf(wrapper).selectedSave?.id).toBe(3);
-  });
+      expect(vmOf(wrapper).selectedSave?.id).toBe(3);
+    },
+  );
 
   it("skips a save whose file is missing when defaulting", async () => {
     const wrapper = await launch({
