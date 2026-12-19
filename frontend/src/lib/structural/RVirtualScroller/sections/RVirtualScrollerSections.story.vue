@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Story-only harness for `sections`: builds bucketed data, draws opaque headers
 // and tinted rows, and reads the scroller back so each story can show one rule.
+import { useEventListener } from "@vueuse/core";
 import { computed, nextTick, ref } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RVirtualScroller from "../RVirtualScroller.vue";
@@ -9,6 +10,7 @@ import RVirtualScrollerLegend, {
 } from "../RVirtualScrollerLegend.story.vue";
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
 import type { ItemRange } from "../types";
+import RVirtualScrollerTransport from "./RVirtualScrollerTransport.story.vue";
 
 export type SectionData = "alphabet" | "platforms" | "uneven" | "stress";
 
@@ -46,6 +48,8 @@ const props = withDefaults(
     insetBar?: boolean;
     /** Outlines each section's box and writes its position and size on it. */
     xray?: boolean;
+    transport?: boolean;
+    glideMs?: number;
   }>(),
   {
     data: "alphabet",
@@ -63,17 +67,19 @@ const props = withDefaults(
     jumps: false,
     insetBar: false,
     xray: false,
+    transport: false,
+    glideMs: 0,
   },
 );
 
 const LOOK = {
   head: {
     background:
-      "color-mix(in srgb, var(--r-color-info) 42%, var(--r-color-bg-elevated))",
+      "color-mix(in srgb, var(--r-color-info) 42%, var(--r-color-bg))",
   },
   headAlt: {
     background:
-      "color-mix(in srgb, var(--r-color-success) 42%, var(--r-color-bg-elevated))",
+      "color-mix(in srgb, var(--r-color-success) 42%, var(--r-color-bg))",
   },
   row: { background: "var(--r-color-bg-elevated)" },
   rowAlt: {
@@ -189,6 +195,38 @@ function jumpTo(section: number) {
 const go = (step: number) =>
   jumpTo(Math.min(sections.value.length - 1, Math.max(0, active.value + step)));
 
+const heading = ref<number | null>(null);
+useEventListener(
+  () => scroller.value?.containerEl,
+  ["wheel", "touchstart", "pointerdown", "keydown"],
+  () => (heading.value = null),
+  { passive: true },
+);
+
+const current = computed(() => heading.value ?? active.value);
+const position = computed(() => {
+  const start = sections.value[current.value]?.start;
+  return start === undefined ? 0 : Math.max(0, visible.value.first - start);
+});
+const atStart = computed(
+  () => heading.value !== null || position.value <= props.perLine,
+);
+const canPrevious = computed(() => current.value > 0 || !atStart.value);
+const canNext = computed(() => current.value < sections.value.length - 1);
+
+function seek(section: number) {
+  heading.value = section;
+  if (section < 0) {
+    scroller.value?.scrollTo(0);
+    return;
+  }
+  const target = sections.value[section];
+  if (target)
+    scroller.value?.scrollToIndex(target.start, { glideMs: props.glideMs });
+}
+const previous = () => seek(atStart.value ? current.value - 1 : current.value);
+const next = () => seek(current.value + 1);
+
 const rootEl = ref<HTMLElement | null>(null);
 // Counted from the DOM, so it shows what is mounted, not what is computed.
 const mounted = ref({ boxes: 0, heads: 0, rows: 0 });
@@ -221,6 +259,19 @@ function measure() {
     class="sections-demo"
     :class="{ 'sections-demo--xray': xray }"
   >
+    <RVirtualScrollerTransport
+      v-if="transport"
+      class="sections-demo__transport"
+      :tracks="sections"
+      :current="current"
+      :position="position"
+      :can-previous="canPrevious"
+      :can-next="canNext"
+      :previous-label="atStart ? 'Previous section' : 'Back to the start'"
+      @previous="previous"
+      @next="next"
+      @seek="seek"
+    />
     <RVirtualScrollerReadout
       v-if="readout"
       class="sections-demo__readout"
@@ -330,14 +381,15 @@ function measure() {
 .sections-demo {
   display: grid;
   grid-template-columns: minmax(300px, 1fr) minmax(200px, 260px);
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-rows: repeat(4, auto) 1fr;
   gap: var(--r-space-3) var(--r-space-4);
   align-items: start;
 }
 .sections-demo__frame {
   grid-column: 1;
-  grid-row: 1 / span 4;
+  grid-row: 1 / span 5;
 }
+.sections-demo__transport,
 .sections-demo__readout,
 .sections-demo__legend,
 .sections-demo__jumps {

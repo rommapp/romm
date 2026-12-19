@@ -1,5 +1,5 @@
 import type { StoryObj } from "@storybook/vue3-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import * as Demo from "./RVirtualScroller.sections.stories";
 
 const meta: typeof Demo.default = {
@@ -102,6 +102,54 @@ export const Insets: Story = {
       await expect(pinned).toBeTruthy();
       await expect(edge(pinned!) - edge(scroller)).toBeCloseTo(48, 0);
     });
+  },
+};
+
+async function expectPinnedAtTop(canvas: HTMLElement, label: string) {
+  const scroller = canvas.querySelector<HTMLElement>(".r-virtual-scroller")!;
+  await waitFor(async () => {
+    const header = [...canvas.querySelectorAll("[data-head]")].find(
+      (el) => el.querySelector("strong")?.textContent === label,
+    );
+    await expect(header).toBeTruthy();
+    await expect(
+      Math.abs(
+        header!.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
+}
+
+// Platforms: Aurora 64 holds 6 rows and Blip Station 43, so Cobalt Handheld's
+// header starts at 300 + 36 + 43 * 44 = 2228px.
+export const Skip: Story = {
+  ...Demo.Skip,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const scroller = canvasElement.querySelector<HTMLElement>(
+      ".r-virtual-scroller",
+    )!;
+
+    await userEvent.click(canvas.getByRole("button", { name: "Next section" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Next section" }));
+
+    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
+
+    scroller.dispatchEvent(new WheelEvent("wheel"));
+    scroller.scrollTop = 2228 + 200;
+    const back = await canvas.findByRole("button", {
+      name: "Back to the start",
+    });
+    await userEvent.click(back);
+
+    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Previous section" }),
+    );
+
+    await expectPinnedAtTop(canvasElement, "Blip Station");
   },
 };
 

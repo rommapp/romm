@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { a11yTodoRules } from "@/utils/storyA11y";
 import RVirtualScroller from "../RVirtualScroller.vue";
+import RVirtualScrollerIntro, {
+  introduce,
+  type StoryIntro,
+} from "../RVirtualScrollerIntro.story.vue";
 import RVirtualScrollerSections from "./RVirtualScrollerSections.story.vue";
 
 type DemoArgs = InstanceType<typeof RVirtualScrollerSections>["$props"];
@@ -63,11 +67,19 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     readout: { control: "boolean", table: { category: "Demo" } },
     jumps: { control: "boolean", table: { category: "Demo" } },
     insetBar: { control: "boolean", table: { category: "Demo" } },
+    transport: { control: "boolean", table: { category: "Demo" } },
+    glideMs: {
+      control: { type: "range", min: 0, max: 600, step: 20 },
+      description:
+        "How long each skip glides, in ms. Zero jumps at once. Skips longer than three screens always jump.",
+    },
   },
-  render: (args) => ({
-    components: { RVirtualScrollerSections },
-    setup: () => ({ args }),
-    template: `<RVirtualScrollerSections v-bind="args" />`,
+  render: (args, { parameters }) => ({
+    components: { RVirtualScrollerSections, RVirtualScrollerIntro },
+    setup: () => ({ args, intro: parameters.intro as StoryIntro | undefined }),
+    template: `<RVirtualScrollerIntro :intro="intro">
+      <RVirtualScrollerSections v-bind="args" />
+    </RVirtualScrollerIntro>`,
   }),
 };
 export default meta;
@@ -169,6 +181,47 @@ export const Insets: Story = {
           "Headers pin below the fixed bar, not under it. `visibleRange` leaves out the bar and the pinned header, so its `first` is the first row you can actually read. The jump buttons land a section's header at the pin line, and `scrollToIndex` on a body item lands it just below its header.",
       },
     },
+  },
+};
+
+export const Skip: Story = {
+  args: {
+    data: "platforms",
+    transport: true,
+    readout: false,
+    glideMs: 0,
+  },
+  argTypes: {
+    data: {
+      control: "radio",
+      options: ["platforms", "alphabet", "uneven"],
+    },
+  },
+  parameters: {
+    controls: { include: ["data", "glideMs", "perLine", "topInset"] },
+    ...introduce({
+      topic:
+        "Skip from section to section, like the track buttons on a CD player.",
+      juice:
+        "Search results group into sections, such as by platform or by letter. Next section jumps to the next header in one `scrollToIndex` call, whether the section holds 1 game or 1,200, and the header pins at the top. Previous works like a CD player: partway into a section it goes back to that section's start, and at the start it goes to the section before. The scroller needs nothing new for this. `sections`, `activeSection`, `visibleRange` and `scrollToIndex` already carry it.",
+      tryIt:
+        "Press Next section a few times. Scroll a little into the rows and the back button turns into Back to the start. Press it, then press it again for the section before. Click a number to go straight to that section. Set `data` to uneven to skip 1,200 items in one press, and raise `glideMs` to watch each skip glide.",
+      code: `// The section the transport is on: the one it skipped to, until the user
+// scrolls by hand, then the one under the pinned header.
+const current = computed(() => heading.value ?? activeSection.value);
+
+// At the start means no further in than the section's first row of items.
+const position = visibleRange.value.first - sections[current.value].start;
+const atStart = heading.value !== null || position <= perLine;
+
+function seek(section) {
+  heading.value = section;
+  scroller.value?.scrollToIndex(sections[section].start, { glideMs });
+}
+
+const next = () => seek(current.value + 1);
+const previous = () => seek(atStart ? current.value - 1 : current.value);`,
+    }),
   },
 };
 
