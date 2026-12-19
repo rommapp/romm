@@ -1,6 +1,6 @@
 import json
 import time
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,7 +17,7 @@ SOCKET_URL = "/ws/socket.io/?EIO=4&transport=websocket"
 @pytest.fixture
 def queue_scan(mocker) -> AsyncMock:
     mocker.patch.object(scan, "DEV_MODE", False)
-    return mocker.patch.object(scan, "queue_scan", AsyncMock())
+    return cast(AsyncMock, mocker.patch.object(scan, "queue_scan", AsyncMock()))
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def _receive_event(ws: WebSocketTestSession) -> list[Any]:
         if packet == "2":  # Engine.IO ping
             ws.send_text("3")
         elif packet.startswith("42"):
-            return json.loads(packet[2:])
+            return cast(list[Any], json.loads(packet[2:]))
 
 
 def _scan(
