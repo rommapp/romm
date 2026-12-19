@@ -531,6 +531,20 @@ class TestGetWithCore:
                 "game.srm": b"ram",
             }
 
+    def test_a_file_with_an_empty_folder_comes_back_as_a_zip_holding_both(
+        self, client, headers, psx_save: Save, stored_game, restore
+    ):
+        restore.return_value = {"data/system1.dat": b"save", "data/replay/": b""}
+
+        response = _get(client, psx_save, headers, "core=azahar")
+
+        assert response.status_code == status.HTTP_200_OK
+        with zipfile.ZipFile(io.BytesIO(response.content)) as zf:
+            assert [(info.filename, info.is_dir()) for info in zf.infolist()] == [
+                ("data/replay/", True),
+                ("data/system1.dat", False),
+            ]
+
     def test_a_converted_download_records_the_device_sync(
         self, client, headers, psx_save: Save, device: Device, stored_game, restore
     ):

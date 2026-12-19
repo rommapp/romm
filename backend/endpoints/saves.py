@@ -1004,7 +1004,8 @@ async def _restore_for_core(
 
 
 def _restored_response(restored: RestoredFiles, save: Save) -> Response:
-    """One file raw, named by `X-Save-Path`; several as a zip of save-root paths."""
+    """One file raw, named by `X-Save-Path`; several, or a file with empty folders,
+    as a zip of save-root paths."""
     if len(restored) == 1:
         ((path, data),) = restored.items()
         return Response(

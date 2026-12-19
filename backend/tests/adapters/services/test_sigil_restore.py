@@ -516,6 +516,34 @@ async def test_a_wii_unit_is_restored_under_its_title_category(
     assert restored == {written: b"wii save"}
 
 
+@pytest.mark.asyncio
+async def test_a_3ds_save_keeps_its_empty_folders(binding):
+    """Mario Kart 7 calls its save corrupted without its two empty folders."""
+    reload_zipfile()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        zf.writestr("00040000/00030800/data/00000001/system1.dat", b"system one")
+        zf.writestr("00040000/00030800/data/00000001/replay/", b"")
+        zf.writestr("00040000/00030800/data/00000001/replay_/", b"")
+    game = SigilGame(
+        result=binding.SigilResult.persisted(
+            "3ds", "0004000000030800", "00040000/00030800", 0
+        ),
+        game_ids=("0004000000030800",),
+    )
+
+    restored = await restore_per_game(
+        buffer.getvalue(), game, target("azahar", "MK7.3ds")
+    )
+
+    save = f"sdmc/Nintendo 3DS/{'0' * 32}/{'0' * 32}/title/00040000/00030800/data/00000001/"
+    assert restored == {
+        f"{save}system1.dat": b"system one",
+        f"{save}replay/": b"",
+        f"{save}replay_/": b"",
+    }
+
+
 def test_layouts_name_the_region_option(binding):
     rows = restore_layouts("segacd")
 

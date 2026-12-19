@@ -77,7 +77,8 @@ class RestoreProfile:
     name: str
 
 
-# The files a restore produced, by path relative to the emulator's save root.
+# The files a restore produced, by path relative to the emulator's save root. An
+# empty folder the save keeps is its path ending in "/", with no bytes.
 RestoredFiles = dict[str, bytes]
 
 
@@ -161,6 +162,14 @@ def _files_under(root: Path) -> list[str]:
     )
 
 
+def _empty_folders_under(root: Path) -> list[str]:
+    return sorted(
+        f"{path.relative_to(root).as_posix()}/"
+        for path in root.rglob("*")
+        if path.is_dir() and not any(path.iterdir())
+    )
+
+
 def _sync_kwargs(game: SigilGame, target: RestoreTarget, root: Path) -> dict[str, Any]:
     return {
         "game": game.result,
@@ -232,7 +241,9 @@ def _restore_per_game(
         shared = sorted(set(written) & set(located.unkeyed))
         if shared:
             raise SharedContainerRequired(shared[0])
-        return {path: (root / path).read_bytes() for path in written}
+        restored = {path: (root / path).read_bytes() for path in written}
+        restored.update(dict.fromkeys(_empty_folders_under(root), b""))
+        return restored
 
 
 def _unit_save_names(unit: bytes, scratch: Path) -> list[str]:
