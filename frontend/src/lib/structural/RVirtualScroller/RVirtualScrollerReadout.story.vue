@@ -19,8 +19,14 @@ const props = defineProps<{
   rendered?: ItemRange | undefined;
   viewport: ItemRange;
   visible?: ItemRange | undefined;
+  trail?: number[] | undefined;
   rows?: Row[];
 }>();
+
+const trailMarks = computed(() => {
+  const total = Math.max(1, props.itemCount);
+  return [...new Set(props.trail ?? [])].map((first) => (first / total) * 100);
+});
 
 type LayerKey = "rendered" | "viewport" | "visible";
 
@@ -79,6 +85,13 @@ const summary = computed(
     <figure class="readout__chart">
       <div class="readout__track" role="img" :aria-label="summary">
         <i
+          v-for="left in trailMarks"
+          :key="left"
+          class="readout__trail"
+          data-trail
+          :style="{ left: `${left}%` }"
+        />
+        <i
           v-for="layer in layers"
           :key="layer.key"
           class="readout__bar"
@@ -100,6 +113,14 @@ const summary = computed(
           />
           <code>{{ layer.name }}</code>
           <span class="readout__range">{{ layer.text }}</span>
+        </li>
+        <li v-if="trail">
+          <span
+            class="readout__swatch readout__trail-swatch"
+            aria-hidden="true"
+          />
+          <span>where the last skip passed</span>
+          <span class="readout__range">{{ trailMarks.length }} stops</span>
         </li>
       </ul>
     </figure>
@@ -183,6 +204,17 @@ const summary = computed(
 .readout__bar--visible {
   background: var(--r-color-brand-primary);
   box-shadow: 0 0 0 2px var(--r-color-panel);
+}
+.readout__trail {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--r-color-warning);
+}
+.readout__trail-swatch {
+  background: var(--r-color-warning);
 }
 .readout__axis {
   display: flex;

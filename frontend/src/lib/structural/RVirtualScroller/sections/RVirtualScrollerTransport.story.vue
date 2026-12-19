@@ -1,20 +1,55 @@
 <script lang="ts">
+import type { ScrollToIndexOptions } from "../types";
+
 export interface TransportTrack {
   label: string;
   start: number;
   size: number;
 }
 
-export type TransportSkip = "previous" | "rewind" | "forward" | "next";
+export type SkipMotion = "cut" | "approach" | "travel";
 
-export const TRANSPORT_SKIPS: readonly {
-  skip: TransportSkip;
+export const SKIP_MOTIONS: Record<
+  SkipMotion,
+  { verb: string; options: ScrollToIndexOptions }
+> = {
+  cut: { verb: "Cut", options: { behavior: "instant" } },
+  approach: {
+    verb: "Approach",
+    options: { behavior: "smooth", jumpBeyond: 1 },
+  },
+  travel: { verb: "Travel", options: { behavior: "smooth" } },
+};
+
+export interface TransportSkip {
+  key: string;
+  back: boolean;
+  motion: SkipMotion;
   icon: string;
-}[] = [
-  { skip: "previous", icon: "mdi-skip-previous" },
-  { skip: "rewind", icon: "mdi-rewind" },
-  { skip: "forward", icon: "mdi-fast-forward" },
-  { skip: "next", icon: "mdi-skip-next" },
+}
+
+export const TRANSPORT_SKIPS: readonly TransportSkip[] = [
+  { key: "back-cut", back: true, motion: "cut", icon: "mdi-skip-previous" },
+  {
+    key: "back-approach",
+    back: true,
+    motion: "approach",
+    icon: "mdi-skip-backward",
+  },
+  { key: "back-travel", back: true, motion: "travel", icon: "mdi-rewind" },
+  {
+    key: "ahead-travel",
+    back: false,
+    motion: "travel",
+    icon: "mdi-fast-forward",
+  },
+  {
+    key: "ahead-approach",
+    back: false,
+    motion: "approach",
+    icon: "mdi-skip-forward",
+  },
+  { key: "ahead-cut", back: false, motion: "cut", icon: "mdi-skip-next" },
 ];
 </script>
 
@@ -87,17 +122,17 @@ const progress = computed(() =>
 
     <div class="transport__buttons">
       <button
-        v-for="{ skip, icon } in TRANSPORT_SKIPS"
-        :key="skip"
+        v-for="skip in TRANSPORT_SKIPS"
+        :key="skip.key"
         type="button"
         class="transport__skip"
-        :data-transport-skip="skip"
+        :data-transport-skip="skip.key"
         :disabled="!canSkip(skip)"
         :aria-label="labelOf(skip)"
         :title="labelOf(skip)"
         @click="emit('skip', skip)"
       >
-        <RIcon :icon="icon" size="24" aria-hidden="true" />
+        <RIcon :icon="skip.icon" size="22" aria-hidden="true" />
       </button>
     </div>
   </section>
@@ -205,13 +240,14 @@ const progress = computed(() =>
 
 .transport__buttons {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--r-space-2);
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--r-space-1);
 }
 
 .transport__skip {
   display: grid;
   place-items: center;
+  min-width: 0;
   height: 44px;
   padding: 0;
   border: 1px solid var(--r-color-border-strong);

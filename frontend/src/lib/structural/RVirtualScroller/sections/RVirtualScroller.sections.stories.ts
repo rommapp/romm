@@ -183,7 +183,7 @@ export const Skip: Story = {
   args: {
     data: "platforms",
     transport: true,
-    readout: false,
+    readout: true,
   },
   argTypes: {
     data: {
@@ -195,11 +195,11 @@ export const Skip: Story = {
     controls: { include: ["data", "perLine", "topInset"] },
     ...introduce({
       topic:
-        "Skip from section to section, like the track buttons on a CD player.",
+        "Skip from section to section three ways, and see what each one does to the trip.",
       juice:
-        "Search results group into sections, such as by platform or by letter. All four buttons go to a section, in one `scrollToIndex` call, whether it holds 1 game or 1,200. The outer two jump there at once. The inner two fly there with the browser's own smooth scroll, through every row on the way: the scrollbar is real, so is the distance, and the scroller only mounts the window it passes. Going back works like a CD player: partway into a section it returns to that section's start, and at the start it goes to the section before. Every header carries the same four buttons as the panel, so you skip from where you are looking. Focus moves with the skip to the same button in the header you land under, and `keepMounted` holds that header in the DOM so focus can land on it at once, even mid-glide. The scroller needs nothing new for any of this.",
+        "Search results group into sections, such as by platform or by letter. Every button goes to a section in one `scrollToIndex` call, whether it holds 1 game or 1,200. They differ only in how they get there. Cut, the outermost pair, swaps the view in one frame. Travel, the innermost pair, scrolls through every row between, so the distance on the scrollbar is the distance you see. Approach, the pair between them, cuts to one screen short, then scrolls in: the cost of a short trip on any trip, but going back it lands inside the section, so its header swaps in the cut. The readout's amber ticks mark every position the last skip passed: a cut leaves two, a travel leaves a solid run, an approach leaves a gap and a short run. Below them, the count of rows mounted on the way is the bill. Going back works like a CD player: partway into a section it returns to that section's start, and at the start it goes to the section before. Focus moves with the skip to the same button in the header you land under, held by `keepMounted`.",
       tryIt:
-        "Click `>>` in a header and watch the next section glide up and pin. Hold Enter: focus walks down the sections, one header at a time. Try `>>|` for the same trip without the motion. Scroll a little into the rows and the pinned header's back buttons turn into back to the start (hover one to read its label). Platforms run from 1 item to 100, so some skips are short hops and some cross several screens. Set `data` to uneven to cross 1,200 items in one press.",
+        "Jump to section 4 on the panel, then try each of the three forward buttons from there and compare the ticks and the rows mounted. Then go back with each. Hold Enter on a header button: focus walks down the sections. Platforms run from 1 item to 100, so some trips are short hops and some cross several screens. Set `data` to uneven and travel 1,200 items in one press.",
       code: `// The section the transport is on: the one it skipped to, until the user
 // scrolls by hand, then the one under the pinned header.
 const current = computed(() => heading.value ?? activeSection.value);
@@ -212,18 +212,22 @@ const atStart = heading.value !== null || position <= perLine;
 const previousOf = (section) =>
   section === current.value && !atStart ? section : section - 1;
 
-// |<< and >>| jump. << and >> fly the whole way.
-function seek(section, smooth) {
+// Same destination, three ways to get there.
+const SKIP_MOTIONS = {
+  cut: { behavior: "instant" },
+  approach: { behavior: "smooth", jumpBeyond: 1 },
+  travel: { behavior: "smooth" },
+};
+
+function seek(section, motion) {
   heading.value = section;                 // :keep-mounted="sections[heading].start"
-  scroller.value?.scrollToIndex(sections[section].start, {
-    behavior: smooth ? "smooth" : "instant",
-  });
+  scroller.value?.scrollToIndex(sections[section].start, SKIP_MOTIONS[motion]);
 }
 
 // A header's own buttons: skip, then hand focus to the same button there.
 async function skipFrom(section, skip) {
-  const target = backward(skip) ? previousOf(section) : section + 1;
-  seek(target, skip === "rewind" || skip === "forward");
+  const target = skip.back ? previousOf(section) : section + 1;
+  seek(target, skip.motion);
   await nextTick();
   focusFromInput(skipButton(target, skip), { preventScroll: true });
 }`,

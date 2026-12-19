@@ -132,7 +132,7 @@ export const Skip: Story = {
     )!;
 
     const jumpNext = () =>
-      canvas.getByRole("button", { name: "Jump to the next section" });
+      canvas.getByRole("button", { name: "Cut to the next section" });
     await userEvent.click(jumpNext());
     await userEvent.click(jumpNext());
     await userEvent.click(jumpNext());
@@ -142,14 +142,14 @@ export const Skip: Story = {
     scroller.dispatchEvent(new WheelEvent("wheel"));
     scroller.scrollTop = 2308 + 200;
     const back = await canvas.findByRole("button", {
-      name: "Jump back to the start",
+      name: "Cut back to the start",
     });
     await userEvent.click(back);
 
     await expectPinnedAtTop(canvasElement, "Dune Arcade");
 
     await userEvent.click(
-      canvas.getByRole("button", { name: "Jump to the previous section" }),
+      canvas.getByRole("button", { name: "Cut to the previous section" }),
     );
 
     await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
@@ -162,12 +162,12 @@ export const SkipFromHeaders: Story = {
     const canvas = within(canvasElement);
 
     await userEvent.click(
-      canvas.getByRole("button", { name: "Jump to Blip Station" }),
+      canvas.getByRole("button", { name: "Cut to Blip Station" }),
     );
 
     await expectPinnedAtTop(canvasElement, "Blip Station");
     const handed = canvas.getByRole("button", {
-      name: "Jump to Cobalt Handheld",
+      name: "Cut to Cobalt Handheld",
     });
     await waitFor(async () => {
       await expect(document.activeElement).toBe(handed);
@@ -179,7 +179,7 @@ export const SkipFromHeaders: Story = {
     await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
     await waitFor(async () => {
       await expect(document.activeElement?.getAttribute("aria-label")).toBe(
-        "Jump to Dune Arcade",
+        "Cut to Dune Arcade",
       );
     });
     await expect(
@@ -204,7 +204,7 @@ export const SmoothSkips: Story = {
     scroller.addEventListener("scroll", record);
 
     await userEvent.click(
-      panel.getByRole("button", { name: "Glide to the next section" }),
+      panel.getByRole("button", { name: "Travel to the next section" }),
     );
 
     await expectPinnedAtTop(canvasElement, "Blip Station");
@@ -212,11 +212,49 @@ export const SmoothSkips: Story = {
     await expect(between.length).toBeGreaterThan(1);
 
     await userEvent.click(
-      panel.getByRole("button", { name: "Glide to the previous section" }),
+      panel.getByRole("button", { name: "Travel to the previous section" }),
     );
 
     await expectPinnedAtTop(canvasElement, "Aurora 64");
     scroller.removeEventListener("scroll", record);
+  },
+};
+
+// Blip Station is 43 rows, so cutting past it skips them and travelling past
+// it walks through every one.
+export const TrailShowsTheTrip: Story = {
+  ...Demo.Skip,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const panel = within(
+      canvasElement.querySelector<HTMLElement>(
+        "[aria-label='Section transport']",
+      )!,
+    );
+    const scroller = canvasElement.querySelector<HTMLElement>(
+      ".r-virtual-scroller",
+    )!;
+    const stops = () => canvasElement.querySelectorAll("[data-trail]").length;
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Cut to Blip Station" }),
+    );
+    await expectPinnedAtTop(canvasElement, "Blip Station");
+
+    await userEvent.click(
+      panel.getByRole("button", { name: "Cut to the next section" }),
+    );
+
+    await expectPinnedAtTop(canvasElement, "Cobalt Handheld");
+    await expect(stops()).toBe(2);
+
+    await userEvent.click(
+      panel.getByRole("button", { name: "Travel to the previous section" }),
+    );
+
+    await waitFor(() => expect(scroller.scrollTop).toBe(300), {
+      timeout: 3000,
+    });
+    await expect(stops()).toBeGreaterThan(20);
   },
 };
 

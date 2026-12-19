@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Story-only harness for `sections`: builds bucketed data, draws opaque headers
 // and tinted rows, and reads the scroller back so each story can show one rule.
-import { useEventListener } from "@vueuse/core";
-import { computed, nextTick, ref } from "vue";
+import { useEventListener, useMutationObserver } from "@vueuse/core";
+import { computed, nextTick, ref, watch } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
 import { focusFromInput } from "@/utils/autofocus";
@@ -13,7 +13,9 @@ import RVirtualScrollerLegend, {
 import RVirtualScrollerReadout from "../RVirtualScrollerReadout.story.vue";
 import type { ItemRange } from "../types";
 import RVirtualScrollerTransport, {
+  SKIP_MOTIONS,
   TRANSPORT_SKIPS,
+  type SkipMotion,
   type TransportSkip,
 } from "./RVirtualScrollerTransport.story.vue";
 
@@ -182,6 +184,7 @@ const vertical = computed(() => props.orientation !== "horizontal");
 const sizeOf = (item: unknown) =>
   (item as Item).kind === "head" ? props.headSize : props.cellSize;
 
+const rootEl = ref<HTMLElement | null>(null);
 const scroller = ref<InstanceType<typeof RVirtualScroller> | null>(null);
 const active = ref(0);
 const viewport = ref<Range>({ first: 0, last: -1 });
@@ -210,8 +213,35 @@ useEventListener(
     if (fromSkip(event)) return;
     heading.value = null;
     keepTarget.value = undefined;
+    tracing = false;
   },
   { passive: true },
+);
+
+const TRAIL_MAX = 600;
+const trail = ref<number[]>([]);
+const churn = ref(0);
+let tracing = false;
+watch(
+  () => visible.value.first,
+  (first) => {
+    if (!tracing || trail.value.length >= TRAIL_MAX) return;
+    trail.value = [...trail.value, first];
+  },
+);
+const rowsIn = (node: Node) =>
+  node instanceof Element
+    ? Number(node.matches("[data-row]")) +
+      node.querySelectorAll("[data-row]").length
+    : 0;
+useMutationObserver(
+  rootEl,
+  (records) => {
+    if (!tracing) return;
+    for (const record of records)
+      for (const node of record.addedNodes) churn.value += rowsIn(node);
+  },
+  { childList: true, subtree: true },
 );
 const keepTarget = ref<number | undefined>(undefined);
 const skips = computed(() => props.transport && vertical.value);
@@ -224,14 +254,15 @@ const position = computed(() => {
 const atStart = computed(
   () => heading.value !== null || position.value <= props.perLine,
 );
-function seek(section: number, smooth = false) {
+function seek(section: number, motion: SkipMotion = "cut") {
   heading.value = section;
   const target = sections.value[section];
   keepTarget.value = target?.start;
   if (!target) return;
-  scroller.value?.scrollToIndex(target.start, {
-    behavior: smooth ? "smooth" : "instant",
-  });
+  trail.value = [visible.value.first];
+  churn.value = 0;
+  tracing = true;
+  scroller.value?.scrollToIndex(target.start, SKIP_MOTIONS[motion].options);
 }
 
 const restarts = (section: number) =>
@@ -239,11 +270,8 @@ const restarts = (section: number) =>
 const previousOf = (section: number) =>
   restarts(section) ? section : section - 1;
 
-const backward = (skip: TransportSkip) =>
-  skip === "previous" || skip === "rewind";
-const smooth = (skip: TransportSkip) => skip === "rewind" || skip === "forward";
 const targetOf = (section: number, skip: TransportSkip) =>
-  backward(skip) ? previousOf(section) : section + 1;
+  skip.back ? previousOf(section) : section + 1;
 
 function canSkip(section: number, skip: TransportSkip): boolean {
   const target = targetOf(section, skip);
@@ -252,21 +280,21 @@ function canSkip(section: number, skip: TransportSkip): boolean {
 
 function move(section: number, skip: TransportSkip): number {
   const target = targetOf(section, skip);
-  seek(target, smooth(skip));
+  seek(target, skip.motion);
   return target;
 }
 
 function headerLabel(section: number, skip: TransportSkip): string {
-  const verb = smooth(skip) ? "Glide" : "Jump";
+  const verb = SKIP_MOTIONS[skip.motion].verb;
   const label = sections.value[targetOf(section, skip)]?.label ?? "";
-  if (backward(skip) && restarts(section))
+  if (skip.back && restarts(section))
     return `${verb} back to the start of ${label}`;
-  return `${verb} ${backward(skip) ? "back " : ""}to ${label}`;
+  return `${verb} ${skip.back ? "back " : ""}to ${label}`;
 }
 
 function panelLabel(skip: TransportSkip): string {
-  const verb = smooth(skip) ? "Glide" : "Jump";
-  if (!backward(skip)) return `${verb} to the next section`;
+  const verb = SKIP_MOTIONS[skip.motion].verb;
+  if (!skip.back) return `${verb} to the next section`;
   return restarts(current.value)
     ? `${verb} back to the start`
     : `${verb} to the previous section`;
@@ -283,12 +311,11 @@ async function skipFrom(section: number, skip: TransportSkip) {
   );
   const button =
     head?.querySelector<HTMLButtonElement>(
-      `[data-skip="${skip}"]:not(:disabled)`,
+      `[data-skip="${skip.key}"]:not(:disabled)`,
     ) ?? head?.querySelector<HTMLButtonElement>("[data-skip]:not(:disabled)");
   if (button) focusFromInput(button, { preventScroll: true });
 }
 
-const rootEl = ref<HTMLElement | null>(null);
 // Counted from the DOM, so it shows what is mounted, not what is computed.
 const mounted = ref({ boxes: 0, heads: 0, rows: 0 });
 // Px of the viewport the pinned header covers, measured off the DOM.
@@ -338,7 +365,11 @@ function measure() {
       :mounted="mounted.heads + mounted.rows"
       :viewport="viewport"
       :visible="visible"
+      :trail="transport ? trail : undefined"
       :rows="[
+        ...(transport
+          ? [{ name: 'rows mounted by the last skip', value: `${churn}` }]
+          : []),
         { name: 'activeSection', value: activeLabel },
         { name: 'pinnedCover', value: `${pinnedCover} px` },
         { name: 'sections', value: `${sections.length.toLocaleString()}` },
@@ -428,17 +459,17 @@ function measure() {
             <span>{{ (item as HeadItem).count }}</span>
             <span v-if="skips" class="sections-demo__skips">
               <button
-                v-for="{ skip, icon } in TRANSPORT_SKIPS"
-                :key="skip"
+                v-for="skip in TRANSPORT_SKIPS"
+                :key="skip.key"
                 type="button"
                 class="sections-demo__skip"
-                :data-skip="skip"
+                :data-skip="skip.key"
                 :disabled="!canSkip((item as Item).section, skip)"
                 :aria-label="headerLabel((item as Item).section, skip)"
                 :title="headerLabel((item as Item).section, skip)"
                 @click="skipFrom((item as Item).section, skip)"
               >
-                <RIcon :icon="icon" size="18" aria-hidden="true" />
+                <RIcon :icon="skip.icon" size="18" aria-hidden="true" />
               </button>
             </span>
           </div>
