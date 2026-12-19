@@ -2,42 +2,18 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { a11yTodoRules } from "@/utils/storyA11y";
 import RVirtualScrollerStory from "./RVirtualScroller.story.vue";
 import RVirtualScroller from "./RVirtualScroller.vue";
+import RVirtualScrollerIntro, {
+  introduce,
+  type StoryIntro,
+} from "./RVirtualScrollerIntro.story.vue";
 
 type DemoArgs = InstanceType<typeof RVirtualScrollerStory>["$props"];
 
-// Harness-only controls. The component's own props stay live in every story.
-const HARNESS_ARGS = [
-  "itemCount",
-  "heightMode",
-  "showPrepend",
-  "showSticky",
-  "showHead",
-  "tint",
-  "stats",
-  "methods",
-  "chrome",
-  "reserveSpace",
-  "shape",
-] as const;
-
-// Each story shows the harness controls for its own concept and hides the rest.
-function only(...keep: (typeof HARNESS_ARGS)[number][]) {
-  return Object.fromEntries(
-    HARNESS_ARGS.filter((name) => !keep.includes(name)).map((name) => [
-      name,
-      { table: { disable: true } },
-    ]),
-  );
-}
-
-// The harness renders these stories, so the code panel shows what a consumer
-// would write instead.
-function usage(code: string) {
-  return {
-    layout: "padded",
-    docs: { source: { code, language: "html", type: "code" } },
-  } as const;
-}
+const featured = (intro: StoryIntro, include: string[]) => ({
+  layout: "padded",
+  controls: { include },
+  ...introduce(intro),
+});
 
 // The index signature admits argTypes for the component's props that the
 // harness doesn't take (`items`, `getItemHeight`, ...).
@@ -52,7 +28,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
         component: [
           "A windowed list: however long `items` is, only the rows near the viewport are in the DOM.",
           "",
-          "**Use it** for lists or grids long enough that mounting every row is slow, when you can say each row's size up front. **Skip it** for short lists, or rows whose height is only known after they render.",
+          "**Use it** for lists or grids too long to mount every row, when you know each row's size up front. **Skip it** for short lists, or for rows whose height you only know after they render.",
           "",
           "```vue",
           '<RVirtualScroller :items="games" :get-item-height="64" :height="480">',
@@ -64,9 +40,9 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "",
           "### Rules that bite",
           "",
-          "- **It needs a height.** Pass `height`, or put it in a parent that has one. Without one there is nothing to window against.",
-          "- **Sizes come first.** `getItemHeight` is a number (every row the same, fastest) or a function (one call per item per new `items` array, never while scrolling). If a row can change size, bump `items` by reference.",
-          "- **Give rows a stable key** with `getItemKey` if items are ever inserted at the front, or every row re-patches.",
+          "- **It needs a height.** Pass `height`, or put it in a parent that has one. Without one, there is no window.",
+          "- **Sizes come first.** `getItemHeight` is a number (every row the same size, the fastest) or a function (called once per item for each new `items` array, never while scrolling). If a row changes size, pass a new `items` array.",
+          "- **Give rows a stable key** with `getItemKey` if you insert items at the front. Otherwise every row re-renders.",
           "- **Insets add no scroll room.** `topInset` and `bottomInset` only change what `visibleRange` reports. Reserve the space yourself.",
           "- **Pinned things need an opaque background.** Rows scroll under `#sticky` and under section headers.",
           "",
@@ -74,11 +50,11 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "",
           "- **Layout:** `perLine` (grid), `orientation`, `mainGap`, `crossGap`, `minContentWidth`, `pageScroll`.",
           "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, `overscanLines` included), `update:activeSection`.",
-          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, glideMs })`, the DOM's `scrollIntoView` options plus a linear glide, and `scrollTo(px)`.",
+          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, glideMs })`, which takes the DOM's `scrollIntoView` options plus a linear glide, and `scrollTo(px)`.",
           "- **Slots:** `#prepend` scrolls away, `#sticky` pins, `#head` sits above the rows.",
           "- **Sections:** the Sections group.",
           "",
-          "Stuck on why something behaves as it does? Anatomy draws the workings next to a real scroller.",
+          "To see why something behaves as it does, open Anatomy. It draws the workings next to a real scroller.",
         ].join("\n"),
       },
     },
@@ -238,27 +214,31 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
       table: { category: "Demo" },
     },
   },
+  render: (args, { parameters }) => ({
+    components: { RVirtualScrollerStory, RVirtualScrollerIntro },
+    setup: () => ({ args, intro: parameters.intro as StoryIntro | undefined }),
+    template: `<RVirtualScrollerIntro :intro="intro">
+      <RVirtualScrollerStory v-bind="args" />
+    </RVirtualScrollerIntro>`,
+  }),
 };
 
 export default meta;
 
 type Story = StoryObj<DemoArgs>;
 
-const render: Story["render"] = (args) => ({
-  components: { RVirtualScrollerStory },
-  setup: () => ({ args }),
-  template: `<RVirtualScrollerStory v-bind="args" />`,
-});
-
-/**
- * `topInset` and `bottomInset` stand for chrome over the viewport edges, such
- * as a pinned toolbar or a phone bottom nav. Amber rows are in `viewportRange`
- * but behind that chrome, so `visibleRange` leaves them out.
- */
 export const Insets: Story = {
-  parameters: usage(
-    `<!-- A fixed 56px toolbar covers the top. The rows still scroll under it,
-     so reserve room yourself; the insets only correct visibleRange. -->
+  parameters: featured(
+    {
+      topic:
+        "Tell the list what covers its edges, and it reports only the rows people can see.",
+      juice:
+        "A pinned toolbar or a phone's bottom nav hides rows that are on screen. `topInset` and `bottomInset` give the size of that chrome, so `visibleRange` leaves the hidden rows out. Code that tracks what people can see, such as cover loading or a position label, then counts the right rows.",
+      tryIt:
+        "Scroll and watch the amber rows under the hatched edges. They are in `viewportRange` but not in `visibleRange`. Change `topInset` or `bottomInset` and the readout follows.",
+      language: "html",
+      code: `<!-- A fixed 56px toolbar covers the top. Rows still scroll under it,
+     so reserve the room yourself. The insets only correct visibleRange. -->
 <RVirtualScroller
   :items="items"
   :get-item-height="48"
@@ -266,6 +246,8 @@ export const Insets: Story = {
   :bottom-inset="64"
   @update:visible-range="onVisible"
 />`,
+    },
+    ["topInset", "bottomInset"],
   ),
   args: {
     itemCount: 5000,
@@ -276,23 +258,26 @@ export const Insets: Story = {
     tint: true,
     stats: true,
   },
-  argTypes: only(),
-  render,
 };
 
-/**
- * The three slots. `#prepend` scrolls away, `#sticky` pins through native
- * CSS sticky, and `#head` sits right above the rows. `innerOffsetTop` in the
- * readout is the space the bands above the rows take.
- */
 export const Slots: Story = {
-  parameters: usage(
-    `<RVirtualScroller :items="items" :get-item-height="48">
+  parameters: featured(
+    {
+      topic:
+        "A header that scrolls away, a toolbar that pins, and column heads, all in the list's own scroll.",
+      juice:
+        "`#prepend` scrolls away, `#sticky` pins once it reaches the top, and `#head` sits right above the rows. They share one scroll with the rows, so the page needs no second scrollbar. The scroller measures where its rows start (`innerOffsetTop`), so its ranges stay right.",
+      tryIt:
+        "Scroll down: the prepend band leaves and the sticky band pins. Turn each slot off and watch `innerOffsetTop` change.",
+      language: "html",
+      code: `<RVirtualScroller :items="items" :get-item-height="48">
   <template #prepend><Hero /></template>   <!-- scrolls away -->
   <template #sticky><Toolbar /></template> <!-- pins once reached -->
   <template #head><ColumnHeads /></template> <!-- just above the rows -->
   <template #default="{ item }"><Row :item="item" /></template>
 </RVirtualScroller>`,
+    },
+    ["showPrepend", "showSticky", "showHead"],
   ),
   args: {
     itemCount: 5000,
@@ -303,23 +288,23 @@ export const Slots: Story = {
     showHead: true,
     stats: true,
   },
-  argTypes: only("showPrepend", "showSticky", "showHead"),
-  render,
 };
 
-/**
- * `scrollToIndex(index, options)` takes the DOM's `scrollIntoView` options
- * (`block`, `inline`, `behavior`) plus `glideMs`, a linear glide. The demo
- * sets the sticky band's height as the scroller's CSS `scroll-padding-top`,
- * so the target row lands just below the pinned toolbar.
- */
 export const ScrollToIndex: Story = {
-  parameters: usage(
-    `const scroller = useTemplateRef("scroller");
+  parameters: featured(
+    {
+      topic: "Jump to any row by its index, and choose where it lands.",
+      juice:
+        "`scrollToIndex` brings a row into view in one call, even one that is not in the DOM yet. It takes the `block` options of the DOM's `scrollIntoView`, plus `glideMs` for a steady glide. It follows the scroller's `scroll-padding`, so the row lands below a pinned toolbar, not under it.",
+      tryIt:
+        "Type an index and press Go to index. Try `block` center, then set glideMs to 300. The Landed line says how far from the top the row ended up.",
+      code: `const scroller = useTemplateRef("scroller");
 
 // With scroll-padding-top: 48px on the scroller, row 2500 lands just below a
-// 48px pinned toolbar; "center" holds it mid-view, glideMs moves linearly.
+// 48px pinned toolbar. "center" holds it mid-view, glideMs moves linearly.
 scroller.value?.scrollToIndex(2500, { block: "center", glideMs: 200 });`,
+    },
+    ["itemCount", "showPrepend", "showSticky"],
   ),
   args: {
     itemCount: 5000,
@@ -330,25 +315,28 @@ scroller.value?.scrollToIndex(2500, { block: "center", glideMs: 200 });`,
     stats: true,
     methods: true,
   },
-  argTypes: only("itemCount", "showPrepend", "showSticky"),
-  render,
 };
+
+const pageScroll = featured(
+  {
+    topic: "Let the page scroll, not the list.",
+    juice:
+      "With `pageScroll` the list has no scroll box. It grows to its full height in the page and follows the document's scroll, the way the gallery works. Fixed chrome still covers the edges, so the insets keep `visibleRange` right. The insets add no room, so turn on `reserveSpace` to keep the first and last rows clear of the chrome.",
+    tryIt:
+      "Scroll the page to the top, then the bottom. Row 0 starts under the top bar and the last row ends under the bottom nav. Turn on `reserveSpace` and both clear.",
+  },
+  ["itemCount", "chrome", "reserveSpace", "topInset", "bottomInset"],
+);
 
 export const PageScroll: Story = {
   parameters: {
+    ...pageScroll,
+    layout: "fullscreen",
     docs: {
-      description: {
-        story: [
-          "The mode the gallery uses (`pageScroll`): the document scrolls and the list grows to its full height in the page, so there is no scroll box of its own. Fixed chrome, here a top bar and a bottom nav, sits over the viewport edges.",
-          "",
-          "- `topInset` and `bottomInset` tell the scroller how tall that chrome is, so `visibleRange` leaves out the rows hidden behind it (amber).",
-          "- The insets add no room at either end. At the top, row 0 starts under the top bar. Scroll to the end and the last row stays under the bottom nav. Turn on `reserveSpace` to leave `topInset` before the rows and `bottomInset` after them, and both clear the chrome.",
-        ].join("\n"),
-      },
+      ...pageScroll.docs,
       // The page scrolls, so it needs an iframe of its own in the docs page.
       story: { inline: false, iframeHeight: 520 },
     },
-    layout: "fullscreen",
   },
   args: {
     pageScroll: true,
@@ -362,25 +350,20 @@ export const PageScroll: Story = {
     stats: true,
     methods: true,
   },
-  argTypes: {
-    ...only("itemCount", "chrome", "reserveSpace"),
-    // The page sets the height.
-    height: { table: { disable: true } },
-  },
-  render,
 };
 
-/**
- * A grid: `perLine` cells in each line. Only lines are virtualised, so the
- * readout counts lines and items separately, and the ranges stay in items.
- * Squares and rectangles size themselves from the cell width, which makes the
- * size a number, so there is no offset table. `mainGap` spaces the lines and
- * `crossGap` the cells.
- */
 export const Grid: Story = {
-  parameters: usage(
-    `<!-- 4 cells per line. Each line is 120px tall, so 10,000 items are
-     2,500 offsets. The last line stays ragged. -->
+  parameters: featured(
+    {
+      topic:
+        "Lay items out in a grid, and still mount only the lines on screen.",
+      juice:
+        "`perLine` puts several items on each line, and the scroller windows whole lines. 5,000 items in 4 columns make 1,250 lines, and only about a dozen are in the DOM. When every item is the same size, pass a number: the scroller computes each position directly and builds no offset table.",
+      tryIt:
+        "Change `perLine` and watch the line count and the mounted count. Switch `shape` between square and rectangle.",
+      language: "html",
+      code: `<!-- 4 cells per line. Each line is 120px tall, so 10,000 items are
+     2,500 lines. The last line stays ragged. -->
 <RVirtualScroller
   :items="games"
   :get-item-height="120"
@@ -389,6 +372,8 @@ export const Grid: Story = {
   :cross-gap="8"
   :height="480"
 />`,
+    },
+    ["itemCount", "perLine", "shape", "mainGap", "crossGap"],
   ),
   args: {
     itemCount: 5000,
@@ -402,18 +387,18 @@ export const Grid: Story = {
     stats: true,
     methods: true,
   },
-  argTypes: only("itemCount", "shape", "methods"),
-  render,
 };
 
-/**
- * `orientation: horizontal` swaps the axes. The scroll offset is `scrollLeft`,
- * lines are columns positioned with `translateX`, and `getItemHeight` is now
- * the item's width. The container's height is the cross axis.
- */
 export const Horizontal: Story = {
-  parameters: usage(
-    `<!-- The size is now a width. The scroller fills its parent's width. -->
+  parameters: featured(
+    {
+      topic: "Scroll sideways with the same component.",
+      juice:
+        '`orientation="horizontal"` swaps the axes. Lines become columns, the scroll offset is `scrollLeft`, and the item size is a width. The ranges and `scrollToIndex` work the same, so a row of covers needs no second component.',
+      tryIt:
+        "Scroll sideways, then use Go to index. Raise `perLine` to stack rows in each column.",
+      language: "html",
+      code: `<!-- The size is now a width. The scroller fills its parent's width. -->
 <RVirtualScroller
   :items="games"
   orientation="horizontal"
@@ -421,6 +406,8 @@ export const Horizontal: Story = {
   :main-gap="8"
   :height="220"
 />`,
+    },
+    ["itemCount", "shape", "perLine"],
   ),
   args: {
     itemCount: 1000,
@@ -434,20 +421,19 @@ export const Horizontal: Story = {
     stats: true,
     methods: true,
   },
-  argTypes: only("itemCount", "shape", "methods"),
-  render,
 };
 
-/**
- * Horizontal with the slots and the insets. `#prepend` scrolls away to the
- * left, `#sticky` pins to the left edge, and `#head` sits right before the
- * columns. `topInset` is the left edge here: it is set to the sticky band's
- * width, so the columns sliding under it drop out of `visibleRange` (amber).
- * `bottomInset` is the right edge. Jumping keeps the target clear of the
- * inset, so it lands just right of the sticky band.
- */
 export const HorizontalSlotsAndInsets: Story = {
-  parameters: { layout: "padded" },
+  parameters: featured(
+    {
+      topic: "Slots and insets work sideways too.",
+      juice:
+        "Turned sideways, `#prepend` scrolls away to the left, `#sticky` pins to the left edge, and `#head` sits before the first column. `topInset` becomes the left edge and `bottomInset` the right, so columns under the sticky band drop out of `visibleRange`.",
+      tryIt:
+        "Scroll right: the prepend band leaves, the sticky band pins, and the columns under it turn amber. Jump to an index: it lands just right of the sticky band.",
+    },
+    ["showPrepend", "showSticky", "showHead", "topInset", "bottomInset"],
+  ),
   args: {
     itemCount: 500,
     orientation: "horizontal",
@@ -466,13 +452,19 @@ export const HorizontalSlotsAndInsets: Story = {
     stats: true,
     methods: true,
   },
-  argTypes: only("itemCount", "showPrepend", "showSticky", "showHead"),
-  render,
 };
 
-/** Every control at once, for trying combinations. */
 export const Playground: Story = {
-  parameters: { layout: "padded" },
+  parameters: {
+    layout: "padded",
+    ...introduce({
+      topic: "Every option at once.",
+      juice:
+        "Try the combinations the other stories keep apart: uneven row heights with insets, slots over a grid, or a narrow list that scrolls sideways (`minContentWidth`).",
+      tryIt:
+        "Set `heightMode` to random, turn on the slots, and jump around with scrollToIndex.",
+    }),
+  },
   args: {
     itemCount: 5000,
     heightMode: "fixed",
@@ -488,5 +480,4 @@ export const Playground: Story = {
     stats: true,
     methods: true,
   },
-  render,
 };

@@ -24,7 +24,6 @@ const props = withDefaults(
     keysPanel?: boolean;
     selected?: number | null;
     keepSelection?: boolean;
-    intro?: { topic: string; juice: string; tryIt: string } | undefined;
   }>(),
   {
     count: 100_000,
@@ -37,7 +36,6 @@ const props = withDefaults(
     keysPanel: false,
     selected: null,
     keepSelection: true,
-    intro: undefined,
   },
 );
 
@@ -147,9 +145,6 @@ function onRendered(range: ItemRange) {
   void nextTick(measure);
 }
 
-const spans = (text: string) =>
-  text.split("`").map((part, i) => ({ text: part, code: i % 2 === 1 }));
-
 const selectionNote = ref("");
 
 function focusSelection() {
@@ -204,23 +199,6 @@ const rows = computed(() => [
     @focusin="onFocusin"
     @focusout="nextTick(measure)"
   >
-    <header v-if="intro" class="focus-demo__intro">
-      <h3 class="focus-demo__topic">{{ intro.topic }}</h3>
-      <p>
-        <strong>The juice.</strong>
-        <template v-for="(part, i) in spans(intro.juice)" :key="i">
-          <code v-if="part.code">{{ part.text }}</code>
-          <template v-else>{{ part.text }}</template>
-        </template>
-      </p>
-      <p>
-        <strong>Try it.</strong>
-        <template v-for="(part, i) in spans(intro.tryIt)" :key="i">
-          <code v-if="part.code">{{ part.text }}</code>
-          <template v-else>{{ part.text }}</template>
-        </template>
-      </p>
-    </header>
     <RVirtualScrollerKept
       v-if="keptPanel"
       :window="windowLines"
@@ -291,38 +269,6 @@ const rows = computed(() => [
   flex-direction: column;
   gap: var(--r-space-3);
   max-width: 560px;
-}
-
-.focus-demo__intro {
-  display: flex;
-  flex-direction: column;
-  gap: var(--r-space-2);
-  font-size: var(--r-font-size-sm);
-  line-height: var(--r-line-height-relaxed);
-}
-
-.focus-demo__intro p {
-  margin: 0;
-  color: var(--r-color-fg-secondary);
-}
-
-.focus-demo__intro strong {
-  margin-inline-end: 0.3em;
-  color: var(--r-color-fg);
-}
-
-.focus-demo__intro code {
-  padding: 0 var(--r-space-1);
-  border-radius: var(--r-radius-sm);
-  background: color-mix(in srgb, var(--r-color-fg) 10%, transparent);
-  color: var(--r-color-fg);
-  font-size: 0.92em;
-}
-
-.focus-demo__topic {
-  margin: 0;
-  font-size: var(--r-font-size-lg);
-  font-weight: var(--r-font-weight-semibold);
 }
 
 .focus-demo__actions {
