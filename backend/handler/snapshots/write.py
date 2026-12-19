@@ -179,6 +179,9 @@ class _Plan:
     # so their sharing and deletion stay theirs.
     copy_saves: dict[str, Save] = field(default_factory=dict)
     copy_states: dict[str, State] = field(default_factory=dict)
+    # Filled by `_held_save`, so a push looks its held save up once.
+    held_save: Save | None = None
+    held_save_known: bool = False
     # Set when someone other than the owner pushes into the owner's shared
     # channel: content by hash comes only from rows that channel already holds.
     lookup_channel: uuid.UUID | None = None
@@ -394,9 +397,7 @@ async def _plan(write: SnapshotWrite, match_current: bool = True) -> _Plan:
                 held_states[state.content_hash] = state
 
     if resolved.save and resolved.save.hash not in plan.saves:
-        held_save = db_snapshot_handler.get_held_save(
-            owner.id, write.rom.id, resolved.save, channel_id=plan.lookup_channel
-        )
+        held_save = _held_save(write, plan)
         if held_save is not None:
             plan.saves[resolved.save.hash] = held_save
     state_hashes = {h for slots in resolved.bank.values() for h in slots.values()}
@@ -600,6 +601,19 @@ async def _store_screenshot(
     )
 
 
+def _held_save(write: SnapshotWrite, plan: _Plan) -> Save | None:
+    """The owner's stored save in the push's content, shape and format, looked up once."""
+    if not plan.held_save_known and plan.resolved.save:
+        plan.held_save = db_snapshot_handler.get_held_save(
+            plan.owner.id,
+            write.rom.id,
+            plan.resolved.save,
+            channel_id=plan.lookup_channel,
+        )
+        plan.held_save_known = True
+    return plan.held_save
+
+
 async def _attach_screenshots(
     write: SnapshotWrite, plan: _Plan, stored: list[_StoredFile]
 ) -> list[Screenshot]:
@@ -622,12 +636,7 @@ async def _attach_screenshots(
 
     saves: dict[str, Save] = {}
     if plan.resolved.save and any(is_save for _, is_save, _ in wanted):
-        held_save = db_snapshot_handler.get_held_save(
-            plan.owner.id,
-            write.rom.id,
-            plan.resolved.save,
-            channel_id=plan.lookup_channel,
-        )
+        held_save = _held_save(write, plan)
         if held_save is not None:
             saves[plan.resolved.save.hash] = held_save
     states = db_snapshot_handler.get_states_by_hash(

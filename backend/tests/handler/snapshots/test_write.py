@@ -604,6 +604,46 @@ async def test_the_same_bytes_in_another_channel_reuse_one_row(
     assert count(Save) == 1
 
 
+async def test_a_screenshot_for_a_held_save_reuses_the_plans_lookup(
+    admin_user: User, rom: Rom, hashed_file: RomFile, monkeypatch: pytest.MonkeyPatch
+):
+    first = await first_push(admin_user, rom, hashed_file)
+    lookups: list[str] = []
+    get_held_save = db_snapshot_handler.get_held_save
+
+    def spy(*args, **kwargs):
+        lookups.append(args[2].hash)
+        return get_held_save(*args, **kwargs)
+
+    monkeypatch.setattr(db_snapshot_handler, "get_held_save", spy)
+
+    second = await write_snapshot(
+        push(
+            admin_user,
+            rom,
+            hashed_file,
+            Manifest(save=save_entry()),
+            expected=None,
+            label="Second run",
+            parts={
+                SAVE_PART: UploadPart(
+                    content=SRAM,
+                    file_name="game.srm",
+                    screenshot=b"shot",
+                    screenshot_name="s.png",
+                )
+            },
+        )
+    )
+
+    save_id = first.snapshot.save_id
+    assert save_id is not None
+    assert second.snapshot.save_id == save_id
+    assert lookups == [md5(SRAM)]
+    save_shots, _ = db_snapshot_handler.get_thumbnails([save_id], [])
+    assert stored_bytes(save_shots[save_id].full_path) == b"shot"
+
+
 async def test_the_same_bytes_in_another_format_get_their_own_row(
     admin_user: User, rom: Rom, hashed_file: RomFile
 ):
