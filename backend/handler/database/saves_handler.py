@@ -475,7 +475,7 @@ class DBSavesHandler(DBBaseHandler):
                 and "content_hash" in data
                 and current.content_hash != data["content_hash"]
             ):
-                # New bytes are no longer what a state's exit filed beside it.
+                # Changed bytes break the pairing with the state filed at the same exit.
                 session.execute(
                     update(State)
                     .where(State.save_id == id)

@@ -148,7 +148,7 @@ class DBStatesHandler(DBBaseHandler):
         """
         data = with_file_name_parts(data)
         if "content_hash" in data:
-            # New bytes no longer match the archive their exit filed.
+            # Changed bytes break the pairing with the archive filed at the same exit.
             session.execute(
                 update(State)
                 .where(

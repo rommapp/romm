@@ -1,4 +1,4 @@
-"""Link a streaming exit's state and saves archive, whichever of their two pulls files last."""
+"""Link one streaming exit's state and saves archive, from whichever pull files second."""
 
 import asyncio
 from typing import Literal, NamedTuple
@@ -51,7 +51,7 @@ async def _pair(broker_session_id: str | None, side: _Side, own: _Filed) -> None
         if other is None:
             return
         state, save = (own, other) if side == "state" else (other, own)
-        # Skipped when either file was replaced since it filed.
+        # Skipped when either file changed after it was filed.
         await asyncio.to_thread(
             db_state_handler.pair_with_save,
             state.id,
@@ -60,15 +60,15 @@ async def _pair(broker_session_id: str | None, side: _Side, own: _Filed) -> None
             save.content_hash,
         )
     except Exception:
-        # Either row may have been pruned or deleted since it filed.
+        # Either row may have been pruned or deleted since it was filed.
         log.exception("could not pair the exit's state and archive")
 
 
 async def state_filed(broker_session_id: str | None, state: State) -> None:
-    """Record the state an exit filed, linking it to that exit's archive if it is in."""
+    """Record the state an exit filed, linking it to that exit's archive if already filed."""
     await _pair(broker_session_id, "state", _Filed(state.id, state.content_hash))
 
 
 async def save_filed(broker_session_id: str | None, save: Save) -> None:
-    """Record the archive an exit filed, linking it to that exit's state if it is in."""
+    """Record the archive an exit filed, linking it to that exit's state if already filed."""
     await _pair(broker_session_id, "save", _Filed(save.id, save.content_hash))

@@ -734,8 +734,8 @@ async def pull_state_to_library(
         except Exception:
             log.exception("failed to store pulled state %s", filename)
             return False
-        # A repeated capture that an earlier exit paired keeps that exit's archive,
-        # and an archive-resume emulator restores the newest whatever state is picked.
+        # A repeated capture keeps the archive an earlier exit paired it with, and an
+        # archive-resume emulator restores the newest archive whatever state is picked.
         if stored.save_id is None and not container.resumes_from_archive:
             await exit_pairing.state_filed(exit_session, stored)
         log.info(

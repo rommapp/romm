@@ -175,8 +175,8 @@ def push_save_archive(container: ResolvedContainer, content: bytes) -> bool:
 
 
 class _FiledSave(NamedTuple):
-    # The row holding the content: the new one, or the stored copy it matched.
-    # None for an `autosave` version.
+    # The row holding the content, either the new one or the stored copy it
+    # matched. It is None for an `autosave` version.
     save: Save | None
     new: bool
 
@@ -725,7 +725,8 @@ def default_save(
     """The save a launch with no pick restores, and whether it is foreign.
 
     Returns:
-        A resumed state's paired archive, otherwise the newest, with its foreign flag.
+        The resumed state's paired archive if it has one, otherwise the newest,
+        with its foreign flag.
 
     Raises:
         HTTPException: 503 when the broker can't say whether a newer `.srm` imports.

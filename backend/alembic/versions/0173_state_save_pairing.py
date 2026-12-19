@@ -16,7 +16,7 @@ depends_on = None
 
 
 def _foreign_keys() -> set[str | None]:
-    # No `if_not_exists` on foreign keys, so they are reflected.
+    # Alembic has no `if_not_exists` for foreign keys, so read the existing ones.
     inspector = sa.inspect(op.get_bind())
     return {key["name"] for key in inspector.get_foreign_keys("states")}
 
