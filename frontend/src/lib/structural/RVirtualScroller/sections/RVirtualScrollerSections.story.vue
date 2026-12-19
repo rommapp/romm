@@ -128,8 +128,25 @@ const PLATFORMS = [
   "Lumen Cube",
   "Mosaic Pad",
   "Nova Disc",
+  "Orbit Mini",
+  "Pixel Forge",
+  "Quartz Tab",
+  "Rune Box",
+  "Signal 16",
+  "Tidal Pak",
+  "Umbra Link",
+  "Vane Duo",
+  "Wisp Card",
+  "Xylo Slab",
+  "Yarrow Pad",
+  "Zinc Cabinet",
+  "Atlas Micro",
+  "Beacon 32",
 ];
-const PLATFORM_SIZES = [6, 43, 1, 100, 12, 2, 71, 24, 1, 88, 5, 37, 100, 3];
+const PLATFORM_SIZES = [
+  6, 43, 1, 100, 12, 2, 71, 24, 1, 88, 5, 37, 100, 3, 54, 1, 96, 18, 7, 100, 33,
+  2, 61, 9, 79, 1, 45, 27,
+];
 
 // A repeatable pseudo-random size, so the stories look the same on every load.
 const sizeFor = (i: number) => 3 + ((i * 7919) % 14);
