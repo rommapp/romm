@@ -37,10 +37,10 @@ class LaneRef(NamedTuple):
 
     # None for a "default" lane that did not exist yet at launch.
     channel_id: uuid.UUID | None = None
-    # The snapshot the launch booted. None builds on `expected_id`.
+    # The snapshot the launch booted. When None, the exit builds on `expected_id`.
     snapshot_id: int | None = None
-    # The lane's current at launch. When it has moved by the exit, the exit
-    # files as a branch and the newer current stays.
+    # The lane's current snapshot at launch. If it has moved by the exit, the
+    # exit files as a branch and the newer current stays.
     expected_id: int | None = None
     # The exit's save is kept and files on no lane at all.
     unfiled: bool = False
@@ -73,7 +73,7 @@ def lane_record(lane: LaneRef | None) -> LaneRecord | None:
 
 
 def lane_ref_of(record: LaneRecord | None) -> LaneRef | None:
-    """The `LaneRef` a session record holds, None when it holds none."""
+    """The `LaneRef` a session record holds, or None when it holds none."""
     if record is None:
         return None
     if not isinstance(record, Mapping):
@@ -113,7 +113,7 @@ def lane_ref_of(record: LaneRecord | None) -> LaneRef | None:
 
 
 def lanes_by_current(user_id: int, rom_id: int) -> list[tuple[Channel, Snapshot, Save]]:
-    """Return own non-hardcore lanes with a bootable non-neutral current save, newest first."""
+    """Return the user's non-hardcore lanes whose current save boots and is not neutral, newest first."""
     # Other users' public lanes are never streamed.
     eligible = [
         (channel, channel.current_snapshot_id)
@@ -156,8 +156,9 @@ def _default_lane_id(user_id: int, rom_id: int, *, create: bool) -> uuid.UUID | 
 def default_lane_ref(
     user_id: int, rom_id: int, booted_ids: Collection[int]
 ) -> LaneRef | None:
-    """Where the exit of a launch that booted no lane's snapshot files: the
-    lane RetroArch's `autosave` uploads use, as it stands at launch.
+    """Return the lane an exit files on when its launch booted no lane's snapshot.
+
+    That is the lane RetroArch's `autosave` uploads use, as it stands at launch.
 
     Args:
         booted_ids: the saves the launch restored.
@@ -227,7 +228,7 @@ def exit_lane(
 
 
 def stored_save(snapshot: Snapshot | None) -> Save | None:
-    """The save a snapshot holds in any format, or None for none."""
+    """The save a snapshot holds in any format, or None when it holds none."""
     if snapshot is None:
         return None
     return db_snapshot_handler.get_stored_content(snapshot).save
@@ -326,7 +327,7 @@ def _refusal(
     cores: Sequence[str | None],
     same_lineage: Callable[[Save], bool],
 ) -> str | None:
-    """Why an exit may not follow or replace `held`, if it may not."""
+    """Why an exit may not follow or replace `held`, or None when it may."""
     if held.format == SaveFormat.NEUTRAL:
         return "is neutral"
     if not may_load(held, emulators, cores):

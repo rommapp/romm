@@ -82,13 +82,13 @@ class StoredDiscSwap(TypedDict):
 class LaneRecord(TypedDict, total=False):
     """The save channel a launch booted, as a session record keeps it."""
 
-    # Its UUID as text; None for a "default" channel not created yet.
+    # The channel's UUID as text, or None for a "default" channel not created yet.
     channel_id: str | None
     # The snapshot booted, which the exit's snapshot builds on.
     snapshot_id: int | None
-    # The channel's current at launch, so a current that moved since is kept.
+    # The channel's current snapshot at launch, so one that moved since is kept.
     expected_id: int | None
-    # Set alone: the exit's save is kept and moves no channel.
+    # When only this is set, the exit's save is kept but moves no channel.
     unfiled: bool
 
 
@@ -131,8 +131,8 @@ class StreamingSession(TypedDict, total=False):
     restored_save_hash: str | None
     # The launch left the archive's states off the container, so the merge does too.
     restored_without_state: bool
-    # Save channel the exit files on, or `{"unfiled": True}`; absent when lanes
-    # do not apply, None while a swap leaves the room between games.
+    # The save channel the exit files on, or `{"unfiled": True}`. Absent when
+    # lanes do not apply, and None while a swap leaves the room between games.
     lane: LaneRecord | None
     draining: bool
     drain_token: str

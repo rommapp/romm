@@ -73,9 +73,11 @@ class ClaimStreamingSessionRequest(BaseModel):
     # before launch and the broker loads its slot once the game is up. Must be
     # the claiming user's own state or a public one shared by another user.
     state_id: Annotated[int, Field(ge=1)] | None = None
-    # Optional own save to restore; omitted boots the newest bootable save channel or archive.
+    # Optional save of the caller's to restore. If left out, the newest bootable
+    # save channel or archive boots.
     save_id: Annotated[int, Field(ge=1)] | None = None
-    # Optional own save channel (and snapshot on it) to boot; not combined with `save_id`.
+    # Optional save channel of the caller's to boot, with an optional snapshot on
+    # it. Can't be combined with `save_id`.
     channel_id: uuid.UUID | None = None
     snapshot_id: Annotated[int, Field(ge=1)] | None = None
     # Optional memory card to mount (whole-card sync containers only). Omitted =
@@ -96,9 +98,9 @@ class ClaimStreamingSessionRequest(BaseModel):
     @model_validator(mode="after")
     def _one_save_pick(self) -> "ClaimStreamingSessionRequest":
         if self.snapshot_id is not None and self.channel_id is None:
-            raise ValueError("snapshot_id needs channel_id")
+            raise ValueError("snapshot_id requires channel_id")
         if self.save_id is not None and self.channel_id is not None:
-            raise ValueError("pick either save_id or channel_id, not both")
+            raise ValueError("send either save_id or channel_id, not both")
         return self
 
 

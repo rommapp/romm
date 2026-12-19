@@ -22,11 +22,11 @@ const props = withDefaults(
     legacySaves: SaveSchema[];
     hasMore?: boolean;
     loadingMore?: boolean;
-    /** Show the channel management menu (rename/share/delete). */
+    /** Show the channel management menu (rename, share and delete). */
     manageable?: boolean;
-    /** Highlighted snapshot id when used inside a picker. */
+    /** The snapshot to highlight when the fan sits inside a picker. */
     selectedSnapshotId?: number | null;
-    /** Returns why a snapshot cannot be picked, or null when selectable. */
+    /** Returns why a snapshot cannot be picked, or null when it can. */
     disabledReason?: ((snapshot: SnapshotSchema) => string | null) | undefined;
   }>(),
   {

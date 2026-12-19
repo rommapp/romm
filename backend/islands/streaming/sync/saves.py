@@ -152,7 +152,7 @@ def push_save_archive(container: ResolvedContainer, content: bytes) -> bool:
 
 class StoredSave(NamedTuple):
     """A pulled save file once filed: whether it made a new row, and the row
-    holding its content, None where no row can be named."""
+    holding its content, or None when no row can be named."""
 
     created: bool
     save: Save | None
@@ -219,7 +219,7 @@ async def _store_save_file(
     Args:
         autosave: file it as an `autosave` version via `add_autosave_version`,
             skipping only a copy of the slot's served head.
-        aliases: compatible emulator/core names for non-autosave deduplication.
+        aliases: compatible emulator and core names for non-autosave deduplication.
     """
     saves_path = fs_asset_handler.build_saves_file_path(
         user=user,
@@ -638,7 +638,7 @@ async def pull_saves_to_library(
             the merge.
         base_without_state: the launch restored that archive without its
             states, so the merge leaves them out too.
-        lane: target lane for the exit save, `lanes.UNFILED` to keep it off
+        lane: the target lane for the exit save, `lanes.UNFILED` to keep it off
             every lane, or None for containers without channel support.
     """
     user = db_user_handler.get_user(user_id)
@@ -820,9 +820,9 @@ def _imports_raw(container: ResolvedContainer) -> bool:
 def _lane_default(
     user_id: int, rom_id: int, container: ResolvedContainer
 ) -> tuple[Save, bool, lanes.LaneRef] | None:
-    """The current save of the first lane, newest current snapshot first, that
-    this container restores as a native archive or imports as a RetroArch
-    `.srm`, and that lane."""
+    """The current save of the first lane, by newest current snapshot, that this
+    container restores as a native archive or imports as a RetroArch `.srm`,
+    with that lane."""
     imports_raw: bool | None = None
     for channel, current, save in lanes.lanes_by_current(user_id, rom_id):
         if save.missing_from_fs:
@@ -953,7 +953,7 @@ def resolve_lane_pick(
 
 
 def _check_pick(save: Save, container: ResolvedContainer) -> bool:
-    """Whether a picked save restores as an import, where it restores at all.
+    """Whether a picked save restores as an import rather than natively.
 
     Raises:
         HTTPException: 400 for a save neither restorable here nor accepted as

@@ -452,8 +452,8 @@ const legacySaves = computed<SaveSchema[]>(() =>
   pickableSaves.value.filter((s) => s.channel_id == null),
 );
 
-// Mirrors backend default_save: first own non-hardcore lane whose current
-// snapshot this container restores natively or imports as a RetroArch .srm.
+// Mirrors the backend's `default_save`: the user's first non-hardcore lane whose
+// current snapshot this container restores natively or imports as a RetroArch `.srm`.
 const defaultLane = computed<ChannelSchema | null>(() => {
   const emulator = emulatorKey(container.value?.emulator);
   if (!emulator) return null;
@@ -494,7 +494,7 @@ function isSnapshotRestorable(snapshot: SnapshotSchema | null): boolean {
   );
 }
 
-// Explicit pick made by the user. Left null when untouched so the claim omits
+// The user's explicit pick. It stays null until they pick, so the claim omits
 // it and the backend applies its default with fallback.
 const savePick = ref<StreamSavePick | null>(null);
 const loadedLaneHistory = ref<Record<string, SnapshotSchema[]>>({});
@@ -1375,7 +1375,7 @@ async function onPlay(cardImport?: MemoryCardImport): Promise<void> {
       // It answers as soon as the container is reserved; the room URL follows
       // on the socket, so the state stays "loading" until launch-ready lands.
       claimedStartDisc.value = startDisc.value;
-      // Only a pick the player made. Left off, the backend boots its own
+      // Only a pick the player made. If it is left off, the backend boots its own
       // default and can fall back to the archive if an import is refused.
       const explicitPick =
         showSavePicker.value &&

@@ -207,7 +207,7 @@
   "snapshot-different-emulator": "Saved with {emulator}",
   "snapshot-missing": "Save file is missing on disk.",
   "snapshot-no-save": "This snapshot holds no save.",
-  "snapshot-not-archive": "Not a restorable save archive.",
+  "snapshot-not-archive": "This save is not an archive that can be restored.",
   "snapshot-rewinds": "Saving makes this the current save of {channel}. The newer one stays in its history.",
   "snapshot-unavailable": "This snapshot can't be played here.",
   "start-fresh-hint": "Pick one below to resume, or hit Play to start fresh.",

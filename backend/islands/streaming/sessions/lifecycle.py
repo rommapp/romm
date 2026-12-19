@@ -211,8 +211,8 @@ async def collect_exit_saves(
     if mark is None:
         return
     lane = session.get("lane")
-    # Stopped before the launch recorded where its exit files, so on a container
-    # whose exits move lanes it moves none.
+    # The session stopped before the launch recorded where its exit files, so on
+    # a container whose exits move lanes, this exit moves none.
     if (
         lane is None
         and session.get("launched_at") is None

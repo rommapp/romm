@@ -119,8 +119,8 @@ async def launch_with_fallback(
     )
     archive_path = await saves.hydrate_saves_to_webstation(rom.id, container, newest)
     save_id, save_hash = saves.restored_ref(newest, archive_path)
-    # The newest archive boots in place of the refused save. With none
-    # restored the game boots blank.
+    # The newest archive boots in place of the refused save. If there is
+    # none, the game boots blank.
     lane = await asyncio.to_thread(
         exit_lane,
         user_id,
@@ -383,8 +383,9 @@ async def hydrate_saves(
 
     Args:
         lane: the save channel the player picked, whose snapshot `save` is.
-            When both are omitted, a container that supports save channels
-            boots the current of the newest channel it can boot.
+            When it and `save` are both left out, a container that supports
+            save channels boots the current snapshot of the newest channel
+            it can boot.
 
     Returns:
         The container path of an uploaded archive (for the protocols that
@@ -409,7 +410,7 @@ async def hydrate_saves(
             )
 
     if container.is_webstation:
-        # A picked lane with nothing restorable boots with no save, not the newest.
+        # A picked lane with nothing restorable boots with no save, rather than the newest.
         defaulted = save is None and lane is None
         if defaulted:
             save, save_foreign, lane = await asyncio.to_thread(
@@ -477,7 +478,7 @@ async def hydrate_saves(
                 return imports.ImportHydration(lane=await exit_lane_for(lost=True))
             if save_foreign:
                 # The newest save didn't make it in, so the newest archive boots,
-                # which is no channel's.
+                # which belongs to no channel.
                 save = None
                 booted = None
                 save_lost = True

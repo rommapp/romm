@@ -231,8 +231,8 @@ async def hydrate_import_archive(
     Args:
         native_fallback: a foreign save that doesn't make it in leaves the
             newest native save as the base, as a launch that picked none gets.
-        newest_base: with no native `save`, build on the newest archive. False
-            for a launch that boots a lane with no save.
+        newest_base: whether to build on the newest archive when there is no
+            native `save`. False for a launch that boots a lane with no save.
 
     Returns:
         The container path `activate`'s `save.archive` wants (None when
@@ -285,8 +285,8 @@ async def hydrate_import_archive(
     archive_bytes, carried = await asyncio.to_thread(
         build_import_archive, rom.id, base, members
     )
-    # Members land under `.import/`, which no base entry can: dot paths are
-    # dropped as junk. So anything else came from the base.
+    # Members land under `.import/`, where no base entry can because dot paths
+    # are dropped as junk, so anything else came from the base.
     if any(not f["path"].startswith(".import/") for f in carried):
         base_save = native
     path = await asyncio.to_thread(
