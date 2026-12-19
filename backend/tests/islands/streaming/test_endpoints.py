@@ -8704,7 +8704,9 @@ def test_resuming_a_state_whose_archive_is_gone_from_disk_restores_the_newest(
         paired = _file_exit_archive(rom, admin_user, container, "exit-1", "a")
         newest = _file_exit_archive(rom, admin_user, container, "exit-2", "b")
 
-        async def _upload(_rom_id, _container, save: Save | None) -> str | None:
+        async def _upload(
+            _rom_id: int, _container: ResolvedContainer, save: Save | None
+        ) -> str | None:
             return None if save is None or save.id == paired.id else "/archive.zip"
 
         hydrate = AsyncMock(side_effect=_upload)
