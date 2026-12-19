@@ -38,6 +38,11 @@ function inView(list: HTMLElement, cell: HTMLElement) {
   return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
 }
 
+const focusSelectionIn = (canvas: HTMLElement) =>
+  [...canvas.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Focus the selection"),
+  )!;
+
 async function expectFocusShown(cell: HTMLElement | null) {
   await expect(document.activeElement).toBe(cell);
   await expect(getComputedStyle(cell!).outlineStyle).toBe("solid");
@@ -104,5 +109,27 @@ export const KeepMounted: Story = {
     await expect(kept.dataset.kept).toBe("true");
     await expect(inView(list, kept)).toBe(false);
     await expect(cellIn(canvasElement, 49_996)).toBeNull();
+
+    await userEvent.click(focusSelectionIn(canvasElement));
+
+    await waitFor(async () => {
+      await expectFocusShown(kept);
+      await expect(inView(list, kept)).toBe(true);
+    });
+  },
+};
+
+export const KeepMountedOff: Story = {
+  ...Demo.KeepMounted,
+  args: { ...Demo.KeepMounted.args, keepSelection: false },
+  play: async ({ canvasElement }) => {
+    await mountedCell(canvasElement, 0);
+
+    await userEvent.click(focusSelectionIn(canvasElement));
+
+    await expect(cellIn(canvasElement, 50_000)).toBeNull();
+    await expect(
+      canvasElement.querySelector("[data-selection-note]")?.textContent,
+    ).toContain("nothing to focus");
   },
 };

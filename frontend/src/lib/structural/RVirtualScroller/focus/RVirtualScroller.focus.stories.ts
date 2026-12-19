@@ -5,6 +5,31 @@ import RVirtualScrollerFocus from "./RVirtualScrollerFocus.story.vue";
 
 type DemoArgs = InstanceType<typeof RVirtualScrollerFocus>["$props"];
 
+interface Intro {
+  topic: string;
+  juice: string;
+  tryIt: string;
+  code?: string;
+}
+
+const introduce = (intro: Intro) => ({
+  intro,
+  docs: {
+    description: {
+      story: [
+        `**${intro.topic}**`,
+        "",
+        `**The juice.** ${intro.juice}`,
+        "",
+        `**Try it.** ${intro.tryIt}`,
+      ].join("\n"),
+    },
+    ...(intro.code
+      ? { source: { type: "code", language: "ts", code: intro.code } }
+      : {}),
+  },
+});
+
 const meta: Meta<DemoArgs & Record<string, unknown>> = {
   title: "Structural/RVirtualScroller/Focus",
   component: RVirtualScroller,
@@ -13,24 +38,13 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     docs: {
       description: {
         component: [
-          "A virtual list tears down what scrolls out of the window. Two rules keep the web's focus model working anyway.",
+          "A virtual list deletes whatever scrolls out of its window, and focus used to go with it. These stories show the two rules that keep the web's focus model working at 100,000 items:",
           "",
-          "- **The line holding focus stays mounted.** Focus an item, scroll it far away, and the same element is still in the DOM and still focused. Scroll back and it is the same node, not a new one. Focus moving out of the list lets the line go; the page losing focus does not.",
-          "- **`keepMounted` keeps one more item's line mounted**, such as the selection or a roving `tabindex` stop. Set it before focusing an item that is not mounted yet: the line mounts on the next tick, then `focus({ preventScroll: true })` and `scrollToIndex` bring it in.",
+          "- **The line holding focus stays mounted**, however far it scrolls. Same element, still focused.",
+          "- **`keepMounted` keeps one more item's line mounted**, such as the selection or the next place focus is going.",
           "",
-          "Kept lines sit in the DOM in line order, so Tab and screen readers meet them where they belong. `renderedRange` still reports the window alone.",
-          "",
-          "In the harness every cell is a real button with one Tab stop (the cursor). Kept cells are tinted, and the readout counts lines off the DOM.",
+          "Every cell is a real button, and the list has one Tab stop.",
         ].join("\n"),
-      },
-      source: {
-        type: "code",
-        language: "ts",
-        code: `// Move real focus to an item that may be far outside the window.
-cursor.value = index;                      // :keep-mounted="cursor"
-await nextTick();                          // its line is mounted now
-cellOf(index)?.focus({ preventScroll: true });
-scroller.value?.scrollToIndex(index, { block: "nearest" });`,
       },
     },
   },
@@ -38,30 +52,38 @@ scroller.value?.scrollToIndex(index, { block: "nearest" });`,
     count: {
       control: "radio",
       options: [1_000, 25_000, 100_000],
-      table: { category: "Demo" },
+      description: "How many items the list holds.",
     },
-    perLine: { control: { type: "range", min: 1, max: 8, step: 1 } },
-    keepMounted: {
-      control: "number",
-      description:
-        "An item whose line stays mounted. Leave empty to keep the cursor.",
+    perLine: {
+      control: { type: "range", min: 1, max: 8, step: 1 },
+      description: "Cells per line.",
     },
     block: {
       control: "radio",
       options: ["nearest", "center", "start", "end"],
-      description: "How `scrollToIndex` brings the cursor in.",
+      description:
+        "How the view follows focus. `nearest` scrolls only when focus would leave the view; `center` keeps it in the middle.",
     },
-    overscanLines: { control: { type: "range", min: 0, max: 20, step: 1 } },
-    height: {
-      control: { type: "range", min: 200, max: 700, step: 10 },
-      table: { category: "Demo" },
+    overscanLines: {
+      control: { type: "range", min: 0, max: 20, step: 1 },
+      description:
+        "Lines mounted beyond each edge of the view. A kept line is outside these too.",
     },
-    readout: { control: "boolean", table: { category: "Demo" } },
+    height: { control: { type: "range", min: 200, max: 700, step: 10 } },
+    selected: {
+      control: "number",
+      description: "The selected item, passed as `keepMounted`.",
+    },
+    keepSelection: {
+      control: "boolean",
+      description:
+        "Pass the selection as `keepMounted`. Off, it is unmounted like any other far item.",
+    },
   },
-  render: (args) => ({
+  render: (args, { parameters }) => ({
     components: { RVirtualScrollerFocus },
-    setup: () => ({ args }),
-    template: `<RVirtualScrollerFocus v-bind="args" />`,
+    setup: () => ({ args, intro: parameters.intro as Intro | undefined }),
+    template: `<RVirtualScrollerFocus v-bind="args" :intro="intro" />`,
   }),
 };
 export default meta;
@@ -69,41 +91,74 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {
-  args: { count: 100_000 },
+  args: { readout: true, keysPanel: true },
+  parameters: {
+    controls: {
+      include: ["count", "perLine", "block", "overscanLines", "height"],
+    },
+    ...introduce({
+      topic:
+        "A list of 100,000 buttons you can drive entirely from the keyboard.",
+      juice:
+        "Only a few hundred cells exist at any moment, yet it behaves like a plain list: focus is real DOM focus, the focused cell never disappears, there is one Tab stop in and one Tab out, and Home or End reach either end in a single key press.",
+      tryIt:
+        "Click any cell or Tab into the list, then use the keys listed above. Change the item count, cells per line, or how the view follows (`block`).",
+    }),
+  },
 };
 
 export const FocusSurvivesScrolling: Story = {
-  args: { count: 100_000, perLine: 4, overscanLines: 2 },
+  args: { keptPanel: true, overscanLines: 2 },
   parameters: {
-    docs: {
-      description: {
-        story:
-          "Click item 6, then scroll far away with the wheel and come back. Its line stays mounted the whole time (the readout lists it under kept lines), so it is the same element, still focused.",
-      },
-    },
+    controls: { include: ["overscanLines", "perLine"] },
+    ...introduce({
+      topic: "Focus an item, scroll it out of sight, and it is still there.",
+      juice:
+        "A virtual list deletes what scrolls away, and used to delete the focused cell with it: focus fell to the page and the next key press went nowhere. Now the line holding focus is kept outside the window, so the browser never loses it. One focus means at most one kept line.",
+      tryIt:
+        "Click item 6, then scroll down with the wheel. The big number turns to 1, and the map below it shows the kept line, the lines left out of the DOM, and the window. Scroll back up: the same element, still focused. Lower `overscanLines` to make the window, and the jump, happen sooner.",
+    }),
   },
 };
 
 export const KeyboardTravel: Story = {
-  args: { count: 100_000, perLine: 4 },
+  args: { keysPanel: true, block: "nearest" },
   parameters: {
-    docs: {
-      description: {
-        story:
-          "Click any cell, then hold an arrow. Real focus moves from cell to cell: arrows step an item or a line, PageUp and PageDown a screen, Home and End the ends of 100,000 items. Each move keeps the target's line mounted first, then focuses it.",
-      },
-    },
+    controls: { include: ["block", "perLine", "count"] },
+    ...introduce({
+      topic: "Real focus jumps anywhere in 100,000 items in one key press.",
+      juice:
+        "Press End on item 0 and focus lands on item 99,999, a cell that did not exist a moment before. Each move keeps the target's line mounted first, waits one tick for it to render, then focuses it and scrolls it into view. No fake focus and no `aria-activedescendant`: one real Tab stop that travels (a roving tabindex).",
+      tryIt:
+        "Click a cell, hold ↓, then press End and Home. Switch `block` to `center` to keep focus in the middle of the view.",
+      code: `// Each key maps to a target index. Edit STEPS to change what a key does.
+const STEPS = {
+  ArrowDown: (from) => from + perLine,
+  PageDown: (from, page) => from + page,
+  End: () => count - 1,
+};
+
+// One move: keep the target mounted, focus it, then bring it into view.
+async function travelTo(index) {
+  cursor.value = index;                    // :keep-mounted="cursor"
+  await nextTick();                        // its line is in the DOM now
+  focusFromInput(cellOf(index), { preventScroll: true });
+  scroller.value?.scrollToIndex(index, { block });
+}`,
+    }),
   },
 };
 
 export const KeepMounted: Story = {
-  args: { count: 100_000, perLine: 4, keepMounted: 50_000 },
+  args: { keptPanel: true, selected: 50_000, keepSelection: true },
   parameters: {
-    docs: {
-      description: {
-        story:
-          "`keepMounted` is 50,000, far below the window. Its line is in the DOM, hatched in the legend's kept colour, ready to take focus, while the window holds only what is near the top. Scroll down to it, or change `keepMounted` in the controls.",
-      },
-    },
+    controls: { include: ["selected", "keepSelection"] },
+    ...introduce({
+      topic: "Keep the selection ready to use, however far away it is.",
+      juice:
+        "Users pick something, then scroll away or move into another panel. `keepMounted` keeps that item's line in the DOM, so code can focus it, measure it or animate it right now, with no scroll-and-wait. Without it, the item does not exist until you scroll to it.",
+      tryIt:
+        "Press Focus the selection: focus lands on item 50,000 at once and the list scrolls to it. Press Back to the top, turn `keepSelection` off, and press Focus the selection again: there is nothing to focus.",
+    }),
   },
 };
