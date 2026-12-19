@@ -55,6 +55,7 @@ export interface RenderedCell {
 
 export interface RenderedLine {
   key: ItemKey;
+  line: number;
   /** Start along the main axis, relative to the line's box. */
   top: number;
   size: number;

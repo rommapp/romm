@@ -13,6 +13,7 @@
 //   * search:            findFirstLine / findLastLine, the binary searches.
 //   * useScrollTracking: scrollTop, the viewport's size, innerOffsetTop.
 //   * useViewportRanges: viewportRange, visibleRange and the rendered lines.
+//   * useKeptLines:      lines mounted outside the window (focus, keepMounted).
 //   * sectionLayout:     the line table when `sections` is set.
 //   * renderLines:       the mounted lines, as cells (and section boxes).
 //   * RVirtualScrollerLine: one mounted line.
@@ -53,6 +54,7 @@ import RVirtualScrollerLine from "./RVirtualScrollerLine";
 import {
   buildFlatLines,
   buildSectionGroups,
+  mountedLines,
   type RenderSource,
   segmentOfItem,
 } from "./renderLines";
@@ -67,6 +69,7 @@ import type {
   ScrollSection,
   ScrollToIndexOptions,
 } from "./types";
+import { useKeptLines } from "./useKeptLines";
 import { useLineGeometry } from "./useLineGeometry";
 import { useScrollGlide } from "./useScrollGlide";
 import { useScrollTracking } from "./useScrollTracking";
@@ -130,6 +133,7 @@ interface Props {
    *  `#prepend` band. */
   bodyAttrs?: Record<string, string | number | boolean | undefined> | undefined;
   lineAttrs?: Record<string, string | number | boolean | undefined> | undefined;
+  keepMounted?: number | null | undefined;
   /** Follow the document's scroll instead of scrolling itself: the list
    *  grows to its full height in the page flow, and `scrollTop`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. Vertical only. */
@@ -159,6 +163,7 @@ const props = withDefaults(defineProps<Props>(), {
   minContentWidth: undefined,
   bodyAttrs: undefined,
   lineAttrs: undefined,
+  keepMounted: undefined,
   pageScroll: false,
   topInset: 0,
   bottomInset: 0,
@@ -228,23 +233,30 @@ const {
   overscanLines: () => props.overscanLines,
 });
 
+const keptLines = useKeptLines({
+  containerEl,
+  geometry,
+  items: () => props.items,
+  keepMounted: () => props.keepMounted,
+});
+
+const lines = computed(() =>
+  mountedLines(renderedLines.value, keptLines.value, geometry.lineCount.value),
+);
+
 const renderSource = (): RenderSource => ({
   geometry,
   items: props.items,
   getItemKey: props.getItemKey,
 });
 
-const renderedItems = computed(() => {
-  const lines = renderedLines.value;
-  if (sectionLayout.value || lines.last < lines.first) return [];
-  return buildFlatLines(renderSource(), lines);
-});
+const renderedItems = computed(() =>
+  sectionLayout.value ? [] : buildFlatLines(renderSource(), lines.value),
+);
 
-const renderedGroups = computed(() => {
-  const lines = renderedLines.value;
-  if (!sectionLayout.value || lines.last < lines.first) return [];
-  return buildSectionGroups(renderSource(), lines);
-});
+const renderedGroups = computed(() =>
+  sectionLayout.value ? buildSectionGroups(renderSource(), lines.value) : [],
+);
 
 // Watch the bounds, not the range: each computed run returns a fresh object.
 function onRangeChange(

@@ -31,55 +31,70 @@ function buildLine(
   }
   return {
     key: cells[0]!.key,
+    line: l,
     top: geometry.lineTop(l) - origin,
     size: geometry.lineSize(l),
     cells,
   };
 }
 
+export function mountedLines(
+  range: LineRange,
+  kept: readonly number[],
+  lineCount: number,
+): number[] {
+  const lines: number[] = [];
+  for (let l = range.first; l <= range.last; l++) lines.push(l);
+  const extra = kept.filter(
+    (l) => l >= 0 && l < lineCount && (l < range.first || l > range.last),
+  );
+  if (!extra.length) return lines;
+  return [...new Set([...lines, ...extra])].sort((a, b) => a - b);
+}
+
 /** The mounted lines of a list without sections. */
 export function buildFlatLines(
   source: RenderSource,
-  lines: LineRange,
+  lines: readonly number[],
 ): RenderedLine[] {
-  const out: RenderedLine[] = [];
-  for (let l = lines.first; l <= lines.last; l++) {
-    out.push(buildLine(source, l, 0));
-  }
-  return out;
+  return lines.map((l) => buildLine(source, l, 0));
 }
 
-/** The mounted lines of a list with sections: one box per section touching
- *  `lines`, each with its header always mounted so it can pin however far its
- *  body has scrolled. */
+function buildGroup(
+  source: RenderSource,
+  s: number,
+  body: readonly number[],
+): RenderedGroup {
+  const { geometry } = source;
+  const segment = geometry.sectionLayout.value!.segments[s]!;
+  const top = geometry.lineTop(segment.firstLine);
+  return {
+    key: `section-${s}`,
+    top,
+    size: geometry.lineEnd(segment.lastLine) - top,
+    head: segment.headed ? buildLine(source, segment.firstLine, top) : null,
+    lines: body.map((l) => buildLine(source, l, top)),
+  };
+}
+
+/** The mounted lines of a list with sections: one box per section holding any
+ *  of `lines`, each with its header always mounted so it can pin however far
+ *  its body has scrolled. */
 export function buildSectionGroups(
   source: RenderSource,
-  lines: LineRange,
+  lines: readonly number[],
 ): RenderedGroup[] {
-  const { geometry } = source;
-  const layout = geometry.sectionLayout.value;
+  const layout = source.geometry.sectionLayout.value;
   if (!layout) return [];
-  const out: RenderedGroup[] = [];
-  const firstSegment = layout.segmentOfLine[lines.first]!;
-  const lastSegment = layout.segmentOfLine[lines.last]!;
-  for (let s = firstSegment; s <= lastSegment; s++) {
+  const bodies = new Map<number, number[]>();
+  for (const l of lines) {
+    const s = layout.segmentOfLine[l]!;
+    const body = bodies.get(s) ?? [];
     const segment = layout.segments[s]!;
-    const top = geometry.lineTop(segment.firstLine);
-    const bodyFirst = segment.firstLine + (segment.headed ? 1 : 0);
-    const body: RenderedLine[] = [];
-    const to = Math.min(lines.last, segment.lastLine);
-    for (let l = Math.max(lines.first, bodyFirst); l <= to; l++) {
-      body.push(buildLine(source, l, top));
-    }
-    out.push({
-      key: `section-${s}`,
-      top,
-      size: geometry.lineEnd(segment.lastLine) - top,
-      head: segment.headed ? buildLine(source, segment.firstLine, top) : null,
-      lines: body,
-    });
+    if (!(segment.headed && l === segment.firstLine)) body.push(l);
+    bodies.set(s, body);
   }
-  return out;
+  return [...bodies].map(([s, body]) => buildGroup(source, s, body));
 }
 
 /** The segment of the line holding an item, for jumps. */

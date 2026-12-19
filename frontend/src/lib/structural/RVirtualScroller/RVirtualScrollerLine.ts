@@ -8,6 +8,8 @@ import {
 } from "vue";
 import type { RenderedLine } from "./types";
 
+export const VIRTUAL_SCROLLER_LINE_ATTRIBUTE = "data-virtual-line";
+
 interface LineProps {
   line: RenderedLine;
   vertical: boolean;
@@ -61,6 +63,7 @@ const RVirtualScrollerLine: FunctionalComponent<
     "div",
     {
       ...props.attrs,
+      [VIRTUAL_SCROLLER_LINE_ATTRIBUTE]: props.line.line,
       class: [
         "r-virtual-scroller__item",
         {
