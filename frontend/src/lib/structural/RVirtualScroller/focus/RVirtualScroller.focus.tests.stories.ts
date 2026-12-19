@@ -4,7 +4,7 @@ import * as Demo from "./RVirtualScroller.focus.stories";
 
 const meta: typeof Demo.default = {
   ...Demo.default,
-  title: "Structural/RVirtualScroller/test/Focus",
+  title: "Structural/RVirtualScroller/Focus/test",
 };
 export default meta;
 

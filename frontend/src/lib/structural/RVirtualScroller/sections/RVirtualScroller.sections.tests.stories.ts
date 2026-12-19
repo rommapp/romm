@@ -4,7 +4,7 @@ import * as Demo from "./RVirtualScroller.sections.stories";
 
 const meta: typeof Demo.default = {
   ...Demo.default,
-  title: "Structural/RVirtualScroller/test/Sections",
+  title: "Structural/RVirtualScroller/Sections/test",
 };
 export default meta;
 
