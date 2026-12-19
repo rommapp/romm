@@ -106,7 +106,6 @@ export const KeepMounted: Story = {
 
     const kept = await mountedCell(canvasElement, 50_000);
 
-    await expect(kept.dataset.kept).toBe("true");
     await expect(inView(list, kept)).toBe(false);
     await expect(cellIn(canvasElement, 49_996)).toBeNull();
 

@@ -150,11 +150,6 @@ function onRendered(range: ItemRange) {
 const spans = (text: string) =>
   text.split("`").map((part, i) => ({ text: part, code: i % 2 === 1 }));
 
-const showKept = computed(() => props.keptPanel || props.readout);
-const isKept = (index: number) =>
-  showKept.value &&
-  (index < rendered.value.first || index > rendered.value.last);
-
 const selectionNote = ref("");
 
 function focusSelection() {
@@ -179,9 +174,6 @@ const RING = "calc(var(--r-focus-ring-width) * 2)";
 const KEPT_COLOR = "var(--r-color-brand-primary)";
 const LOOK = {
   window: { background: "var(--r-color-bg)" },
-  kept: {
-    background: `color-mix(in srgb, ${KEPT_COLOR} 40%, var(--r-color-bg))`,
-  },
   selected: { boxShadow: `inset 0 0 0 2px ${KEPT_COLOR}` },
   focused: {
     background: "color-mix(in srgb, var(--r-color-fg) 12%, var(--r-color-bg))",
@@ -193,9 +185,6 @@ const LOOK = {
 const legend = computed<LegendEntry[]>(() => [
   { label: "focused", swatch: LOOK.focused },
   { label: "mounted in the window", swatch: LOOK.window },
-  ...(showKept.value
-    ? [{ label: "kept outside the window", swatch: LOOK.kept }]
-    : []),
   ...(props.selected !== null
     ? [{ label: "the selection", swatch: LOOK.selected }]
     : []),
@@ -286,12 +275,10 @@ const rows = computed(() => [
           type="button"
           class="focus-demo__cell"
           :data-index="index"
-          :data-kept="isKept(index) || undefined"
           :data-selected="index === selected || undefined"
           :tabindex="index === cursor ? 0 : -1"
         >
           {{ index.toLocaleString() }}
-          <span v-if="isKept(index)" class="focus-demo__tag">kept</span>
         </button>
       </template>
     </RVirtualScroller>
@@ -373,10 +360,6 @@ const rows = computed(() => [
   cursor: pointer;
 }
 
-.focus-demo__cell[data-kept] {
-  background: v-bind("LOOK.kept.background");
-}
-
 .focus-demo__cell[data-selected] {
   box-shadow: v-bind("LOOK.selected.boxShadow");
 }
@@ -386,12 +369,5 @@ const rows = computed(() => [
   outline: v-bind("LOOK.focused.outline");
   outline-offset: v-bind("LOOK.focused.outlineOffset");
   font-weight: var(--r-font-weight-bold);
-}
-
-.focus-demo__tag {
-  font-size: var(--r-font-size-xs);
-  font-weight: var(--r-font-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 </style>
