@@ -5,7 +5,6 @@ from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
-    Exists,
     Insert,
     and_,
     delete,
@@ -22,6 +21,7 @@ from sqlalchemy.orm import Session
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.database.base_handler import DBBaseHandler
 from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.manifest import SaveEntry
 from islands.snapshots.legacy.slots import (
     may_load,
     slot_for_label,
