@@ -140,28 +140,44 @@ def link_or_copy_file(source: Path, dest: Path) -> None:
         raise
 
 
-def place_export_asset(source: Path, dest: Path) -> bool:
-    """Link or copy an exported asset to ``dest``, keeping one already there.
-
-    Returns: whether ``dest`` holds the asset afterwards.
-    """
-    if dest.exists():
+def _export_assets_match(source: Path, dest: Path) -> bool:
+    source_stat = source.stat()
+    dest_stat = dest.stat()
+    if os.path.samestat(source_stat, dest_stat):
         return True
-
-    # Metadata scanned before unfetched media paths were cleared can still
-    # point at files that were never downloaded.
-    if not source.is_file():
-        log.debug(f"Skipping asset {source}: source file is missing")
+    if source_stat.st_size != dest_stat.st_size:
         return False
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    chunk_size = 1024 * 1024
+    with source.open("rb") as src, dest.open("rb") as dst:
+        while True:
+            chunk = src.read(chunk_size)
+            if chunk != dst.read(chunk_size):
+                return False
+            if not chunk:
+                return True
+
+
+def place_export_asset(source: Path, dest: Path, *, overwrite: bool = False) -> bool:
+    """Place or refresh an asset and return whether it can be referenced."""
+    exists = dest.exists()
+    if exists and not overwrite:
+        return True
 
     try:
+        if not source.is_file():
+            log.debug(f"Skipping asset {source}: source file is missing")
+            return exists
+
+        if exists and _export_assets_match(source, dest):
+            return True
+
+        dest.parent.mkdir(parents=True, exist_ok=True)
         link_or_copy_file(source, dest)
         return True
     except OSError as e:
-        log.warning(f"Failed to copy {source} -> {dest}: {e}")
-        return False
+        log.warning(f"Failed to place {source} -> {dest}: {e}")
+        return dest.is_file()
 
 
 INVALID_CHARS_HYPHENS = re.compile(r"[\\/:|]")

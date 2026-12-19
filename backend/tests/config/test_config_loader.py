@@ -190,6 +190,7 @@ def test_empty_config_loader():
     assert loader.config.EJS_CONTROLS == {}
     assert loader.config.SCAN_ARTWORK_PRIORITY_OVERRIDES == {}
     assert loader.config.SCAN_REGION_MODE == "prefer_rom_tags"
+    assert loader.config.GAMELIST_MEDIA_OVERWRITE is False
     assert loader.config.GAMELIST_MEDIA_THUMBNAIL == "box2d"
     assert loader.config.GAMELIST_MEDIA_IMAGE == "screenshot"
     assert not loader.config.CONVERTO.download_conversion_enabled
@@ -466,12 +467,22 @@ def test_config_updates_serialize_gamelist_media_as_plain_strings(tmp_path):
     assert reloaded.config.PLATFORMS_BINDING == {"atarist": "atari-st"}
 
 
+def test_gamelist_media_overwrite_requires_boolean(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text('scan: {gamelist: {media: {overwrite: "true"}}}')
+    with pytest.raises(SystemExit) as excinfo:
+        ConfigManager(str(config_file))
+    assert excinfo.value.code == 3
+
+
 def test_update_scan_settings_round_trip(tmp_path):
     config_file = tmp_path / "config.yml"
     config_file.write_text(
         "scan:\n  priority:\n    region_mode: prefer_config\n  media:\n    - box2d\n"
+        "  gamelist:\n    media:\n      overwrite: true\n"
     )
     loader = ConfigManager(str(config_file))
+    assert loader.config.GAMELIST_MEDIA_OVERWRITE is True
 
     loader.update_scan_settings(
         metadata_priority=["ss", "igdb"],
@@ -500,6 +511,7 @@ def test_update_scan_settings_round_trip(tmp_path):
     assert reloaded.config.SCAN_LANGUAGE_PRIORITY == ["ja", "en"]
     assert reloaded.config.SCAN_MEDIA == ["box2d", "screenshot", "manual"]
     assert reloaded.config.GAMELIST_AUTO_EXPORT_ON_SCAN is True
+    assert reloaded.config.GAMELIST_MEDIA_OVERWRITE is True
     assert reloaded.config.GAMELIST_MEDIA_THUMBNAIL == "box3d"
     assert reloaded.config.GAMELIST_MEDIA_IMAGE == "title_screen"
     assert reloaded.config.PEGASUS_AUTO_EXPORT_ON_SCAN is True

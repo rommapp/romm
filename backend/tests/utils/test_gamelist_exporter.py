@@ -1,13 +1,14 @@
 from dataclasses import dataclass
 from os.path import isabs
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree.ElementTree import fromstring
 
 import pytest
 from tests.factories import make_platform, make_rom
 
 from config import FRONTEND_RESOURCES_PATH
-from config.config_manager import PLATFORM_MEDIA_DIRS
+from config.config_manager import PLATFORM_MEDIA_DIRS, config_manager
 from handler.database import db_rom_handler
 from handler.filesystem import (
     fs_platform_handler,
@@ -17,6 +18,7 @@ from handler.filesystem import (
 from handler.metadata.gamelist_handler import GamelistHandler
 from models.platform import Platform
 from models.user import User
+from utils.filesystem import link_or_copy_file
 from utils.gamelist_exporter import GamelistExporter
 
 
@@ -640,6 +642,49 @@ async def test_export_platform_to_file_reuses_existing_esde_media(
 
     assert existing.read_bytes() == b"esde-cover"
     assert list(existing.parent.iterdir()) == [existing]
+
+
+@pytest.mark.parametrize("failure", [None, "missing", "replace"])
+async def test_export_platform_to_file_refreshes_changed_media(
+    platform_with_roms, isolated_filesystem, failure
+):
+    platform, _ = platform_with_roms
+    platform_dir = isolated_filesystem.platform_dir(platform)
+    cover = platform_dir / "covers/Super Mario World (USA).jpg"
+    screenshot = platform_dir / "screenshots/Super Mario World (USA).jpg"
+    for dest in (cover, screenshot):
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"stale")
+
+    if failure != "missing":
+        isolated_filesystem.write_resource("snes/covers/super-mario-world.jpg", b"cover")
+        isolated_filesystem.write_resource(
+            "snes/screenshots/super-mario-world-1.jpg", b"screenshot"
+        )
+
+    config = config_manager.get_config()
+    exporter = GamelistExporter(local_export=True)
+    with (
+        patch.object(config, "GAMELIST_MEDIA_OVERWRITE", True),
+        patch.object(config_manager, "get_config", return_value=config),
+        patch("utils.filesystem.link_or_copy_file", wraps=link_or_copy_file) as replace,
+    ):
+        if failure == "replace":
+            replace.side_effect = OSError
+        assert await exporter.export_platform_to_file(platform.id, request=None)
+        assert replace.call_count == (0 if failure == "missing" else 2)
+
+        if failure is None:
+            replace.reset_mock()
+            assert await exporter.export_platform_to_file(platform.id, request=None)
+            replace.assert_not_called()
+
+    assert cover.read_bytes() == (b"stale" if failure else b"cover")
+    assert screenshot.read_bytes() == (b"stale" if failure else b"screenshot")
+    game = fromstring((platform_dir / "gamelist.xml").read_text()).findall("game")[0]
+    assert game.findtext("thumbnail") == "./covers/Super Mario World (USA).jpg"
+    assert game.findtext("image") == "./screenshots/Super Mario World (USA).jpg"
+    assert game.find("manual") is None
 
 
 def test_export_gamelist_xml_mix_falls_back_to_miximage_v2(platform_with_roms):

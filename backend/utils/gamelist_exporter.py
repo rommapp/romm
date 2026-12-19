@@ -47,11 +47,15 @@ ASSET_TAGS: Final[dict[str, tuple[str, ...]]] = {
 }
 
 
-def get_media_options_for_export() -> tuple[str, str]:
+def get_media_options_for_export() -> tuple[str, str, bool]:
     """Get media options for export from config"""
     config = cm.get_config()
 
-    return config.GAMELIST_MEDIA_IMAGE, config.GAMELIST_MEDIA_THUMBNAIL
+    return (
+        config.GAMELIST_MEDIA_IMAGE,
+        config.GAMELIST_MEDIA_THUMBNAIL,
+        config.GAMELIST_MEDIA_OVERWRITE,
+    )
 
 
 XML_DECLARATION_RE: Final = re.compile(r"^\s*<\?xml\b[^>]*\?>")
@@ -201,6 +205,7 @@ class GamelistExporter:
         assets: dict[str, Path],
         platform_dir: Path | None = None,
         rel_folder: str = "",
+        overwrite: bool = False,
     ) -> dict[str, str]:
         """Build the asset references that will appear in gamelist.xml.
 
@@ -220,7 +225,9 @@ class GamelistExporter:
 
                 if platform_dir is not None:
                     dest_path = platform_dir / rel_path
-                    if not place_export_asset(source_path, dest_path):
+                    if not place_export_asset(
+                        source_path, dest_path, overwrite=overwrite
+                    ):
                         continue
 
                 refs[asset_key] = rel_path
@@ -371,7 +378,7 @@ class GamelistExporter:
 
         root = Element("gameList")
         root.extend(existing.others)
-        media_image, media_thumbnail = get_media_options_for_export()
+        media_image, media_thumbnail, overwrite = get_media_options_for_export()
         platform_fs_path = fs_platform_handler.get_platform_fs_structure(
             platform.fs_slug
         )
@@ -389,6 +396,7 @@ class GamelistExporter:
                 assets=assets,
                 platform_dir=platform_dir,
                 rel_folder=rel_folder,
+                overwrite=overwrite,
             )
 
             game_element = self._create_game_element(

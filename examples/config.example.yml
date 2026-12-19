@@ -187,6 +187,7 @@
 #   gamelist:
 #     export: false # Whether to export gamelist.xml for ES-DE/Batocera/RetroBAT (merged into an existing file)
 #     media:
+#       overwrite: false # Enable to replace differing local media, including custom artwork, during gamelist export
 #       # Select a media type from the list above (eg. box2d, screenshot, etc.)
 #       thumbnail: box2d # Use as the <thumbnail> tag in the exported gamelist.xml
 #       image: screenshot  # Use as the <image> tag in the exported gamelist.xml

@@ -550,6 +550,7 @@ class Config:
     SCAN_LANGUAGE_PRIORITY: list[str]
     SORT_ARTICLES: list[str]
     SCAN_MEDIA: list[str]
+    GAMELIST_MEDIA_OVERWRITE: bool
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
     GAMELIST_MEDIA_IMAGE: MetadataMediaType
     STREAMING_ENABLED: bool
@@ -890,6 +891,9 @@ class ConfigManager:
                 ],
             ),
             GAMELIST_AUTO_EXPORT_ON_SCAN=self._raw_value("scan.gamelist.export", False),
+            GAMELIST_MEDIA_OVERWRITE=self._raw_value(
+                "scan.gamelist.media.overwrite", False
+            ),
             GAMELIST_MEDIA_THUMBNAIL=self._raw_value(
                 "scan.gamelist.media.thumbnail",
                 MetadataMediaType.BOX2D,
@@ -1155,6 +1159,12 @@ class ConfigManager:
 
         if not isinstance(self.config.GAMELIST_AUTO_EXPORT_ON_SCAN, bool):
             log.critical("Invalid config.yml: scan.gamelist.export must be a boolean")
+            sys.exit(3)
+
+        if not isinstance(self.config.GAMELIST_MEDIA_OVERWRITE, bool):
+            log.critical(
+                "Invalid config.yml: scan.gamelist.media.overwrite must be a boolean"
+            )
             sys.exit(3)
 
         if not isinstance(self.config.PEGASUS_AUTO_EXPORT_ON_SCAN, bool):
@@ -1553,6 +1563,7 @@ class ConfigManager:
                 "gamelist": {
                     "export": self.config.GAMELIST_AUTO_EXPORT_ON_SCAN,
                     "media": {
+                        "overwrite": self.config.GAMELIST_MEDIA_OVERWRITE,
                         "thumbnail": str(self.config.GAMELIST_MEDIA_THUMBNAIL),
                         "image": str(self.config.GAMELIST_MEDIA_IMAGE),
                     },

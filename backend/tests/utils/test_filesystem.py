@@ -196,12 +196,13 @@ class TestLinkOrCopyFile:
 
 
 class TestPlaceExportAsset:
-    def test_places_asset_in_new_directory(self, tmp_path):
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_places_asset_in_new_directory(self, tmp_path, overwrite):
         source = tmp_path / "source.png"
         source.write_bytes(b"data")
         dest = tmp_path / "out" / "dest.png"
 
-        assert place_export_asset(source, dest)
+        assert place_export_asset(source, dest, overwrite=overwrite)
         assert dest.read_bytes() == b"data"
 
     def test_keeps_existing_dest(self, tmp_path):
@@ -210,7 +211,37 @@ class TestPlaceExportAsset:
         dest = tmp_path / "dest.png"
         dest.write_bytes(b"old")
 
-        assert place_export_asset(source, dest)
+        with (
+            patch("utils.filesystem._export_assets_match") as compare,
+            patch("utils.filesystem.link_or_copy_file") as replace,
+        ):
+            assert place_export_asset(source, dest)
+        compare.assert_not_called()
+        replace.assert_not_called()
+        assert dest.read_bytes() == b"old"
+
+    @pytest.mark.parametrize("hardlink", [False, True])
+    def test_skips_matching_media(self, tmp_path, hardlink):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"same")
+        dest = tmp_path / "dest.png"
+        if hardlink:
+            dest.hardlink_to(source)
+        else:
+            dest.write_bytes(b"same")
+
+        with patch("utils.filesystem.link_or_copy_file") as replace:
+            assert place_export_asset(source, dest, overwrite=True)
+        replace.assert_not_called()
+
+    def test_comparison_failure_keeps_existing_dest(self, tmp_path):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"new")
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"old")
+
+        with patch("pathlib.Path.open", side_effect=OSError):
+            assert place_export_asset(source, dest, overwrite=True)
         assert dest.read_bytes() == b"old"
 
     def test_missing_source_leaves_no_directory(self, tmp_path):
