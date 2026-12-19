@@ -10,12 +10,18 @@ from adapters.services.sigil import (
     SIGIL_RESTORE_PLATFORM_SLUGS,
     SigilGame,
     SigilService,
+    sigil_binding,
 )
 from adapters.services.sigil_restore import (
+    RefusalCode,
     RestoreCompanion,
     RestoredFiles,
     RestoreTarget,
+    SaveRestoreError,
+    SigilRefusal,
+    check_restore,
     merge_into_container,
+    restore_layouts,
     restore_per_game,
 )
 from handler.database import db_rom_handler
@@ -30,6 +36,10 @@ _ARCHIVED_SHAPES: Final = frozenset({SaveShape.MULTI, SaveShape.FOLDER})
 
 class NotConvertible(ValueError):
     """A save or platform no core conversion applies to."""
+
+
+class NativeUnitRejected(ValueError):
+    """A unit labelled native that the core it names can't read."""
 
 
 class ConversionUnavailable(RuntimeError):
@@ -80,32 +90,70 @@ def _stored_game(rom: Rom) -> tuple[SigilGame, list[RomFile]]:
     return game, rom_files
 
 
+def _content_file_name(
+    rom: Rom, rom_file: RomFile | None, rom_files: Sequence[RomFile]
+) -> str:
+    """`rom_file`'s name, or else that of the file the ROM's channels key to."""
+    content_file = rom_file or sync_file(rom_files)
+    return content_file.file_name if content_file else rom.fs_name
+
+
 def _content_path(save: Save, rom: Rom, rom_files: Sequence[RomFile]) -> str:
     """The ROM file name a restore names files after: the save's channel file,
     or else the file the ROM's channels key to."""
     channel = (
         db_snapshot_handler.get_channel(save.channel_id) if save.channel_id else None
     )
-    rom_file = (
-        db_snapshot_handler.get_channel_file(channel) if channel else None
-    ) or sync_file(rom_files)
-    return rom_file.file_name if rom_file else rom.fs_name
+    channel_file = db_snapshot_handler.get_channel_file(channel) if channel else None
+    return _content_file_name(rom, channel_file, rom_files)
 
 
-async def _companions(
-    companions: Sequence[tuple[Save, Path]],
-) -> list[RestoreCompanion]:
+def _companions(companions: Sequence[Save]) -> list[RestoreCompanion]:
     restored: list[RestoreCompanion] = []
-    for save, path in companions:
+    for save in companions:
         if save.rom is None:
             raise NotConvertible(f"Companion save {save.id} has no ROM")
         game, _ = _stored_game(save.rom)
-        restored.append(
-            RestoreCompanion(
-                game_ids=game.game_ids, unit=await asyncio.to_thread(path.read_bytes)
-            )
-        )
+        restored.append(RestoreCompanion(game_ids=game.game_ids))
     return restored
+
+
+async def check_native_unit(
+    rom: Rom, rom_file: RomFile | None, core: str, unit: bytes, unit_name: str
+) -> None:
+    """Refuse a one-file native unit whose bytes sigil can't read as `core`'s save.
+
+    Raises:
+        NativeUnitRejected: with the reason a client can show.
+    """
+    if rom.platform_slug in NATIVE_SAVE_PLATFORM_SLUGS:
+        return
+    try:
+        game, rom_files = _stored_game(rom)
+    except NotConvertible, ConversionUnavailable:
+        return
+    try:
+        layouts = restore_layouts(game.result.platform)
+    except SaveRestoreError:
+        return
+    except sigil_binding().SigilError:
+        return
+    if core not in {row.id for row in layouts}:
+        return
+    target = RestoreTarget(
+        core=core,
+        options={},
+        profile=None,
+        content_path=_content_file_name(rom, rom_file, rom_files),
+        unit_name=unit_name,
+    )
+    try:
+        await check_restore(unit, game, target)
+    except SaveRestoreError as exc:
+        if isinstance(exc, SigilRefusal) and exc.code is RefusalCode.UNSUPPORTED_FORMAT:
+            raise NativeUnitRejected(
+                f"{exc.problem or unit_name} isn't a {core} save: {exc}"
+            ) from exc
 
 
 async def restore_for_core(
@@ -116,13 +164,13 @@ async def restore_for_core(
     core: str,
     options: Mapping[str, str],
     profile: str | None,
-    companions: Sequence[tuple[Save, Path]],
+    companions: Sequence[Save],
     container: tuple[str, bytes] | None = None,
 ) -> RestoredFiles:
     """The save at `file_path` restored for `core`.
 
     Args:
-        companions: each companion save the caller may read, with its stored file.
+        companions: each companion save the caller may read.
         container: the client's own card or volume to merge into, by its path
             under the save root. If left out, the restore fills an empty save root.
 
@@ -132,12 +180,13 @@ async def restore_for_core(
         SaveRestoreError: sigil refused the restore.
     """
     game, rom_files = _stored_game(rom)
-    restored_companions = await _companions(companions)
+    restored_companions = _companions(companions)
     target = RestoreTarget(
         core=core,
         options=options,
         profile=profile,
         content_path=_content_path(save, rom, rom_files),
+        unit_name=save.file_name,
     )
     unit = await asyncio.to_thread(file_path.read_bytes)
     if container is None:

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy import update
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_device_token, make_rom
+from tests.factories import make_device_token, make_platform, make_rom
 from tests.islands.snapshots.pushes import SRAM, md5
 
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -40,6 +40,7 @@ from models.platform import Platform
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind
 from models.user import User
+from utils.uploads import strip_datetime_tag
 
 STATE = b"state-bytes"
 
@@ -53,6 +54,20 @@ def game_file(rom: Rom) -> RomFile:
             file_path=rom.fs_path,
             file_size_bytes=1024,
             sha1_hash="b" * 40,
+        )
+    )
+
+
+@pytest.fixture
+def n64_game_file() -> RomFile:
+    rom = make_rom(make_platform("n64"), "Paper Mario (USA)")
+    return db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=rom.id,
+            file_name="Paper Mario (USA).z64",
+            file_path=rom.fs_path,
+            file_size_bytes=1024,
+            sha1_hash="c" * 40,
         )
     )
 
@@ -278,17 +293,21 @@ def test_a_push_from_another_file_is_unprocessable(
     assert "rom_file_id" in response.json()["detail"]
 
 
-def _neutral_unit(sram: bytes, clock: bytes) -> tuple[bytes, str]:
+def _zipped(members: dict[str, bytes]) -> tuple[bytes, str]:
     reload_zipfile()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
-        zf.writestr("save.sram", sram)
-        zf.writestr("clock.rtc", clock)
+        for name, data in members.items():
+            zf.writestr(name, data)
     archive = buffer.getvalue()
     with zipfile.ZipFile(io.BytesIO(archive)) as zf:
         from handler.filesystem.assets_handler import hash_zip_contents
 
         return archive, hash_zip_contents(zf)
+
+
+def _neutral_unit(sram: bytes, clock: bytes) -> tuple[bytes, str]:
+    return _zipped({"save.sram": sram, "clock.rtc": clock})
 
 
 def test_a_clock_only_push_is_unchanged_and_progress_keeps_its_bytes(
@@ -321,23 +340,31 @@ def test_a_clock_only_push_is_unchanged_and_progress_keeps_its_bytes(
     assert stored.content == progress_archive
 
 
-def test_a_neutral_save_with_foreign_member_names_is_unprocessable(
-    client: TestClient,
-    headers: dict[str, str],
-    game_file: RomFile,
-    rom: Rom,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_neutral_zip_of_an_emulators_own_files_is_written(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
 ):
-    from islands.snapshots.content import neutral
-
-    monkeypatch.setitem(
-        neutral.NEUTRAL_FORMS, rom.platform_slug, neutral.NEUTRAL_FORMS["gb"]
+    archive, content_hash = _zipped(
+        {"Paper Mario (USA).fla": SRAM, "Paper Mario (USA)_Cont_1.mpk": b"pak"}
     )
-    reload_zipfile()
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as zf:
-        zf.writestr("Pokemon Red.srm", SRAM)
-        zf.writestr("clock.rtc", b"tick")
+
+    response = post(
+        client,
+        headers,
+        manifest(
+            n64_game_file,
+            label="default",
+            save={"hash": content_hash, "shape": "MULTI", "format": "neutral"},
+        ),
+        {"save": ("save.zip", archive)},
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+
+def test_an_empty_neutral_zip_is_unprocessable(
+    client: TestClient, headers: dict[str, str], game_file: RomFile
+):
+    archive, content_hash = _zipped({})
 
     response = post(
         client,
@@ -345,33 +372,79 @@ def test_a_neutral_save_with_foreign_member_names_is_unprocessable(
         manifest(
             game_file,
             label="default",
-            save={"hash": "0" * 32, "shape": "MULTI", "format": "neutral"},
+            save={"hash": content_hash, "shape": "MULTI", "format": "neutral"},
         ),
-        {"save": ("save.zip", buffer.getvalue())},
+        {"save": ("save.zip", archive)},
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-    assert "Pokemon Red.srm" in response.json()["detail"]["save"]
+    assert "holds no save" in response.json()["detail"]["save"]
 
 
-def test_a_neutral_single_unit_named_as_sigil_names_it_is_written(
-    client: TestClient,
-    headers: dict[str, str],
-    game_file: RomFile,
-    rom: Rom,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_neutral_single_unit_keeps_the_name_sigil_gave_it(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
 ):
-    from islands.snapshots.content import neutral
-
-    monkeypatch.setitem(
-        neutral.NEUTRAL_FORMS, rom.platform_slug, neutral.NEUTRAL_FORMS["gb"]
-    )
-
     response = post(
         client,
         headers,
-        manifest(game_file, label="default", save=save_entry()),
-        {"save": ("Pokemon Red.srm", SRAM)},
+        manifest(n64_game_file, label="default", save=save_entry()),
+        {"save": ("Paper Mario (USA)_Cont_1.mpk", SRAM)},
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    # Sigil restore strips this tag, and the `_Cont_1` suffix puts the pak in pak 1.
+    assert (
+        strip_datetime_tag(response.json()["save"]["file_name"])
+        == "Paper Mario (USA)_Cont_1.mpk"
+    )
+
+
+N64_SRAM = bytes(range(256)) * 128
+
+
+def push_native_n64(
+    client: TestClient,
+    headers: dict[str, str],
+    n64_game_file: RomFile,
+    file_name: str,
+    core: str = "mupen64plus_next",
+) -> Response:
+    return post(
+        client,
+        headers,
+        manifest(
+            n64_game_file,
+            label="default",
+            save={"hash": md5(N64_SRAM), "shape": "SINGLE", "format": "native"},
+            core=core,
+        ),
+        {"save": (file_name, N64_SRAM)},
+    )
+
+
+def test_a_native_save_its_core_reads_is_written(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
+):
+    response = push_native_n64(client, headers, n64_game_file, "Paper Mario (USA).sra")
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+
+
+def test_a_native_save_its_core_cannot_read_is_unprocessable(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
+):
+    pytest.importorskip("sigil")
+    response = push_native_n64(client, headers, n64_game_file, "Paper Mario (USA).eep")
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert "mupen64plus_next" in response.json()["detail"]["save"]
+
+
+def test_a_native_save_for_a_core_sigil_lacks_is_not_checked(
+    client: TestClient, headers: dict[str, str], n64_game_file: RomFile
+):
+    response = push_native_n64(
+        client, headers, n64_game_file, "Paper Mario (USA).eep", core="some-emulator"
     )
 
     assert response.status_code == status.HTTP_201_CREATED, response.text
@@ -640,17 +713,8 @@ def test_a_screenshot_added_to_shared_content_is_served_to_others(
 
 
 def test_a_screenshot_alone_attaches_to_a_held_neutral_save(
-    client: TestClient,
-    headers: dict[str, str],
-    game_file: RomFile,
-    rom: Rom,
-    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient, headers: dict[str, str], game_file: RomFile
 ):
-    from islands.snapshots.content import neutral
-
-    monkeypatch.setitem(
-        neutral.NEUTRAL_FORMS, rom.platform_slug, neutral.NEUTRAL_FORMS["gb"]
-    )
     first = post(
         client,
         headers,
@@ -1022,8 +1086,6 @@ def test_a_detached_channel_is_listed_and_attached_to_a_file_by_hand(
     game_file: RomFile,
     rom: Rom,
 ):
-    from tests.factories import make_platform, make_rom
-
     body = first_push(client, headers, game_file)
     channel_id = body["channel_id"]
     platform_id = rom.platform_id

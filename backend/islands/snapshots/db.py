@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import (
-    Exists,
+    ColumnElement,
     Insert,
     and_,
     delete,
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.database.base_handler import DBBaseHandler
 from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.manifest import SaveEntry
 from islands.snapshots.legacy.slots import (
     may_load,
     slot_for_label,
@@ -75,7 +76,7 @@ def _upsert_device_sync(
 def _held_by_hash[ContentT: (Save, State)](
     session: Session,
     model: type[ContentT],
-    held: Exists,
+    held: ColumnElement[bool],
     user_id: int,
     rom_id: int,
     hashes: Collection[str],
@@ -290,20 +291,27 @@ class DBSnapshotsHandler(DBBaseHandler):
         return stored_contents(session, snapshots)
 
     @begin_session
-    def get_saves_by_hash(
+    def get_held_save(
         self,
         user_id: int,
         rom_id: int,
-        hashes: Collection[str],
+        save: SaveEntry,
         channel_id: uuid.UUID | None = None,
         session: Session = INJECTED_SESSION,
-    ) -> dict[str, Save]:
-        """The user's snapshot-held saves on a ROM by content hash, only those
-        `channel_id`'s snapshots hold when given."""
+    ) -> Save | None:
+        """The user's snapshot-held save on a ROM that matches `save`'s content
+        hash, shape and format, looking only in `channel_id`'s snapshots if given."""
         held = exists().where(Snapshot.save_id == Save.id)
         if channel_id is not None:
             held = held.where(Snapshot.channel_id == channel_id)
-        return _held_by_hash(session, Save, held, user_id, rom_id, hashes)
+        same_form = and_(
+            held,
+            Save.shape.is_not_distinct_from(save.shape),
+            Save.format.is_not_distinct_from(save.format),
+        )
+        return _held_by_hash(
+            session, Save, same_form, user_id, rom_id, {save.hash}
+        ).get(save.hash)
 
     @begin_session
     def get_states_by_hash(
