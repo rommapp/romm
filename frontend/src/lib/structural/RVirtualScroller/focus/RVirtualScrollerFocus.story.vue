@@ -218,8 +218,8 @@ function onRendered(range: ItemRange) {
   background: color-mix(in srgb, var(--r-color-brand-primary) 18%, transparent);
 }
 
-.focus-demo__cell:focus-visible {
+.focus-demo__cell:focus {
   outline: var(--r-focus-ring-width) solid var(--r-color-focus);
-  outline-offset: 2px;
+  outline-offset: calc(-1 * var(--r-focus-ring-width));
 }
 </style>

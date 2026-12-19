@@ -95,6 +95,11 @@ function inView(list: HTMLElement, cell: HTMLElement) {
   return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
 }
 
+async function expectFocusShown(cell: HTMLElement | null) {
+  await expect(document.activeElement).toBe(cell);
+  await expect(getComputedStyle(cell!).outlineStyle).toBe("solid");
+}
+
 export const Playground: Story = {
   args: { count: 100_000 },
 };
@@ -118,14 +123,14 @@ export const FocusSurvivesScrolling: Story = {
     await waitFor(async () => {
       await expect(cellIn(canvasElement, 10)).toBeNull();
       await expect(cellIn(canvasElement, 6)).toBe(focused);
-      await expect(document.activeElement).toBe(focused);
+      await expectFocusShown(focused);
     });
 
     await scrollList(canvasElement, () => 0);
 
     await waitFor(async () => {
       await expect(cellIn(canvasElement, 6)).toBe(focused);
-      await expect(document.activeElement).toBe(focused);
+      await expectFocusShown(focused);
     });
   },
 };
@@ -149,21 +154,21 @@ export const KeyboardTravel: Story = {
     await userEvent.keyboard("{ArrowDown>30/}");
 
     await waitFor(async () => {
-      await expect(document.activeElement).toBe(cellIn(canvasElement, 120));
+      await expectFocusShown(cellIn(canvasElement, 120));
       await expect(inView(list, cellIn(canvasElement, 120)!)).toBe(true);
     });
 
     await userEvent.keyboard("{End}");
 
     await waitFor(async () => {
-      await expect(document.activeElement).toBe(cellIn(canvasElement, 99_999));
+      await expectFocusShown(cellIn(canvasElement, 99_999));
       await expect(inView(list, cellIn(canvasElement, 99_999)!)).toBe(true);
     });
 
     await userEvent.keyboard("{Home}");
 
     await waitFor(async () => {
-      await expect(document.activeElement).toBe(cellIn(canvasElement, 0));
+      await expectFocusShown(cellIn(canvasElement, 0));
     });
   },
 };
