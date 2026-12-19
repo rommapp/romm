@@ -197,7 +197,7 @@ export const Skip: Story = {
       topic:
         "Skip from section to section, like the track buttons on a CD player.",
       juice:
-        "Search results group into sections, such as by platform or by letter. All four buttons go to a section, in one `scrollToIndex` call, whether it holds 1 game or 1,200. The outer two jump there at once. The inner two use the browser's own smooth scroll, with `jumpBeyond: 1` so a far section only animates its last screen instead of mounting every line on the way. Going back works like a CD player: partway into a section it returns to that section's start, and at the start it goes to the section before. Every header carries the same four buttons as the panel, so you skip from where you are looking. Focus moves with the skip to the same button in the header you land under, and `keepMounted` holds that header in the DOM so focus can land on it at once, even mid-glide. The scroller needs nothing new for any of this.",
+        "Search results group into sections, such as by platform or by letter. All four buttons go to a section, in one `scrollToIndex` call, whether it holds 1 game or 1,200. The outer two jump there at once. The inner two fly there with the browser's own smooth scroll, through every row on the way: the scrollbar is real, so is the distance, and the scroller only mounts the window it passes. Going back works like a CD player: partway into a section it returns to that section's start, and at the start it goes to the section before. Every header carries the same four buttons as the panel, so you skip from where you are looking. Focus moves with the skip to the same button in the header you land under, and `keepMounted` holds that header in the DOM so focus can land on it at once, even mid-glide. The scroller needs nothing new for any of this.",
       tryIt:
         "Click `>>` in a header and watch the next section glide up and pin. Hold Enter: focus walks down the sections, one header at a time. Try `>>|` for the same trip without the motion. Scroll a little into the rows and the pinned header's back buttons turn into back to the start (hover one to read its label). Platforms run from 1 item to 100, so some skips are short hops and some cross several screens. Set `data` to uneven to cross 1,200 items in one press.",
       code: `// The section the transport is on: the one it skipped to, until the user
@@ -212,13 +212,12 @@ const atStart = heading.value !== null || position <= perLine;
 const previousOf = (section) =>
   section === current.value && !atStart ? section : section - 1;
 
-// |<< and >>| jump. << and >> scroll smoothly, over the last screen of a far trip.
+// |<< and >>| jump. << and >> fly the whole way.
 function seek(section, smooth) {
   heading.value = section;                 // :keep-mounted="sections[heading].start"
-  scroller.value?.scrollToIndex(
-    sections[section].start,
-    smooth ? { behavior: "smooth", jumpBeyond: 1 } : { behavior: "instant" },
-  );
+  scroller.value?.scrollToIndex(sections[section].start, {
+    behavior: smooth ? "smooth" : "instant",
+  });
 }
 
 // A header's own buttons: skip, then hand focus to the same button there.

@@ -229,10 +229,9 @@ function seek(section: number, smooth = false) {
   const target = sections.value[section];
   keepTarget.value = target?.start;
   if (!target) return;
-  scroller.value?.scrollToIndex(
-    target.start,
-    smooth ? { behavior: "smooth", jumpBeyond: 1 } : { behavior: "instant" },
-  );
+  scroller.value?.scrollToIndex(target.start, {
+    behavior: smooth ? "smooth" : "instant",
+  });
 }
 
 const restarts = (section: number) =>
