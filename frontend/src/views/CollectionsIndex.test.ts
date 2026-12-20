@@ -120,9 +120,11 @@ vi.mock("@/composables/useGridNav", () => ({
 // Live ref rather than a per-call snapshot, so a test can flip the
 // preference after mount the way the settings toggle does.
 const showVirtualCollections = ref(false);
+const hideChildCollections = ref(false);
 vi.mock("@/composables/useUISettings", () => ({
   useUISettings: () => ({
     showVirtualCollections,
+    hideChildCollections,
     virtualCollectionType: ref("collection"),
   }),
 }));
@@ -135,8 +137,22 @@ function smart(id: number, name: string): SmartCollection {
   return { id, name, rom_count: 2, is_public: true } as SmartCollection;
 }
 
-function virtual(id: string, name: string): VirtualCollection {
-  return { id, name, rom_count: 5 } as VirtualCollection;
+function virtual(
+  id: string,
+  name: string,
+  parents: string[] = [],
+): VirtualCollection {
+  return {
+    id,
+    name,
+    rom_count: 5,
+    parents: parents.map((parent) => ({
+      id: parent,
+      name: parent,
+      relation_type: "subseries",
+      rom_count: 5,
+    })),
+  } as VirtualCollection;
 }
 
 function seed() {
@@ -153,7 +169,40 @@ describe("CollectionsIndex", () => {
     routerState.replace = vi.fn();
     searchState.term = "";
     showVirtualCollections.value = false;
+    hideChildCollections.value = false;
     segmentFilterIds.value = [];
+  });
+
+  describe("hide child series", () => {
+    function seedSeries() {
+      const collections = seed();
+      collections.virtualCollections = [
+        virtual("zelda", "Zelda"),
+        virtual("ocarina", "Ocarina of Time", ["zelda"]),
+      ];
+    }
+
+    it("keeps child series listed by default", () => {
+      showVirtualCollections.value = true;
+      seedSeries();
+
+      const text = mount(CollectionsIndex).text();
+
+      expect(text).toContain("Zelda");
+      expect(text).toContain("Ocarina of Time");
+    });
+
+    it("leaves out collections that have a parent when on", () => {
+      showVirtualCollections.value = true;
+      hideChildCollections.value = true;
+      seedSeries();
+
+      const wrapper = mount(CollectionsIndex);
+
+      expect(wrapper.text()).toContain("Zelda");
+      expect(wrapper.text()).not.toContain("Ocarina of Time");
+      expect(wrapper.text()).toContain("common.collections 3");
+    });
   });
 
   it("hides virtual collections when the setting is off", () => {

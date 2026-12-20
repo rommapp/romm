@@ -58,6 +58,7 @@ const {
   showCollections,
   showSmartCollections,
   showVirtualCollections,
+  hideChildCollections,
   virtualCollectionType,
   // Home widgets (v2 only)
   showHomeWidgets,
@@ -285,6 +286,12 @@ function onVirtualCollectionTypeChange(value: unknown) {
             v-model="showVirtualCollections"
             :title="t('settings.show-virtual-collections')"
             :description="t('settings.show-virtual-collections-desc')"
+          />
+          <SettingsToggleRow
+            v-model="hideChildCollections"
+            :title="t('settings.hide-child-collections')"
+            :description="t('settings.hide-child-collections-desc')"
+            :disabled="!showVirtualCollections"
           />
         </div>
       </SettingsSubsection>

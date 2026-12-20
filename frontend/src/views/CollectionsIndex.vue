@@ -62,7 +62,8 @@ type CollectionTileEntry = {
 const { t } = useI18n();
 const collectionsStore = storeCollections();
 const { toWebp } = useWebpSupport();
-const { showVirtualCollections, virtualCollectionType } = useUISettings();
+const { showVirtualCollections, hideChildCollections, virtualCollectionType } =
+  useUISettings();
 const {
   allCollections,
   virtualCollections,
@@ -250,6 +251,7 @@ const tiles = computed<CollectionTileEntry[]>(() => {
   }
   if (showVirtualCollections.value) {
     for (const c of virtualCollections.value) {
+      if (hideChildCollections.value && c.parents?.length) continue;
       out.push({
         id: c.id,
         name: c.name,

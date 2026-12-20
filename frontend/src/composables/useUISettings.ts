@@ -31,6 +31,10 @@ export const UI_SETTINGS_KEYS = {
     key: "settings.showVirtualCollections",
     default: false,
   },
+  hideChildCollections: {
+    key: "settings.hideChildCollections",
+    default: false,
+  },
   virtualCollectionType: {
     key: "settings.virtualCollectionType",
     default: "collection",
