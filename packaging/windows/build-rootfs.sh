@@ -3,7 +3,7 @@
 # rootfs `wsl --import` takes, and RomM-<version>.ps1, stamped to default to it.
 #
 # Usage: packaging/windows/build-rootfs.sh [romm image] [version]
-#   romm image  default rommapp/romm:5.3.1; a digest reference works too
+#   romm image  default rommapp/romm:5.5.2; a digest reference works too
 #   version     default dev
 
 set -o errexit
@@ -11,7 +11,7 @@ set -o nounset
 set -o pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ROMM_IMAGE="${1:-rommapp/romm:5.3.1}"
+ROMM_IMAGE="${1:-rommapp/romm:5.5.2}"
 VERSION="${2:-dev}"
 TAG=romm-wsl:build
 DIST="${HERE}/dist"

@@ -1,15 +1,17 @@
 <#
 .SYNOPSIS
-    Manages the RomM WSL2 distro: install, start, stop, open, status, logs, uninstall.
+    Manages the RomM WSL2 distro: install, start, stop, open, status, logs,
+    upgrade, uninstall, and enable-lan/disable-lan for access from other devices.
 
 .EXAMPLE
-    .\RomM-5.4.0.ps1 install -Library 'D:\Games\ROMs'
-    .\RomM-5.4.0.ps1 start
-    .\RomM-5.5.0.ps1 upgrade
+    .\RomM-5.5.2.ps1 install -Library 'D:\Games\ROMs'
+    .\RomM-5.5.2.ps1 start
+    .\RomM-5.6.0.ps1 upgrade
+    .\RomM-5.5.2.ps1 enable-lan
 #>
 param(
     [Parameter(Position = 0, Mandatory = $true)]
-    [ValidateSet('install', 'start', 'stop', 'restart', 'open', 'status', 'logs', 'upgrade', 'uninstall')]
+    [ValidateSet('install', 'start', 'stop', 'restart', 'open', 'status', 'logs', 'upgrade', 'uninstall', 'enable-lan', 'disable-lan')]
     [string]$Command,
 
     [string]$Rootfs,
@@ -26,6 +28,11 @@ if (-not $Rootfs) { $Rootfs = Join-Path $PSScriptRoot "romm-wsl-$RommVersion.tar
 $Distro = 'RomM'
 $DataDir = Join-Path $env:LOCALAPPDATA 'RomM'
 $SettingsFile = Join-Path $DataDir 'romm.env'
+$LanFile = Join-Path $DataDir 'lan.json'
+$WslConfig = Join-Path $env:USERPROFILE '.wslconfig'
+# The VM creator id WSL registers its Hyper-V firewall settings under.
+$WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+$LanRuleName = 'RomM-LAN'
 
 # Windows PowerShell 5.1 turns a native command's stderr into a terminating
 # error under 'Stop', so wsl.exe runs with 'Continue' and callers check $LASTEXITCODE.
@@ -106,6 +113,10 @@ function Install-RomM {
 function Start-RomM {
     if (-not (Test-Distro)) { throw "$Distro is not installed. Run '.\RomM.ps1 install' first." }
     if (Test-Running) { Write-Host 'RomM is already running.'; return }
+    $lan = Get-LanState
+    if ($lan -and $lan.Port -ne (Get-Port)) {
+        Write-Warning "LAN access was enabled for port $($lan.Port), but RomM now uses port $(Get-Port). Run '.\RomM.ps1 enable-lan' again."
+    }
     # wsl.exe must stay attached for the lifetime of RomM, or WSL idles the distro out.
     Start-Process -WindowStyle Hidden -FilePath wsl.exe `
         -ArgumentList @('-d', $Distro, '-u', 'root', '--', '/usr/local/bin/romm-wsl', "`"$SettingsFile`"")
@@ -166,6 +177,124 @@ function Update-RomM {
     if ($wasRunning) { Start-RomM }
 }
 
+# LAN access uses WSL's mirrored networking, which shares the Windows network
+# interfaces with every WSL distro, plus a Hyper-V firewall rule for RomM's port.
+function Get-LanState {
+    if (Test-Path $LanFile) { return Get-Content -Raw $LanFile | ConvertFrom-Json }
+    return $null
+}
+
+function Get-WslConfigLines {
+    if (Test-Path $WslConfig) { return @(Get-Content $WslConfig) }
+    return @()
+}
+
+# Returns the [wsl2] networkingMode value, or $null when it isn't set.
+function Get-NetworkingMode {
+    $inSection = $false
+    foreach ($line in Get-WslConfigLines) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $inSection = $Matches[1].Trim() -eq 'wsl2'; continue }
+        if ($inSection -and $line -match '^\s*networkingMode\s*=\s*(.*?)\s*$') { return $Matches[1] }
+    }
+    return $null
+}
+
+# Sets [wsl2] networkingMode, or removes it when $mode is $null, keeping the rest of the file.
+function Set-NetworkingMode([string]$mode) {
+    $out = New-Object System.Collections.Generic.List[string]
+    $inSection = $false
+    $sawSection = $false
+    $written = $false
+    foreach ($line in Get-WslConfigLines) {
+        if ($line -match '^\s*\[(.+)\]\s*$') {
+            if ($inSection -and $mode -and -not $written) { $out.Add("networkingMode=$mode"); $written = $true }
+            $inSection = $Matches[1].Trim() -eq 'wsl2'
+            if ($inSection) { $sawSection = $true }
+            $out.Add($line)
+            continue
+        }
+        if ($inSection -and $line -match '^\s*networkingMode\s*=') {
+            if ($mode -and -not $written) { $out.Add("networkingMode=$mode"); $written = $true }
+            continue
+        }
+        $out.Add($line)
+    }
+    if ($mode -and -not $written) {
+        if (-not $sawSection) { $out.Add('[wsl2]') }
+        $out.Add("networkingMode=$mode")
+    }
+    [IO.File]::WriteAllLines($WslConfig, $out, (New-Object Text.UTF8Encoding $false))
+}
+
+# Firewall rules need admin rights, so they run in an elevated PowerShell behind a UAC prompt.
+function Invoke-Elevated([string]$command) {
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ErrorActionPreference = 'Stop'; $command"))
+    $proc = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+        -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded)
+    return $proc.ExitCode -eq 0
+}
+
+# Networking changes only apply once every WSL distro has stopped.
+function Restart-Wsl([bool]$wasRunning) {
+    Write-Host 'Restarting WSL to apply the networking change (this stops all WSL distros)...'
+    Invoke-Wsl @('--shutdown') | Out-Null
+    if ($wasRunning) { Start-RomM }
+}
+
+function Get-LanUrls([int]$port) {
+    Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.PrefixOrigin -in 'Dhcp', 'Manual' -and $_.InterfaceAlias -notlike 'vEthernet*' } |
+        ForEach-Object { "http://$($_.IPAddress):$port" }
+}
+
+function Enable-Lan {
+    if ([Environment]::OSVersion.Version.Build -lt 22621) {
+        throw 'LAN access needs Windows 11 22H2 or later (WSL mirrored networking).'
+    }
+    $port = if ($script:PortGiven) { $Port } else { Get-Port }
+    $state = Get-LanState
+    if ($state -and $state.Port -eq $port -and (Get-NetworkingMode) -eq 'mirrored') {
+        Write-Host "LAN access is already enabled on port $port."
+        return
+    }
+    $previous = if ($state) { $state.PreviousMode } else { Get-NetworkingMode }
+
+    Write-Host "Allowing inbound connections to port $port (Windows asks for admin rights)..."
+    $rule = "Remove-NetFirewallHyperVRule -Name '$LanRuleName' -ErrorAction SilentlyContinue; " +
+        "New-NetFirewallHyperVRule -Name '$LanRuleName' -DisplayName 'RomM (LAN)' -Direction Inbound " +
+        "-VMCreatorId '$WslVmCreatorId' -Protocol TCP -LocalPorts $port -Action Allow | Out-Null"
+    if (-not (Invoke-Elevated $rule)) { throw 'Could not add the firewall rule, LAN access was not enabled.' }
+
+    $wasRunning = Test-Running
+    if ($wasRunning) { Stop-RomM }
+    if ((Get-NetworkingMode) -ne 'mirrored') { Set-NetworkingMode 'mirrored' }
+    New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+    [pscustomobject]@{ PreviousMode = $previous; Port = $port } | ConvertTo-Json | Set-Content -Encoding ascii $LanFile
+    Restart-Wsl $wasRunning
+
+    Write-Host 'LAN access enabled. Other devices can reach RomM at:'
+    Get-LanUrls $port | ForEach-Object { Write-Host "  $_" }
+}
+
+function Disable-Lan {
+    $state = Get-LanState
+    if (-not $state) { Write-Host 'LAN access is not enabled.'; return }
+
+    Write-Host 'Removing the firewall rule (Windows asks for admin rights)...'
+    if (-not (Invoke-Elevated "Remove-NetFirewallHyperVRule -Name '$LanRuleName' -ErrorAction SilentlyContinue")) {
+        Write-Warning "Could not remove the '$LanRuleName' Hyper-V firewall rule. Remove it from an admin PowerShell with Remove-NetFirewallHyperVRule -Name $LanRuleName."
+    }
+
+    $wasRunning = Test-Running
+    if ($wasRunning) { Stop-RomM }
+    Set-NetworkingMode $state.PreviousMode
+    Remove-Item $LanFile
+    Restart-Wsl $wasRunning
+    Write-Host 'LAN access disabled.'
+}
+
+$script:PortGiven = $PSBoundParameters.ContainsKey('Port')
+
 switch ($Command) {
     'install' { Install-RomM }
     'start' { Start-RomM }
@@ -180,10 +309,17 @@ switch ($Command) {
         $installed = (Invoke-Wsl @('-d', $Distro, '-u', 'root', '--', 'cat', '/etc/romm/version') 2>$null) -join ''
         Write-Host "RomM $installed (script $RommVersion)"
         if (Test-Running) { Write-Host "Running on http://localhost:$(Get-Port)" } else { Write-Host 'Stopped' }
+        if (Get-LanState) {
+            Write-Host 'LAN access is enabled:'
+            Get-LanUrls (Get-Port) | ForEach-Object { Write-Host "  $_" }
+        }
     }
     'upgrade' { Update-RomM }
     'logs' { Invoke-Wsl @('-d', $Distro, '-u', 'root', '--', 'tail', '-n', '200', '-f', '/var/log/romm/romm.log') }
+    'enable-lan' { Enable-Lan }
+    'disable-lan' { Disable-Lan }
     'uninstall' {
+        if (Get-LanState) { Stop-RomM; Disable-Lan }
         Uninstall-RomM
         if ($KeepData) { Write-Host "Uninstalled. Your RomM data is kept in $DataDir and is restored on the next install." }
         else { Write-Host 'Uninstalled. Your library folder was not touched.' }

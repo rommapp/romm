@@ -109,6 +109,13 @@ start_mariadb() {
 		exit 1
 	}
 
+	# A new rootfs can ship a newer MariaDB than the restored data directory was
+	# written by; this is a no-op when the versions already match.
+	mariadb-upgrade --socket=/run/mysqld/mysqld.sock --silent || {
+		log "mariadb-upgrade failed"
+		exit 1
+	}
+
 	# shellcheck disable=SC2153  # DB_PASSWD comes from the secrets file
 	mariadb --socket=/run/mysqld/mysqld.sock <<-SQL
 		CREATE DATABASE IF NOT EXISTS romm;
@@ -120,7 +127,12 @@ start_mariadb() {
 
 stop_all() {
 	log "Stopping RomM"
-	[[ -n ${INIT_PID:-} ]] && kill -TERM "${INIT_PID}" 2>/dev/null && wait "${INIT_PID}" || true
+	if [[ -n ${INIT_PID:-} ]]; then
+		# unshare doesn't forward signals, so stop s6 through the namespace's PID 1.
+		pid1=$(pgrep -P "${INIT_PID}" || true)
+		[[ -n ${pid1} ]] && kill -TERM "${pid1}" 2>/dev/null || true
+		wait "${INIT_PID}" || true
+	fi
 	if [[ -n ${MARIADB_PID:-} ]]; then
 		mariadb-admin --socket=/run/mysqld/mysqld.sock shutdown 2>/dev/null || kill -TERM "${MARIADB_PID}" || true
 		wait "${MARIADB_PID}" || true
@@ -135,7 +147,8 @@ mount_library
 start_mariadb
 
 log "Starting RomM on port ${ROMM_PORT:-8080}"
-/docker-entrypoint.sh /usr/local/bin/romm-init &
+# s6-overlay only runs as PID 1, which WSL's own init holds, so it gets a PID namespace.
+unshare --pid --fork --mount-proc /docker-entrypoint.sh /usr/local/bin/romm-init &
 INIT_PID=$!
 wait "${INIT_PID}" || true
 stop_all

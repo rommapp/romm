@@ -1,5 +1,5 @@
 ; Inno Setup script for the RomM Windows installer (WSL2 based).
-; Build: iscc /DAppVersion=5.4.0 romm.iss, with the dist\ files from `build-rootfs.sh <image> 5.4.0`.
+; Build: iscc /DAppVersion=5.5.2 romm.iss, with the dist\ files from `build-rootfs.sh <image> 5.5.2`.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"
@@ -26,10 +26,11 @@ UninstallDisplayName=RomM
 
 [Files]
 Source: "dist\RomM-{#AppVersion}.ps1"; DestDir: "{app}"; DestName: "RomM.ps1"; Flags: ignoreversion
-Source: "dist\romm-wsl-{#AppVersion}.tar.gz"; DestDir: "{app}"; DestName: "romm-wsl.tar.gz"; Flags: ignoreversion
+Source: "dist\romm-wsl-{#AppVersion}.tar.gz"; DestDir: "{app}"; DestName: "romm-wsl.tar.gz"; Flags: ignoreversion nocompression
 
 [Tasks]
 Name: "autostart"; Description: "Start RomM when I sign in"
+Name: "lan"; Description: "Let phones, handhelds and other computers on my network reach RomM (asks for admin rights, and switches all WSL distros to mirrored networking)"; Flags: unchecked; Check: SupportsMirroredNetworking
 
 [Icons]
 Name: "{group}\Open RomM"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\RomM.ps1"" open"
@@ -39,7 +40,8 @@ Name: "{group}\RomM settings"; Filename: "notepad.exe"; Parameters: """{localapp
 Name: "{userstartup}\RomM"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\RomM.ps1"" start"; Tasks: autostart
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\RomM.ps1"" {code:InstallVerb} -Rootfs ""{app}\romm-wsl.tar.gz"" -Library ""{code:LibraryPath}"" -Port {code:PortValue}"; StatusMsg: "Setting up RomM in WSL..."; Flags: runhidden waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\RomM.ps1"" {code:InstallArgs}"; StatusMsg: "Setting up RomM in WSL..."; Flags: runhidden waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\RomM.ps1"" enable-lan"; StatusMsg: "Opening RomM to your network..."; Flags: runhidden waituntilterminated; Tasks: lan
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\RomM.ps1"" open"; Description: "Open RomM"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
@@ -56,19 +58,23 @@ begin
   Result := FileExists(ExpandConstant('{localappdata}\RomM\romm.env'));
 end;
 
-function InstallVerb(Param: String): String;
+{ Windows PowerShell drops an empty quoted argument under -File, so upgrade passes no -Library or -Port. }
+function InstallArgs(Param: String): String;
 begin
-  if IsUpgrade() then Result := 'upgrade' else Result := 'install';
+  Result := '-Rootfs "' + ExpandConstant('{app}\romm-wsl.tar.gz') + '"';
+  if IsUpgrade() then
+    Result := 'upgrade ' + Result
+  else
+    Result := 'install ' + Result + ' -Library "' + LibraryPage.Values[0] + '" -Port ' + PortPage.Values[0];
 end;
 
-function LibraryPath(Param: String): String;
+{ Mirrored networking needs Windows 11 22H2 (build 22621) or later. }
+function SupportsMirroredNetworking(): Boolean;
+var
+  Version: TWindowsVersion;
 begin
-  Result := LibraryPage.Values[0];
-end;
-
-function PortValue(Param: String): String;
-begin
-  Result := PortPage.Values[0];
+  GetWindowsVersionEx(Version);
+  Result := Version.Build >= 22621;
 end;
 
 function WslReady(): Boolean;
@@ -102,6 +108,29 @@ begin
     'Which port should RomM listen on?', 'RomM will be at http://localhost:<port>.');
   PortPage.Add('Port:', False);
   PortPage.Values[0] := '8080';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Port: Integer;
+begin
+  Result := True;
+  if (CurPageID = LibraryPage.ID) and not DirExists(LibraryPage.Values[0]) then
+  begin
+    MsgBox('Pick the folder that holds your ROMs.', mbError, MB_OK);
+    Result := False;
+  end;
+  if CurPageID = PortPage.ID then
+  begin
+    Port := StrToIntDef(Trim(PortPage.Values[0]), 0);
+    if (Port < 1) or (Port > 65535) then
+    begin
+      MsgBox('Enter a port number between 1 and 65535.', mbError, MB_OK);
+      Result := False;
+    end
+    else
+      PortPage.Values[0] := IntToStr(Port);
+  end;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;

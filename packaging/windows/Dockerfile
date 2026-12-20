@@ -3,7 +3,7 @@
 # checkov:skip=CKV_DOCKER_7:the base tag comes from the ROMM_IMAGE arg, pinned to a release
 # Turns the RomM image into a WSL2 distro rootfs: adds a local MariaDB and a
 # launcher, since WSL has no compose to run the database next to RomM.
-ARG ROMM_IMAGE=rommapp/romm:5.3.1
+ARG ROMM_IMAGE=rommapp/romm:5.5.2
 FROM ${ROMM_IMAGE}
 ARG ROMM_VERSION=dev
 
@@ -11,7 +11,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Unpinned like the main image's apk packages: Alpine drops old versions from its repo.
 # hadolint ignore=DL3018
-RUN apk add --no-cache mariadb mariadb-client
+RUN apk add --no-cache mariadb mariadb-client mariadb-server-utils
 
 COPY ./rootfs/wsl.conf /etc/wsl.conf
 COPY --chmod=755 ./rootfs/romm-wsl.sh /usr/local/bin/romm-wsl
