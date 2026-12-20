@@ -83,6 +83,7 @@
   "field-enabled": "已啟用",
   "field-fs-name": "檔案名稱",
   "field-is-public": "可見性",
+  "field-locks": "鎖定的欄位",
   "field-manual": "手冊",
   "field-name": "名稱",
   "field-password": "密碼",

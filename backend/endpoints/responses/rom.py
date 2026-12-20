@@ -51,6 +51,7 @@ from models.collection import Collection, SmartCollection
 from models.rom import (
     PROVIDER_METADATA_COLUMNS,
     DocSource,
+    LockableField,
     Rom,
     RomArchiveMember,
     RomFile,
@@ -925,6 +926,15 @@ class DetailedRomSchema(RomSchema):
     """The formats the caller can request with `?format=` when downloading the rom's file. Only set for roms with a single file."""
     resolved_artwork: list[RomArtworkSchema]
     """The art and videos the details view shows, in display order: the cover, each provider slot's winning file, then library files."""
+    locked_fields: list[LockableField]
+    """The fields the user locked, which scans and rematches leave unchanged."""
+
+    @field_validator("locked_fields", mode="before")
+    def known_locks(cls, v: object) -> list[str]:
+        # The column is free-form JSON, so anything but a known lock is dropped.
+        if not isinstance(v, list):
+            return []
+        return [f for f in v if isinstance(f, str) and f in LockableField]
 
     @classmethod
     def from_orm_with_request(cls, db_rom: Rom, request: Request) -> DetailedRomSchema:

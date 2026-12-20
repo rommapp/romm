@@ -83,6 +83,7 @@
   "field-enabled": "활성화됨",
   "field-fs-name": "파일 이름",
   "field-is-public": "공개 여부",
+  "field-locks": "잠긴 항목",
   "field-manual": "매뉴얼",
   "field-name": "이름",
   "field-password": "패스워드",

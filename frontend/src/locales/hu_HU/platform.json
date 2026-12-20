@@ -50,6 +50,7 @@
   "length-from-hours": "Ettől (óra)",
   "length-hides-unknown": "A HowLongToBeat-idő nélküli játékok rejtve maradnak, amíg játékidő-tartomány van beállítva.",
   "length-to-hours": "Eddig (óra)",
+  "lock-fields-hint": "Zárold vagy oldd fel a mezőket a platform összes játékánál, hogy a vizsgálatok ne módosítsák őket.",
   "match-all-logic": "Megfelel MINDEN kiválasztott értéknek (ÉS logika)",
   "match-any-logic": "Megfelel BÁRMELYIK kiválasztott értéknek (VAGY logika)",
   "match-none-logic": "NEM egyezik a kiválasztott értékek egyikével sem (NEM logika)",

@@ -17,9 +17,11 @@
 // remain deep domain composites pulled from the EditRom feature folder.
 import { useObjectUrl } from "@vueuse/core";
 import type { Emitter } from "mitt";
-import { computed, inject, ref, watch } from "vue";
+import { computed, inject, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type { LockableField } from "@/__generated__";
 import AdditionalDetails from "@/components/EditRom/AdditionalDetails.vue";
+import LockFieldToggles from "@/components/EditRom/LockFieldToggles.vue";
 import MetadataIdSection from "@/components/EditRom/MetadataIdSection.vue";
 import RawMetadataPanel from "@/components/EditRom/RawMetadataPanel.vue";
 import GameCard from "@/components/GameCard/GameCard.vue";
@@ -55,6 +57,10 @@ const imagePreviewUrl = computed(
   () => coverOverride.value || artworkUrl.value || "",
 );
 const removeCover = ref(false);
+// Null until the detailed rom arrives, so a save before then lets the
+// server lock what the edit changes instead of sending a guess.
+const locks = ref<LockableField[] | null>(null);
+const locksLabelId = useId();
 const coverFileInput = ref<HTMLInputElement | null>(null);
 // In-flight flag for the PUT: drives the footer button's spinner so
 // the user sees the action is running. v1 leaned on a global
@@ -77,10 +83,14 @@ const openHandler = async (romToEdit: SimpleRom) => {
   rom.value = romToEdit as EditableRom;
   removeCover.value = false;
   coverOverride.value = "";
+  locks.value = null;
   activeTab.value = "details";
   try {
     const { data } = await romApi.getRom({ romId: romToEdit.id });
-    if (show.value) rom.value = data as EditableRom;
+    if (show.value) {
+      rom.value = data as EditableRom;
+      locks.value = [...data.locked_fields];
+    }
   } catch (error) {
     console.error("Failed to fetch detailed rom", error);
   }
@@ -225,6 +235,13 @@ watch(tabItems, (items) => {
   }
 });
 
+// Editing a field locks it; the toggle stays free to turn back off.
+function lock(field: LockableField) {
+  if (locks.value && !locks.value.includes(field)) {
+    locks.value = [...locks.value, field];
+  }
+}
+
 function previewImage(event: Event) {
   if (!rom.value) return;
   const input = event.target as HTMLInputElement;
@@ -233,6 +250,7 @@ function previewImage(event: Event) {
   rom.value.artwork = input.files[0];
   coverOverride.value = "";
   removeCover.value = false;
+  lock("url_cover");
 }
 
 function setUrlCover(coverUrl: string) {
@@ -240,15 +258,22 @@ function setUrlCover(coverUrl: string) {
   rom.value.url_cover = coverUrl;
   coverOverride.value = coverUrl;
   removeCover.value = false;
+  lock("url_cover");
 }
 
 function removeArtwork() {
   coverOverride.value = missingCoverImage.value;
   removeCover.value = true;
+  if (locks.value) locks.value = locks.value.filter((f) => f !== "url_cover");
 }
 
 async function handleRomUpdate(
-  options: { rom: UpdateRom; removeCover?: boolean; unmatch?: boolean },
+  options: {
+    rom: UpdateRom;
+    removeCover?: boolean;
+    unmatch?: boolean;
+    locks?: LockableField[] | undefined;
+  },
   successMessage: string,
 ) {
   if (saving.value) return;
@@ -290,7 +315,11 @@ async function updateRom() {
     return;
   }
   await handleRomUpdate(
-    { rom: rom.value, removeCover: removeCover.value },
+    {
+      rom: rom.value,
+      removeCover: removeCover.value,
+      locks: locks.value ?? undefined,
+    },
     t("rom.update-success"),
   );
 }
@@ -385,7 +414,11 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
             v-model="rom.name"
             prefix-label="stacked"
             hide-details
+            :append-inner-icon="
+              locks?.includes('name') ? 'mdi-lock' : undefined
+            "
             :rules="[(v: string) => !!v || t('common.required')]"
+            @update:model-value="lock('name')"
           >
             <template #prefix-label>
               <RIcon icon="mdi-format-title" size="14" />
@@ -429,12 +462,30 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
             hide-details
             multiline
             :rows="3"
+            :append-inner-icon="
+              locks?.includes('summary') ? 'mdi-lock' : undefined
+            "
+            @update:model-value="lock('summary')"
           >
             <template #prefix-label>
               <RIcon icon="mdi-text" size="14" />
               {{ t("rom.summary") }}
             </template>
           </RTextField>
+
+          <section class="r-edit__locks">
+            <header class="r-edit__locks-head">
+              <RIcon icon="mdi-lock-outline" size="14" />
+              <span :id="locksLabelId">{{ t("rom.locked-fields") }}</span>
+            </header>
+            <LockFieldToggles
+              :model-value="locks ?? []"
+              :disabled="locks === null"
+              :aria-labelledby="locksLabelId"
+              @update:model-value="locks = $event"
+            />
+            <p class="r-edit__locks-hint">{{ t("rom.locked-fields-hint") }}</p>
+          </section>
         </div>
       </div>
 
@@ -537,6 +588,26 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+.r-edit__locks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--r-space-2);
+}
+
+.r-edit__locks-head {
+  display: flex;
+  align-items: center;
+  gap: var(--r-space-1);
+  font-size: 12px;
+  color: var(--r-color-fg-muted);
+}
+
+.r-edit__locks-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--r-color-fg-muted);
 }
 
 .r-edit__file {

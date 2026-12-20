@@ -50,6 +50,7 @@
   "length-from-hours": "최소 (시간)",
   "length-hides-unknown": "플레이 시간 범위를 설정하면 HowLongToBeat 시간이 없는 게임은 표시되지 않습니다.",
   "length-to-hours": "최대 (시간)",
+  "lock-fields-hint": "스캔이 변경하지 않도록 이 플랫폼의 모든 게임에서 항목을 잠그거나 잠금 해제합니다.",
   "match-all-logic": "선택한 모든 값과 일치 (AND 논리)",
   "match-any-logic": "선택한 값 중 하나라도 일치 (OR 논리)",
   "match-none-logic": "선택한 값과 일치하는 항목 없음(NOT 논리)",

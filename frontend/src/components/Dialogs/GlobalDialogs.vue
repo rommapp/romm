@@ -8,6 +8,7 @@ import DeleteManualDialog from "@/components/Dialogs/DeleteManualDialog.vue";
 import DeleteRomDialog from "@/components/Dialogs/DeleteRomDialog.vue";
 import EditRomDialog from "@/components/Dialogs/EditRomDialog.vue";
 import InstallOnDeviceDialog from "@/components/Dialogs/InstallOnDeviceDialog.vue";
+import LockFieldsDialog from "@/components/Dialogs/LockFieldsDialog.vue";
 import ManageCollectionsDialog from "@/components/Dialogs/ManageCollectionsDialog.vue";
 import ManualUploadTargetDialog from "@/components/Dialogs/ManualUploadTargetDialog.vue";
 import MatchRomDialog from "@/components/Dialogs/MatchRomDialog.vue";
@@ -35,6 +36,7 @@ defineOptions({ inheritAttrs: false });
   <DeleteRomDialog />
   <MatchRomDialog />
   <RefreshMetadataDialog />
+  <LockFieldsDialog />
   <SearchCoverDialog />
   <ShowQRCodeDialog />
   <InstallOnDeviceDialog />

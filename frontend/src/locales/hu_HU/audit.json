@@ -83,6 +83,7 @@
   "field-enabled": "engedélyezve",
   "field-fs-name": "fájlnév",
   "field-is-public": "láthatóság",
+  "field-locks": "zárolt mezők",
   "field-manual": "kézikönyv",
   "field-name": "név",
   "field-password": "jelszó",

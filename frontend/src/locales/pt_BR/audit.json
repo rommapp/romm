@@ -83,6 +83,7 @@
   "field-enabled": "habilitado",
   "field-fs-name": "nome do arquivo",
   "field-is-public": "visibilidade",
+  "field-locks": "campos bloqueados",
   "field-manual": "manual",
   "field-name": "nome",
   "field-password": "senha",

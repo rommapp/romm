@@ -83,6 +83,7 @@
   "field-enabled": "povoleno",
   "field-fs-name": "název souboru",
   "field-is-public": "viditelnost",
+  "field-locks": "zamčená pole",
   "field-manual": "manuál",
   "field-name": "název",
   "field-password": "heslo",

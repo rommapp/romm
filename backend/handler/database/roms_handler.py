@@ -2948,6 +2948,53 @@ class DBRomsHandler(DBBaseHandler):
         return rom
 
     @begin_session
+    def set_locked_fields(
+        self,
+        fields: Iterable[str],
+        locked: bool,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None = None,
+        platform_id: int | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> list[int]:
+        """Lock or unlock `fields` on the visible roms, all of them unless narrowed.
+
+        Args:
+            rom_ids: Only these roms.
+            platform_id: Only this platform's roms.
+
+        Returns:
+            The ids of the roms the call covered, changed or not.
+        """
+        query = select(Rom.id, Rom.locked_fields).where(*visibility.clauses())
+        if rom_ids is not None:
+            query = query.where(Rom.id.in_(rom_ids))
+        if platform_id is not None:
+            query = query.where(Rom.platform_id == platform_id)
+
+        wanted = set(fields)
+        covered: list[int] = []
+        # One UPDATE per resulting lock set, not per rom.
+        ids_by_locks: dict[tuple[str, ...], list[int]] = {}
+        for rom_id, stored in session.execute(query).all():
+            covered.append(rom_id)
+            current = set(stored or [])
+            new = current | wanted if locked else current - wanted
+            if new != current:
+                ids_by_locks.setdefault(tuple(sorted(new)), []).append(rom_id)
+
+        for locks, ids in ids_by_locks.items():
+            for chunk in batched(ids, _ROM_USER_WRITE_BATCH_SIZE, strict=False):
+                session.execute(
+                    update(Rom)
+                    .where(Rom.id.in_(chunk))
+                    .values(locked_fields=list(locks))
+                    .execution_options(synchronize_session=False)
+                )
+        return covered
+
+    @begin_session
     def convert_rom_to_folder(
         self,
         id: int,

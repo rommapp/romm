@@ -195,6 +195,7 @@ export function detailedRomFixture(
     all_user_notes: [],
     download_formats: [],
     resolved_artwork: [],
+    locked_fields: [],
     ...overrides,
   };
 }

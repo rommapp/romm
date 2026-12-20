@@ -83,6 +83,7 @@
   "field-enabled": "etkin",
   "field-fs-name": "dosya adı",
   "field-is-public": "görünürlük",
+  "field-locks": "kilitli alanlar",
   "field-manual": "kılavuz",
   "field-name": "ad",
   "field-password": "şifre",

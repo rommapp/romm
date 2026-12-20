@@ -83,6 +83,7 @@
   "field-enabled": "aktiverad",
   "field-fs-name": "filnamn",
   "field-is-public": "synlighet",
+  "field-locks": "låsta fält",
   "field-manual": "manual",
   "field-name": "namn",
   "field-password": "lösenord",

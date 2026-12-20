@@ -50,6 +50,7 @@
   "length-from-hours": "Från, timmar",
   "length-hides-unknown": "Spel utan tid från HowLongToBeat döljs när ett längdintervall är valt.",
   "length-to-hours": "Till, timmar",
+  "lock-fields-hint": "Lås eller lås upp fält för alla spel på den här plattformen, så att skanningar lämnar dem orörda.",
   "match-all-logic": "Matcha ALLA valda värden med OCH-logik",
   "match-any-logic": "Matcha NÅGOT valt värde, ELLER-logik",
   "match-none-logic": "Matcha INGET valt värde, INTE-logik",

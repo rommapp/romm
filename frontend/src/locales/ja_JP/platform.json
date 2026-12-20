@@ -50,6 +50,7 @@
   "length-from-hours": "最短（時間）",
   "length-hides-unknown": "プレイ時間の範囲を指定している間、HowLongToBeat の時間がないゲームは表示されません。",
   "length-to-hours": "最長（時間）",
+  "lock-fields-hint": "このプラットフォームのすべてのゲームで項目をロックまたはロック解除し、スキャンで変更されないようにします。",
   "match-all-logic": "選択した値のすべてに一致（ANDロジック）",
   "match-any-logic": "選択した値のいずれかに一致（ORロジック）",
   "match-none-logic": "選択したどの値とも一致しません (NOT ロジック)",

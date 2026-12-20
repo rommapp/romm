@@ -2,14 +2,17 @@ import { flushPromises, mount } from "@vue/test-utils";
 import mitt, { type Emitter } from "mitt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Events } from "@/types/emitter";
-import { romFixture } from "@/utils/rom.fixtures";
+import { detailedRomFixture } from "@/utils/rom.fixtures";
 import EditRomDialog from "./EditRomDialog.vue";
 
-const { getRom } = vi.hoisted(() => ({ getRom: vi.fn() }));
+const { getRom, updateRom } = vi.hoisted(() => ({
+  getRom: vi.fn(),
+  updateRom: vi.fn(),
+}));
 
 vi.mock("vue-i18n");
 vi.mock("@/services/api/rom", () => ({
-  default: { getRom, updateRom: vi.fn() },
+  default: { getRom, updateRom },
 }));
 vi.mock("@/composables/useSnackbar", () => ({
   useSnackbar: () => ({ success: vi.fn(), error: vi.fn() }),
@@ -20,19 +23,28 @@ vi.mock("@/utils/covers", () => ({
 
 const RDialog = {
   props: { modelValue: { type: Boolean, default: false } },
-  template: `<div v-if="modelValue"><slot name="content" /></div>`,
+  template: `<div v-if="modelValue"><slot name="content" /><slot name="footer" /></div>`,
 };
 const GameCard = {
   props: { coverSrc: { type: String, default: "" } },
   template: `<div class="card" :data-cover="coverSrc" />`,
 };
 const RButton = {
-  props: { icon: { type: String, default: "" } },
+  props: {
+    icon: { type: String, default: "" },
+    prependIcon: { type: String, default: "" },
+    active: { type: Boolean, default: undefined },
+  },
   emits: ["click"],
-  template: `<button type="button" :data-icon="icon" @click="$emit('click')" />`,
+  template: `<button type="button" :data-icon="icon" :data-prepend="prependIcon" :aria-pressed="active" @click="$emit('click')"><slot /></button>`,
 };
 
-const rom = romFixture({ id: 3, name: "Blur", fs_name: "blur.zip" });
+const rom = detailedRomFixture({
+  id: 3,
+  name: "Blur",
+  fs_name: "blur.zip",
+  locked_fields: ["url_cover"],
+});
 
 async function mountDialog() {
   const emitter: Emitter<Events> = mitt<Events>();
@@ -105,5 +117,77 @@ describe("EditRomDialog cover preview", () => {
     wrapper.unmount();
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1");
+  });
+});
+
+describe("EditRomDialog locks", () => {
+  beforeEach(() => {
+    getRom.mockResolvedValue({ data: rom });
+    updateRom.mockReset().mockResolvedValue({ data: rom });
+  });
+
+  async function save(
+    wrapper: Awaited<ReturnType<typeof mountDialog>>["wrapper"],
+  ) {
+    await wrapper.get("[data-prepend='mdi-check']").trigger("click");
+    await flushPromises();
+  }
+
+  function toggle(
+    wrapper: Awaited<ReturnType<typeof mountDialog>>["wrapper"],
+    label: string,
+  ) {
+    const button = wrapper
+      .findAll("button[aria-pressed]")
+      .find((b) => b.text() === label);
+    if (!button) throw new Error(`no ${label} toggle`);
+    return button;
+  }
+
+  it("shows the stored locks", async () => {
+    const { wrapper } = await mountDialog();
+
+    expect(toggle(wrapper, "rom.cover").attributes("aria-pressed")).toBe(
+      "true",
+    );
+    expect(toggle(wrapper, "common.name").attributes("aria-pressed")).toBe(
+      "false",
+    );
+  });
+
+  it("locks a field the user edits and sends the whole lock set", async () => {
+    const { wrapper } = await mountDialog();
+
+    wrapper
+      .findAllComponents({ name: "RTextField" })[0]!
+      .vm.$emit("update:modelValue", "Blur 2");
+    await flushPromises();
+    await save(wrapper);
+
+    expect(updateRom).toHaveBeenCalledWith(
+      expect.objectContaining({ locks: ["url_cover", "name"] }),
+    );
+  });
+
+  it("sends a lock the user turned off", async () => {
+    const { wrapper } = await mountDialog();
+
+    await toggle(wrapper, "rom.cover").trigger("click");
+    await save(wrapper);
+
+    expect(updateRom).toHaveBeenCalledWith(
+      expect.objectContaining({ locks: [] }),
+    );
+  });
+
+  it("unlocks the cover it removes", async () => {
+    const { wrapper } = await mountDialog();
+
+    await wrapper.get("[data-icon='mdi-delete']").trigger("click");
+    await save(wrapper);
+
+    expect(updateRom).toHaveBeenCalledWith(
+      expect.objectContaining({ locks: [], removeCover: true }),
+    );
   });
 });

@@ -83,6 +83,7 @@
   "field-enabled": "включён",
   "field-fs-name": "имя файла",
   "field-is-public": "видимость",
+  "field-locks": "заблокированные поля",
   "field-manual": "руководство",
   "field-name": "название",
   "field-password": "пароль",

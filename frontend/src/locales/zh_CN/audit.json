@@ -83,6 +83,7 @@
   "field-enabled": "已启用",
   "field-fs-name": "文件名称",
   "field-is-public": "可见性",
+  "field-locks": "锁定的字段",
   "field-manual": "手册",
   "field-name": "名称",
   "field-password": "密码",

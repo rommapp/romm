@@ -5,9 +5,11 @@ import type {
   Body_update_rom_api_roms__id__put as UpdateRomInput,
   BulkOperationResponse,
   DetailedRomSchema,
+  LockableField,
   ManualMetadata,
   PhysicalRomCreateForm,
   RecommendedRomSchema,
+  RomLocksUpdate,
   RomUserData,
   RomUserSchema,
   RomFileUserSchema,
@@ -744,10 +746,13 @@ async function updateRom({
   rom,
   removeCover = false,
   unmatch = false,
+  locks,
 }: {
   rom: UpdateRom;
   removeCover?: boolean;
   unmatch?: boolean;
+  /** The ROM's full lock set. If it is left out, the server locks what the edit changes. */
+  locks?: LockableField[] | undefined;
 }) {
   const toFormIdValue = (value: number | string | null | undefined): string =>
     value === null || value === undefined ? "" : String(value);
@@ -778,6 +783,10 @@ async function updateRom({
 
   if (rom.manual_metadata) {
     fields.push(["raw_manual_metadata", JSON.stringify(rom.manual_metadata)]);
+  }
+
+  if (locks) {
+    fields.push(["locked_fields", JSON.stringify(locks)]);
   }
 
   for (const [provider, raw] of Object.entries(rom.raw_metadata ?? {})) {
@@ -1057,6 +1066,27 @@ async function deleteRoms({
   return api.post<BulkOperationResponse>("/roms/delete", payload);
 }
 
+/** Lock or unlock fields on the given ROMs, a platform's ROMs, or the whole library. */
+async function setRomLocks({
+  fields,
+  locked,
+  romIds,
+  platformId,
+}: {
+  fields: LockableField[];
+  locked: boolean;
+  romIds?: number[];
+  platformId?: number;
+}) {
+  const payload: RomLocksUpdate = {
+    fields,
+    locked,
+    rom_ids: romIds ?? null,
+    platform_id: platformId ?? null,
+  };
+  return api.post<BulkOperationResponse>("/roms/locks", payload);
+}
+
 // Multi-note management functions
 async function createRomNote({
   romId,
@@ -1187,6 +1217,7 @@ export default {
   removeScreenshot,
   updateUserRomProps,
   deleteRoms,
+  setRomLocks,
   createRomNote,
   updateRomNote,
   deleteRomNote,
