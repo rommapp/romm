@@ -26,8 +26,8 @@ export interface VirtualScrollStats {
   /** Viewport-visible item range (inclusive). `last < first` ⇒ empty. */
   viewportFirst: number;
   viewportLast: number;
-  /** Overscan count the scroller keeps on each side of the viewport. */
-  overscan: number;
+  /** Overscan lines the scroller keeps on each side of the viewport. */
+  overscanLines: number;
   /** Current scroll offset of the scroll container, in px. */
   scrollTop: number;
 }
