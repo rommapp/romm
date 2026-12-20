@@ -31,7 +31,7 @@ async function linesMountedByMove(canvasElement: HTMLElement) {
 
 export const AnimatesTheWholeWay: Story = {
   ...Demo.LongMove,
-  args: { ...Demo.LongMove.args, glideMs: 600, jumpAhead: "off" },
+  args: { ...Demo.LongMove.args, jumpAhead: "off" },
   play: async ({ canvasElement }) => {
     const lines = await linesMountedByMove(canvasElement);
 
@@ -41,7 +41,7 @@ export const AnimatesTheWholeWay: Story = {
 
 export const JumpBeyondSkipsTheTrip: Story = {
   ...Demo.LongMove,
-  args: { ...Demo.LongMove.args, glideMs: 600, jumpAhead: "1 screen" },
+  args: { ...Demo.LongMove.args, jumpAhead: "1 screen" },
   play: async ({ canvasElement }) => {
     const lines = await linesMountedByMove(canvasElement);
 

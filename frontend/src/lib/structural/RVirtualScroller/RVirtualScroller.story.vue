@@ -104,12 +104,10 @@ const innerOffsetTop = ref(0);
 const jumpIndex = ref(Math.max(0, Math.min(2500, count.value - 1)));
 const jumpBlock = ref<ScrollLogicalPosition>("start");
 const jumpBehavior = ref<ScrollBehavior>("instant");
-const jumpGlideMs = ref(0);
 const landed = ref("none yet");
 const indexId = useId();
 const blockId = useId();
 const behaviorId = useId();
-const glideId = useId();
 
 const items = computed(() =>
   Array.from({ length: count.value }, (_, i) => ({ id: i })),
@@ -283,7 +281,6 @@ function jump(requested: number) {
     block: jumpBlock.value,
     inline: jumpBlock.value,
     behavior: jumpBehavior.value,
-    glideMs: jumpGlideMs.value,
   });
   setTimeout(
     () => {
@@ -307,7 +304,7 @@ function jump(requested: number) {
       const edge = vertical.value ? "top" : "left";
       landed.value = `item ${index} ${edge} edge sits ${px}px from the viewport ${edge}`;
     },
-    Math.max(jumpGlideMs.value, jumpBehavior.value === "smooth" ? 700 : 0) + 50,
+    jumpBehavior.value === "smooth" ? 750 : 50,
   );
 }
 </script>
@@ -490,16 +487,6 @@ function jump(requested: number) {
               <option value="instant">instant</option>
               <option value="smooth">smooth</option>
             </select>
-          </label>
-          <label :for="glideId">
-            glideMs
-            <input
-              :id="glideId"
-              v-model.number="jumpGlideMs"
-              type="number"
-              min="0"
-              step="50"
-            />
           </label>
         </div>
         <div class="demo__row-controls">

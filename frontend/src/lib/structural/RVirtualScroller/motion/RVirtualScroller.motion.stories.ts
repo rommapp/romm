@@ -17,7 +17,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
     docs: {
       description: {
         component: [
-          "How the scroller moves when code asks it to. `scrollToIndex` does exactly what it is asked: a smooth move or a glide animates the whole way, however far.",
+          "How the scroller moves when code asks it to. `scrollToIndex` does exactly what it is asked: a smooth move animates the whole way, however far.",
           "",
           "That is honest, and at 100,000 items it is expensive. Every frame of the animation moves the window, so the scroller mounts the lines it passes and throws them away a frame later. `jumpBeyond` is the equipment to avoid it: jump to that many screens short of a far target, then animate the rest.",
         ].join("\n"),
@@ -29,16 +29,6 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
       control: false,
       description:
         "Starting length of the list. Change it with the Items slider in the canvas.",
-    },
-    move: {
-      control: "radio",
-      options: ["glide", "native smooth"],
-      description:
-        "`glide` is the scroller's own linear glide (`glideMs`). `native smooth` hands the move to the browser (`behavior: 'smooth'`).",
-    },
-    glideMs: {
-      control: { type: "range", min: 200, max: 4000, step: 100 },
-      description: "How long a glide takes, in ms.",
     },
     jumpAhead: {
       control: "radio",
@@ -69,10 +59,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const LongMove: Story = {
-  args: { jumpAhead: "off", move: "glide", glideMs: 1500 },
+  args: { jumpAhead: "off" },
   parameters: {
     controls: {
-      include: ["jumpAhead", "move", "glideMs", "weight", "overscanLines"],
+      include: ["jumpAhead", "weight", "overscanLines"],
     },
     ...introduce({
       topic:
@@ -80,12 +70,12 @@ export const LongMove: Story = {
       juice:
         "Ask for a smooth trip to the end of 100,000 games and the scroller takes it, frame by frame. Each frame moves the window, so it mounts a fresh set of game cards, paints them, and drops them a frame later. Nobody sees them. On a phone that adds up to thousands of cards and tens of thousands of DOM nodes in a second or two, which is enough to crash it. `jumpBeyond` keeps the motion and drops the waste: it jumps to near the target, then animates only the last stretch.",
       tryIt:
-        "Press Go to the last item and watch the count climb. Then set `jumpAhead` to 1 screen and go back to the top. Each move adds a row to the table, so you can compare lines mounted, DOM nodes and the longest frame side by side. Try `native smooth` too: the browser's own animation pays the same bill.",
+        "Press Go to the last item and watch the count climb. Then set `jumpAhead` to 1 screen and go back to the top. Each move adds a row to the table, so you can compare lines mounted, DOM nodes and the longest frame side by side.",
       code: `// Animates the whole way: every line on the way is mounted for a frame.
-scroller.value?.scrollToIndex(99_999, { glideMs: 1500 });
+scroller.value?.scrollToIndex(99_999, { behavior: "smooth" });
 
-// Jumps to one screen short of the target, then glides the last screen.
-scroller.value?.scrollToIndex(99_999, { glideMs: 1500, jumpBeyond: 1 });`,
+// Jumps to one screen short of the target, then animates the last screen.
+scroller.value?.scrollToIndex(99_999, { behavior: "smooth", jumpBeyond: 1 });`,
     }),
   },
 };

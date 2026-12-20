@@ -6,7 +6,6 @@ import RVirtualScrollerCount from "../RVirtualScrollerCount.story.vue";
 import { VIRTUAL_SCROLLER_LINE_ATTRIBUTE } from "../RVirtualScrollerLine";
 
 export type JumpAhead = "off" | "1 screen" | "3 screens";
-export type MoveKind = "glide" | "native smooth";
 export type CellWeight = "light" | "game card";
 
 const props = withDefaults(
@@ -15,8 +14,6 @@ const props = withDefaults(
     perLine?: number;
     height?: number;
     overscanLines?: number;
-    move?: MoveKind;
-    glideMs?: number;
     jumpAhead?: JumpAhead;
     weight?: CellWeight;
   }>(),
@@ -25,8 +22,6 @@ const props = withDefaults(
     perLine: 4,
     height: 420,
     overscanLines: 4,
-    move: "glide",
-    glideMs: 1500,
     jumpAhead: "off",
     weight: "game card",
   },
@@ -67,10 +62,7 @@ const jumpBeyond = computed(() =>
       ? 1
       : 3,
 );
-const setting = computed(
-  () =>
-    `${props.move === "glide" ? `glide ${props.glideMs}ms` : "native smooth"}, jump ahead ${props.jumpAhead}`,
-);
+const setting = computed(() => `jump ahead ${props.jumpAhead}`);
 
 let observer: MutationObserver | null = null;
 function countAdded(records: MutationRecord[]) {
@@ -136,8 +128,7 @@ function goTo(index: number) {
   };
 
   list.scrollToIndex(Math.min(index, total.value - 1), {
-    behavior: props.move === "native smooth" ? "smooth" : "instant",
-    glideMs: props.move === "glide" ? props.glideMs : 0,
+    behavior: "smooth",
     jumpBeyond: jumpBeyond.value,
   });
   requestAnimationFrame(frame);

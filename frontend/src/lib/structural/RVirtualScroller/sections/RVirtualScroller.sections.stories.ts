@@ -24,6 +24,7 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "- A section's header stays mounted while any of its body is in the window, however far it has scrolled.",
           "- The header pins at `topInset`, and the pinned part counts as covered space in `visibleRange`.",
           "- `update:activeSection` and the exposed `activeSection` name the section under the pinned header.",
+          "- The header line is a CSS `scroll-state` container. Style a pinned header with `@container scroll-state(stuck: top)`, no JS needed. Here a pinned header casts a shadow.",
           "",
           "Headers need an opaque background. The readout counts what is really mounted.",
         ].join("\n"),

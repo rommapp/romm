@@ -48,6 +48,21 @@ export const Basic: Story = {
   },
 };
 
+export const StuckHeaderQuery: Story = {
+  ...Demo.Basic,
+  play: async ({ canvasElement }) => {
+    const { header } = await scrolledTo(canvasElement, 400, "top");
+    const shadow = (label: string) =>
+      getComputedStyle(header(label)!).boxShadow;
+    await waitFor(async () => {
+      await expect(header("B")).toBeTruthy();
+      await expect(header("C")).toBeTruthy();
+      await expect(shadow("B")).not.toBe("none");
+      await expect(shadow("C")).toBe("none");
+    });
+  },
+};
+
 export const PushOut: Story = {
   ...Demo.PushOut,
   play: async ({ canvasElement }) => {

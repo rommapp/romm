@@ -43,14 +43,14 @@ const meta: Meta<DemoArgs & Record<string, unknown>> = {
           "- **It needs a height.** Pass `height`, or put it in a parent that has one. Without one, there is no window.",
           "- **Sizes come first.** `getItemHeight` is a number (every row the same size, the fastest) or a function (called once per item for each new `items` array, never while scrolling). If a row changes size, pass a new `items` array.",
           "- **Give rows a stable key** with `getItemKey` if you insert items at the front. Otherwise every row re-renders.",
-          "- **Insets add no scroll room.** `topInset` and `bottomInset` only change what `visibleRange` reports. Reserve the space yourself.",
+          "- **Insets add no scroll room.** `topInset` and `bottomInset` change what `visibleRange` reports and become the scroller's CSS `scroll-padding`, so focus moves and `scrollIntoView` land clear of the chrome. Reserve the space yourself.",
           "- **Pinned things need an opaque background.** Rows scroll under `#sticky` and under section headers.",
           "",
           "### Where things are",
           "",
           "- **Layout:** `perLine` (grid), `orientation`, `mainGap`, `crossGap`, `minContentWidth`, `pageScroll`.",
           "- **Where you are:** `update:viewportRange`, `update:visibleRange`, `update:renderedRange` (the mounted items, `overscanLines` included), `update:activeSection`.",
-          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, glideMs, jumpBeyond })`, which takes the DOM's `scrollIntoView` options plus a linear glide, and `scrollTo(px)`. A smooth move or glide animates the whole way and mounts every line it passes. `jumpBeyond` (in screens) jumps to that many screens short of a far target first, then animates the rest. Motion shows the difference.",
+          "- **Moving:** `scrollToIndex(index, { block, inline, behavior, jumpBeyond })`, which takes the DOM's `scrollIntoView` options, and `scrollTo(px)`. A smooth move animates the whole way and mounts every line it passes. `jumpBeyond` (in screens) jumps to that many screens short of a far target first, then animates the rest. Motion shows the difference.",
           "- **Slots:** `#prepend` scrolls away, `#sticky` pins, `#head` sits above the rows.",
           "- **Sections:** the Sections group.",
           "",
@@ -296,14 +296,14 @@ export const ScrollToIndex: Story = {
     {
       topic: "Jump to any row by its index, and choose where it lands.",
       juice:
-        "`scrollToIndex` brings a row into view in one call, even one that is not in the DOM yet. It takes the `block` options of the DOM's `scrollIntoView`, plus `glideMs` for a steady glide. It follows the scroller's `scroll-padding`, so the row lands below a pinned toolbar, not under it.",
+        "`scrollToIndex` brings a row into view in one call, even one that is not in the DOM yet. It takes the `block` and `behavior` options of the DOM's `scrollIntoView`. It follows the scroller's `scroll-padding`, so the row lands below a pinned toolbar, not under it.",
       tryIt:
-        "Type an index and press Go to index. Try `block` center, then set glideMs to 300. The Landed line says how far from the top the row ended up. Drag Items to 100,000 and press Last: one call, still exact.",
+        "Type an index and press Go to index. Try `block` center, then `behavior` smooth. The Landed line says how far from the top the row ended up. Drag Items to 100,000 and press Last: one call, still exact.",
       code: `const scroller = useTemplateRef("scroller");
 
 // With scroll-padding-top: 48px on the scroller, row 150 lands just below a
-// 48px pinned toolbar. "center" holds it mid-view, glideMs moves linearly.
-scroller.value?.scrollToIndex(150, { block: "center", glideMs: 200 });`,
+// 48px pinned toolbar. "center" holds it mid-view.
+scroller.value?.scrollToIndex(150, { block: "center", behavior: "smooth" });`,
     },
     ["showPrepend", "showSticky"],
   ),

@@ -33,7 +33,6 @@ export interface ScrollToIndexOptions extends Pick<
   ScrollIntoViewOptions,
   "behavior" | "block" | "inline"
 > {
-  glideMs?: number;
   jumpBeyond?: number | undefined;
 }
 

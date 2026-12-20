@@ -239,6 +239,12 @@ const TRAIL_MAX = 600;
 const trail = ref<number[]>([]);
 const churn = ref(0);
 let tracing = false;
+useEventListener(
+  () => scroller.value?.containerEl,
+  "scrollend",
+  () => (tracing = false),
+  { passive: true },
+);
 watch(
   () => visible.value.first,
   (first) => {
@@ -598,6 +604,16 @@ function measure() {
 }
 .sections-demo__head[data-section="1"] {
   background: v-bind("LOOK.headAlt.background");
+}
+@container scroll-state(stuck: top) {
+  .sections-demo__head {
+    box-shadow: var(--r-elev-2);
+  }
+}
+@container scroll-state(stuck: left) {
+  .sections-demo__head {
+    box-shadow: var(--r-elev-2);
+  }
 }
 .sections-demo__head strong {
   flex: 1;

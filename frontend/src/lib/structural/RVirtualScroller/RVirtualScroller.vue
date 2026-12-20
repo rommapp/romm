@@ -36,7 +36,7 @@
 //   * `#prepend`: flow content ABOVE the list. Scrolls away.
 //   * `#sticky`:  flow content between `#prepend` and the list, pinned with
 //                 native `position: sticky`: no JS scroll lag.
-// `scrollToIndex(idx, { block, behavior, glideMs })` accounts for both bands
+// `scrollToIndex(idx, { block, behavior, jumpBeyond })` accounts for both bands
 // (the inner's offset is in the math), and keeps the target clear of the
 // larger of `topInset`/`bottomInset` and the container's CSS `scroll-padding`.
 //
@@ -48,7 +48,6 @@
 //     scroll costs O(log n) probes.
 //   * A numeric `getItemHeight` skips the offset table: positions are
 //     arithmetic, so an items change costs no per-item callbacks.
-import { useEventListener } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import RVirtualScrollerLine from "./RVirtualScrollerLine";
 import {
@@ -71,7 +70,7 @@ import type {
 } from "./types";
 import { useKeptLines } from "./useKeptLines";
 import { useLineGeometry } from "./useLineGeometry";
-import { useScrollGlide } from "./useScrollGlide";
+import { useScrollPadding } from "./useScrollPadding";
 import { useScrollTracking } from "./useScrollTracking";
 import { useViewportRanges } from "./useViewportRanges";
 
@@ -98,7 +97,9 @@ interface Props {
   /** Where each section's header item sits in `items`, in ascending order. A
    * header gets a line of its own, the body restarts `perLine` after it, and
    * the header pins at `topInset` (native sticky) until the next one pushes it
-   * out. Give headers an opaque background. */
+   * out. Give headers an opaque background. The header line is a
+   * `scroll-state` container, so its content can restyle while pinned with
+   * `@container scroll-state(stuck: top)` (`stuck: left` when horizontal). */
   sections?: readonly ScrollSection[] | undefined;
   /** Pixels between lines, along the main axis. */
   mainGap?: number;
@@ -139,12 +140,13 @@ interface Props {
    *  and `scrollToIndex` speak in document offsets. Vertical only. */
   pageScroll?: boolean;
   /** Pixels of chrome over the viewport's top edge (the left edge when
-   *  horizontal), such as a pinned toolbar, that only `visibleRange` leaves
-   *  out. Section headers pin this far from the edge. */
+   *  horizontal), such as a pinned toolbar. `visibleRange` leaves it out,
+   *  section headers pin below it, and it becomes the scroll container's
+   *  `scroll-padding`, so focus and `scrollIntoView` land clear of it. */
   topInset?: number;
   /** Pixels of fixed chrome over the viewport's bottom edge (the right edge
-   *  when horizontal), such as a phone bottom nav, that only `visibleRange`
-   *  leaves out. */
+   *  when horizontal), such as a phone bottom nav. Left out of
+   *  `visibleRange` and set as `scroll-padding`, like `topInset`. */
   bottomInset?: number;
 }
 
@@ -202,6 +204,14 @@ const perLine = computed(() => Math.max(1, Math.floor(props.perLine) || 1));
 const mainGap = computed(() => (props.mainGap > 0 ? props.mainGap : 0));
 const crossGap = computed(() => (props.crossGap > 0 ? props.crossGap : 0));
 const topInset = computed(() => (props.topInset > 0 ? props.topInset : 0));
+const bottomInset = computed(() =>
+  props.bottomInset > 0 ? props.bottomInset : 0,
+);
+const scrollPaddingVars = useScrollPadding({
+  pageMode,
+  start: () => topInset.value,
+  end: () => bottomInset.value,
+});
 
 const geometry = useLineGeometry({
   items: () => props.items,
@@ -229,7 +239,7 @@ const {
   containerExtent,
   innerOffsetTop,
   topInset: () => topInset.value,
-  bottomInset: () => props.bottomInset,
+  bottomInset: () => bottomInset.value,
   overscanLines: () => props.overscanLines,
 });
 
@@ -305,29 +315,23 @@ function jumpNear(target: number, screens: number | undefined) {
   const reach = screens * containerExtent.value;
   const gap = target - scrollTop.value;
   if (Math.abs(gap) <= reach) return;
-  glide.stop();
-  writeOffset(target - Math.sign(gap) * reach);
+  scrollTo(target - Math.sign(gap) * reach);
 }
 
 function moveTo(
   target: number,
-  { behavior, glideMs = 0, jumpBeyond }: ScrollToIndexOptions,
+  { behavior, jumpBeyond }: ScrollToIndexOptions,
 ) {
-  const still = prefersReducedMotion();
-  if (!still && (glideMs > 0 || behavior === "smooth"))
-    jumpNear(target, jumpBeyond);
-  if (glideMs > 0 && !still) {
-    glide.glide(target, glideMs);
-  } else if (behavior === "smooth" && !still) {
-    glide.stop();
-    scrollTarget()?.scrollTo(
-      vertical.value
-        ? { top: target, behavior: "smooth" }
-        : { left: target, behavior: "smooth" },
-    );
-  } else {
+  if (behavior !== "smooth" || prefersReducedMotion()) {
     scrollTo(target);
+    return;
   }
+  jumpNear(target, jumpBeyond);
+  scrollTarget()?.scrollTo(
+    vertical.value
+      ? { top: target, behavior: "smooth" }
+      : { left: target, behavior: "smooth" },
+  );
 }
 
 function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
@@ -343,14 +347,15 @@ function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
     itemEnd: innerOffsetTop.value + geometry.lineEnd(line),
     scroll: scrollTop.value,
     extent: containerExtent.value,
-    padStart:
-      Math.max(props.topInset, cssStart, 0) + pinnedHeaderOf(index, line),
-    padEnd: Math.max(props.bottomInset, cssEnd, 0),
+    padStart: Math.max(topInset.value, cssStart) + pinnedHeaderOf(index, line),
+    padEnd: Math.max(bottomInset.value, cssEnd),
   });
   if (target !== null) moveTo(target, options);
 }
 
-function writeOffset(top: number) {
+/** Jumps to main-axis offset `top` and updates the rendered range in the
+ *  same tick, without waiting for the scroll event. */
+function scrollTo(top: number) {
   if (pageMode.value) {
     window.scrollTo({ top, behavior: "instant" });
     scrollTop.value = window.scrollY;
@@ -369,21 +374,6 @@ function writeOffset(top: number) {
 
 function scrollTarget(): HTMLElement | Window | null {
   return pageMode.value ? window : containerEl.value;
-}
-
-const glide = useScrollGlide(() => scrollTop.value, writeOffset);
-useEventListener(
-  scrollTarget,
-  ["wheel", "touchstart", "pointerdown"],
-  () => glide.stop(),
-  { passive: true },
-);
-
-/** Jumps to main-axis offset `top` and updates the rendered range in the
- *  same tick, without waiting for the scroll event. */
-function scrollTo(top: number) {
-  glide.stop();
-  writeOffset(top);
 }
 
 defineExpose({
@@ -412,7 +402,7 @@ const wrapperStyle = computed(() => {
   const h = props.height;
   const height =
     h === undefined ? "100%" : typeof h === "number" ? `${h}px` : h;
-  const style: Record<string, string> = { height };
+  const style: Record<string, string> = { height, ...scrollPaddingVars.value };
   if (!vertical.value) {
     style.overflowX = "auto";
     style.overflowY = "hidden";
@@ -541,6 +531,8 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
   overflow-x: hidden;
   position: relative;
   background-color: transparent;
+  scroll-padding-top: var(--r-virtual-scroller-inset-start, 0px);
+  scroll-padding-bottom: var(--r-virtual-scroller-inset-end, 0px);
 }
 
 .r-virtual-scroller__prepend {
@@ -571,6 +563,10 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
    so the container scrolls instead. */
 .r-virtual-scroller--horizontal {
   display: flex;
+  scroll-padding-top: 0;
+  scroll-padding-bottom: 0;
+  scroll-padding-left: var(--r-virtual-scroller-inset-start, 0px);
+  scroll-padding-right: var(--r-virtual-scroller-inset-end, 0px);
 }
 
 .r-virtual-scroller__prepend--horizontal {
@@ -629,6 +625,7 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
 
 .r-virtual-scroller__item.r-virtual-scroller__item--pinned {
   position: sticky;
+  container-type: scroll-state;
   z-index: 2;
   /* The inline style sets the one offset that applies. */
   top: auto;
