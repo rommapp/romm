@@ -16,6 +16,8 @@
 //   * useKeptLines:      lines mounted outside the window (focus, keepMounted).
 //   * sectionLayout:     the line table when `sections` is set.
 //   * renderLines:       the mounted lines, as cells (and section boxes).
+//   * scrollAlign:       where `scrollToIndex` lands for each `block`.
+//   * useScrollPadding:  the insets, written as CSS `scroll-padding`.
 //   * RVirtualScrollerLine: one mounted line.
 //
 // Three ranges are exposed, all in items:

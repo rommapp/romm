@@ -33,6 +33,8 @@ export interface ScrollToIndexOptions extends Pick<
   ScrollIntoViewOptions,
   "behavior" | "block" | "inline"
 > {
+  /** With smooth behavior, first jump to within this many screens of the
+   *  target, so a long move animates only its last stretch. */
   jumpBeyond?: number | undefined;
 }
 
