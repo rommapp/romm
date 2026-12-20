@@ -74,6 +74,22 @@ def _visible_member_counts(
     return {name: count for name, count in counts.items() if name in listed and count}
 
 
+def _ids_by_name(session: Session, names: Collection[str]) -> dict[str, list[int]]:
+    """The IGDB ids stored under each of `names`, which more than one can share."""
+    wanted = set(names)
+    ids_by_name: defaultdict[str, list[int]] = defaultdict(list)
+    for chunk in batched(wanted, ID_CHUNK_SIZE, strict=False):
+        for igdb_id, name in session.execute(
+            select(IGDBCollection.igdb_id, IGDBCollection.name).where(
+                IGDBCollection.name.in_(chunk)
+            )
+        ).all():
+            # A case-insensitive database also returns near-matches.
+            if name in wanted:
+                ids_by_name[name].append(igdb_id)
+    return ids_by_name
+
+
 def related_virtual_collections(
     session: Session,
     names: Collection[str],
@@ -88,18 +104,7 @@ def related_virtual_collections(
     Returns:
         The relations of each name that has any, keyed by name.
     """
-    wanted = set(names)
-    ids_by_name: defaultdict[str, list[int]] = defaultdict(list)
-    for chunk in batched(wanted, ID_CHUNK_SIZE, strict=False):
-        for igdb_id, name in session.execute(
-            select(IGDBCollection.igdb_id, IGDBCollection.name).where(
-                IGDBCollection.name.in_(chunk)
-            )
-        ).all():
-            # A case-insensitive database also returns near-matches.
-            if name in wanted:
-                ids_by_name[name].append(igdb_id)
-
+    ids_by_name = _ids_by_name(session, set(names))
     # Two IGDB collections sharing a name can't be told apart by it.
     name_by_id = {ids[0]: name for name, ids in ids_by_name.items() if len(ids) == 1}
     if not name_by_id:
@@ -130,9 +135,13 @@ def related_virtual_collections(
 
     # A relation whose ends fall in different chunks is selected by both.
     unique_rows = list(dict.fromkeys(rows))
-    counts = _visible_member_counts(
-        session, {name for row in unique_rows for name in row[3:]}, visibility
-    )
+    related_names = {name for row in unique_rows for name in row[3:]}
+    shared = {
+        name
+        for name, ids in _ids_by_name(session, related_names).items()
+        if len(ids) > 1
+    }
+    counts = _visible_member_counts(session, related_names - shared, visibility)
 
     def related(
         name: str, relation_type: IGDBCollectionRelationType, own_name: str

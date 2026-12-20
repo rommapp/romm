@@ -113,6 +113,19 @@ class TestRelations:
         assert _related(body, "parents") == [("Zelda", "subseries", 3)]
         assert body["children"] == []
 
+    def test_a_related_name_igdb_gives_to_two_collections_is_left_out(
+        self, client, admin_user, series
+    ):
+        db_igdb_collection_handler.replace_relations(
+            [],
+            [IGDBCollection(igdb_id=99, name="Ocarina", slug="ocarina-2", url=None)],
+            [],
+        )
+
+        body = _get(client, admin_user, "Zelda").json()
+
+        assert [c["name"] for c in body["children"]] == ["Hyrule Warriors"]
+
     def test_a_relation_spanning_two_chunks_is_listed_once(
         self, client, admin_user, series
     ):

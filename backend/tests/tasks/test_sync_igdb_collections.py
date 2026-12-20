@@ -160,7 +160,33 @@ async def test_skips_a_name_igdb_gives_to_two_collections(
 
     await task.run(force=True)
 
-    assert _stored() == ({}, {})
+    collections, relations = _stored()
+    assert collections == {106: "The Legend of Zelda", 107: "The Legend of Zelda"}
+    assert relations == {}
+
+
+async def test_a_shared_name_stays_shared_when_another_series_relates_to_one(
+    task: SyncIGDBCollectionsTask, platform: Platform, library, list_collections
+):
+    for index in range(3):
+        make_rom(
+            platform,
+            f"warriors_{index}",
+            igdb_metadata={"collections": ["Hyrule Warriors"]},
+        )
+    list_collections.return_value = [
+        _zelda(),
+        {"id": 6463, "name": "Hyrule Warriors"},
+        {"id": 9999, "name": "Hyrule Warriors"},
+    ]
+
+    await task.run(force=True)
+
+    collections, _ = _stored()
+    shared = [
+        igdb_id for igdb_id, name in collections.items() if name == "Hyrule Warriors"
+    ]
+    assert sorted(shared) == [6463, 9999]
 
 
 async def test_a_failed_request_keeps_what_the_last_sync_stored(

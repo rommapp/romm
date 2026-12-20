@@ -170,6 +170,8 @@ class SyncIGDBCollectionsTask(PeriodicTask):
                 log.warning(
                     f"Skipping '{name}': {len(matches)} IGDB collections share it"
                 )
+                # Stored without relations so readers see the name is shared.
+                collections.extend(_as_row(match) for match in matches)
                 continue
             rows, collection_relations = _rows_for(matches[0])
             collections.extend(rows)
