@@ -75,6 +75,7 @@ import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput
 import { useGalleryViewModeUrl } from "@/composables/useGalleryViewModeUrl";
 import {
   currentLetterIn,
+  itemIndexAtPosition,
   lettersInRange,
   settleLetterPick,
   useGalleryVirtualItems,
@@ -614,6 +615,23 @@ function onRenderedRangeChange(range: ItemRange) {
   renderedRange.value = range;
 }
 
+const focusedPosition = ref<number | null>(null);
+function onScrollerFocusIn(event: FocusEvent) {
+  const cell =
+    event.target instanceof Element
+      ? event.target.closest("[data-position]")
+      : null;
+  focusedPosition.value = cell
+    ? Number(cell.getAttribute("data-position"))
+    : null;
+}
+useEventListener(sectionEl, "focusin", onScrollerFocusIn);
+const keptItem = computed(() => {
+  if (focusedPosition.value === null) return null;
+  const index = itemIndexAtPosition(virtualItems.value, focusedPosition.value);
+  return index === -1 ? null : index;
+});
+
 // A budget in cards, not rows: every mounted card is restyled each frame, so a
 // row count would cost far more on wide screens than on phones.
 const GRID_OVERSCAN_CARDS = 12;
@@ -1085,6 +1103,7 @@ defineExpose({
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
       :overscan-lines="virtualOverscan"
+      :keep-mounted="keptItem"
       :top-inset="scrollerTopInset"
       :bottom-inset="scrollerBottomInset"
       :min-content-width="
@@ -1234,6 +1253,7 @@ defineExpose({
               :key="`${p}-${getRomAt(p)?.id ?? 'sk'}`"
               role="gridcell"
               class="r-shell__cell"
+              :data-position="p"
               :aria-selected="getRomAt(p) ? isRomSelected(p) : undefined"
             >
               <GameCard

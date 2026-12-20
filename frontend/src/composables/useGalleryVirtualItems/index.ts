@@ -246,6 +246,19 @@ export function lettersInRange(
   return set;
 }
 
+export function itemIndexAtPosition(
+  items: readonly GalleryItem[],
+  position: number,
+): number {
+  return items.findIndex(
+    (it) =>
+      (it.kind === "row" &&
+        position >= it.startPosition &&
+        position < it.endPosition) ||
+      (it.kind === "list-row" && it.position === position),
+  );
+}
+
 /** A letter picked in the jump menu, and whether it has reached the screen. */
 export interface LetterPick {
   letter: string;
