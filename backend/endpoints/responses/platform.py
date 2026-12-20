@@ -87,3 +87,18 @@ class PlatformSchema(BaseModel):
     @field_validator("firmware")
     def sort_files(cls, v: list[FirmwareSchema]) -> list[FirmwareSchema]:
         return sorted(v, key=lambda x: x.file_name)
+
+
+class UserIdentitySchema(BaseModel):
+    """The caller's identity payload for a platform, which only its owner can read."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    platform_id: int
+    file_name: str
+    """The name the payload was uploaded under, which its download keeps."""
+    file_size_bytes: int
+    content_hash: str
+    """The payload's MD5, which changes whenever it is replaced."""
+    created_at: UTCDatetime
+    updated_at: UTCDatetime

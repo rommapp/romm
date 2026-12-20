@@ -64,6 +64,7 @@ export type { Body_update_state_favorite_api_states__id__favorite_put } from './
 export type { Body_update_state_labels_api_states__id__labels_put } from './models/Body_update_state_labels_api_states__id__labels_put';
 export type { Body_update_state_visibility_api_states__id__visibility_put } from './models/Body_update_state_visibility_api_states__id__visibility_put';
 export type { Body_upload_memory_card_version_api_memory_cards__id__versions_post } from './models/Body_upload_memory_card_version_api_memory_cards__id__versions_post';
+export type { Body_upload_platform_identity_api_platforms__id__identity_put } from './models/Body_upload_platform_identity_api_platforms__id__identity_put';
 export type { BulkOperationResponse } from './models/BulkOperationResponse';
 export type { ChannelAttachPayload } from './models/ChannelAttachPayload';
 export type { ChannelCreatePayload } from './models/ChannelCreatePayload';
@@ -362,6 +363,7 @@ export type { UpdateTaskStatusResponse } from './models/UpdateTaskStatusResponse
 export type { UploadTargetPayload } from './models/UploadTargetPayload';
 export type { UserCollectionSchema } from './models/UserCollectionSchema';
 export type { UserForm } from './models/UserForm';
+export type { UserIdentitySchema } from './models/UserIdentitySchema';
 export type { UserMemoryCardSchema } from './models/UserMemoryCardSchema';
 export type { UserNoteSchema } from './models/UserNoteSchema';
 export type { UserPermissionsSchema } from './models/UserPermissionsSchema';

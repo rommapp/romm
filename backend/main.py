@@ -124,7 +124,8 @@ before any route, so the routes don't list them:
   with a Bearer or Basic `Authorization` header and has no signed-in session is
   exempt, and so are the token routes such as `/api/token`.
 - **400** or **413**: an upload to `/api/saves`, `/api/states`, `/api/screenshots`,
-  `/api/snapshots`, `/api/sync/retroarch` or `/api/memory-cards` has a
+  `/api/snapshots`, `/api/sync/retroarch`, `/api/memory-cards` or a platform's
+  `/identity` has a
   `Content-Length` header that is not a number (400), or a body larger than the
   server allows (413).
 """
@@ -156,6 +157,7 @@ app.add_middleware(
         re.compile(r"^/api/screenshots"),
         re.compile(r"^/api/snapshots"),
         re.compile(r"^/api/sync/retroarch"),
+        re.compile(r"^/api/platforms/[^/]+/identity$"),
     ],
 )
 

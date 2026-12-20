@@ -457,6 +457,11 @@ class FSAssetsHandler(FSHandler):
             self.user_folder_path(user), "memory_cards", emulator, str(card_id)
         )
 
+    # /users/557365723a31/identities/{platform.id}
+    def build_identity_file_path(self, user: User, platform_id: int) -> tuple[str, str]:
+        """The folder and file name of a payload, fixed so a replacement overwrites it."""
+        return os.path.join(self.user_folder_path(user), "identities"), str(platform_id)
+
     async def _compute_zip_hash(self, zip_path: str) -> str | None:
         # Off the loop, as _compute_file_hash is: a state archive runs to tens of MB.
         return await asyncio.to_thread(zip_archive_hash, self.base_path / zip_path)

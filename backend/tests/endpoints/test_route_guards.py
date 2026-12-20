@@ -145,6 +145,8 @@ def _request(
         return client.request(
             method, url, headers=headers, data={"patch_file_id": str(file_id)}
         )
+    if re.search(r"/platforms/\d+/identity$", url) and method == "PUT":
+        return client.put(url, headers=headers, files={"file": ("x.bin", b"x")})
     return client.request(
         method,
         url,
