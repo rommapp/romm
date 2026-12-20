@@ -73,6 +73,22 @@ describe("RVirtualScroller kept lines", () => {
     wrapper.unmount();
   });
 
+  it("follows the focused item when items change and move it to another line", async () => {
+    const wrapper = await mountList({
+      getItemKey: (item: { id: number }) => item.id,
+    });
+    const focused = button(wrapper, 2)!;
+    focused.focus();
+    await scrollTo(wrapper, 3000);
+
+    const inserted = Array.from({ length: 10 }, (_, i) => ({ id: 100 + i }));
+    await wrapper.setProps({ items: [...inserted, ...items] });
+
+    expect(focused.isConnected).toBe(true);
+    expect(document.activeElement).toBe(focused);
+    wrapper.unmount();
+  });
+
   it("keeps the same element when the line scrolls back", async () => {
     const wrapper = await mountList();
     const focused = button(wrapper, 2)!;

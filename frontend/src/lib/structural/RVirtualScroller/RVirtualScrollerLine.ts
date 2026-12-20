@@ -65,6 +65,7 @@ const RVirtualScrollerLine: FunctionalComponent<
       ...props.attrs,
       [VIRTUAL_SCROLLER_LINE_ATTRIBUTE]: props.line.line,
       class: [
+        props.attrs?.class,
         "r-virtual-scroller__item",
         {
           "r-virtual-scroller__item--pinned": pinned,
@@ -72,7 +73,10 @@ const RVirtualScrollerLine: FunctionalComponent<
           "r-virtual-scroller__item--grid": grid,
         },
       ],
-      style: pinned ? pinnedStyle(props) : positionedStyle(props),
+      style: [
+        props.attrs?.style,
+        pinned ? pinnedStyle(props) : positionedStyle(props),
+      ],
     },
     cells,
   );

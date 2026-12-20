@@ -51,6 +51,7 @@
 //   * A numeric `getItemHeight` skips the offset table: positions are
 //     arithmetic, so an items change costs no per-item callbacks.
 import { computed, ref, watch } from "vue";
+import { useReducedMotion } from "@/composables/useReducedMotion";
 import RVirtualScrollerLine from "./RVirtualScrollerLine";
 import {
   buildFlatLines,
@@ -196,6 +197,8 @@ defineSlots<{
   head(): unknown;
 }>();
 
+const { enabled: reducedMotion } = useReducedMotion();
+
 const containerEl = ref<HTMLElement | null>(null);
 const innerEl = ref<HTMLElement | null>(null);
 
@@ -249,6 +252,7 @@ const keptLines = useKeptLines({
   containerEl,
   geometry,
   items: () => props.items,
+  getItemKey: () => props.getItemKey,
   keepMounted: () => props.keepMounted,
 });
 
@@ -305,13 +309,6 @@ function pinnedHeaderOf(index: number, line: number): number {
     : 0;
 }
 
-function prefersReducedMotion(): boolean {
-  return (
-    typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
-
 function jumpNear(target: number, screens: number | undefined) {
   if (screens === undefined || screens < 0) return;
   const reach = screens * containerExtent.value;
@@ -324,7 +321,7 @@ function moveTo(
   target: number,
   { behavior, jumpBeyond }: ScrollToIndexOptions,
 ) {
-  if (behavior !== "smooth" || prefersReducedMotion()) {
+  if (behavior !== "smooth" || reducedMotion.value) {
     scrollTo(target);
     return;
   }
@@ -489,6 +486,7 @@ function groupStyle(group: RenderedGroup): Record<string, string> {
               :per-line="perLine"
               :cross-gap="crossGap"
               :pin-at="topInset"
+              :attrs="lineAttrs"
             >
               <template #default="cell">
                 <slot :item="cell.item" :index="cell.index" />

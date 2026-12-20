@@ -35,6 +35,20 @@ describe("scrollAlignTarget", () => {
     expect([below, above, inside]).toEqual([620, 960, null]);
   });
 
+  it("leaves nearest alone when the item already covers the viewport", () => {
+    const target = scrollAlignTarget({
+      block: "nearest",
+      itemStart: 0,
+      itemEnd: 1000,
+      scroll: 300,
+      extent: 500,
+      padStart: 0,
+      padEnd: 0,
+    });
+
+    expect(target).toBeNull();
+  });
+
   it("never aims before the top of the list", () => {
     const target = scrollAlignTarget({
       ...view,

@@ -1,29 +1,53 @@
 import { useEventListener } from "@vueuse/core";
-import { computed, type ComputedRef, type Ref, ref, watch } from "vue";
+import { computed, type ComputedRef, type Ref, ref } from "vue";
 import { VIRTUAL_SCROLLER_LINE_ATTRIBUTE } from "./RVirtualScrollerLine";
+import type { ItemKey } from "./types";
 import type { LineGeometry } from "./useLineGeometry";
 
 export interface KeptLinesOptions {
   containerEl: Ref<HTMLElement | null>;
   geometry: LineGeometry;
   items: () => readonly unknown[];
+  getItemKey: () => ((item: unknown, index: number) => ItemKey) | undefined;
   keepMounted: () => number | null | undefined;
 }
 
-function lineHolding(
+const CELL_CLASS = "r-virtual-scroller__cell";
+
+function itemHolding(
   container: HTMLElement | null,
+  geometry: LineGeometry,
   node: EventTarget | null,
 ): number | null {
   if (!container || !(node instanceof Element)) return null;
   const line = node.closest(`[${VIRTUAL_SCROLLER_LINE_ATTRIBUTE}]`);
   if (!line || !container.contains(line)) return null;
-  return Number(line.getAttribute(VIRTUAL_SCROLLER_LINE_ATTRIBUTE));
+  const cell = node.closest(`.${CELL_CLASS}`);
+  const offset =
+    cell && cell.parentElement === line
+      ? Array.prototype.indexOf.call(line.children, cell)
+      : 0;
+  return (
+    geometry.lineFirstItem(
+      Number(line.getAttribute(VIRTUAL_SCROLLER_LINE_ATTRIBUTE)),
+    ) + offset
+  );
 }
 
 export function useKeptLines(options: KeptLinesOptions): ComputedRef<number[]> {
-  const focusedLine = ref<number | null>(null);
+  const focusedKey = ref<ItemKey | null>(null);
+  const keyOf = (item: unknown, index: number): ItemKey =>
+    options.getItemKey()?.(item, index) ?? index;
+
   const follow = (node: EventTarget | null) => {
-    focusedLine.value = lineHolding(options.containerEl.value, node);
+    const index = itemHolding(
+      options.containerEl.value,
+      options.geometry,
+      node,
+    );
+    const item = index === null ? undefined : options.items()[index];
+    focusedKey.value =
+      index === null || item === undefined ? null : keyOf(item, index);
   };
 
   useEventListener(options.containerEl, "focusin", (event: FocusEvent) =>
@@ -32,15 +56,23 @@ export function useKeptLines(options: KeptLinesOptions): ComputedRef<number[]> {
   useEventListener(options.containerEl, "focusout", (event: FocusEvent) => {
     if (event.relatedTarget) follow(event.relatedTarget);
   });
-  watch(options.items, () => follow(document.activeElement), {
-    flush: "post",
+
+  const focusedIndex = computed(() => {
+    const key = focusedKey.value;
+    if (key === null) return -1;
+    const items = options.items();
+    if (!options.getItemKey()) return typeof key === "number" ? key : -1;
+    return items.findIndex((item, index) => keyOf(item, index) === key);
   });
 
   return computed(() => {
     const kept: number[] = [];
-    if (focusedLine.value !== null) kept.push(focusedLine.value);
+    const count = options.items().length;
+    if (focusedIndex.value >= 0 && focusedIndex.value < count) {
+      kept.push(options.geometry.lineOfItem(focusedIndex.value));
+    }
     const index = options.keepMounted();
-    if (index != null && index >= 0 && index < options.items().length) {
+    if (index != null && index >= 0 && index < count) {
       kept.push(options.geometry.lineOfItem(index));
     }
     return kept;

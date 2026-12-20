@@ -24,6 +24,11 @@ afterAll(() => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", clientHeight);
   }
 });
+const reducedMotion = vi.hoisted(() => ({ value: false }));
+vi.mock("@/composables/useReducedMotion", () => ({
+  useReducedMotion: () => ({ enabled: reducedMotion }),
+}));
+
 const items = Array.from({ length: 5 }, (_, id) => ({ id }));
 
 async function mountScroller(offsetShift?: { fromIndex: number; px: number }) {
@@ -134,6 +139,30 @@ describe("RVirtualScroller body", () => {
     expect(rows[0]?.findAll("[role=gridcell]")).toHaveLength(2);
     wrapper.unmount();
   });
+
+  it("merges a lineAttrs class and style with the line's own", async () => {
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items,
+        getItemHeight: () => ROW_H,
+        height: VIEWPORT_H,
+        lineAttrs: {
+          class: "mine",
+          style: "color: red; transform: none",
+        },
+      },
+      slots: { default: `<div class="row" />` },
+    });
+    await nextTick();
+
+    const line = wrapper.findAll(".r-virtual-scroller__item")[1]!;
+
+    expect(line.classes()).toContain("mine");
+    expect(line.attributes("style")).toContain("color: red");
+    expect(line.attributes("style")).toContain("translateY(100px)");
+    wrapper.unmount();
+  });
 });
 
 describe("RVirtualScroller resize", () => {
@@ -216,6 +245,29 @@ describe("RVirtualScroller scrollTo", () => {
 
     expect(wrapper.element.scrollTop).toBe(0);
     expect(wrapper.vm.scrollTop).toBe(0);
+    wrapper.unmount();
+  });
+
+  it("jumps instead of animating when reduced motion is on", async () => {
+    reducedMotion.value = true;
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: Array.from({ length: 50 }, (_, id) => ({ id })),
+        getItemHeight: ROW_H,
+        height: VIEWPORT_H,
+      },
+      slots: { default: `<div class="row" />` },
+    });
+    await nextTick();
+    const animate = vi.fn();
+    wrapper.element.scrollTo = animate;
+
+    wrapper.vm.scrollToIndex(30, { behavior: "smooth" });
+
+    expect(animate).not.toHaveBeenCalled();
+    expect(wrapper.vm.scrollTop).toBe(3000);
+    reducedMotion.value = false;
     wrapper.unmount();
   });
 });
@@ -918,6 +970,15 @@ describe("RVirtualScroller sections", () => {
     wrapper.findAll(
       ".r-virtual-scroller__item:not(.r-virtual-scroller__item--pinned)",
     );
+
+  it("gives the header lines the lineAttrs too", async () => {
+    const wrapper = await mountSections({ lineAttrs: { role: "row" } });
+
+    const header = wrapper.get(".r-virtual-scroller__item--pinned");
+
+    expect(header.attributes("role")).toBe("row");
+    wrapper.unmount();
+  });
 
   it("boxes each section, with a header line and a restarted body", async () => {
     const wrapper = await mountSections();

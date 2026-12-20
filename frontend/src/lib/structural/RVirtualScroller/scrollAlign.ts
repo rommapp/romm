@@ -27,6 +27,7 @@ export function scrollAlignTarget({
     case "center":
       return Math.max(0, (toStart + toEnd) / 2);
     case "nearest":
+      if (toStart <= scroll && toEnd >= scroll) return null;
       if (toStart < scroll) return Math.max(0, toStart);
       if (toEnd > scroll) return Math.max(0, Math.min(toStart, toEnd));
       return null;

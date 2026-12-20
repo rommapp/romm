@@ -424,3 +424,44 @@ describe("useGridNav on a wrapping grid, autofocus", () => {
     expect(document.activeElement).toBe(wrapper.find(".cell").element);
   });
 });
+
+describe("useGridNav revealEdge", () => {
+  const revealEdge = vi.fn();
+
+  const RevealGrid = defineComponent({
+    setup() {
+      const root = ref<HTMLElement | null>(null);
+      useGridNav(root, { rowSelector: ".row", roving: true, revealEdge });
+      const loaded = (id: number) =>
+        h("div", { class: "cell", role: "gridcell" }, [
+          h("a", { href: `/rom/${id}` }, "Game"),
+        ]);
+      const skeleton = () => h("div", { class: "cell", role: "gridcell" });
+      return () =>
+        h("div", { ref: root, role: "grid" }, [
+          h("div", { class: "row", role: "row" }, [loaded(1), loaded(2)]),
+          h("div", { class: "row", role: "row" }, [skeleton(), skeleton()]),
+        ]);
+    },
+  });
+
+  beforeEach(() => {
+    revealEdge.mockClear();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+  });
+
+  it("leaves focus where it is when the edge never loads", async () => {
+    const wrapper = mount(RevealGrid, { attachTo: document.body });
+    focusLink(1);
+
+    press("End", { ctrlKey: true });
+    await vi.waitFor(() => expect(revealEdge).toHaveBeenCalledWith("last"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(focusedHref()).toBe("/rom/1");
+    wrapper.unmount();
+  });
+});
