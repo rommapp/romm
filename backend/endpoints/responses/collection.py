@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import ConfigDict, computed_field
 
 from models.collection import Collection, SmartCollection
+from models.igdb_collection import IGDBCollectionRelationType
 
 from .base import BaseModel, UTCDatetime
 
@@ -58,6 +59,20 @@ class CollectionSchema(BaseCollectionSchema):
         ]
 
 
+class VirtualCollectionRelationSchema(BaseModel):
+    """A virtual collection linked to another by an IGDB relation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    """The ID of the related virtual collection, as returned by `GET /collections/virtual`."""
+    name: str
+    relation_type: IGDBCollectionRelationType
+    """How the two are related: `subseries`, `spin_off_series` or `story_arc`."""
+    rom_count: int
+    """The number of roms in the related collection that the caller can see."""
+
+
 class VirtualCollectionSchema(BaseCollectionSchema):
     model_config = ConfigDict(from_attributes=True)
 
@@ -66,6 +81,10 @@ class VirtualCollectionSchema(BaseCollectionSchema):
     """The kind of virtual collection: `genre`, `franchise`, `collection`, `mode`, `company`, `publisher` or `developer`."""
     is_virtual: bool = True
     """Always true."""
+    parents: list[VirtualCollectionRelationSchema] = []
+    """The collections this one is a part of. Only `collection` ones have any, and a collection the caller can't see is left out."""
+    children: list[VirtualCollectionRelationSchema] = []
+    """The collections that are a part of this one, with the same limits as `parents`."""
 
 
 class SmartCollectionSchema(BaseCollectionSchema):

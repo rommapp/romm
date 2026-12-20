@@ -15,6 +15,7 @@ from models.base import BaseModel
 from utils.database import CustomJSON
 
 if TYPE_CHECKING:
+    from models.igdb_collection import RelatedVirtualCollection
     from models.rom import Rom
     from models.user import User
 
@@ -184,11 +185,19 @@ class VirtualCollection(BaseModel):
     path_covers_s: list[str] = []
     path_covers_l: list[str] = []
 
+    # Resolved by the collections handler for `collection` ones the caller can see.
+    parents: list["RelatedVirtualCollection"] = []
+    children: list["RelatedVirtualCollection"] = []
+
+    @staticmethod
+    def make_id(name: str, type_: str) -> str:
+        """The reversible encoded ID of the virtual collection `name` of kind `type_`."""
+        data = json.dumps({"name": name, "type": type_})
+        return base64.urlsafe_b64encode(data.encode()).decode()
+
     @property
     def id(self) -> str:
-        # Create a reversible encoded ID
-        data = json.dumps({"name": self.name, "type": self.type})
-        return base64.urlsafe_b64encode(data.encode()).decode()
+        return self.make_id(self.name, self.type)
 
     @classmethod
     def from_id(cls, id_: str) -> tuple[str, str]:

@@ -1,12 +1,20 @@
+from collections import defaultdict
 from collections.abc import Collection, Sequence
 from itertools import batched
+from typing import NamedTuple
 
-from sqlalchemy import delete, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Row, delete, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from decorators.database import INJECTED_SESSION, begin_session
-from models.collection import VirtualCollection
-from models.igdb_collection import IGDBCollection, IGDBCollectionRelation
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
+from models.collection import VirtualCollection, VirtualCollectionRom
+from models.igdb_collection import (
+    IGDBCollection,
+    IGDBCollectionRelation,
+    IGDBCollectionRelationType,
+    RelatedVirtualCollection,
+)
 
 from .base_handler import DBBaseHandler
 
@@ -15,6 +23,144 @@ ID_CHUNK_SIZE = 1000
 
 # The virtual collection type IGDB's own collections surface as.
 IGDB_COLLECTION_TYPE = "collection"
+
+
+class RelatedCollections(NamedTuple):
+    parents: list[RelatedVirtualCollection]
+    children: list[RelatedVirtualCollection]
+
+
+_RELATION_ORDER = {kind: index for index, kind in enumerate(IGDBCollectionRelationType)}
+
+
+def _visible_member_counts(
+    session: Session, names: Collection[str], visibility: RomVisibilityFilter
+) -> dict[str, int]:
+    """The members `visibility` keeps of each named virtual collection that exists.
+
+    A collection the library lists is one the view holds, which needs enough
+    members before any are hidden; it is kept while one member stays visible.
+    """
+    listed: set[str] = set()
+    counts: dict[str, int] = {}
+    for chunk in batched(names, ID_CHUNK_SIZE, strict=False):
+        listed.update(
+            session.scalars(
+                select(VirtualCollection.name).where(
+                    VirtualCollection.type == IGDB_COLLECTION_TYPE,
+                    VirtualCollection.name.in_(chunk),
+                )
+            )
+        )
+        members = visibility.restrict(
+            select(VirtualCollectionRom.name, func.count()),
+            VirtualCollectionRom.rom_id,
+        )
+        counts.update(
+            {
+                name: count
+                for name, count in session.execute(
+                    members.where(
+                        VirtualCollectionRom.type == IGDB_COLLECTION_TYPE,
+                        VirtualCollectionRom.name.in_(chunk),
+                    ).group_by(VirtualCollectionRom.name)
+                )
+            }
+        )
+    return {name: count for name, count in counts.items() if name in listed and count}
+
+
+def related_virtual_collections(
+    session: Session,
+    names: Collection[str],
+    visibility: RomVisibilityFilter = UNRESTRICTED,
+) -> dict[str, RelatedCollections]:
+    """The parent and child virtual collections of each named `collection` one.
+
+    A related collection is left out unless the caller can see one of its
+    ROMs, so a relation never reveals a collection that is hidden.
+
+    Args:
+        names: Names of virtual collections of type `collection`.
+        visibility: The ROMs the caller may see.
+
+    Returns:
+        The relations of each name that has any, keyed by name.
+    """
+    wanted = set(names)
+    ids_by_name: defaultdict[str, list[int]] = defaultdict(list)
+    for chunk in batched(wanted, ID_CHUNK_SIZE, strict=False):
+        for igdb_id, name in session.execute(
+            select(IGDBCollection.igdb_id, IGDBCollection.name).where(
+                IGDBCollection.name.in_(chunk)
+            )
+        ):
+            # A case-insensitive database also returns near-matches.
+            if name in wanted:
+                ids_by_name[name].append(igdb_id)
+
+    # Two IGDB collections sharing a name can't be told apart by it.
+    name_by_id = {ids[0]: name for name, ids in ids_by_name.items() if len(ids) == 1}
+    if not name_by_id:
+        return {}
+
+    parent, child = aliased(IGDBCollection), aliased(IGDBCollection)
+    rows: list[Row[int, int, IGDBCollectionRelationType, str, str]] = []
+    for id_chunk in batched(name_by_id, ID_CHUNK_SIZE, strict=False):
+        rows.extend(
+            session.execute(
+                select(
+                    IGDBCollectionRelation.parent_id,
+                    IGDBCollectionRelation.child_id,
+                    IGDBCollectionRelation.relation_type,
+                    parent.name,
+                    child.name,
+                )
+                .join(parent, parent.igdb_id == IGDBCollectionRelation.parent_id)
+                .join(child, child.igdb_id == IGDBCollectionRelation.child_id)
+                .where(
+                    or_(
+                        IGDBCollectionRelation.parent_id.in_(id_chunk),
+                        IGDBCollectionRelation.child_id.in_(id_chunk),
+                    )
+                )
+            )
+        )
+
+    counts = _visible_member_counts(
+        session, {name for row in rows for name in row[3:]}, visibility
+    )
+
+    def related(
+        name: str, relation_type: IGDBCollectionRelationType, own_name: str
+    ) -> list[RelatedVirtualCollection]:
+        if name == own_name or name not in counts:
+            return []
+        return [
+            RelatedVirtualCollection(
+                id=VirtualCollection.make_id(name, IGDB_COLLECTION_TYPE),
+                name=name,
+                relation_type=relation_type,
+                rom_count=counts[name],
+            )
+        ]
+
+    result: dict[str, RelatedCollections] = {}
+    for parent_id, child_id, relation_type, parent_name, child_name in rows:
+        kind = IGDBCollectionRelationType(relation_type)
+        if child_id in name_by_id:
+            entry = result.setdefault(name_by_id[child_id], RelatedCollections([], []))
+            entry.parents.extend(related(parent_name, kind, child_name))
+        if parent_id in name_by_id:
+            entry = result.setdefault(name_by_id[parent_id], RelatedCollections([], []))
+            entry.children.extend(related(child_name, kind, parent_name))
+
+    for entry in result.values():
+        for side in (entry.parents, entry.children):
+            side.sort(key=lambda r: (_RELATION_ORDER[r.relation_type], r.name))
+    return {
+        name: entry for name, entry in result.items() if entry.parents or entry.children
+    }
 
 
 class DBIGDBCollectionsHandler(DBBaseHandler):

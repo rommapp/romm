@@ -1,4 +1,5 @@
 from enum import StrEnum
+from typing import NamedTuple
 
 from sqlalchemy import ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -11,6 +12,15 @@ class IGDBCollectionRelationType(StrEnum):
     SUBSERIES = "subseries"
     SPIN_OFF_SERIES = "spin_off_series"
     STORY_ARC = "story_arc"
+
+
+class RelatedVirtualCollection(NamedTuple):
+    """A virtual collection linked to another by an IGDB relation."""
+
+    id: str
+    name: str
+    relation_type: IGDBCollectionRelationType
+    rom_count: int
 
 
 class IGDBCollection(BaseModel):

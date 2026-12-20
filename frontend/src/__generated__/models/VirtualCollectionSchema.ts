@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { VirtualCollectionRelationSchema } from './VirtualCollectionRelationSchema';
 export type VirtualCollectionSchema = {
     name: string;
     description: string;
@@ -36,6 +37,14 @@ export type VirtualCollectionSchema = {
      * The kind of virtual collection: `genre`, `franchise`, `collection`, `mode`, `company`, `publisher` or `developer`.
      */
     type: string;
+    /**
+     * The collections this one is a part of. Only `collection` ones have any, and a collection the caller can't see is left out.
+     */
+    parents?: Array<VirtualCollectionRelationSchema>;
+    /**
+     * The collections that are a part of this one, with the same limits as `parents`.
+     */
+    children?: Array<VirtualCollectionRelationSchema>;
     /**
      * The number of roms in the collection.
      */

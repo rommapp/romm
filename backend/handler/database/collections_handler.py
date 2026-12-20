@@ -43,6 +43,7 @@ from models.rom import Rom, RomFacets
 from utils.sql_dialect import json_array_contains_value
 
 from .base_handler import DBBaseHandler, affected_rows
+from .igdb_collections_handler import IGDB_COLLECTION_TYPE, related_virtual_collections
 
 # Collections per statement, to keep any single statement small.
 COLLECTIONS_BATCH_SIZE = 100
@@ -457,6 +458,24 @@ class DBCollectionsHandler(DBBaseHandler):
             collection.path_covers_s = small
             collection.path_covers_l = large
 
+    def _attach_relations(
+        self,
+        session: Session,
+        collections: Sequence[VirtualCollection],
+        visibility: RomVisibilityFilter,
+    ) -> None:
+        """Fill in the parents and children of the IGDB-derived collections."""
+        targets = [c for c in collections if c.type == IGDB_COLLECTION_TYPE]
+        if not targets:
+            return
+        related = related_virtual_collections(
+            session, [c.name for c in targets], visibility
+        )
+        for collection in targets:
+            if entry := related.get(collection.name):
+                collection.parents = entry.parents
+                collection.children = entry.children
+
     def _only_visible(
         self,
         query: Select[VirtualCollection],
@@ -524,6 +543,7 @@ class DBCollectionsHandler(DBBaseHandler):
         if not collection.rom_ids:
             return None
         self._attach_covers(session, [collection], visibility)
+        self._attach_relations(session, [collection], visibility)
 
         return collection
 
@@ -556,6 +576,7 @@ class DBCollectionsHandler(DBBaseHandler):
         collections = session.scalars(query).unique().all()
         self._drop_hidden_members(session, collections, visibility)
         self._attach_covers(session, collections, visibility)
+        self._attach_relations(session, collections, visibility)
 
         return collections
 
