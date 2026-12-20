@@ -10,8 +10,10 @@
 //      below it).
 //
 //   2. Settings tab: above the tab body, scrolling with it.
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import CollectionMosaic from "@/components/Collections/CollectionMosaic.vue";
+import CollectionRelations from "@/components/Gallery/CollectionRelations.vue";
 import InfoPanel from "@/components/Gallery/InfoPanel.vue";
 import Stat from "@/components/shared/Stat.vue";
 import { RButton, RTabNav } from "@/lib";
@@ -28,7 +30,7 @@ const { t } = useI18n();
 
 type AnyCollection = Collection | VirtualCollection | SmartCollection;
 
-defineProps<{
+const props = defineProps<{
   collection: AnyCollection;
   /** Kind drives the eyebrow label and the `viewTransitionName` so
    *  shared-element transitions stay stable across the three route
@@ -42,6 +44,12 @@ defineProps<{
   canDownload: boolean;
   randomLoading?: boolean;
 }>();
+
+const virtual = computed(() =>
+  props.kind === "virtual" ? (props.collection as VirtualCollection) : null,
+);
+const parents = computed(() => virtual.value?.parents ?? []);
+const subcollections = computed(() => virtual.value?.children ?? []);
 
 defineEmits<{
   (e: "update:tab", v: string): void;
@@ -65,6 +73,13 @@ defineEmits<{
 
     <template #eyebrow>
       <span class="r-eyebrow">{{ kindLabel }}</span>
+    </template>
+
+    <template v-if="parents.length || subcollections.length" #tags>
+      <CollectionRelations
+        :parents="parents"
+        :subcollections="subcollections"
+      />
     </template>
 
     <template v-if="description" #description>
