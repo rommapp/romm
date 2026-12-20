@@ -157,6 +157,7 @@ app.add_middleware(
         re.compile(r"^/api/screenshots"),
         re.compile(r"^/api/snapshots"),
         re.compile(r"^/api/sync/retroarch"),
+        re.compile(r"^/api/user_identities"),
     ],
 )
 

@@ -47,10 +47,7 @@ class AssetAnnotations(BaseModel):
         return value or []
 
 
-# A shared save or state shows its author's name, never their annotations:
-# a label names a run for its owner and is not part of what sharing offers.
-# Derived from the model so a field added there is masked without a second edit;
-# identity IDs are owner-only too, but live on Save rather than AssetAnnotations.
+# Shared saves and states show their author's name, never owner-only annotations or identity IDs.
 HIDDEN_ASSET_ANNOTATIONS: dict[str, Any] = {
     **AssetAnnotations().model_dump(),
     "identity_id": None,

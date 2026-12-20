@@ -25,6 +25,11 @@ def _acquire_identity_lock(lock_path: Path) -> int:
     return fd
 
 
+def _close_acquired_fd(task: asyncio.Task[int]) -> None:
+    if not task.cancelled() and task.exception() is None:
+        os.close(task.result())
+
+
 class FSUserIdentityHandler(FSFirmwareHandler):
     def __init__(self) -> None:
         super().__init__()
@@ -46,7 +51,14 @@ class FSUserIdentityHandler(FSFirmwareHandler):
             lock_path = folder.parent / _IDENTITY_LOCK_NAME.format(
                 platform_id=platform.id
             )
-            fd = await asyncio.to_thread(_acquire_identity_lock, lock_path)
+            acquire_task = asyncio.create_task(
+                asyncio.to_thread(_acquire_identity_lock, lock_path)
+            )
+            try:
+                fd = await asyncio.shield(acquire_task)
+            except asyncio.CancelledError:
+                acquire_task.add_done_callback(_close_acquired_fd)
+                raise
             try:
                 yield
             finally:

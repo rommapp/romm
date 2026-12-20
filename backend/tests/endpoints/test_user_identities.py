@@ -10,10 +10,12 @@ from main import app
 from tests.auth_helpers import hide, user_headers
 from tests.factories import make_platform, make_rom, make_save, make_user_identity
 
-from endpoints import user_identities as identity_endpoints
+import handler.user_identity_handler as identity_handler
 from handler.database import db_save_handler, db_user_identity_handler
 from handler.filesystem import fs_user_identity_handler
+from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from models.permission import PermEntity
+from models.user_identity import IDENTITY_NAME_MAX_LENGTH
 
 
 def _post_identity(
@@ -25,6 +27,20 @@ def _post_identity(
         files={"file": (file_name, content, "application/octet-stream")},
         headers={"Authorization": f"Bearer {token}"},
     )
+
+
+def _cap_identity_uploads(client, monkeypatch, max_size: int) -> None:
+    app = client.app
+    layer = app.middleware_stack or app.build_middleware_stack()
+    app.middleware_stack = layer
+    while layer is not None:
+        if isinstance(layer, UploadSizeLimitMiddleware) and any(
+            pattern.match("/api/user_identities") for pattern in layer.paths
+        ):
+            break
+        layer = getattr(layer, "app", None)
+    assert layer is not None, "No upload size limit guards /api/user_identities"
+    monkeypatch.setattr(layer, "max_size", max_size)
 
 
 @pytest.fixture
@@ -77,7 +93,7 @@ async def test_concurrent_replacements_keep_bytes_and_metadata_consistent(
     client, access_token, platform, identity_dir, monkeypatch
 ):
     identity_id = _post_identity(client, access_token, platform).json()["id"]
-    original_write = identity_endpoints._write_payload
+    original_write = identity_handler._write_payload
     active = 0
     peak = 0
 
@@ -91,7 +107,7 @@ async def test_concurrent_replacements_keep_bytes_and_metadata_consistent(
         finally:
             active -= 1
 
-    monkeypatch.setattr(identity_endpoints, "_write_payload", monitored_write)
+    monkeypatch.setattr(identity_handler, "_write_payload", monitored_write)
     headers = {"Authorization": f"Bearer {access_token}"}
 
     async with httpx2.AsyncClient(
@@ -155,6 +171,45 @@ def test_identity_rejects_overlong_filename_without_writing(
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert db_user_identity_handler.list_user_identities(user_id=admin_user.id) == []
     assert not any(identity_dir.rglob("*"))
+
+
+def test_identity_upload_is_capped_before_spooling(
+    client, access_token, platform, identity_dir, monkeypatch
+):
+    _cap_identity_uploads(client, monkeypatch, 4)
+
+    response = _post_identity(client, access_token, platform, content=b"x" * 64)
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+    assert response.json()["detail"].startswith("Request body exceeds")
+
+
+def test_identity_update_is_capped_before_spooling(
+    client, access_token, admin_user, platform, identity_dir, monkeypatch
+):
+    identity = make_user_identity(admin_user, platform)
+    _cap_identity_uploads(client, monkeypatch, 4)
+
+    response = client.put(
+        f"/api/user_identities/{identity.id}",
+        files={"file": ("identity.bin", b"x" * 64, "application/octet-stream")},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+    assert response.json()["detail"].startswith("Request body exceeds")
+
+
+def test_identity_default_name_is_bounded_before_upload(
+    client, access_token, identity_dir
+):
+    long_platform = make_platform("long", custom_name="X" * 400)
+
+    response = _post_identity(client, access_token, long_platform)
+
+    assert response.status_code == status.HTTP_200_OK
+    assert len(response.json()["name"]) == IDENTITY_NAME_MAX_LENGTH
+    assert any(identity_dir.rglob("identity.bin"))
 
 
 def test_identity_update_metadata_only_does_not_replace_payload(
