@@ -190,6 +190,35 @@ class DBIGDBCollectionsHandler(DBBaseHandler):
         )
 
     @begin_session
+    def remove_stale_name_matches(
+        self,
+        names: Collection[str],
+        keep_ids: Collection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> None:
+        """Delete stored collections named in `names` that IGDB no longer lists.
+
+        Args:
+            names: Names IGDB just answered for in full.
+            keep_ids: The IDs IGDB returned for them.
+        """
+        wanted = set(names)
+        keep = set(keep_ids)
+        stale: list[int] = []
+        for chunk in batched(wanted, ID_CHUNK_SIZE, strict=False):
+            stale.extend(
+                collection.igdb_id
+                for collection in session.scalars(
+                    select(IGDBCollection).where(IGDBCollection.name.in_(chunk))
+                ).all()
+                if collection.name in wanted and collection.igdb_id not in keep
+            )
+        for id_chunk in batched(stale, ID_CHUNK_SIZE, strict=False):
+            session.execute(
+                delete(IGDBCollection).where(IGDBCollection.igdb_id.in_(id_chunk))
+            )
+
+    @begin_session
     def replace_relations(
         self,
         synced_ids: Collection[int],

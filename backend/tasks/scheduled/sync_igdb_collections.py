@@ -183,6 +183,12 @@ class SyncIGDBCollectionsTask(PeriodicTask):
             _unique(collections, "igdb_id"),
             _unique(relations, "igdb_id"),
         )
+        # A capped answer may be missing matches, so it cannot prove one is gone.
+        if len(fetched) < IGDB_MAX_ROWS:
+            db_igdb_collection_handler.remove_stale_name_matches(
+                [name for name in names if _quoted(name)],
+                [collection["id"] for collection in fetched],
+            )
 
 
 sync_igdb_collections_task = SyncIGDBCollectionsTask()

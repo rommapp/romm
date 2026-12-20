@@ -189,6 +189,34 @@ async def test_a_shared_name_stays_shared_when_another_series_relates_to_one(
     assert sorted(shared) == [6463, 9999]
 
 
+async def test_a_shared_name_that_becomes_unique_gets_its_relations(
+    task: SyncIGDBCollectionsTask, library, list_collections
+):
+    list_collections.return_value = [_zelda(), {**_zelda(), "id": 107}]
+    await task.run(force=True)
+
+    list_collections.return_value = [_zelda()]
+    await task.run(force=True)
+
+    collections, relations = _stored()
+    assert 107 not in collections
+    assert set(relations) == {66, 69}
+
+
+async def test_a_capped_answer_does_not_remove_stored_collections(
+    task: SyncIGDBCollectionsTask, library, list_collections
+):
+    list_collections.return_value = [_zelda(), {**_zelda(), "id": 107}]
+    await task.run(force=True)
+
+    with patch(f"{MODULE}.IGDB_MAX_ROWS", 1):
+        list_collections.return_value = [_zelda()]
+        await task.run(force=True)
+
+    collections, _ = _stored()
+    assert 107 in collections
+
+
 async def test_a_failed_request_keeps_what_the_last_sync_stored(
     task: SyncIGDBCollectionsTask, library, list_collections
 ):
