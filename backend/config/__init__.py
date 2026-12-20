@@ -73,7 +73,8 @@ SEVEN_ZIP_TIMEOUT: Final[int] = safe_int(_get_env("SEVEN_ZIP_TIMEOUT"), 180)
 ROM_PATCHER_TIMEOUT: Final[int] = safe_int(_get_env("ROM_PATCHER_TIMEOUT"), 120)
 # RomPatcher.js loads the whole ROM into memory in Node, so cap inputs to avoid OOM.
 ROM_PATCHER_MAX_FILE_SIZE_BYTES: Final[int] = safe_int(
-    _get_env("ROM_PATCHER_MAX_FILE_SIZE_BYTES"), 4 * 1024 * 1024 * 1024  # 4 GiB
+    _get_env("ROM_PATCHER_MAX_FILE_SIZE_BYTES"),
+    4 * 1024 * 1024 * 1024,  # 4 GiB
 )
 # Limit concurrent patch subprocesses to bound total memory use.
 ROM_PATCHER_MAX_CONCURRENCY: Final[int] = max(
@@ -444,6 +445,13 @@ SCHEDULED_BUILD_RECOMMENDATIONS_CRON: Final[str] = _get_env(
     "SCHEDULED_BUILD_RECOMMENDATIONS_CRON",
     "30 5 * * *",  # At 5:30 AM every day, after the nightly scan and metadata tasks
 )
+ENABLE_SCHEDULED_SYNC_IGDB_COLLECTIONS: Final[bool] = safe_str_to_bool(
+    _get_env("ENABLE_SCHEDULED_SYNC_IGDB_COLLECTIONS", "true")
+)
+SCHEDULED_SYNC_IGDB_COLLECTIONS_CRON: Final[str] = _get_env(
+    "SCHEDULED_SYNC_IGDB_COLLECTIONS_CRON",
+    "0 6 * * 0",  # At 6:00 AM every Sunday
+)
 
 # AUDIT LOG
 # Days an audit event is kept; 0 keeps every event.
@@ -457,7 +465,8 @@ ENABLE_SYNC_FOLDER_WATCHER: Final[bool] = safe_str_to_bool(
     _get_env("ENABLE_SYNC_FOLDER_WATCHER")
 )
 SYNC_FOLDER_SCAN_DELAY: Final[int] = safe_int(
-    _get_env("SYNC_FOLDER_SCAN_DELAY"), 2  # 2 minutes
+    _get_env("SYNC_FOLDER_SCAN_DELAY"),
+    2,  # 2 minutes
 )
 ENABLE_SYNC_PUSH_PULL: Final[bool] = safe_str_to_bool(_get_env("ENABLE_SYNC_PUSH_PULL"))
 SYNC_PUSH_PULL_CRON: Final[str] = _get_env(
@@ -509,7 +518,8 @@ DISABLE_LOGS_VIEWER: Final[bool] = safe_str_to_bool(_get_env("DISABLE_LOGS_VIEWE
 
 # ASSETS
 MAX_ASSET_UPLOAD_SIZE_BYTES: Final[int] = safe_int(
-    _get_env("MAX_ASSET_UPLOAD_SIZE_BYTES"), 512 * 1024 * 1024  # 512 MiB
+    _get_env("MAX_ASSET_UPLOAD_SIZE_BYTES"),
+    512 * 1024 * 1024,  # 512 MiB
 )
 MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
     1, safe_int(_get_env("MAX_AUTOCLEANUP_LIMIT"), 100)

@@ -8,7 +8,7 @@ import yarl
 from fastapi import HTTPException, status
 from unidecode import unidecode
 
-from adapters.services.igdb_types import Game, Platform, PlatformVersion
+from adapters.services.igdb_types import Collection, Game, Platform, PlatformVersion
 from adapters.services.provider_http import send_request, send_with_retries
 from adapters.services.response_validation import parse_response
 from config import IGDB_CLIENT_ID
@@ -162,6 +162,26 @@ class IGDBService:
             limit=limit,
         )
         return games or []
+
+    async def list_collections(
+        self,
+        *,
+        fields: Sequence[str] | None = None,
+        where: str | None = None,
+        limit: int | None = None,
+    ) -> list[Collection] | None:
+        """Retrieve collections, or None when the request failed.
+
+        Reference: https://api-docs.igdb.com/#collection
+        """
+        url = self.url.joinpath("collections")
+        return await self._request(
+            str(url),
+            list[Collection],
+            fields=fields,
+            where=where,
+            limit=limit,
+        )
 
     async def platform_discovery(
         self, platform_id: int, *, version: bool = False

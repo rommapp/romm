@@ -21,7 +21,6 @@ def mark_list_expanded[T](value: list[ExpandableField[T]]) -> TypeGuard[list[T]]
 UnimplementedEntity = NewType("UnimplementedEntity", dict[str, Any])
 AgeRatingContentDescription = UnimplementedEntity
 Artwork = UnimplementedEntity
-CollectionRelation = UnimplementedEntity
 ExternalGame = UnimplementedEntity
 GameEngine = UnimplementedEntity
 GameMode = UnimplementedEntity
@@ -130,6 +129,34 @@ class Collection(IGDBEntity, total=False):
     type: ExpandableField[CollectionType]
     updated_at: int  # timestamp
     url: str
+
+
+# https://api-docs.igdb.com/#collection-relation
+class CollectionRelation(IGDBEntity, total=False):
+    checksum: str  # uuid
+    child_collection: ExpandableField[Collection]
+    created_at: int  # timestamp
+    parent_collection: ExpandableField[Collection]
+    type: ExpandableField[CollectionRelationType]
+    updated_at: int  # timestamp
+
+
+# https://api-docs.igdb.com/#collection-relation-type
+class CollectionRelationTypeID(enum.IntEnum):
+    SUBSERIES = 1
+    SPIN_OFF_SERIES = 2
+    STORY_ARC = 34
+
+
+# https://api-docs.igdb.com/#collection-relation-type
+class CollectionRelationType(IGDBEntity, total=False):
+    allowed_child_type: ExpandableField[CollectionType]
+    allowed_parent_type: ExpandableField[CollectionType]
+    checksum: str  # uuid
+    created_at: int  # timestamp
+    description: str
+    name: str
+    updated_at: int  # timestamp
 
 
 # https://api-docs.igdb.com/#collection-type

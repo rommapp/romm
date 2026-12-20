@@ -5,6 +5,7 @@ from .deleted_assets_handler import db_deleted_asset_handler as db_deleted_asset
 from .device_save_sync_handler import DBDeviceSaveSyncHandler
 from .devices_handler import DBDevicesHandler
 from .firmware_handler import DBFirmwareHandler
+from .igdb_collections_handler import DBIGDBCollectionsHandler
 from .memory_cards_handler import DBMemoryCardsHandler
 from .notifications_handler import DBNotificationsHandler
 from .permissions_handler import DBPermissionsHandler
@@ -26,6 +27,7 @@ db_collection_handler = DBCollectionsHandler()
 db_device_handler = DBDevicesHandler()
 db_device_save_sync_handler = DBDeviceSaveSyncHandler()
 db_firmware_handler = DBFirmwareHandler()
+db_igdb_collection_handler = DBIGDBCollectionsHandler()
 db_memory_card_handler = DBMemoryCardsHandler()
 db_notification_handler = DBNotificationsHandler()
 db_permission_handler = DBPermissionsHandler()

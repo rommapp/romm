@@ -21,10 +21,13 @@ from config import (
     ENABLE_SCHEDULED_RESCAN,
     ENABLE_SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC,
     ENABLE_SCHEDULED_STEAM_LIBRARY_SYNC,
+    ENABLE_SCHEDULED_SYNC_IGDB_COLLECTIONS,
     ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA,
     ENABLE_SCHEDULED_UPDATE_SWITCH_TITLEDB,
     ENABLE_SYNC_FOLDER_WATCHER,
     ENABLE_SYNC_PUSH_PULL,
+    IGDB_CLIENT_ID,
+    IGDB_CLIENT_SECRET,
     LAUNCHBOX_API_ENABLED,
     ROM_CONVERTO_ENABLED,
     SCAN_TIMEOUT,
@@ -39,6 +42,7 @@ from config import (
     SCHEDULED_RESCAN_CRON,
     SCHEDULED_RETROACHIEVEMENTS_PROGRESS_SYNC_CRON,
     SCHEDULED_STEAM_LIBRARY_SYNC_CRON,
+    SCHEDULED_SYNC_IGDB_COLLECTIONS_CRON,
     SCHEDULED_UPDATE_LAUNCHBOX_METADATA_CRON,
     SCHEDULED_UPDATE_SWITCH_TITLEDB_CRON,
     SNAPSHOT_BRANCH_LIFETIME_DAYS,
@@ -112,6 +116,19 @@ BUILD_RECOMMENDATIONS_SPEC: Final = TaskSpec(
     # The sweep costs several ms per ROM, so a library of tens of thousands
     # overruns the default timeout.
     timeout=max(TASK_TIMEOUT, 60 * 60),
+)
+
+SYNC_IGDB_COLLECTIONS_SPEC: Final = TaskSpec(
+    implementation="tasks.scheduled.sync_igdb_collections.sync_igdb_collections_task",
+    title="Sync IGDB collection relations",
+    description=(
+        "Fetches the parent and child series of the library's IGDB collections"
+    ),
+    task_type=TaskType.SYNC,
+    enabled=ENABLE_SCHEDULED_SYNC_IGDB_COLLECTIONS
+    and bool(IGDB_CLIENT_ID and IGDB_CLIENT_SECRET),
+    manual_run=True,
+    cron_string=SCHEDULED_SYNC_IGDB_COLLECTIONS_CRON,
 )
 
 CONVERT_IMAGES_TO_WEBP_SPEC: Final = TaskSpec(
@@ -322,6 +339,7 @@ SCHEDULED_TASKS: Final[dict[str, TaskSpec]] = {
     "update_launchbox_metadata": UPDATE_LAUNCHBOX_METADATA_SPEC,
     "update_switch_titledb": UPDATE_SWITCH_TITLEDB_SPEC,
     "build_recommendations": BUILD_RECOMMENDATIONS_SPEC,
+    "sync_igdb_collections": SYNC_IGDB_COLLECTIONS_SPEC,
     "convert_images_to_webp": CONVERT_IMAGES_TO_WEBP_SPEC,
     "cleanup_zip_cache": CLEANUP_ZIP_CACHE_SPEC,
     "cleanup_conversion_cache": CLEANUP_CONVERSION_CACHE_SPEC,
