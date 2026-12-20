@@ -58,8 +58,7 @@ const visibleGroups = computed(() => {
 
 const hidden = computed(
   () =>
-    total.value -
-    visibleGroups.value.reduce((n, g) => n + g.items.length, 0),
+    total.value - visibleGroups.value.reduce((n, g) => n + g.items.length, 0),
 );
 </script>
 
