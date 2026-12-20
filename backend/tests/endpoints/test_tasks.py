@@ -14,12 +14,17 @@ from tests.scan_job_stubs import (
 )
 
 from endpoints.sockets.scan import scan_platforms
-from endpoints.tasks import RUNNABLE_TASKS, SINGLE_INSTANCE_LOCK_PREFIX
+from endpoints.tasks import (
+    RUNNABLE_TASKS,
+    SINGLE_INSTANCE_LOCK_PREFIX,
+    VISIBLE_SCHEDULED_TASKS,
+)
 from handler.jobs.scan import SCAN_PLATFORMS_FUNC
 from handler.redis_handler import low_prio_queue, redis_client, scan_queue
 from handler.scan.sources import ScanType
 from tasks.manual.cleanup_missing_firmware import CleanupMissingFirmwareStats
 from tasks.manual.cleanup_missing_roms import CleanupMissingRomsStats
+from tasks.registry import SCHEDULED_TASKS
 from tasks.tasks import TaskSpec, TaskType
 
 
@@ -238,6 +243,17 @@ class TestListTasks:
         scheduled = {t["name"]: t for t in response.json()["scheduled"]}
         assert scheduled["sync_igdb_collections"]["manual_run"] is True
         assert "sync_igdb_collections" in RUNNABLE_TASKS
+
+    def test_every_manual_scheduled_task_is_visible_to_admins(self):
+        """A scheduled task declared `manual_run` must be listed, or its run
+        route answers 404."""
+        hidden = [
+            name
+            for name, spec in SCHEDULED_TASKS.items()
+            if spec.manual_run and name not in VISIBLE_SCHEDULED_TASKS
+        ]
+
+        assert hidden == []
 
     def test_list_tasks_unauthorized(self, client):
         """Test that unauthorized requests are rejected"""
