@@ -47,7 +47,7 @@ class DBIGDBCollectionsHandler(DBBaseHandler):
             collections: The synced collections and the other end of each relation.
             relations: Every relation of the synced collections.
         """
-        for chunk in batched(synced_ids, ID_CHUNK_SIZE):
+        for chunk in batched(synced_ids, ID_CHUNK_SIZE, strict=False):
             session.execute(
                 delete(IGDBCollectionRelation).where(
                     or_(

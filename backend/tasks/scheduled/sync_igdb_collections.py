@@ -139,7 +139,7 @@ class SyncIGDBCollectionsTask(PeriodicTask):
         update_stats.update(processed=0, total=len(queryable))
         log.info(f"Syncing IGDB relations of {len(queryable)} collections...")
 
-        for batch in batched(queryable, NAME_BATCH_SIZE):
+        for batch in batched(queryable, NAME_BATCH_SIZE, strict=False):
             await self._sync_batch(batch)
             update_stats.update(processed=update_stats.processed + len(batch))
 
