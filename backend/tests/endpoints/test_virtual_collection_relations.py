@@ -1,6 +1,7 @@
 """IGDB parents and children on virtual collections, and who may see them."""
 
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi import status
@@ -111,6 +112,21 @@ class TestRelations:
 
         assert _related(body, "parents") == [("Zelda", "subseries", 3)]
         assert body["children"] == []
+
+    def test_a_relation_spanning_two_chunks_is_listed_once(
+        self, client, admin_user, series
+    ):
+        with patch("handler.database.igdb_collections_handler.ID_CHUNK_SIZE", 1):
+            response = client.get(
+                "/api/collections/virtual?type=collection",
+                headers=user_headers(admin_user),
+            )
+
+        zelda = next(c for c in response.json() if c["name"] == "Zelda")
+        assert [c["name"] for c in zelda["children"]] == [
+            "Ocarina",
+            "Hyrule Warriors",
+        ]
 
     def test_a_collection_too_small_to_be_listed_is_left_out(
         self, client, admin_user, series

@@ -67,6 +67,7 @@ VISIBLE_SCHEDULED_TASKS: Final[dict[str, TaskSpec]] = {
         "cleanup_zip_cache",
         "cleanup_conversion_cache",
         "cleanup_orphaned_resources",
+        "sync_igdb_collections",
     )
 }
 

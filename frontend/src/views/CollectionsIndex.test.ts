@@ -7,7 +7,10 @@ import storeCollections, {
   type SmartCollection,
   type VirtualCollection,
 } from "@/stores/collections";
-import { collectionFixture } from "@/utils/collection.fixtures";
+import {
+  collectionFixture,
+  virtualCollectionFixture,
+} from "@/utils/collection.fixtures";
 import CollectionsIndex from "./CollectionsIndex.vue";
 
 vi.mock("vue-i18n");
@@ -142,7 +145,7 @@ function virtual(
   name: string,
   parents: string[] = [],
 ): VirtualCollection {
-  return {
+  return virtualCollectionFixture({
     id,
     name,
     rom_count: 5,
@@ -152,7 +155,7 @@ function virtual(
       relation_type: "subseries",
       rom_count: 5,
     })),
-  } as VirtualCollection;
+  });
 }
 
 function seed() {

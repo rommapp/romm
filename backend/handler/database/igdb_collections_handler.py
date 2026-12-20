@@ -36,10 +36,14 @@ _RELATION_ORDER = {kind: index for index, kind in enumerate(IGDBCollectionRelati
 def _visible_member_counts(
     session: Session, names: Collection[str], visibility: RomVisibilityFilter
 ) -> dict[str, int]:
-    """The members `visibility` keeps of each named virtual collection that exists.
+    """The visible member count of each named collection the library lists.
 
-    A collection the library lists is one the view holds, which needs enough
-    members before any are hidden; it is kept while one member stays visible.
+    Args:
+        names: Names of virtual collections of type `collection`.
+        visibility: The ROMs the caller may see.
+
+    Returns:
+        The count per name, leaving out names with no visible member.
     """
     listed: set[str] = set()
     counts: dict[str, int] = {}
@@ -75,10 +79,7 @@ def related_virtual_collections(
     names: Collection[str],
     visibility: RomVisibilityFilter = UNRESTRICTED,
 ) -> dict[str, RelatedCollections]:
-    """The parent and child virtual collections of each named `collection` one.
-
-    A related collection is left out unless the caller can see one of its
-    ROMs, so a relation never reveals a collection that is hidden.
+    """The parent and child virtual collections of each named one, hiding unseen ones.
 
     Args:
         names: Names of virtual collections of type `collection`.
@@ -127,8 +128,10 @@ def related_virtual_collections(
             ).all()
         )
 
+    # A relation whose ends fall in different chunks is selected by both.
+    unique_rows = list(dict.fromkeys(rows))
     counts = _visible_member_counts(
-        session, {name for row in rows for name in row[3:]}, visibility
+        session, {name for row in unique_rows for name in row[3:]}, visibility
     )
 
     def related(
@@ -146,7 +149,7 @@ def related_virtual_collections(
         ]
 
     result: dict[str, RelatedCollections] = {}
-    for parent_id, child_id, relation_type, parent_name, child_name in rows:
+    for parent_id, child_id, relation_type, parent_name, child_name in unique_rows:
         kind = IGDBCollectionRelationType(relation_type)
         if child_id in name_by_id:
             entry = result.setdefault(name_by_id[child_id], RelatedCollections([], []))

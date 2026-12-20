@@ -14,7 +14,7 @@ from tests.scan_job_stubs import (
 )
 
 from endpoints.sockets.scan import scan_platforms
-from endpoints.tasks import SINGLE_INSTANCE_LOCK_PREFIX
+from endpoints.tasks import RUNNABLE_TASKS, SINGLE_INSTANCE_LOCK_PREFIX
 from handler.jobs.scan import SCAN_PLATFORMS_FUNC
 from handler.redis_handler import low_prio_queue, redis_client, scan_queue
 from handler.scan.sources import ScanType
@@ -227,6 +227,17 @@ class TestListTasks:
         assert "cleanup_missing_firmware" in manual
         assert manual["cleanup_missing_firmware"]["manual_run"] is True
         assert manual["cleanup_missing_firmware"]["type"] == TaskType.CLEANUP.value
+
+    def test_igdb_collection_sync_is_listed_and_runnable(self, client, access_token):
+        """Unpatched registry: an admin triggers the sync by name."""
+        response = client.get(
+            "/api/tasks", headers={"Authorization": f"Bearer {access_token}"}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        scheduled = {t["name"]: t for t in response.json()["scheduled"]}
+        assert scheduled["sync_igdb_collections"]["manual_run"] is True
+        assert "sync_igdb_collections" in RUNNABLE_TASKS
 
     def test_list_tasks_unauthorized(self, client):
         """Test that unauthorized requests are rejected"""

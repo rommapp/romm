@@ -1,6 +1,13 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { collectionFixture } from "@/utils/collection.fixtures";
+import type {
+  CollectionSchema,
+  VirtualCollectionSchema,
+} from "@/__generated__";
+import {
+  collectionFixture,
+  virtualCollectionFixture,
+} from "@/utils/collection.fixtures";
 import CollectionHead from "./CollectionHead.vue";
 
 vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -40,19 +47,22 @@ describe("CollectionHead description", () => {
 });
 
 describe("CollectionHead relations", () => {
-  const relation = {
+  const child = {
     id: "x",
     name: "Child",
     relation_type: "subseries" as const,
     rom_count: 3,
   };
 
-  function mountVirtual(kind: "virtual" | "regular") {
+  function mountHead(
+    collection: CollectionSchema | VirtualCollectionSchema,
+    kind: "virtual" | "regular",
+  ) {
     return mount(CollectionHead, {
       props: {
-        collection: { ...collectionFixture(), children: [relation] } as never,
+        collection,
         kind,
-        kindLabel: "Virtual",
+        kindLabel: "Collection",
         description: "",
         covers: [],
         tab: "library",
@@ -70,14 +80,22 @@ describe("CollectionHead relations", () => {
     });
   }
 
-  const relations = (kind: "virtual" | "regular") =>
-    mountVirtual(kind).findComponent({ name: "CollectionRelations" });
+  const hasRelations = (wrapper: ReturnType<typeof mountHead>) =>
+    wrapper.findComponent({ name: "CollectionRelations" }).exists();
 
-  it("shows relations on a virtual collection", () => {
-    expect(relations("virtual").exists()).toBe(true);
+  it("shows relations on a virtual collection that has them", () => {
+    const collection = virtualCollectionFixture({ children: [child] });
+
+    expect(hasRelations(mountHead(collection, "virtual"))).toBe(true);
   });
 
-  it("ignores relations on other kinds", () => {
-    expect(relations("regular").exists()).toBe(false);
+  it("shows none on a virtual collection without relations", () => {
+    expect(hasRelations(mountHead(virtualCollectionFixture(), "virtual"))).toBe(
+      false,
+    );
+  });
+
+  it("shows none on a regular collection", () => {
+    expect(hasRelations(mountHead(collectionFixture(), "regular"))).toBe(false);
   });
 });
