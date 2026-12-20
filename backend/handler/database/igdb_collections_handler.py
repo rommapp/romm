@@ -50,7 +50,7 @@ def _visible_member_counts(
                     VirtualCollection.type == IGDB_COLLECTION_TYPE,
                     VirtualCollection.name.in_(chunk),
                 )
-            )
+            ).all()
         )
         members = visibility.restrict(
             select(VirtualCollectionRom.name, func.count()),
@@ -64,7 +64,7 @@ def _visible_member_counts(
                         VirtualCollectionRom.type == IGDB_COLLECTION_TYPE,
                         VirtualCollectionRom.name.in_(chunk),
                     ).group_by(VirtualCollectionRom.name)
-                )
+                ).all()
             }
         )
     return {name: count for name, count in counts.items() if name in listed and count}
@@ -94,7 +94,7 @@ def related_virtual_collections(
             select(IGDBCollection.igdb_id, IGDBCollection.name).where(
                 IGDBCollection.name.in_(chunk)
             )
-        ):
+        ).all():
             # A case-insensitive database also returns near-matches.
             if name in wanted:
                 ids_by_name[name].append(igdb_id)
@@ -124,7 +124,7 @@ def related_virtual_collections(
                         IGDBCollectionRelation.child_id.in_(id_chunk),
                     )
                 )
-            )
+            ).all()
         )
 
     counts = _visible_member_counts(
@@ -174,7 +174,7 @@ class DBIGDBCollectionsHandler(DBBaseHandler):
                 select(VirtualCollection.name)
                 .where(VirtualCollection.type == IGDB_COLLECTION_TYPE)
                 .order_by(VirtualCollection.name)
-            )
+            ).all()
         )
 
     @begin_session
