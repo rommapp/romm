@@ -1325,7 +1325,7 @@ async def update_save(
         )
 
     if appdata_hash is not None:
-        # An annotation, so device sync doesn't read it as new bytes.
+        # The hash is an annotation, so updated_at stays and device sync sees no new bytes.
         db_save = db_save_handler.update_save(
             db_save.id, {"appdata_hash": appdata_hash}, touch=False
         )

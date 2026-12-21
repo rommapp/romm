@@ -48,7 +48,11 @@ IfMatchHeader = Annotated[
     ),
 ]
 
-NOT_FOUND = {status.HTTP_404_NOT_FOUND: {"description": "No value has this key."}}
+NOT_FOUND = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": "No value is stored under this namespace and key."
+    }
+}
 PRECONDITION_FAILED = {
     status.HTTP_412_PRECONDITION_FAILED: {
         "description": "The stored value fails the `If-Match` or `If-None-Match` condition."
@@ -118,7 +122,10 @@ async def get_app_data(
     """Download a stored value."""
     loaded = await fs_app_data_handler.read(request.user, namespace, key)
     if loaded is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="App data not found")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="No value is stored under this namespace and key.",
+        )
     data, entry = loaded
     headers = {"ETag": _etag(entry.content_hash)}
     if if_none_match is not None and etag_matches(if_none_match, entry.content_hash):
@@ -174,7 +181,8 @@ async def put_app_data(
     data = await request.body()
     if len(data) > APP_DATA_MAX_VALUE_BYTES:
         raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, detail="App data value too large"
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="The value is larger than the limit for one value.",
         )
     try:
         entry, created = await fs_app_data_handler.write(
@@ -182,11 +190,13 @@ async def put_app_data(
         )
     except AppDataPreconditionFailed as exc:
         raise HTTPException(
-            status.HTTP_412_PRECONDITION_FAILED, detail="Precondition failed"
+            status.HTTP_412_PRECONDITION_FAILED,
+            detail="The stored value fails the If-Match or If-None-Match condition.",
         ) from exc
     except AppDataQuotaExceeded as exc:
         raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, detail="App data storage is full"
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="The value would take your app data past its total limit.",
         ) from exc
     response.headers["ETag"] = _etag(entry.content_hash)
     if created:
@@ -214,7 +224,11 @@ async def delete_app_data(
         )
     except AppDataPreconditionFailed as exc:
         raise HTTPException(
-            status.HTTP_412_PRECONDITION_FAILED, detail="Precondition failed"
+            status.HTTP_412_PRECONDITION_FAILED,
+            detail="The stored value fails the If-Match condition.",
         ) from exc
     if not deleted:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="App data not found")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="No value is stored under this namespace and key.",
+        )

@@ -23,7 +23,7 @@ APP_DATA_NAME_PATTERN: Final = r"^[a-z0-9][a-z0-9._-]*$"
 APP_DATA_HASH_PATTERN: Final = r"^[0-9a-f]{32}$"
 APP_DATA_NAMESPACE_MAX_LENGTH: Final = 64
 APP_DATA_KEY_MAX_LENGTH: Final = 128
-# 1 MiB, lowered by a smaller asset upload limit. Values are read whole and hashed on every listing.
+# At most 1 MiB, or the asset upload limit if lower, since values are read whole and hashed on every listing.
 APP_DATA_MAX_VALUE_BYTES: Final = min(
     1024 * 1024, MAX_ASSET_UPLOAD_SIZE_BYTES or 1024 * 1024
 )
@@ -97,7 +97,7 @@ class FSAppDataHandler:
         if not _is_name(namespace, APP_DATA_NAMESPACE_MAX_LENGTH) or not _is_name(
             key, APP_DATA_KEY_MAX_LENGTH
         ):
-            raise ValueError("Invalid namespace or key")
+            raise ValueError("The namespace or key is not a valid name.")
         return self._root(user) / namespace / key
 
     @staticmethod
