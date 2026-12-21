@@ -4,11 +4,12 @@ from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
 import pytest
+from starlette.requests import Request
 from tests.factories import make_platform, make_rom
 
 from config import FRONTEND_RESOURCES_PATH
 from config.config_manager import PLATFORM_MEDIA_DIRS
-from handler.database import db_rom_handler
+from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import (
     fs_platform_handler,
     fs_resource_handler,
@@ -16,6 +17,7 @@ from handler.filesystem import (
 )
 from handler.metadata.gamelist_handler import GamelistHandler
 from models.platform import Platform
+from models.rom import RomMediaType
 from models.user import User
 from utils.gamelist_exporter import GamelistExporter
 
@@ -1039,3 +1041,47 @@ async def test_export_platform_to_file_matches_existing_entries_by_path(
         "./USA/Zany Golf (USA).2mg": ("true", None),
         "./Disks/Set A/Zany Golf (USA).2mg": (None, "9"),
     }
+
+
+def test_a_media_folder_override_is_exported_ahead_of_provider_art(
+    platform_with_roms, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _platform, roms = platform_with_roms
+    library = (tmp_path / "library").resolve()
+    monkeypatch.setattr(fs_rom_handler, "base_path", library)
+    bezel = library / "snes/roms/bezels/Super Mario World (USA).png"
+    bezel.parent.mkdir(parents=True)
+    bezel.write_bytes(b"mine")
+    db_rom_handler.update_rom(
+        roms[0].id, {"ss_metadata": {"bezel_path": "snes/bezel/ss.png"}}
+    )
+    override = db_rom_media_override_handler.set_override(
+        roms[0].id,
+        RomMediaType.BEZEL,
+        file_path="snes/roms/bezels/Super Mario World (USA).png",
+        file_size_bytes=4,
+        last_modified=1700000000.0,
+    )
+    request = Request(
+        {
+            "type": "http",
+            "scheme": "http",
+            "server": ("romm.test", 80),
+            "path": "/",
+            "root_path": "",
+            "headers": [],
+            "query_string": b"",
+        }
+    )
+
+    rom = db_rom_handler.get_rom(roms[0].id)
+    assert rom is not None
+    exporter = GamelistExporter(local_export=False)
+
+    assets = exporter._collect_assets(rom, [override])
+    refs = exporter._build_asset_refs(
+        rom, request=request, assets=assets, overrides=[override]
+    )
+
+    assert assets["bezel"] == bezel
+    assert refs["bezel"] == f"http://romm.test{override.url}"

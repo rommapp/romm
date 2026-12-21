@@ -80,6 +80,7 @@
   "detail-role": "Szerepkör: {from} → {to}",
   "empty": "Még nincs rögzített esemény",
   "events": "Események",
+  "field-artwork": "grafika",
   "field-cover": "borítókép",
   "field-custom-name": "név",
   "field-description": "leírás",

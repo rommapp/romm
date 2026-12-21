@@ -89,7 +89,7 @@ def test_the_first_source_of_a_slot_shadows_the_rest(resources: Path) -> None:
 def test_a_kind_a_source_never_shows_is_shadowed(resources: Path) -> None:
     rom = _rom(
         gamelist_metadata={
-            "title_screen_path": _store(resources, "roms/1/1/title/gl.png", 10),
+            "logo_path": _store(resources, "roms/1/1/logo/gl.png", 10),
             "screenshot_path": _store(resources, "roms/1/1/shot/gl.png", 10),
         },
         launchbox_metadata={

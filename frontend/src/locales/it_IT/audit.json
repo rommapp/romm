@@ -80,6 +80,7 @@
   "detail-role": "Ruolo: {from} → {to}",
   "empty": "Non è stato ancora registrato nulla",
   "events": "Eventi",
+  "field-artwork": "artwork",
   "field-cover": "copertina",
   "field-custom-name": "nome",
   "field-description": "descrizione",

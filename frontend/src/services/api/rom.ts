@@ -2,11 +2,13 @@ import type { AxiosProgressEvent } from "axios";
 import Bowser from "bowser";
 import type {
   Body_delete_roms_api_roms_delete_post as DeleteRomsInput,
+  Body_upload_rom_media_file_api_roms__id__media__media_type__post as UploadRomMediaInput,
   Body_update_rom_api_roms__id__put as UpdateRomInput,
   BulkOperationResponse,
   DetailedRomSchema,
   LockableField,
   ManualMetadata,
+  RomMediaType,
   PhysicalRomCreateForm,
   RecommendedRomSchema,
   RomLocksScope,
@@ -860,6 +862,31 @@ async function removeManual({ romId }: { romId: number }) {
   return api.delete<DetailedRom>(`/roms/${romId}/manuals`);
 }
 
+async function uploadRomMedia({
+  romId,
+  mediaType,
+  file,
+}: {
+  romId: number;
+  mediaType: RomMediaType;
+  file: File;
+}) {
+  const formData = buildFormInput<UploadRomMediaInput>([["file", file]]);
+  return api.post<DetailedRom>(`/roms/${romId}/media/${mediaType}`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+}
+
+async function removeRomMedia({
+  romId,
+  mediaType,
+}: {
+  romId: number;
+  mediaType: RomMediaType;
+}) {
+  return api.delete<DetailedRom>(`/roms/${romId}/media/${mediaType}`);
+}
+
 async function redownloadManual({ romId }: { romId: number }) {
   return api.post(`/roms/${romId}/manuals/redownload`);
 }
@@ -1215,6 +1242,8 @@ export default {
   uploadManuals,
   removeManual,
   redownloadManual,
+  uploadRomMedia,
+  removeRomMedia,
   uploadManualFiles,
   deleteManualFile,
   deleteRomFile,

@@ -80,6 +80,7 @@
   "detail-role": "Роль: {from} → {to}",
   "empty": "Пока ничего не записано",
   "events": "События",
+  "field-artwork": "оформление",
   "field-cover": "обложка",
   "field-custom-name": "название",
   "field-description": "описание",

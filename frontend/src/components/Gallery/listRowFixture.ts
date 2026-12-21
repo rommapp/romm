@@ -98,6 +98,7 @@ export const ROM_DEFAULTS: SimpleRom = {
   path_manual: null,
   url_manual: null,
   path_video: null,
+  media_urls: {},
   is_unidentified: false,
   is_identified: true,
   revision: null,

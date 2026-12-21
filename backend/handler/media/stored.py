@@ -12,16 +12,18 @@ from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import RomMediaSchema
 from handler.filesystem import fs_resource_handler
 from handler.media.artwork import (
+    OVERRIDE_SOURCE,
     library_media,
+    loaded_overrides,
     pick_artwork,
     provider_metadata,
     rom_file_content_path,
 )
 from models.rom import Rom, RomFile
 
-# Sources beside the metadata providers: the rom's own cover, manual and
-# screenshot slots, and media files sitting next to the rom in the library.
-ROMM_MEDIA_SOURCE: Final = "romm"
+# Sources beside the metadata providers: the rom's own cover, manual,
+# screenshot and media folder slots, and media files next to the rom in the library.
+ROMM_MEDIA_SOURCE: Final = OVERRIDE_SOURCE
 LIBRARY_MEDIA_SOURCE: Final = "library"
 
 # Stats are I/O-bound, and a network mount answers each one slowly.
@@ -40,13 +42,16 @@ class MediaCandidate:
     index: int | None = None
     file_id: int | None = None
     md5: str | None = None
-    # Library files carry their size and time from the scan; resources are stat'ed.
+    # Library and media folder files carry their size and time from the scan;
+    # resources are stat'ed.
     size_bytes: int | None = None
     modified_at: datetime | None = None
+    # The file name a served URL doesn't end in, for its format.
+    file_name: str | None = None
 
     @property
     def is_resource(self) -> bool:
-        return self.source != LIBRARY_MEDIA_SOURCE
+        return self.source != LIBRARY_MEDIA_SOURCE and self.file_name is None
 
 
 def _file_format(name: str) -> str | None:
@@ -73,6 +78,17 @@ def _romm_candidates(rom: Rom) -> list[MediaCandidate]:
         )
         for media_type, path, index in slots
         if path
+    ] + [
+        MediaCandidate(
+            type=override.media_type.value,
+            source=ROMM_MEDIA_SOURCE,
+            path=override.url,
+            shadowed=False,
+            size_bytes=override.file_size_bytes,
+            modified_at=datetime.fromtimestamp(override.last_modified, tz=timezone.utc),
+            file_name=override.file_path,
+        )
+        for override in loaded_overrides(rom)
     ]
 
 
@@ -161,7 +177,7 @@ def _to_schema(candidate: MediaCandidate) -> RomMediaSchema:
         source=candidate.source,
         path=path,
         size_bytes=candidate.size_bytes or 0,
-        format=_file_format(candidate.path),
+        format=_file_format(candidate.file_name or candidate.path),
         modified_at=candidate.modified_at,
         disc=candidate.disc,
         index=candidate.index,

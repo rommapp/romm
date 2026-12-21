@@ -80,6 +80,7 @@
   "detail-role": "Role: {from} → {to}",
   "empty": "Zatím nebylo nic zaznamenáno",
   "events": "Události",
+  "field-artwork": "grafika",
   "field-cover": "obal",
   "field-custom-name": "název",
   "field-description": "popis",

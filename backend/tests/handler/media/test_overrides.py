@@ -1,0 +1,259 @@
+import io
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.factories import make_rom
+
+from handler.database import db_rom_media_override_handler
+from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
+from handler.media.overrides import (
+    InvalidMediaFileException,
+    media_folder,
+    remove_override,
+    store_override,
+    sync_platform_overrides,
+)
+from models.platform import Platform
+from models.rom import Rom, RomMediaType
+
+
+@pytest.fixture
+def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    lib = (tmp_path / "library").resolve()
+    lib.mkdir()
+    monkeypatch.setattr(fs_rom_handler, "base_path", lib)
+    return lib
+
+
+@pytest.fixture
+def resources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    res = (tmp_path / "resources").resolve()
+    res.mkdir()
+    monkeypatch.setattr(fs_resource_handler, "base_path", res)
+    return res
+
+
+def _games_dir(platform: Platform) -> str:
+    return fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
+
+
+def _rom(
+    platform: Platform,
+    name: str = "Game",
+    *,
+    fs_extension: str = "sfc",
+    fs_path: str | None = None,
+    **overrides: Any,
+) -> Rom:
+    return make_rom(
+        platform,
+        name,
+        fs_extension=fs_extension,
+        fs_path=fs_path or _games_dir(platform),
+        **overrides,
+    )
+
+
+def _put(library: Path, relative_path: str, content: bytes = b"art") -> Path:
+    target = library / relative_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+    return target
+
+
+def _overrides(rom: Rom) -> dict[RomMediaType, str]:
+    return {
+        o.media_type: o.file_path
+        for o in db_rom_media_override_handler.get_overrides_for_roms([rom.id]).get(
+            rom.id, []
+        )
+    }
+
+
+def test_media_folders_sit_in_the_games_folder(platform: Platform) -> None:
+    rom = _rom(platform)
+
+    assert media_folder(platform, rom.fs_path, RomMediaType.BEZEL) == (
+        f"{_games_dir(platform)}/bezels"
+    )
+    assert media_folder(platform, rom.fs_path, RomMediaType.BOX2D_SIDE) == (
+        f"{_games_dir(platform)}/sidecovers"
+    )
+
+
+def test_a_scan_records_the_file_named_after_the_rom(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    folder = media_folder(platform, rom.fs_path, RomMediaType.BEZEL)
+    _put(library, f"{folder}/Game.png")
+    _put(library, f"{folder}/Other Game.png")
+
+    assert sync_platform_overrides(platform) == {rom.id}
+    assert _overrides(rom) == {RomMediaType.BEZEL: f"{folder}/Game.png"}
+
+
+def test_the_format_es_de_prefers_wins(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    folder = media_folder(platform, rom.fs_path, RomMediaType.LOGO)
+    _put(library, f"{folder}/Game.jpg")
+    _put(library, f"{folder}/Game.png")
+
+    sync_platform_overrides(platform)
+
+    assert _overrides(rom) == {RomMediaType.LOGO: f"{folder}/Game.png"}
+
+
+def test_a_folder_rom_matches_its_whole_name(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform, "Game v1.1", fs_extension="", fs_name_no_ext="Game v1")
+    folder = media_folder(platform, rom.fs_path, RomMediaType.FANART)
+    _put(library, f"{folder}/Game v1.png")
+    _put(library, f"{folder}/Game v1.1.png")
+
+    sync_platform_overrides(platform)
+
+    assert _overrides(rom) == {RomMediaType.FANART: f"{folder}/Game v1.1.png"}
+
+
+def test_a_nested_rom_reads_the_mirrored_subfolder(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform, fs_path=f"{_games_dir(platform)}/Disks")
+    _put(library, f"{_games_dir(platform)}/marquees/Game.png")
+    _put(library, f"{_games_dir(platform)}/marquees/Disks/Game.png")
+
+    sync_platform_overrides(platform)
+
+    assert _overrides(rom) == {
+        RomMediaType.MARQUEE: f"{_games_dir(platform)}/marquees/Disks/Game.png"
+    }
+
+
+def test_a_file_the_kind_cannot_take_is_ignored(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    _put(library, f"{_games_dir(platform)}/bezels/Game.mp4")
+    _put(library, f"{_games_dir(platform)}/videos/Game.mp4")
+
+    sync_platform_overrides(platform)
+
+    assert _overrides(rom) == {
+        RomMediaType.VIDEO: f"{_games_dir(platform)}/videos/Game.mp4"
+    }
+
+
+def test_an_unchanged_folder_changes_nothing(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    _rom(platform)
+    _put(library, f"{_games_dir(platform)}/bezels/Game.png")
+    sync_platform_overrides(platform)
+
+    assert sync_platform_overrides(platform) == set()
+
+
+def test_a_removed_file_drops_its_override(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    bezel = _put(library, f"{_games_dir(platform)}/bezels/Game.png")
+    sync_platform_overrides(platform)
+    bezel.unlink()
+
+    assert sync_platform_overrides(platform) == {rom.id}
+    assert _overrides(rom) == {}
+
+
+def test_only_the_named_roms_are_synced(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    other = _rom(platform, "Other")
+    _put(library, f"{_games_dir(platform)}/bezels/Game.png")
+    _put(library, f"{_games_dir(platform)}/bezels/Other.png")
+
+    sync_platform_overrides(platform, [other.id])
+
+    assert _overrides(rom) == {}
+    assert RomMediaType.BEZEL in _overrides(other)
+
+
+def test_an_exported_copy_of_scraped_art_is_not_an_override(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    _put(resources, "roms/1/1/bezel/bezel.png", b"scraped")
+    rom = _rom(platform, ss_metadata={"bezel_path": "roms/1/1/bezel/bezel.png"})
+    _put(library, f"{_games_dir(platform)}/bezels/Game.png", b"scraped")
+
+    assert sync_platform_overrides(platform) == set()
+    assert _overrides(rom) == {}
+
+
+def test_a_copy_of_the_gamelist_art_still_counts(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    # The gamelist provider reads these same folders, so its copy is the user's file.
+    _put(resources, "roms/1/1/fanart/fanart.png", b"mine")
+    rom = _rom(
+        platform, gamelist_metadata={"fanart_path": "roms/1/1/fanart/fanart.png"}
+    )
+    _put(library, f"{_games_dir(platform)}/fanart/Game.png", b"mine")
+
+    sync_platform_overrides(platform)
+
+    assert RomMediaType.FANART in _overrides(rom)
+
+
+async def test_an_upload_lands_named_after_the_rom_and_replaces_other_formats(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    folder = f"{_games_dir(platform)}/bezels"
+    old = _put(library, f"{folder}/Game.jpg", b"old")
+
+    override = await store_override(
+        platform, rom, RomMediaType.BEZEL, io.BytesIO(b"new"), "frame.PNG"
+    )
+
+    assert override.file_path == f"{folder}/Game.png"
+    assert (library / folder / "Game.png").read_bytes() == b"new"
+    assert not old.exists()
+    assert _overrides(rom) == {RomMediaType.BEZEL: f"{folder}/Game.png"}
+
+
+async def test_an_upload_the_kind_cannot_take_is_refused(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+
+    with pytest.raises(InvalidMediaFileException):
+        await store_override(
+            platform, rom, RomMediaType.BEZEL, io.BytesIO(b"x"), "clip.mp4"
+        )
+
+    assert not (library / _games_dir(platform) / "bezels").exists()
+
+
+async def test_removing_an_override_deletes_every_candidate_file(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    png = _put(library, f"{_games_dir(platform)}/logos/Game.png")
+    jpg = _put(library, f"{_games_dir(platform)}/logos/Game.jpg")
+    sync_platform_overrides(platform)
+
+    await remove_override(
+        platform,
+        rom,
+        db_rom_media_override_handler.get_override(rom.id, RomMediaType.LOGO),
+    )
+
+    assert not png.exists()
+    assert not jpg.exists()
+    assert _overrides(rom) == {}

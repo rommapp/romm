@@ -11,6 +11,7 @@ from .permissions_handler import DBPermissionsHandler
 from .platforms_handler import DBPlatformsHandler
 from .play_sessions_handler import DBPlaySessionsHandler
 from .recommendations_handler import DBRecommendationsHandler
+from .rom_media_overrides_handler import DBRomMediaOverridesHandler
 from .roms_handler import DBRomsHandler
 from .saves_handler import DBSavesHandler
 from .screenshots_handler import DBScreenshotsHandler
@@ -33,6 +34,7 @@ db_platform_handler = DBPlatformsHandler()
 db_play_session_handler = DBPlaySessionsHandler()
 db_recommendation_handler = DBRecommendationsHandler()
 db_rom_handler = DBRomsHandler()
+db_rom_media_override_handler = DBRomMediaOverridesHandler()
 db_save_handler = DBSavesHandler()
 db_screenshot_handler = DBScreenshotsHandler()
 db_state_handler = DBStatesHandler()

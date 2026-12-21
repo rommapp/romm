@@ -28,13 +28,10 @@ const title = computed(() => props.session.rom_name ?? "");
 // The listing carries only the cover slice of the ROM; the rest of the
 // cover chain (alt art, video) is left empty on purpose.
 const coverRom = computed<CoverArtRom>(() => ({
-  ss_metadata: null,
-  gamelist_metadata: null,
-  launchbox_metadata: null,
+  media_urls: {},
   path_cover_large: props.session.path_cover_large ?? "",
   path_cover_small: props.session.path_cover_small ?? "",
   url_cover: props.session.url_cover ?? "",
-  path_video: null,
   platform_slug: props.session.platform ?? "",
 }));
 

@@ -5,12 +5,12 @@ import { computeBoxFaces, type BoxFacesRom } from "./index";
 const RES = "/assets/romm/resources";
 
 // Minimal rom factory: computeBoxFaces only reads the cover chain and the
-// three ss_metadata box-face path fields. Single cast scoped to the test.
+// three box-face slots of `media_urls`. Single cast scoped to the test.
 function rom(over: Partial<SimpleRom>): BoxFacesRom {
   const base: Partial<SimpleRom> = {
     path_cover_large: null,
     path_cover_small: null,
-    ss_metadata: null,
+    media_urls: {},
   };
   return { ...base, ...over } as BoxFacesRom;
 }
@@ -31,9 +31,9 @@ describe("computeBoxFaces", () => {
     const faces = computeBoxFaces(
       rom({
         path_cover_large: "roms/1/1/cover/l.png",
-        ss_metadata: {
-          box2d_back_path: "roms/1/1/box2d_back/box2d_back.png",
-          box2d_side_path: "roms/1/1/box2d_side/box2d_side.png",
+        media_urls: {
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
       false,
@@ -48,7 +48,9 @@ describe("computeBoxFaces", () => {
     const faces = computeBoxFaces(
       rom({
         path_cover_large: "roms/1/1/cover/l.png",
-        ss_metadata: { box2d_back_path: "roms/1/1/box2d_back/box2d_back.png" },
+        media_urls: {
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+        },
       }),
       false,
     );
@@ -60,9 +62,9 @@ describe("computeBoxFaces", () => {
     const faces = computeBoxFaces(
       rom({
         path_cover_large: "roms/1/1/cover/l.png",
-        ss_metadata: {
-          box2d_back_path: "roms/1/1/box2d_back/box2d_back.png",
-          box2d_side_path: "roms/1/1/box2d_side/box2d_side.png",
+        media_urls: {
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
       true,
@@ -71,14 +73,14 @@ describe("computeBoxFaces", () => {
     expect(faces.back).toBe(`${RES}/roms/1/1/box2d_back/box2d_back.png`);
   });
 
-  it("prefers the stored ScreenScraper front over the rom cover", () => {
+  it("prefers the box front slot over the rom cover", () => {
     const faces = computeBoxFaces(
       rom({
         path_cover_large: "roms/1/1/cover/l.png",
-        ss_metadata: {
-          box2d_path: "roms/1/1/box2d/box2d.png",
-          box2d_back_path: "roms/1/1/box2d_back/box2d_back.png",
-          box2d_side_path: "roms/1/1/box2d_side/box2d_side.png",
+        media_urls: {
+          box2d: `${RES}/roms/1/1/box2d/box2d.png`,
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
       true,
@@ -91,33 +93,15 @@ describe("computeBoxFaces", () => {
   it("resolves the front from the box front alone, without a cover", () => {
     const faces = computeBoxFaces(
       rom({
-        ss_metadata: {
-          box2d_path: "roms/1/1/box2d/box2d.png",
-          box2d_back_path: "roms/1/1/box2d_back/box2d_back.png",
-          box2d_side_path: "roms/1/1/box2d_side/box2d_side.png",
+        media_urls: {
+          box2d: `${RES}/roms/1/1/box2d/box2d.png`,
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
       false,
     );
     expect(faces.front).toBe(`${RES}/roms/1/1/box2d/box2d.png`);
-    expect(faces.complete).toBe(true);
-  });
-
-  it("fills the faces ScreenScraper lacks from LaunchBox", () => {
-    const faces = computeBoxFaces(
-      rom({
-        path_cover_large: "roms/1/1/cover/l.png",
-        ss_metadata: { box2d_side_path: "roms/1/1/box2d_side/box2d_side.png" },
-        launchbox_metadata: {
-          box2d_path: "roms/1/1/box2d/box2d.png",
-          box2d_back_path: "roms/1/1/box2d_back/box2d_back.png",
-        },
-      }),
-      false,
-    );
-    expect(faces.front).toBe(`${RES}/roms/1/1/box2d/box2d.png`);
-    expect(faces.back).toBe(`${RES}/roms/1/1/box2d_back/box2d_back.png`);
-    expect(faces.spine).toBe(`${RES}/roms/1/1/box2d_side/box2d_side.png`);
     expect(faces.complete).toBe(true);
   });
 

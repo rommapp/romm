@@ -17,7 +17,6 @@ from pydantic import (
     model_validator,
 )
 
-from config import FRONTEND_RESOURCES_PATH
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
     HIDDEN_STATE_FIELDS,
@@ -56,6 +55,7 @@ from models.rom import (
     RomArchiveMember,
     RomFile,
     RomFileCategory,
+    RomMediaOverride,
     RomNote,
     RomUserStatus,
     SaveTargetLayout,
@@ -537,6 +537,8 @@ class RomSchema(BaseModel):
 
     path_video: str | None
     """The path to a video, taken from the ScreenScraper, ES-DE or LaunchBox metadata, in that order of preference."""
+    media_urls: dict[str, str]
+    """The URL of the file each artwork slot shows, keyed by slot such as `bezel` or `box3d`: the platform's media folder file when there is one, or otherwise the first metadata provider's. A slot with no file is left out."""
 
     is_identifying: bool = False
     """True while a scan is looking up metadata for the rom."""
@@ -633,9 +635,17 @@ class RomSchema(BaseModel):
 
     @classmethod
     def populate_properties(
-        cls, db_rom: Rom, request: Request, has_notes: bool | None = None
+        cls,
+        db_rom: Rom,
+        request: Request,
+        has_notes: bool | None = None,
+        media_overrides: Sequence[RomMediaOverride] | None = None,
     ) -> Rom:
+        from handler.media.artwork import resolved_media_urls
+
         db_rom.rom_user = RomUserSchema.for_user(request.user.id, db_rom)  # type: ignore[attr-defined]
+        # Callers that batched the overrides pass them in and never load the relationship.
+        db_rom.media_urls = resolved_media_urls(db_rom, media_overrides)  # type: ignore[attr-defined]
         # Callers that batched the flag pass it in and never load `Rom.notes`.
         db_rom.has_notes = (  # type: ignore[attr-defined]
             any(
@@ -758,6 +768,8 @@ class RomArtworkSchema(BaseModel):
     """The id of the rom file that a library entry comes from."""
     file_name: str | None = None
     """The name of the rom file that a library entry comes from."""
+    is_override: bool = False
+    """Whether the file comes from the platform's media folders rather than a metadata provider."""
 
     @classmethod
     def for_rom(cls, db_rom: Rom) -> list[RomArtworkSchema]:
@@ -778,9 +790,10 @@ class RomArtworkSchema(BaseModel):
         artwork += [
             cls(
                 slot=pick.slot,
-                url=f"{FRONTEND_RESOURCES_PATH}/{pick.path}?ts={quote(str(db_rom.updated_at))}",
+                url=pick.url(db_rom),
                 is_video=pick.is_video,
                 disc=pick.disc,
+                is_override=pick.override is not None,
             )
             for pick in pick_artwork(db_rom)
         ]
@@ -818,8 +831,11 @@ class SimpleRomSchema(RomSchema):
         screenshot_path: str | None = None,
         has_notes: bool | None = None,
         with_provider_metadata: bool = True,
+        media_overrides: Sequence[RomMediaOverride] | None = None,
     ) -> SimpleRomSchema:
-        db_rom = cls.populate_properties(db_rom, request, has_notes=has_notes)
+        db_rom = cls.populate_properties(
+            db_rom, request, has_notes=has_notes, media_overrides=media_overrides
+        )
         db_rom.screenshot_path = screenshot_path  # type: ignore[attr-defined]
 
         # The list endpoint passes pre-fetched `files`/`siblings` (batched via
@@ -857,7 +873,10 @@ class SimpleRomSchema(RomSchema):
 
     @classmethod
     def from_orm_with_factory(cls, db_rom: Rom) -> SimpleRomSchema:
+        from handler.media.artwork import resolved_media_urls
+
         db_rom.rom_user = rom_user_schema_factory()  # type: ignore[attr-defined]
+        db_rom.media_urls = resolved_media_urls(db_rom)  # type: ignore[attr-defined]
         db_rom.included_files = []  # type: ignore[attr-defined]
         db_rom.included_sibling_roms = []  # type: ignore[attr-defined]
         db_rom.has_notes = False  # type: ignore[attr-defined]

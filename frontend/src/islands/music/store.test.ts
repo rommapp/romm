@@ -14,19 +14,20 @@ function artworkRom(
 
 const LOGO_URL = `${FRONTEND_RESOURCES_PATH}/logo.png?ts=1`;
 const withLogo = { resolved_artwork: [{ slot: "logo", url: LOGO_URL }] };
+const DISC = {
+  slot: "physical",
+  url: `${FRONTEND_RESOURCES_PATH}/disc.png?ts=1`,
+};
 
 describe("resolveSoundtrackGameArtwork", () => {
-  it("prefers the ScreenScraper disc over the logo on a CD system", () => {
+  it("prefers the disc art over the logo on a CD system", () => {
     const url = resolveSoundtrackGameArtwork(
-      artworkRom({
-        ss_metadata: { physical_path: "disc.png" },
-        ...withLogo,
-      }),
+      artworkRom({ resolved_artwork: [DISC, ...withLogo.resolved_artwork] }),
     );
-    expect(url).toBe(`${FRONTEND_RESOURCES_PATH}/disc.png`);
+    expect(url).toBe(DISC.url);
   });
 
-  it("falls back to the LaunchBox disc when ScreenScraper has none", () => {
+  it("falls back to the LaunchBox disc when no disc art is resolved", () => {
     const url = resolveSoundtrackGameArtwork(
       artworkRom({
         ...withLogo,
@@ -62,8 +63,10 @@ describe("resolveSoundtrackGameArtwork", () => {
     const url = resolveSoundtrackGameArtwork(
       artworkRom({
         platform_slug: "snes",
-        ss_metadata: { physical_path: "cart.png" },
-        ...withLogo,
+        resolved_artwork: [
+          { slot: "physical", url: `${FRONTEND_RESOURCES_PATH}/cart.png` },
+          ...withLogo.resolved_artwork,
+        ],
         launchbox_metadata: {
           images: [
             { url: "https://images.launchbox-app.com/disc.png", type: "Disc" },

@@ -80,6 +80,7 @@
   "detail-role": "نقش: {from} → {to}",
   "empty": "هنوز رویدادی ثبت نشده است",
   "events": "رویدادها",
+  "field-artwork": "تصاویر",
   "field-cover": "کاور",
   "field-custom-name": "نام",
   "field-description": "توضیحات",

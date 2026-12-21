@@ -21,6 +21,7 @@ from logger.logger import log
 from models.platform import Platform
 from models.rom import Rom, compute_name_sort_key
 from utils.filesystem import join_rel_path, rel_platform_folder
+from utils.media_types import esde_media_rank
 
 from .base_handler import BaseRom, MetadataHandler
 
@@ -208,34 +209,6 @@ def _split_comma_separated_values(value: str | None) -> list[str]:
 
 MediaFileIndex = dict[MediaUrlKey, dict[str, str]]
 
-# The order ES-DE probes extensions in when a ROM has media in several formats
-ESDE_MEDIA_EXTENSION_PRIORITY: Final = (
-    ".png",
-    ".jpg",
-    ".webp",
-    ".mp4",
-    ".mkv",
-    ".avi",
-    ".wmv",
-    ".mov",
-    ".webm",
-    ".m4v",
-    ".pdf",
-)
-
-
-_ESDE_MEDIA_EXTENSION_RANK: Final = {
-    extension: rank for rank, extension in enumerate(ESDE_MEDIA_EXTENSION_PRIORITY)
-}
-
-
-def _esde_media_rank(file_name: str) -> tuple[int, str]:
-    extension = os.path.splitext(file_name)[1].lower()
-    return (
-        _ESDE_MEDIA_EXTENSION_RANK.get(extension, len(_ESDE_MEDIA_EXTENSION_RANK)),
-        file_name,
-    )
-
 
 def build_media_file_index(platform: Platform) -> MediaFileIndex:
     """Index each ES-DE media folder's files by stem, listing each folder once.
@@ -256,7 +229,7 @@ def build_media_file_index(platform: Platform) -> MediaFileIndex:
             with os.scandir(folder) as it:
                 file_names = sorted(
                     (entry.name for entry in it if entry.is_file()),
-                    key=_esde_media_rank,
+                    key=esde_media_rank,
                 )
         except OSError, ValueError:
             file_names = []

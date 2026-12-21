@@ -1,0 +1,157 @@
+from pathlib import Path
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from tests.auth_helpers import bearer, hide
+from tests.factories import make_physical_rom, make_rom
+
+import endpoints.roms.media as media_endpoints
+from handler.database import db_rom_media_override_handler
+from handler.filesystem import fs_platform_handler
+from models.permission import PermEntity
+from models.platform import Platform
+from models.rom import Rom, RomMediaType
+from models.user import User
+
+
+@pytest.fixture
+def game(platform: Platform, real_library: Path) -> Rom:
+    return make_rom(
+        platform,
+        "Game",
+        fs_extension="sfc",
+        fs_path=fs_platform_handler.get_platform_fs_structure(platform.fs_slug),
+    )
+
+
+def _bezel_path(game: Rom) -> str:
+    return f"{game.fs_path}/bezels/Game.png"
+
+
+def _upload(
+    client: TestClient, token: str, game: Rom, name: str = "frame.png"
+) -> Response:
+    return client.post(
+        f"/api/roms/{game.id}/media/bezel",
+        headers=bearer(token),
+        files={"file": (name, b"png bytes", "image/png")},
+    )
+
+
+def test_an_upload_becomes_the_slot_the_rom_shows(
+    client: TestClient, access_token: str, game: Rom, real_library: Path
+) -> None:
+    response = _upload(client, access_token, game)
+
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body["media_urls"]["bezel"].startswith(
+        f"/api/roms/{game.id}/media/bezel?ts="
+    )
+    assert {"slot": "bezel", "is_override": True}.items() <= next(
+        a for a in body["resolved_artwork"] if a["slot"] == "bezel"
+    ).items()
+    assert (real_library / _bezel_path(game)).read_bytes() == b"png bytes"
+
+
+def test_the_file_is_handed_to_nginx(
+    client: TestClient,
+    access_token: str,
+    game: Rom,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(media_endpoints, "DEV_MODE", False)
+    _upload(client, access_token, game)
+
+    response = client.get(
+        f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token)
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers["x-accel-redirect"] == f"/library/{_bezel_path(game)}"
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_deleting_brings_the_provider_art_back(
+    client: TestClient, access_token: str, game: Rom, real_library: Path
+) -> None:
+    _upload(client, access_token, game)
+
+    response = client.delete(
+        f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token)
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "bezel" not in response.json()["media_urls"]
+    assert not (real_library / _bezel_path(game)).exists()
+    assert (
+        db_rom_media_override_handler.get_override(game.id, RomMediaType.BEZEL) is None
+    )
+
+
+def test_a_missing_override_is_not_found(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    get = client.get(f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token))
+    delete = client.delete(
+        f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token)
+    )
+
+    assert get.status_code == status.HTTP_404_NOT_FOUND
+    assert delete.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_an_extension_the_kind_cannot_take_is_refused(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    response = _upload(client, access_token, game, name="clip.mp4")
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_an_unknown_kind_is_rejected(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    response = client.get(
+        f"/api/roms/{game.id}/media/screenshot", headers=bearer(access_token)
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_a_rom_with_no_file_has_no_media_folder(
+    client: TestClient, access_token: str, admin_user: User, platform: Platform
+) -> None:
+    response = _upload(client, access_token, make_physical_rom(platform, admin_user))
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_a_viewer_cannot_upload(
+    client: TestClient, viewer_access_token: str, game: Rom
+) -> None:
+    response = _upload(client, viewer_access_token, game)
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_a_hidden_rom_answers_like_a_missing_one(
+    client: TestClient,
+    access_token: str,
+    editor_access_token: str,
+    editor_user: User,
+    game: Rom,
+) -> None:
+    _upload(client, access_token, game)
+    hide(PermEntity.ROMS, game.id, user_id=editor_user.id)
+
+    get = client.get(
+        f"/api/roms/{game.id}/media/bezel", headers=bearer(editor_access_token)
+    )
+    upload = _upload(client, editor_access_token, game)
+
+    assert get.status_code == status.HTTP_404_NOT_FOUND
+    assert upload.status_code == status.HTTP_404_NOT_FOUND

@@ -380,8 +380,7 @@ class TestCollectAssets:
         rom = _mock_rom(
             path_cover_l="roms/1/1/cover/big.png",
             path_screenshots=["roms/1/1/screenshots/0.jpg"],
-            path_video="roms/1/1/video/video.mp4",
-            ss_metadata=None,
+            ss_metadata={"video_path": "roms/1/1/video/video.mp4"},
             gamelist_metadata=None,
         )
         assets = PegasusExporter(local_export=True)._collect_assets(rom)

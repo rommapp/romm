@@ -15,6 +15,7 @@ from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Boolean,
+    Double,
     Enum,
     FetchedValue,
     Float,
@@ -285,6 +286,24 @@ class RomFileCategory(enum.StrEnum):
     CHEAT = "cheat"
     SOUNDTRACK = "soundtrack"
     SCREENSHOT = "screenshot"
+
+
+class RomMediaType(enum.StrEnum):
+    """An artwork kind a file in the platform's media folders can supply for a rom."""
+
+    BEZEL = "bezel"
+    BOX2D = "box2d"
+    BOX2D_BACK = "box2d_back"
+    BOX2D_SIDE = "box2d_side"
+    BOX3D = "box3d"
+    FANART = "fanart"
+    LOGO = "logo"
+    MARQUEE = "marquee"
+    MIXIMAGE = "miximage"
+    MIXIMAGE_V2 = "miximage_v2"
+    PHYSICAL = "physical"
+    TITLE_SCREEN = "title_screen"
+    VIDEO = "video"
 
 
 class SaveTargetLayout(enum.StrEnum):
@@ -1288,6 +1307,9 @@ class Rom(BaseModel):
         back_populates="rom",
         passive_deletes=True,
     )
+    media_overrides: Mapped[list[RomMediaOverride]] = relationship(
+        lazy="select", back_populates="rom", passive_deletes=True
+    )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -1829,6 +1851,39 @@ class RomUserStatus(enum.StrEnum):
     COMPLETED_100 = "completed_100"  # Completed 100%
     RETIRED = "retired"  # Won't play again
     NEVER_PLAYING = "never_playing"  # Will never play
+
+
+class RomMediaOverride(BaseModel):
+    """A file in the platform's media folders that a rom shows ahead of any provider's."""
+
+    __tablename__ = "rom_media_overrides"
+    __table_args__ = (
+        UniqueConstraint("rom_id", "media_type", name="uq_rom_media_overrides_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    rom_id: Mapped[int] = mapped_column(ForeignKey("roms.id", ondelete="CASCADE"))
+    media_type: Mapped[RomMediaType] = mapped_column(
+        Enum(
+            RomMediaType,
+            native_enum=False,
+            length=32,
+            values_callable=lambda e: [m.value for m in e],
+        )
+    )
+    # Relative to the library root, as `RomFile.full_path` is.
+    file_path: Mapped[str] = mapped_column(String(length=FILE_PATH_MAX_LENGTH))
+    file_size_bytes: Mapped[int] = mapped_column(BigInteger(), default=0)
+    # The file's mtime, so a scan can tell a replaced file from the recorded one.
+    last_modified: Mapped[float] = mapped_column(Double())
+
+    rom: Mapped[Rom] = relationship(lazy="raise", back_populates="media_overrides")
+
+    @property
+    def url(self) -> str:
+        """Where the file is served from, versioned so a replaced file is refetched."""
+        version = int(self.last_modified * 1000)
+        return f"/api/roms/{self.rom_id}/media/{self.media_type.value}?ts={version}"
 
 
 class RomNote(BaseModel):

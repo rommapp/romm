@@ -88,6 +88,7 @@ from handler.database import (
     db_collection_handler,
     db_platform_handler,
     db_rom_handler,
+    db_rom_media_override_handler,
     db_save_handler,
 )
 from handler.database.base_handler import statement_timeout, sync_session
@@ -863,6 +864,9 @@ def get_roms(
         rom_ids_with_notes = db_rom_handler.get_rom_ids_with_notes(
             item_ids, user_id=request.user.id, session=session
         )
+        overrides_by_rom = db_rom_media_override_handler.get_overrides_for_roms(
+            item_ids, session=session
+        )
         if with_files:
             for item in items:
                 apply_file_stats(item, files_by_rom.get(item.id, []))
@@ -875,7 +879,9 @@ def get_roms(
             )
             for item in items:
                 screenshot_by_rom[item.id] = continue_playing_screenshot(
-                    item, latest_saves.get(item.id)
+                    item,
+                    latest_saves.get(item.id),
+                    overrides_by_rom.get(item.id, []),
                 )
 
         return [
@@ -887,6 +893,7 @@ def get_roms(
                 screenshot_path=screenshot_by_rom.get(item.id),
                 has_notes=item.id in rom_ids_with_notes,
                 with_provider_metadata=with_provider_metadata,
+                media_overrides=overrides_by_rom.get(item.id, []),
             )
             for item in items
         ]
