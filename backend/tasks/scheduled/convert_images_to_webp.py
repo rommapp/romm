@@ -4,7 +4,7 @@ import asyncio
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, List
+from typing import Any, ClassVar, Final, List
 
 from PIL import Image, UnidentifiedImageError
 
@@ -16,6 +16,17 @@ from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
 from tasks.tasks import JobMetaStats, PeriodicTask
 from utils.images import WEBP_QUALITY, frame_durations, webp_loop
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
+
+CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
+    ".webp"
+}
+# Only walk artwork subtrees; resources/ also holds metadata/ dumps and tmp/ uploads.
+CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
+
+
+def is_convertible_image_path(path: Path | str) -> bool:
+    """Whether `path` has a raster image extension that converts to WebP."""
+    return Path(path).suffix.lower() in CONVERTIBLE_IMAGE_EXTENSIONS
 
 
 @dataclass
@@ -143,11 +154,13 @@ class ConvertImagesToWebPTask(PeriodicTask):
 
         image_files = [
             p
-            for p in self.resources_path.rglob("**/cover/*")
+            for root_name in CONVERTIBLE_RESOURCE_ROOTS
+            if (root := self.resources_path / root_name).is_dir()
+            and not root.is_symlink()
+            for p in root.rglob("*")
             if p.is_file()
             and not p.is_symlink()
-            and p.suffix.lower() in ALLOWED_IMAGE_EXTENSIONS
-            and p.suffix.lower() != ".webp"
+            and is_convertible_image_path(p)
             and not p.with_suffix(".webp").exists()
         ]
 

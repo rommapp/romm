@@ -121,11 +121,17 @@ def _enqueue_recompute_name_sort_keys_if_needed() -> None:
 
 
 def _enqueue_convert_images_to_webp() -> None:
-    """Backfill .webp covers when WebP conversion is enabled.
+    """Backfill .webp resource images when WebP conversion is enabled.
 
-    The frontend rewrites cover URLs to .webp as soon as the flag is on, so
-    without this every cover fetched before it 404s until the next cron run.
+    Freeing a finished bootstrap job lets a restart after an upgrade backfill
+    newly supported media while still skipping when a pass is already running.
     """
+    try:
+        _free_finished_job_id(CONVERT_IMAGES_TO_WEBP_JOB_ID)
+    except Exception:
+        log.exception(
+            f"Failed to check {CONVERT_IMAGES_TO_WEBP_JOB_ID}; enqueueing anyway"
+        )
     _enqueue_backfill("convert_images_to_webp", CONVERT_IMAGES_TO_WEBP_JOB_ID)
 
 

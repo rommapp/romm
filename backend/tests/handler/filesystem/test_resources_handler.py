@@ -2914,3 +2914,162 @@ class TestConcurrentDownloads:
                 "roms/3/5/steam/achievements/a_gray.jpg",
             ),
         ]
+
+
+class TestNonCoverWebpSiblings:
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
+        h = FSResourcesHandler()
+        h.base_path = tmp_path
+        return h
+
+    @staticmethod
+    def _png_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
+        buf = BytesIO()
+        Image.new("RGBA", size, (255, 0, 0, 255)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    @staticmethod
+    def _jpg_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
+        buf = BytesIO()
+        Image.new("RGB", size, (0, 128, 255)).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    @staticmethod
+    def _stream_client(body: bytes, content_type: str = "image/png") -> Mock:
+        response = Mock()
+        response.status_code = 200
+        response.headers = {"content-type": content_type}
+
+        async def aiter_raw():
+            yield body
+
+        response.aiter_raw = aiter_raw
+        stream_ctx = AsyncMock()
+        stream_ctx.__aenter__.return_value = response
+        client = Mock()
+        client.stream.return_value = stream_ctx
+        return client
+
+    @pytest.mark.asyncio
+    async def test_store_screenshot_creates_and_cleans_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+        client = self._stream_client(self._jpg_bytes(), "image/jpeg")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            assert await handler._store_screenshot(rom, "http://x/0.jpg", 0)
+
+        shot_dir = tmp_path / "roms/1/1/screenshots"
+        assert (shot_dir / "0.jpg").is_file()
+        assert (shot_dir / "0.webp").is_file()
+
+        await handler.remove_screenshots_past(rom, 0)
+        assert not (shot_dir / "0.jpg").exists()
+        assert not (shot_dir / "0.webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_store_media_file_creates_webp_for_images_and_skips_videos(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        img_client = self._stream_client(self._png_bytes(), "image/png")
+        vid_client = self._stream_client(b"\x00\x00\x00\x18ftypmp42", "video/mp4")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = img_client
+            assert await handler.store_media_file(
+                "http://x/box2d.png", "roms/1/1/box2d/box2d.png"
+            )
+            mock_ctx.get.return_value = vid_client
+            assert await handler.store_media_file(
+                "http://x/video.mp4", "roms/1/1/video/video.mp4"
+            )
+
+        assert (tmp_path / "roms/1/1/box2d/box2d.webp").is_file()
+        assert not (tmp_path / "roms/1/1/video/video.webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_trim_logo_refreshes_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        logo_path = "roms/1/1/logo/logo.png"
+        full_path = tmp_path / logo_path
+        full_path.parent.mkdir(parents=True)
+        padded = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
+        for x in range(5, 11):
+            for y in range(6, 10):
+                padded.putpixel((x, y), (255, 0, 0, 255))
+        padded.save(full_path, format="PNG")
+        padded.save(full_path.with_suffix(".webp"), format="WEBP")
+
+        with patch(
+            "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+            True,
+        ):
+            await handler._trim_logo(logo_path)
+
+        with Image.open(full_path.with_suffix(".webp")) as webp:
+            assert webp.size == (6, 4)
+
+    @pytest.mark.asyncio
+    async def test_remove_stale_media_and_chroma_key_clean_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        box_path = "roms/1/1/box2d/box2d.png"
+        full = tmp_path / box_path
+        full.parent.mkdir(parents=True)
+        Image.new("RGB", (8, 8), (0, 255, 0)).save(full, format="PNG")
+        full.with_suffix(".webp").write_bytes(b"stale")
+
+        assert await handler._discard_if_chroma_key(box_path)
+        assert not full.exists()
+        assert not full.with_suffix(".webp").exists()
+
+        fanart_path = "roms/1/1/fanart/fanart.png"
+        fanart = tmp_path / fanart_path
+        fanart.parent.mkdir(parents=True)
+        fanart.write_bytes(self._png_bytes())
+        fanart.with_suffix(".webp").write_bytes(b"webp")
+
+        await handler.remove_stale_media(
+            previous=[{"fanart_path": fanart_path, "fanart_url": "http://x/old.png"}],
+            current=[{}],
+            refetched=[set()],
+        )
+        assert not fanart.exists()
+        assert not fanart.with_suffix(".webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_store_achievement_image_creates_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        badge_path = "roms/1/1/retroachievements/badges/123.png"
+        client = self._stream_client(self._png_bytes(), "image/png")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            await handler.store_achievement_image("http://x/123.png", badge_path)
+
+        assert (tmp_path / badge_path).is_file()
+        assert (tmp_path / badge_path).with_suffix(".webp").is_file()

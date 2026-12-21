@@ -21,7 +21,10 @@ from config.config_manager import MetadataMediaType
 from logger.logger import log
 from models.collection import Collection
 from models.rom import Rom, steam_achievement_icon_path
-from tasks.scheduled.convert_images_to_webp import ImageConverter
+from tasks.scheduled.convert_images_to_webp import (
+    ImageConverter,
+    is_convertible_image_path,
+)
 from utils.concurrency import gather_all
 from utils.context import ctx_httpx_client
 from utils.images import (
@@ -277,6 +280,34 @@ class FSResourcesHandler(FSHandler):
                 self.image_converter.convert_to_webp(path_cover_l, force=True)
             self.image_converter.convert_to_webp(path_cover_s, force=True)
 
+    async def _maybe_convert_to_webp(
+        self, relative_path: str, *, force: bool = False
+    ) -> None:
+        """Write a `.webp` sibling for a convertible resource image when enabled."""
+        if (
+            not ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
+            or not is_convertible_image_path(relative_path)
+        ):
+            return
+        full_path = self.validate_path(relative_path)
+        lock = await self._get_file_lock(str(full_path))
+        async with lock:
+            if full_path.is_file():
+                await asyncio.to_thread(
+                    self.image_converter.convert_to_webp, full_path, force
+                )
+
+    async def _discard_webp_sibling(self, relative_path: str) -> None:
+        """Remove any `.webp` sibling left beside a deleted raster image."""
+        if not is_convertible_image_path(relative_path):
+            return
+        webp_path = str(Path(relative_path).with_suffix(".webp"))
+        try:
+            if await self.file_exists(webp_path):
+                await self.remove_file(webp_path)
+        except OSError as exc:
+            log.error(f"Unable to remove WebP sibling {webp_path}: {str(exc)}")
+
     async def _discard_if_chroma_key(self, relative_path: str) -> bool:
         """Remove a just-downloaded image if it's a chroma-key placeholder.
 
@@ -297,6 +328,8 @@ class FSResourcesHandler(FSHandler):
 
             log.debug(f"Discarding chroma-key placeholder image {relative_path}")
             full_path.unlink()
+            if is_convertible_image_path(full_path):
+                full_path.with_suffix(".webp").unlink(missing_ok=True)
         return True
 
     async def _discard_file(self, relative_path: str) -> None:
@@ -310,6 +343,7 @@ class FSResourcesHandler(FSHandler):
                 await self.remove_file(relative_path)
         except OSError as exc:
             log.error(f"Unable to remove file {relative_path}: {str(exc)}")
+        await self._discard_webp_sibling(relative_path)
 
     async def _write_response(
         self,
@@ -612,19 +646,19 @@ class FSResourcesHandler(FSHandler):
         await self.make_directory(screenshot_path)
 
         # Handle local-file URIs from metadata handlers (gamelist, LaunchBox)
+        dest_path = f"{screenshot_path}/{idx}.jpg"
         if url_screenhot.startswith(LOCAL_FILE_SCHEMES):
             try:
                 resolved = _resolve_local_file_uri(url_screenhot)
                 if resolved is None or not await AnyioPath(resolved).exists():
                     log.warning(f"Screenshot file not found: {url_screenhot}")
                     return False
-                await self.copy_file(
-                    resolved, f"{screenshot_path}/{idx}.jpg", allow_link=True
-                )
+                await self.copy_file(resolved, dest_path, allow_link=True)
+                await self._maybe_convert_to_webp(dest_path, force=True)
                 return True
             except Exception as exc:
                 log.error(f"Unable to copy screenshot file {url_screenhot}: {str(exc)}")
-                await self._discard_file(f"{screenshot_path}/{idx}.jpg")
+                await self._discard_file(dest_path)
                 return False
         else:
             # Handle HTTP URLs
@@ -644,6 +678,7 @@ class FSResourcesHandler(FSHandler):
                         await self._write_response(
                             response, screenshot_path, f"{idx}.jpg", decode_gzip=True
                         )
+                        await self._maybe_convert_to_webp(dest_path, force=True)
                         return True
             except httpx2.TransportError as exc:
                 log.error(f"Unable to fetch screenshot at {url_screenhot}: {str(exc)}")
@@ -835,6 +870,7 @@ class FSResourcesHandler(FSHandler):
                         return
 
                     await self._write_response(response, directory, filename)
+                    await self._maybe_convert_to_webp(path, force=True)
         except httpx2.TransportError as exc:
             log.error(f"Unable to fetch achievement image at {url}: {str(exc)}")
         except OSError as exc:
@@ -904,6 +940,7 @@ class FSResourcesHandler(FSHandler):
         recording a path for media that never landed.
         """
         directory, filename = os.path.split(dest_path)
+        wrote = False
 
         if await self.file_exists(dest_path):
             log.debug(f"Media file {dest_path} already exists, skipping download")
@@ -917,6 +954,7 @@ class FSResourcesHandler(FSHandler):
                     resolved = _resolve_local_file_uri(url_media)
                     if resolved is not None and await AnyioPath(resolved).exists():
                         await self.copy_file(resolved, dest_path, allow_link=True)
+                        wrote = True
                 except Exception as exc:
                     log.error(f"Unable to copy media file {url_media}: {str(exc)}")
                     await self._discard_file(dest_path)
@@ -943,6 +981,7 @@ class FSResourcesHandler(FSHandler):
                             await self._write_response(
                                 response, directory, filename, decode_gzip=True
                             )
+                            wrote = True
                 except httpx2.TransportError as exc:
                     log.error(f"Unable to fetch media file at {url_media}: {str(exc)}")
                     return False
@@ -959,16 +998,19 @@ class FSResourcesHandler(FSHandler):
 
         # A non-200 response, or a local URI that resolved to nothing, leaves no
         # file behind without raising.
-        return await self.file_exists(dest_path)
+        exists = await self.file_exists(dest_path)
+        if exists and wrote:
+            await self._maybe_convert_to_webp(dest_path, force=True)
+        return exists
 
-    async def _trim_logo(self, relative_path: str) -> None:
-        """Crop a stored logo to its visible pixels."""
+    async def _trim_logo(self, relative_path: str) -> bool:
+        """Crop a stored logo to its visible pixels; return whether it changed."""
         full_path = self.validate_path(relative_path)
         lock = await self._get_file_lock(str(full_path))
         async with lock:
             trimmed = await asyncio.to_thread(_trim_transparent_border, full_path)
             if trimmed is None:
-                return
+                return False
             # Saved to a temp file and swapped in, so a failed save keeps the
             # logo intact and a hardlinked source image is never cropped.
             try:
@@ -978,6 +1020,14 @@ class FSResourcesHandler(FSHandler):
                 log.error(
                     f"Unable to trim transparent border of {relative_path}: {str(exc)}"
                 )
+                return False
+            if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(
+                full_path
+            ):
+                await asyncio.to_thread(
+                    self.image_converter.convert_to_webp, full_path, True
+                )
+            return True
 
     @staticmethod
     def recorded_media(
@@ -1038,8 +1088,9 @@ class FSResourcesHandler(FSHandler):
                     # A later disc shares its type's folder with other
                     # providers' files, so only the disc's own file goes.
                     await self.remove_file(media.path)
+                    await self._discard_webp_sibling(media.path)
             except FileNotFoundError:
-                pass
+                await self._discard_webp_sibling(media.path)
 
     async def remove_stale_media(
         self,
@@ -1087,6 +1138,7 @@ class FSResourcesHandler(FSHandler):
                 await self.remove_file(path)
             except FileNotFoundError:
                 pass
+            await self._discard_webp_sibling(path)
 
     async def store_metadata_media(
         self,

@@ -54,6 +54,20 @@ map $uri $resources_csp {
     "~*\.pdf$" "";
 }
 
+# Serve a .webp sibling when the client accepts WebP and one exists on disk,
+# falling back transparently to the original raster image.
+map "$http_accept|$uri" $resources_webp_uri {
+    default $uri;
+    "~*image/webp[^|]*\|(?<stem>/assets/romm/resources/(?:roms|collections)/.+)\.(?:png|jpe?g|gif|tiff?|bmp|avif|jxl)$" $stem.webp;
+}
+
+# Only responses that can vary between original and WebP carry Vary: Accept;
+# keyed on $request_uri so try_files rewriting $uri to .webp keeps the header.
+map $request_uri $resources_vary {
+    default "";
+    "~*^/assets/romm/resources/(?:roms|collections)/.+\.(?:png|jpe?g|gif|tiff?|bmp|avif|jxl)(?:\?|$)" "Accept";
+}
+
 server {
     root /var/www/html;
     listen ${ROMM_PORT};
@@ -94,7 +108,8 @@ server {
         add_header Cache-Control $resources_cache_control;
         add_header X-Content-Type-Options nosniff;
         add_header Content-Security-Policy $resources_csp;
-        try_files $uri $uri/ =404;
+        add_header Vary $resources_vary;
+        try_files $resources_webp_uri $uri $uri/ =404;
     }
 
     # Metadata dumps the backend reads in place; they are not library resources.

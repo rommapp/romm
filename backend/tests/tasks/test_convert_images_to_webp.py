@@ -166,12 +166,16 @@ class TestImageConverter:
         assert not (tmp_path / "big.webp").exists()
 
 
-def _cover(root: Path, rom: str, name: str = "big.png") -> Path:
-    path = root / "roms" / "gba" / rom / "cover" / name
+def _image(root: Path, rel: str) -> Path:
+    path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     jpeg = path.suffix.lower() in (".jpg", ".jpeg")
     Image.new("RGB", (4, 4), "red").save(path, format="JPEG" if jpeg else "PNG")
     return path
+
+
+def _cover(root: Path, rom: str, name: str = "big.png") -> Path:
+    return _image(root, f"roms/gba/{rom}/cover/{name}")
 
 
 class TestConvertImagesToWebPTask:
@@ -187,20 +191,40 @@ class TestConvertImagesToWebPTask:
         mocker.patch.object(tasks_module, "update_job_meta", side_effect=updates.append)
         return updates
 
-    def test_finds_unconverted_cover_images_only(
+    def test_finds_unconverted_resource_images(
         self, task: ConvertImagesToWebPTask, tmp_path: Path
     ):
-        wanted = [_cover(tmp_path, "zelda"), _cover(tmp_path, "metroid", "small.jpg")]
+        wanted = [
+            _cover(tmp_path, "zelda"),
+            _cover(tmp_path, "metroid", "small.jpg"),
+            _image(tmp_path, "collections/1/cover/big.png"),
+            _image(tmp_path, "roms/gba/zelda/screenshots/0.jpg"),
+            _image(tmp_path, "roms/gba/zelda/box2d/box2d.png"),
+            _image(tmp_path, "roms/gba/zelda/box3d/box3d.png"),
+            _image(tmp_path, "roms/gba/zelda/fanart/fanart.jpg"),
+            _image(tmp_path, "roms/gba/zelda/logo/logo.png"),
+            _image(tmp_path, "roms/gba/zelda/retroachievements/badges/123.png"),
+            _image(tmp_path, "roms/gba/zelda/steam/achievements/icon.jpg"),
+            _image(tmp_path, "roms/gba/zelda/soundtracks/5.jpg"),
+        ]
+        # Already converted or non-convertible files in artwork trees.
         _cover(tmp_path, "mario")
         (tmp_path / "roms" / "gba" / "mario" / "cover" / "big.webp").write_bytes(b"")
         (tmp_path / "roms" / "gba" / "zelda" / "cover" / "notes.txt").write_text("")
         (tmp_path / "roms" / "gba" / "zelda" / "cover" / "small.webp").write_bytes(b"")
-        screenshot = tmp_path / "roms" / "gba" / "zelda" / "screenshots" / "1.png"
-        screenshot.parent.mkdir(parents=True)
-        Image.new("RGB", (4, 4)).save(screenshot)
-        (tmp_path / "roms" / "gba" / "zelda" / "cover" / "link.png").symlink_to(
-            screenshot
+        (tmp_path / "roms" / "gba" / "zelda" / "video").mkdir(parents=True)
+        (tmp_path / "roms" / "gba" / "zelda" / "video" / "video.mp4").write_bytes(b"")
+        (tmp_path / "roms" / "gba" / "zelda" / "manual").mkdir(parents=True)
+        (tmp_path / "roms" / "gba" / "zelda" / "manual" / "1.pdf").write_bytes(b"")
+        (tmp_path / "roms" / "gba" / "zelda" / "logo" / "vector.svg").write_text(
+            "<svg/>"
         )
+        (tmp_path / "roms" / "gba" / "zelda" / "cover" / "link.png").symlink_to(
+            tmp_path / "roms" / "gba" / "zelda" / "screenshots" / "0.jpg"
+        )
+        # Non-artwork trees under resources/ are skipped.
+        _image(tmp_path, "metadata/dump.png")
+        _image(tmp_path, "tmp/uploads/chunk.png")
 
         assert task._find_convertible_images() == sorted(wanted)
 

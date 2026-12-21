@@ -439,6 +439,21 @@ class TestPersistedCover:
         assert remove_persisted_cover(rel_path)
         assert not (resources / rel_path).exists()
 
+    def test_persists_and_removes_webp_sibling_when_enabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
+        assert rel_path == "roms/4/7/soundtracks/12.png"
+        webp_path = (resources / rel_path).with_suffix(".webp")
+        assert webp_path.is_file()
+
+        assert remove_persisted_cover(rel_path)
+        assert not (resources / rel_path).exists()
+        assert not webp_path.exists()
+
     @pytest.mark.parametrize("cover_path", [None, "", "roms/4/7/soundtracks/9.png"])
     def test_nothing_to_remove_counts_as_removed(
         self, resources: Path, cover_path: str | None

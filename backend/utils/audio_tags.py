@@ -339,7 +339,16 @@ def persist_embedded_cover(
     """Extract the embedded cover from `audio_full_path` and write it under
     RESOURCES_BASE_PATH. Returns the relative path (suitable for storing in
     track_meta.cover_path), or None if no cover or write failed."""
-    from config import RESOURCES_BASE_PATH
+    from pathlib import Path
+
+    from config import (
+        ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
+        RESOURCES_BASE_PATH,
+    )
+    from tasks.scheduled.convert_images_to_webp import (
+        ImageConverter,
+        is_convertible_image_path,
+    )
 
     try:
         cover = extract_embedded_cover(audio_full_path)
@@ -363,6 +372,9 @@ def persist_embedded_cover(
         log.warning(f"[audio_tags] cover write failed for {abs_path}: {exc}")
         return None
 
+    if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(abs_path):
+        ImageConverter().convert_to_webp(Path(abs_path), force=True)
+
     return rel_path
 
 
@@ -375,16 +387,27 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
     """
     if not cover_path:
         return True
+    from pathlib import Path
+
     from config import RESOURCES_BASE_PATH
+    from tasks.scheduled.convert_images_to_webp import is_convertible_image_path
 
     abs_path = os.path.join(RESOURCES_BASE_PATH, cover_path)
     try:
         os.unlink(abs_path)
     except FileNotFoundError:
-        return True
+        pass
     except OSError as exc:
         log.warning(f"[audio_tags] cover delete failed for {abs_path}: {exc}")
         return False
+
+    if is_convertible_image_path(abs_path):
+        try:
+            os.unlink(Path(abs_path).with_suffix(".webp"))
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            log.warning(f"[audio_tags] webp cover delete failed for {abs_path}: {exc}")
 
     return True
 
