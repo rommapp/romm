@@ -86,3 +86,10 @@ def test_an_explicit_wildcard_is_served_without_credentials() -> None:
 )
 def test_credentials_follow_the_wildcard(origins: list[str], expected: bool) -> None:
     assert cors_allow_credentials(origins) is expected
+
+
+def test_the_etag_header_is_exposed_to_other_origins() -> None:
+    """App data clients send the ETag back in If-Match, so scripts must see it."""
+    exposed = _cors_middleware().kwargs["expose_headers"]
+    assert isinstance(exposed, Sequence)
+    assert "ETag" in exposed

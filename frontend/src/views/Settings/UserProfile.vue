@@ -20,6 +20,7 @@ import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
 import { computed, inject, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import AppDataSection from "@/components/Settings/AppDataSection.vue";
 import ChangePasswordDialog from "@/components/Settings/ChangePasswordDialog.vue";
 import RetroAchievementsSection from "@/components/Settings/RetroAchievementsSection.vue";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
@@ -354,6 +355,7 @@ onMounted(reset);
       <SteamLibrarySection
         v-if="heartbeat.value.METADATA_SOURCES.STEAM_LIBRARY_ENABLED"
       />
+      <AppDataSection />
     </template>
 
     <!-- Skeleton: shown until userToEdit is hydrated from auth.user. -->

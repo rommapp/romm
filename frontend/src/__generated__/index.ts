@@ -10,6 +10,8 @@ export type { AdminContainerSchema } from './models/AdminContainerSchema';
 export type { AdminContainersResponse } from './models/AdminContainersResponse';
 export type { AdminSessionSchema } from './models/AdminSessionSchema';
 export type { AdminSessionsResponse } from './models/AdminSessionsResponse';
+export type { AppDataEntrySchema } from './models/AppDataEntrySchema';
+export type { AppDataUsageSchema } from './models/AppDataUsageSchema';
 export type { AppriseChannelCreatePayload } from './models/AppriseChannelCreatePayload';
 export type { AppriseFieldSchema } from './models/AppriseFieldSchema';
 export type { AppriseServiceSchema } from './models/AppriseServiceSchema';

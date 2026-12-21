@@ -4959,3 +4959,74 @@ def test_hidden_rom_masks_save_upload(
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
     mock_write.assert_not_awaited()
+
+
+class TestSaveAppDataHash:
+    HASH = "0" * 31 + "a"
+
+    def test_upload_records_the_hash(self, client, access_token: str, rom: Rom):
+        response = client.post(
+            "/api/saves",
+            params={"rom_id": rom.id, "appdata_hash": self.HASH},
+            files={
+                "saveFile": ("game.sav", BytesIO(b"SAVE"), "application/octet-stream")
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["appdata_hash"] == self.HASH
+
+    def test_a_deduplicated_upload_records_the_hash(
+        self, client, access_token: str, rom: Rom, _isolated_assets_dir
+    ):
+        def upload(params: dict[str, str | int]):
+            return client.post(
+                "/api/saves",
+                params={"rom_id": rom.id, "slot": "slot1", **params},
+                files={
+                    "saveFile": (
+                        "game.zip",
+                        BytesIO(_build_fixture_a_zip()),
+                        "application/octet-stream",
+                    )
+                },
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+
+        first = upload({})
+        second = upload({"appdata_hash": self.HASH})
+
+        assert second.status_code == status.HTTP_200_OK
+        assert second.json()["id"] == first.json()["id"]
+        assert second.json()["appdata_hash"] == self.HASH
+
+    def test_update_sets_the_hash_without_touching_updated_at(
+        self, client, access_token: str, save: Save
+    ):
+        loaded = db_save_handler.get_save_by_id(save.id)
+        assert loaded is not None
+        before = loaded.updated_at
+
+        response = client.put(
+            f"/api/saves/{save.id}",
+            params={"appdata_hash": self.HASH},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["appdata_hash"] == self.HASH
+        stored = db_save_handler.get_save_by_id(save.id)
+        assert stored is not None and to_utc(stored.updated_at) == to_utc(before)
+
+    @pytest.mark.parametrize("value", ["A" * 32, "0" * 31, '"' + "0" * 32 + '"'])
+    def test_rejects_a_value_that_is_not_an_md5(
+        self, client, access_token: str, save: Save, value: str
+    ):
+        response = client.put(
+            f"/api/saves/{save.id}",
+            params={"appdata_hash": value},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

@@ -511,6 +511,10 @@ DISABLE_LOGS_VIEWER: Final[bool] = safe_str_to_bool(_get_env("DISABLE_LOGS_VIEWE
 MAX_ASSET_UPLOAD_SIZE_BYTES: Final[int] = safe_int(
     _get_env("MAX_ASSET_UPLOAD_SIZE_BYTES"), 512 * 1024 * 1024  # 512 MiB
 )
+# Per-user app data at /api/users/me/appdata.
+APPDATA_MAX_USER_BYTES: Final[int] = max(
+    1, safe_int(_get_env("APPDATA_MAX_USER_BYTES"), 16 * 1024 * 1024)  # 16 MiB
+)
 MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
     1, safe_int(_get_env("MAX_AUTOCLEANUP_LIMIT"), 100)
 )

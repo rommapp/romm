@@ -83,6 +83,8 @@ class ManagedAsset(BaseModel):
 class SaveSchema(BaseAsset, AssetAnnotations, ManagedAsset):
     emulator: str | None
     slot: str | None = None
+    appdata_hash: str | None = None
+    """The `content_hash` of the app data value the save was made with, such as a console identity. Null when the client didn't send one."""
     is_public: bool = False
     screenshot: ScreenshotSchema | None
     origin_device_id: str | None = None

@@ -43,6 +43,10 @@ export type SaveSchema = {
     updated_at: string;
     emulator: (string | null);
     slot?: (string | null);
+    /**
+     * The `content_hash` of the app data value the save was made with, such as a console identity. Null when the client didn't send one.
+     */
+    appdata_hash?: (string | null);
     is_public?: boolean;
     screenshot: (ScreenshotSchema | null);
     origin_device_id?: (string | null);
