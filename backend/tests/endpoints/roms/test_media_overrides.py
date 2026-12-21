@@ -1,15 +1,21 @@
+import re
 from pathlib import Path
+from typing import cast
+from unittest import mock
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from main import app
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_physical_rom, make_rom
 
 import endpoints.roms.media as media_endpoints
+import utils.uploads as uploads
 from handler.database import db_rom_media_override_handler
 from handler.filesystem import fs_platform_handler
+from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom, RomMediaType
@@ -110,6 +116,26 @@ def test_an_extension_the_kind_cannot_take_is_refused(
     response = _upload(client, access_token, game, name="clip.mp4")
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_an_upload_over_the_size_limit_is_refused(
+    client: TestClient, access_token: str, game: Rom, real_library: Path
+) -> None:
+    with mock.patch.object(uploads, "MAX_ASSET_UPLOAD_SIZE_BYTES", 4):
+        response = _upload(client, access_token, game)
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+    assert not (real_library / _bezel_path(game)).exists()
+
+
+def test_the_size_limit_middleware_covers_media_uploads() -> None:
+    # Starlette types the stack loosely, so the casts name what it holds.
+    paths: list[re.Pattern[str]] = []
+    for middleware in app.user_middleware:
+        if cast(object, middleware.cls) is UploadSizeLimitMiddleware:
+            paths.extend(cast(list[re.Pattern[str]], middleware.kwargs["paths"]))
+
+    assert any(pattern.match("/api/roms/7/media/video") for pattern in paths)
 
 
 def test_an_unknown_kind_is_rejected(

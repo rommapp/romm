@@ -27,12 +27,17 @@ from handler.database import (
     db_rom_media_override_handler,
 )
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
-from handler.media.artwork import resolved_media_files
+from handler.media.artwork import box_front_file, resolved_media_files
 from handler.metadata.gamelist_handler import gamelist_path_to_rel_path
 from logger.logger import log
 from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom, RomMediaOverride
 from utils.datetime import format_utc
-from utils.filesystem import join_rel_path, place_export_asset, rel_platform_folder
+from utils.filesystem import (
+    join_rel_path,
+    path_within,
+    place_export_asset,
+    rel_platform_folder,
+)
 from utils.urls import rom_content_url, rom_id_from_content_url
 
 # The artwork slots each asset copies, best first. A gamelist marquee is ES-DE's
@@ -158,8 +163,8 @@ class GamelistExporter:
         """
         assets: dict[str, Path] = {}
 
-        if rom.path_cover_l:
-            assets["box2d"] = fs_resource_handler.validate_path(rom.path_cover_l)
+        if box_front := box_front_file(rom, overrides):
+            assets["box2d"] = box_front
 
         if rom.path_screenshots:
             assets["screenshot"] = fs_resource_handler.validate_path(
@@ -197,6 +202,14 @@ class GamelistExporter:
 
         if self.local_export:
             for asset_key, source_path in assets.items():
+                # A media folder file is referenced where it is: a copy would
+                # land in another kind's folder and scan back as that kind.
+                if platform_dir is not None and (
+                    in_place := path_within(source_path, platform_dir)
+                ):
+                    refs[asset_key] = f"./{in_place}"
+                    continue
+
                 subdir = PLATFORM_MEDIA_DIRS[asset_key]
                 dest_name = f"{rom.fs_name_no_ext}{source_path.suffix}"
                 rel_path = f"./{join_rel_path(subdir, rel_folder, dest_name)}"

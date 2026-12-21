@@ -33,12 +33,11 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
         platform_id: int,
         rom_ids: Collection[int] | None = None,
         session: Session = INJECTED_SESSION,
-    ) -> Sequence[Row[int, str, str, str]]:
-        """The id, `fs_path`, `fs_name` and `fs_name_no_ext` of a platform's roms
-        that have a file, all of them or only `rom_ids`."""
-        query = select(Rom.id, Rom.fs_path, Rom.fs_name, Rom.fs_name_no_ext).where(
-            Rom.platform_id == platform_id, Rom.fs_name != ""
-        )
+    ) -> Sequence[Row[int, str, str, str, bool]]:
+        """The id, `fs_path`, `fs_name`, `fs_name_no_ext` and `multi_file` of a platform's roms that have a file, all of them or only `rom_ids`."""
+        query = select(
+            Rom.id, Rom.fs_path, Rom.fs_name, Rom.fs_name_no_ext, Rom.multi_file
+        ).where(Rom.platform_id == platform_id, Rom.fs_name != "")
         if rom_ids is not None:
             query = query.where(Rom.id.in_(rom_ids))
         return session.execute(query).all()

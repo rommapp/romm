@@ -1085,3 +1085,41 @@ def test_a_media_folder_override_is_exported_ahead_of_provider_art(
 
     assert assets["bezel"] == bezel
     assert refs["bezel"] == f"http://romm.test{override.url}"
+
+
+def test_a_local_export_points_at_media_folder_files_in_place(
+    platform_with_roms, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _platform, roms = platform_with_roms
+    library = (tmp_path / "library").resolve()
+    monkeypatch.setattr(fs_rom_handler, "base_path", library)
+    platform_dir = library / "snes/roms"
+    overrides = []
+    for media_type, folder in (
+        (RomMediaType.LOGO, "logos"),
+        (RomMediaType.BOX2D, "covers"),
+    ):
+        file = platform_dir / folder / "Super Mario World (USA).png"
+        file.parent.mkdir(parents=True)
+        file.write_bytes(folder.encode())
+        overrides.append(
+            db_rom_media_override_handler.set_override(
+                roms[0].id,
+                media_type,
+                file_path=f"snes/roms/{folder}/{file.name}",
+                file_size_bytes=4,
+                last_modified=1700000000.0,
+            )
+        )
+    rom = db_rom_handler.get_rom(roms[0].id)
+    assert rom is not None
+    exporter = GamelistExporter(local_export=True)
+
+    assets = exporter._collect_assets(rom, overrides)
+    refs = exporter._build_asset_refs(
+        rom, request=None, assets=assets, platform_dir=platform_dir
+    )
+
+    assert refs["marquee"] == "./logos/Super Mario World (USA).png"
+    assert refs["box2d"] == "./covers/Super Mario World (USA).png"
+    assert not (platform_dir / "marquees").exists()

@@ -3,9 +3,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.factories import make_rom
+from tests.factories import make_rom, make_rom_file
 
-from handler.database import db_rom_media_override_handler
+from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
 from handler.media.overrides import (
     InvalidMediaFileException,
@@ -53,6 +53,14 @@ def _rom(
         fs_path=fs_path or _games_dir(platform),
         **overrides,
     )
+
+
+def _folder_rom(platform: Platform, name: str) -> Rom:
+    rom = _rom(platform, name, fs_extension="", fs_name_no_ext="Game v1")
+    make_rom_file(rom, "disc.bin")
+    folder_rom = db_rom_handler.get_rom(rom.id)
+    assert folder_rom is not None and folder_rom.multi_file
+    return folder_rom
 
 
 def _put(library: Path, relative_path: str, content: bytes = b"art") -> Path:
@@ -110,7 +118,7 @@ def test_the_format_es_de_prefers_wins(
 def test_a_folder_rom_matches_its_whole_name(
     library: Path, resources: Path, platform: Platform
 ) -> None:
-    rom = _rom(platform, "Game v1.1", fs_extension="", fs_name_no_ext="Game v1")
+    rom = _folder_rom(platform, "Game v1.1")
     folder = media_folder(platform, rom.fs_path, RomMediaType.FANART)
     _put(library, f"{folder}/Game v1.png")
     _put(library, f"{folder}/Game v1.1.png")
@@ -225,6 +233,26 @@ async def test_an_upload_lands_named_after_the_rom_and_replaces_other_formats(
     assert (library / folder / "Game.png").read_bytes() == b"new"
     assert not old.exists()
     assert _overrides(rom) == {RomMediaType.BEZEL: f"{folder}/Game.png"}
+
+
+async def test_folder_roms_sharing_a_stem_keep_their_own_files(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    v11, v12 = (_folder_rom(platform, name) for name in ("Game v1.1", "Game v1.2"))
+    folder = f"{_games_dir(platform)}/bezels"
+
+    await store_override(platform, v11, RomMediaType.BEZEL, io.BytesIO(b"a"), "a.png")
+    await store_override(platform, v12, RomMediaType.BEZEL, io.BytesIO(b"b"), "b.png")
+    await remove_override(
+        platform,
+        v12,
+        db_rom_media_override_handler.get_override(v12.id, RomMediaType.BEZEL),
+    )
+
+    assert (library / folder / "Game v1.1.png").read_bytes() == b"a"
+    assert not (library / folder / "Game v1.2.png").exists()
+    assert not (library / folder / "Game v1.png").exists()
+    assert _overrides(v11) == {RomMediaType.BEZEL: f"{folder}/Game v1.1.png"}
 
 
 async def test_an_upload_the_kind_cannot_take_is_refused(

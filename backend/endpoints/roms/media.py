@@ -29,6 +29,7 @@ from models.rom import Rom, RomMediaType
 from utils.media_types import guess_media_file_type
 from utils.nginx import FileRedirectResponse
 from utils.router import APIRouter, RomIdPath, as_query_dependency
+from utils.uploads import check_asset_upload_size
 from utils.validation import MAX_ROM_IDS_PER_QUERY, RomIdScope
 
 router = APIRouter()
@@ -202,6 +203,9 @@ async def get_rom_media_file(
         status.HTTP_404_NOT_FOUND: {
             "description": "No rom the caller can see has this ID."
         },
+        status.HTTP_413_CONTENT_TOO_LARGE: {
+            "description": "The file is larger than the server allows."
+        },
     },
 )
 async def upload_rom_media_file(
@@ -210,10 +214,8 @@ async def upload_rom_media_file(
     media_type: MediaTypePath,
     file: Annotated[UploadFile, File(description="The image, or video for `video`.")],
 ) -> DetailedRomSchema:
-    """Put a file in the rom's platform media folder, where it replaces any other file of the kind and shows ahead of every metadata provider's.
-
-    The file is named after the rom, as ES-DE expects, so other frontends reading the library find it too.
-    """
+    """Put a file, named after the rom as ES-DE expects, in its platform media folder, where it replaces any other file of the kind and shows ahead of every metadata provider's."""
+    check_asset_upload_size(file, "The file")
     rom = _media_folder_rom(request, id)
     try:
         await store_override(

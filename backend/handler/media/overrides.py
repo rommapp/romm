@@ -1,9 +1,4 @@
-"""Artwork a user supplies for a rom through the platform's ES-DE media folders.
-
-A file at ``<platform>/<media folder>/<rom name>.<ext>`` overrides every
-provider's art of its type. It gets there by upload or by hand, and a scan
-records what each folder holds for each rom.
-"""
+"""Artwork a file in the platform's ES-DE media folders supplies for a rom, ahead of every provider's."""
 
 import filecmp
 import os
@@ -65,11 +60,7 @@ def accepts_upload(media_type: RomMediaType, file_name: str) -> bool:
 
 
 def media_folder(platform: Platform, rom_fs_path: str, media_type: RomMediaType) -> str:
-    """The folder, relative to the library, holding a rom's `media_type` file.
-
-    A rom nested below its platform folder has its media nested the same way,
-    as the gamelist and Pegasus exports place it.
-    """
+    """The folder, relative to the library, holding a rom's `media_type` file, nested like the rom below its platform folder."""
     platform_dir = fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
     return join_rel_path(
         platform_dir,
@@ -78,9 +69,10 @@ def media_folder(platform: Platform, rom_fs_path: str, media_type: RomMediaType)
     )
 
 
-def _media_names(fs_name: str, fs_name_no_ext: str) -> tuple[str, ...]:
-    # ES-DE names a folder rom's media after the whole name, a file's after its stem.
-    return tuple(dict.fromkeys((fs_name, fs_name_no_ext)))
+def media_stem(fs_name: str, fs_name_no_ext: str, multi_file: bool) -> str:
+    """The name a rom's media files carry before their extension."""
+    # ES-DE uses a folder's whole name (`Game v1.1`, not `Game v1`) and a file's stem.
+    return fs_name if multi_file else fs_name_no_ext
 
 
 class FolderIndex:
@@ -123,21 +115,19 @@ def find_folder_file(
     media_type: RomMediaType,
     *,
     fs_path: str,
-    fs_name: str,
-    fs_name_no_ext: str,
+    stem: str,
 ) -> FolderFile | None:
     """The file a rom's media folder holds for `media_type`, if any."""
     folder = media_folder(platform, fs_path, media_type)
-    for name in _media_names(fs_name, fs_name_no_ext):
-        for file_name in index.files(folder, name):
-            if not accepts_file(media_type, file_name):
-                continue
-            path = f"{folder}/{file_name}"
-            try:
-                st = fs_rom_handler.validate_path(path).stat()
-            except (OSError, ValueError):
-                continue
-            return FolderFile(path, st.st_size, st.st_mtime)
+    for file_name in index.files(folder, stem):
+        if not accepts_file(media_type, file_name):
+            continue
+        path = f"{folder}/{file_name}"
+        try:
+            st = fs_rom_handler.validate_path(path).stat()
+        except (OSError, ValueError):
+            continue
+        return FolderFile(path, st.st_size, st.st_mtime)
     return None
 
 
@@ -204,15 +194,12 @@ def sync_platform_overrides(
         fs_path,
         fs_name,
         fs_name_no_ext,
+        multi_file,
     ) in db_rom_media_override_handler.get_rom_names(platform.id, rom_ids):
+        stem = media_stem(fs_name, fs_name_no_ext, multi_file)
         for media_type in RomMediaType:
             folder_file = find_folder_file(
-                index,
-                platform,
-                media_type,
-                fs_path=fs_path,
-                fs_name=fs_name,
-                fs_name_no_ext=fs_name_no_ext,
+                index, platform, media_type, fs_path=fs_path, stem=stem
             )
             if folder_file is not None:
                 found[(rom_id, media_type)] = folder_file
@@ -266,10 +253,13 @@ def _matching_files(
     """Every file in the rom's media folder that could supply `media_type`."""
     index = FolderIndex()
     folder = media_folder(platform, rom.fs_path, media_type)
-    for name in _media_names(rom.fs_name, rom.fs_name_no_ext):
-        for file_name in index.files(folder, name):
-            if accepts_file(media_type, file_name):
-                yield f"{folder}/{file_name}"
+    for file_name in index.files(folder, _rom_stem(rom)):
+        if accepts_file(media_type, file_name):
+            yield f"{folder}/{file_name}"
+
+
+def _rom_stem(rom: Rom) -> str:
+    return media_stem(rom.fs_name, rom.fs_name_no_ext, rom.multi_file)
 
 
 async def store_override(
@@ -279,10 +269,7 @@ async def store_override(
     upload: BinaryIO,
     file_name: str,
 ) -> RomMediaOverride:
-    """Write an upload into the rom's media folder and record it as the override.
-
-    Other files that could supply the type for the rom are removed, so the
-    upload is what a later scan finds.
+    """Write an upload into the rom's media folder, remove the other files that could supply its type, and record it as the override.
 
     Raises:
         InvalidMediaFileException: The extension doesn't suit `media_type`.
@@ -293,7 +280,7 @@ async def store_override(
         )
 
     folder = media_folder(platform, rom.fs_path, media_type)
-    target_name = f"{rom.fs_name_no_ext}{os.path.splitext(file_name)[1].lower()}"
+    target_name = f"{_rom_stem(rom)}{os.path.splitext(file_name)[1].lower()}"
     target = f"{folder}/{target_name}"
     stale = [
         path for path in _matching_files(platform, rom, media_type) if path != target

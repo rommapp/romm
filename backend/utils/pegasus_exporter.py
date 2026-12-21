@@ -13,13 +13,18 @@ from handler.database import (
     db_rom_media_override_handler,
 )
 from handler.filesystem import fs_platform_handler, fs_resource_handler
-from handler.media.artwork import resolved_media_files
+from handler.media.artwork import box_front_file, resolved_media_files
 from logger.logger import log
 from models.platform import Platform
 from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom, RomMediaOverride
 from utils import safe_int
 from utils.datetime import format_utc
-from utils.filesystem import join_rel_path, place_export_asset, rel_platform_folder
+from utils.filesystem import (
+    join_rel_path,
+    path_within,
+    place_export_asset,
+    rel_platform_folder,
+)
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.urls import rom_content_url, rom_id_from_content_url
 
@@ -379,8 +384,8 @@ class PegasusExporter:
         """
         assets: dict[str, Path] = {}
 
-        if rom.path_cover_l:
-            assets["box_front"] = fs_resource_handler.validate_path(rom.path_cover_l)
+        if box_front := box_front_file(rom, overrides):
+            assets["box_front"] = box_front
 
         if rom.path_screenshots:
             assets["screenshot"] = fs_resource_handler.validate_path(
@@ -555,6 +560,12 @@ class PegasusExporter:
 
                 claimed: dict[Path, Path] = {}
                 for asset_key, source_path in assets.items():
+                    # A media folder file is referenced where it is: a copy
+                    # would land in another kind's folder and scan back as it.
+                    if in_place := path_within(source_path, platform_dir):
+                        exported_assets[asset_key] = in_place
+                        continue
+
                     subdir = PLATFORM_MEDIA_DIRS[PEGASUS_MEDIA_KEYS[asset_key]]
                     dest_name = f"{rom.fs_name_no_ext}{source_path.suffix}"
                     rel_dest = join_rel_path(subdir, rel_folder, dest_name)
