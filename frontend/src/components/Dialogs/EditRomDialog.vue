@@ -268,12 +268,7 @@ function removeArtwork() {
 }
 
 async function handleRomUpdate(
-  options: {
-    rom: UpdateRom;
-    removeCover?: boolean;
-    unmatch?: boolean;
-    locks?: LockableField[] | undefined;
-  },
+  options: Parameters<typeof romApi.updateRom>[0],
   successMessage: string,
 ) {
   if (saving.value) return;
