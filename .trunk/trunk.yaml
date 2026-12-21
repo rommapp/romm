@@ -2,14 +2,14 @@
 # To learn more about the format of this file, see https://docs.trunk.io/reference/trunk-yaml
 version: 0.1
 cli:
-  version: 1.29.0
+  version: 1.31.0
   sha256:
-    darwin_arm64: a3e55ccc8a55998b9944de8eb41b7fc0133988cbe36eec1fa5a14d4e8efc60fd
-    darwin_x86_64: 687877916fd208629bd18624bd205915956cd14b99ce1582c8d519c6b54a06b2
-    linux_x86_64: 39b7bfdc8eda677e595b83172c5fc7bd2e7588f4c6926aa56ff3e26578e9b3e8
-    linux_arm64: f6a6678dbe392f2f11a27bd41a7fd6cf52b4b366c93b3ae0df16ca521ebffcf6
-    windows_x86_64: a794b2911dba47b077d7f1170eab51b4cb22b096a243a89dfe125b793d7e9ccb
-    mingw_x86_64: 1e8251eeb5ef29d9198351e4337421fbcdfc629fe81609062fed2f71aaba0a79
+    darwin_arm64: 7c005f26738b99a63c52cbd50fd8e5c12c6d5aa490e225fac3d73c992d6d0905
+    darwin_x86_64: 071606c36bb7b3eabb26d249fc64fa73454f0bee8fd12ae31d10eb95334471de
+    linux_x86_64: 905f0de67f5c16c6923e47ae4e5ecc5dc7e5bf0f966f3aa0d813e17eb7af68f5
+    linux_arm64: 134d99997a79b5407c3056c8b56896d8774bbee3775d44bbc4a664759df95f23
+    windows_x86_64: e1f6f8db68ee9fef8571ceba6def51b576ceaa749c342fc0d8b97c8187eddb26
+    mingw_x86_64: 5631ce1ceedcd932fe1a11400573c1f8f07d5bd30b605230402c24464e1718a8
 # Trunk provides extensibility via plugins. (https://docs.trunk.io/plugins)
 plugins:
   sources:
@@ -33,9 +33,9 @@ lint:
   enabled:
     - zizmor@1.33.1
     # pinact 5 accepts only --format, but the Trunk plugin release passes -format.
-    - pinact@4.1.1
+    - pinact@5.0.2
     - dotenv-linter@4.0.0
-    - hadolint@2.16.1
+    - hadolint@2.17.0
     - markdownlint@0.50.1
     - eslint@10.17.0
     - actionlint@1.7.12
@@ -45,17 +45,17 @@ lint:
     - git-diff-check
     - prose-check
     - isort@9.0.2
-    - osv-scanner@2.7.1
+    - osv-scanner@2.8.0
     - prettier@3.10.3:
         packages:
           - "@trivago/prettier-plugin-sort-imports@7.0.0"
-          - "@vue/compiler-sfc@3.5.47"
-    - ruff@0.17.7
+          - "@vue/compiler-sfc@3.5.48"
+    - ruff@0.17.8
     - shellcheck@0.12.0
     - shfmt@3.15.0
     - taplo@0.10.0
     - trivy@0.77.0
-    - trufflehog@3.100.1
+    - trufflehog@3.100.2
     - yamllint@1.38.0
   ignore:
     - linters: [ALL]
