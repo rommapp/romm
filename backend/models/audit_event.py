@@ -27,6 +27,7 @@ class AuditAction(enum.StrEnum):
     ROM_EDIT = "rom.edit"
     ROM_MATCH = "rom.match"
     ROM_UNMATCH = "rom.unmatch"
+    ROM_LOCK = "rom.lock"
     ROM_DELETE = "rom.delete"
     ROM_FILE_DELETE = "rom.file_delete"
     PLATFORM_CREATE = "platform.create"

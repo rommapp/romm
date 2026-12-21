@@ -60,6 +60,8 @@ const removeCover = ref(false);
 // Null until the detailed rom arrives, so a save before then lets the
 // server lock what the edit changes instead of sending a guess.
 const locks = ref<LockableField[] | null>(null);
+// The save sends only these fields, so locks changed elsewhere meanwhile stay.
+const touchedLocks = ref(new Set<LockableField>());
 const locksLabelId = useId();
 const coverFileInput = ref<HTMLInputElement | null>(null);
 // In-flight flag for the PUT: drives the footer button's spinner so
@@ -84,6 +86,7 @@ const openHandler = async (romToEdit: SimpleRom) => {
   removeCover.value = false;
   coverOverride.value = "";
   locks.value = null;
+  touchedLocks.value = new Set();
   activeTab.value = "details";
   try {
     const { data } = await romApi.getRom({ romId: romToEdit.id });
@@ -235,10 +238,20 @@ watch(tabItems, (items) => {
   }
 });
 
+function setLocks(next: LockableField[]) {
+  const before = locks.value ?? [];
+  for (const field of [...before, ...next]) {
+    if (before.includes(field) !== next.includes(field)) {
+      touchedLocks.value.add(field);
+    }
+  }
+  locks.value = next;
+}
+
 // Editing a field locks it, and the user can still turn the toggle off.
 function lock(field: LockableField) {
   if (locks.value && !locks.value.includes(field)) {
-    locks.value = [...locks.value, field];
+    setLocks([...locks.value, field]);
   }
 }
 
@@ -264,7 +277,7 @@ function setUrlCover(coverUrl: string) {
 function removeArtwork() {
   coverOverride.value = missingCoverImage.value;
   removeCover.value = true;
-  if (locks.value) locks.value = locks.value.filter((f) => f !== "url_cover");
+  if (locks.value) setLocks(locks.value.filter((f) => f !== "url_cover"));
 }
 
 async function handleRomUpdate(
@@ -313,7 +326,8 @@ async function updateRom() {
     {
       rom: rom.value,
       removeCover: removeCover.value,
-      locks: locks.value ?? undefined,
+      lock: [...touchedLocks.value].filter((f) => locks.value?.includes(f)),
+      unlock: [...touchedLocks.value].filter((f) => !locks.value?.includes(f)),
     },
     t("rom.update-success"),
   );
@@ -477,7 +491,7 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
               :model-value="locks ?? []"
               :disabled="locks === null"
               :aria-labelledby="locksLabelId"
-              @update:model-value="locks = $event"
+              @update:model-value="setLocks"
             />
             <p class="r-edit__locks-hint">{{ t("rom.locked-fields-hint") }}</p>
           </section>

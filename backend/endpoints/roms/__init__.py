@@ -389,8 +389,10 @@ class RomUpdateForm(BaseModel):
     """The new name of the file or folder."""
     url_cover: str | None = None
     url_manual: str | None = None
-    locked_fields: str | None = None
-    """Every field to lock on this rom, as a JSON array. Fields left out of the array are unlocked. When this is not sent, an edit locks each field whose value it changes, and a rematch keeps the stored value of each locked field."""
+    lock_fields: str | None = None
+    """Fields to lock on this rom, as a JSON array. An edit also locks each field whose value it changes, unless `unlock_fields` names it."""
+    unlock_fields: str | None = None
+    """Fields to unlock on this rom, as a JSON array. Other locks stay as they are."""
 
 
 MANUAL_METADATA_ADAPTER: Final = TypeAdapter(ManualMetadata)
@@ -403,6 +405,15 @@ _LOCKED_COLUMNS: Final[dict[LockableField, tuple[str, ...]]] = {
     LockableField.SUMMARY: ("summary",),
     LockableField.COVER: ("url_cover", "path_cover_s", "path_cover_l"),
     LockableField.SCREENSHOTS: ("url_screenshots", "path_screenshots"),
+}
+
+# The audit log's name for each lockable field.
+_LOCK_AUDIT_LABELS: Final[dict[LockableField, str]] = {
+    LockableField.NAME: "name",
+    LockableField.SUMMARY: "summary",
+    LockableField.COVER: "cover",
+    LockableField.SCREENSHOTS: "screenshots",
+    LockableField.MANUAL: "manual",
 }
 
 # The provider ids the edit form sets; changing one rematches the rom.
@@ -496,12 +507,13 @@ async def parse_rom_update_form(
     return RomUpdateForm.model_validate({key: getattr(form, key) for key in form_keys})
 
 
-def parse_locked_fields(form_data: RomUpdateForm) -> set[str] | None:
-    """The lock set the form sends, or None when it sends none."""
-    if "locked_fields" not in form_data.model_fields_set:
-        return None
+def parse_lock_change(form_data: RomUpdateForm, form_key: str) -> set[str]:
+    """The fields a `lock_fields` or `unlock_fields` form value names."""
+    raw = getattr(form_data, form_key)
+    if not raw:
+        return set()
     try:
-        return set(LOCKED_FIELDS_ADAPTER.validate_json(form_data.locked_fields or "[]"))
+        return set(LOCKED_FIELDS_ADAPTER.validate_json(raw))
     except PydanticValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -2301,6 +2313,13 @@ async def update_rom(
         bool,
         Query(description="Whether to remove the metadata matches for this game."),
     ] = False,
+    match_requested: Annotated[
+        bool,
+        Query(
+            alias="rematch",
+            description="Whether the edit is a match to a provider entry, even the current one. A match keeps the stored value of each locked field and locks nothing.",
+        ),
+    ] = False,
 ) -> DetailedRomSchema:
     """Update a rom."""
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
@@ -2368,7 +2387,8 @@ async def update_rom(
         ) from exc
     reject_local_file_url("url_cover", form_data.url_cover, rom.url_cover)
     reject_local_file_url("url_manual", form_data.url_manual, rom.url_manual)
-    sent_locks = parse_locked_fields(form_data)
+    to_lock = parse_lock_change(form_data, "lock_fields")
+    to_unlock = parse_lock_change(form_data, "unlock_fields")
 
     provided_fields = form_data.model_fields_set
     cleaned_data: dict[str, Any] = {
@@ -2379,13 +2399,13 @@ async def update_rom(
         )
         for field in MATCH_ID_FIELDS
     }
-    stored_locks = set(rom.locked_fields or [])
-    # When the request sends no lock set, a rematch writes the new match's
-    # values, and locked fields reject them as they do during a scan.
-    rematch = any(_match_changed(rom, cleaned_data, f) for f in MATCH_ID_FIELDS)
-    refused = stored_locks if rematch and sent_locks is None else set()
-    held = stored_locks if sent_locks is None else sent_locks
-    form_fields = provided_fields - refused
+    held = (set(rom.locked_fields or []) | to_lock) - to_unlock
+    # A match posts the provider's values, which locked fields reject as they
+    # do during a scan.
+    rematch = match_requested or any(
+        _match_changed(rom, cleaned_data, f) for f in MATCH_ID_FIELDS
+    )
+    form_fields = provided_fields - held if rematch else provided_fields
 
     for form_key in _RAW_METADATA_FORM_KEYS:
         raw_metadata = parse_raw_metadata(form_data, form_key)
@@ -2483,8 +2503,7 @@ async def update_rom(
             }
         )
 
-    # When the request sends no lock set, the edit locks each field it changes
-    # and any uploaded cover.
+    # An edit locks each field it changes and any uploaded cover.
     edited: set[str] = set()
 
     if remove_cover:
@@ -2561,12 +2580,9 @@ async def update_rom(
             and cleaned_data[field]
             and cleaned_data[field] != getattr(rom, field)
         }
-    if sent_locks is None:
-        locks = stored_locks | edited
-        if remove_cover:
-            locks.discard(LockableField.COVER)
-    else:
-        locks = sent_locks
+    locks = held | (edited - to_unlock)
+    if remove_cover and LockableField.COVER not in to_lock:
+        locks.discard(LockableField.COVER)
     cleaned_data["locked_fields"] = sorted(locks)
 
     if "ra_id" in refetched:
@@ -2844,12 +2860,15 @@ async def update_rom_locks(
 
     A locked field keeps its value through scans and rematches.
     """
-    if body.platform_id is not None:
+    platform = (
         visible_platform_or_404(
             request,
             db_platform_handler.get_platform(body.platform_id),
             body.platform_id,
         )
+        if body.platform_id is not None
+        else None
+    )
     covered = db_rom_handler.set_locked_fields(
         body.fields,
         body.locked,
@@ -2857,6 +2876,17 @@ async def update_rom_locks(
         rom_ids=body.rom_ids,
         platform_id=body.platform_id,
     )
+    if covered:
+        record(
+            AuditAction.ROM_LOCK,
+            request,
+            AuditTarget.of_platform(platform) if platform else None,
+            {
+                "count": len(covered),
+                "locked": body.locked,
+                "fields": sorted(_LOCK_AUDIT_LABELS[f] for f in set(body.fields)),
+            },
+        )
     # A hidden rom is reported like a missing one.
     failed_ids = sorted(set(body.rom_ids or []) - set(covered))
     return {

@@ -140,8 +140,12 @@ export type RomUpdateForm = {
     url_cover?: (string | null);
     url_manual?: (string | null);
     /**
-     * Every field to lock on this rom, as a JSON array. Fields left out of the array are unlocked. When this is not sent, an edit locks each field whose value it changes, and a rematch keeps the stored value of each locked field.
+     * Fields to lock on this rom, as a JSON array. An edit also locks each field whose value it changes, unless `unlock_fields` names it.
      */
-    locked_fields?: (string | null);
+    lock_fields?: (string | null);
+    /**
+     * Fields to unlock on this rom, as a JSON array. Other locks stay as they are.
+     */
+    unlock_fields?: (string | null);
 };
 

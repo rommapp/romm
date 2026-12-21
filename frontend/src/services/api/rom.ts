@@ -746,13 +746,19 @@ async function updateRom({
   rom,
   removeCover = false,
   unmatch = false,
-  locks,
+  rematch = false,
+  lock = [],
+  unlock = [],
 }: {
   rom: UpdateRom;
   removeCover?: boolean;
   unmatch?: boolean;
-  /** The ROM's full lock set. If it is left out, the server locks what the edit changes. */
-  locks?: LockableField[] | undefined;
+  /** The edit applies a match, so locked fields keep their stored values. */
+  rematch?: boolean;
+  /** Fields to lock, on top of the ones the edit changes. */
+  lock?: LockableField[];
+  /** Fields to unlock; the server still keeps every other stored lock. */
+  unlock?: LockableField[];
 }) {
   const toFormIdValue = (value: number | string | null | undefined): string =>
     value === null || value === undefined ? "" : String(value);
@@ -785,9 +791,8 @@ async function updateRom({
     fields.push(["raw_manual_metadata", JSON.stringify(rom.manual_metadata)]);
   }
 
-  if (locks) {
-    fields.push(["locked_fields", JSON.stringify(locks)]);
-  }
+  if (lock.length) fields.push(["lock_fields", JSON.stringify(lock)]);
+  if (unlock.length) fields.push(["unlock_fields", JSON.stringify(unlock)]);
 
   for (const [provider, raw] of Object.entries(rom.raw_metadata ?? {})) {
     if (raw) {
@@ -807,6 +812,7 @@ async function updateRom({
     params: {
       remove_cover: removeCover,
       unmatch_metadata: unmatch,
+      rematch,
     },
   });
 }

@@ -155,7 +155,7 @@ describe("EditRomDialog locks", () => {
     );
   });
 
-  it("locks a field the user edits and sends the whole lock set", async () => {
+  it("locks a field the user edits and sends only that change", async () => {
     const { wrapper } = await mountDialog();
 
     wrapper
@@ -165,7 +165,7 @@ describe("EditRomDialog locks", () => {
     await save(wrapper);
 
     expect(updateRom).toHaveBeenCalledWith(
-      expect.objectContaining({ locks: ["url_cover", "name"] }),
+      expect.objectContaining({ lock: ["name"], unlock: [] }),
     );
   });
 
@@ -176,7 +176,22 @@ describe("EditRomDialog locks", () => {
     await save(wrapper);
 
     expect(updateRom).toHaveBeenCalledWith(
-      expect.objectContaining({ locks: [] }),
+      expect.objectContaining({ lock: [], unlock: ["url_cover"] }),
+    );
+  });
+
+  it("sends an unlock for a field the user edits then unlocks", async () => {
+    const { wrapper } = await mountDialog();
+
+    wrapper
+      .findAllComponents({ name: "RTextField" })[0]!
+      .vm.$emit("update:modelValue", "Blur 2");
+    await flushPromises();
+    await toggle(wrapper, "common.name").trigger("click");
+    await save(wrapper);
+
+    expect(updateRom).toHaveBeenCalledWith(
+      expect.objectContaining({ lock: [], unlock: ["name"] }),
     );
   });
 
@@ -187,7 +202,11 @@ describe("EditRomDialog locks", () => {
     await save(wrapper);
 
     expect(updateRom).toHaveBeenCalledWith(
-      expect.objectContaining({ locks: [], removeCover: true }),
+      expect.objectContaining({
+        lock: [],
+        unlock: ["url_cover"],
+        removeCover: true,
+      }),
     );
   });
 });

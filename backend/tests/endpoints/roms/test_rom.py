@@ -2287,44 +2287,82 @@ class TestRomLocks:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["locked_fields"] == []
 
-    def test_a_sent_lock_set_replaces_the_locks(
+    def test_sent_lock_changes_apply_over_the_stored_locks(
         self, client: TestClient, access_token: str, rom: Rom
     ):
-        db_rom_handler.update_rom(rom.id, {"locked_fields": ["url_cover"]})
+        db_rom_handler.update_rom(
+            rom.id, {"locked_fields": ["url_cover", "url_manual"]}
+        )
 
         response = client.put(
             f"/api/roms/{rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
-            data={"name": "My Title", "locked_fields": '["summary"]'},
+            data={"lock_fields": '["summary"]', "unlock_fields": '["url_cover"]'},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["locked_fields"] == ["summary", "url_manual"]
+
+    def test_an_unlocked_field_stays_unlocked_after_its_edit(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name"]})
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"name": "My Title", "unlock_fields": '["name"]'},
         )
         assert response.status_code == status.HTTP_200_OK
         body = response.json()
         assert body["name"] == "My Title"
-        assert body["locked_fields"] == ["summary"]
+        assert body["locked_fields"] == []
 
-    def test_an_empty_lock_set_unlocks_everything(
-        self, client: TestClient, access_token: str, rom: Rom
-    ):
-        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name", "url_cover"]})
-
-        response = client.put(
-            f"/api/roms/{rom.id}",
-            headers={"Authorization": f"Bearer {access_token}"},
-            data={"locked_fields": "[]"},
-        )
-        assert response.status_code == status.HTTP_200_OK
-        assert response.json()["locked_fields"] == []
-
+    @pytest.mark.parametrize("form_key", ["lock_fields", "unlock_fields"])
     @pytest.mark.parametrize("sent", ['["title"]', "name", '{"name": true}'])
-    def test_an_invalid_lock_set_is_refused(
-        self, client: TestClient, access_token: str, rom: Rom, sent: str
+    def test_an_invalid_lock_change_is_refused(
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        form_key: str,
+        sent: str,
     ):
         response = client.put(
             f"/api/roms/{rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
-            data={"locked_fields": sent},
+            data={form_key: sent},
         )
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_a_match_to_the_current_entry_keeps_locked_fields(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "igdb_id": MOCK_IGDB_ID,
+                "name": "My Title",
+                "summary": "Old summary",
+                "locked_fields": ["name"],
+            },
+        )
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"rematch": True},
+            data={
+                "igdb_id": str(MOCK_IGDB_ID),
+                "name": "Match Name",
+                "summary": "Match summary",
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["name"] == "My Title"
+        assert body["summary"] == "Match summary"
+        assert body["locked_fields"] == ["name"]
 
     def test_a_rematch_keeps_locked_fields_and_locks_nothing_new(
         self, client: TestClient, access_token: str, rom: Rom
