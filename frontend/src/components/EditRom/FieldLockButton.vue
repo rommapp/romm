@@ -23,6 +23,7 @@ const { t } = useI18n();
 
 <template>
   <RButton
+    class="r-field-lock"
     :icon="locked ? 'mdi-lock' : 'mdi-lock-open-variant-outline'"
     :variant="variant"
     density="compact"

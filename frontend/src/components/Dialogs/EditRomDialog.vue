@@ -609,6 +609,18 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
   min-width: 0;
 }
 
+/* Seat each padlock in its input's corner: the 32px button leaves 4px above
+   and below in a 40px field, so the end edge (and a textarea's top) matches. */
+.r-edit__fields :deep(.r-text-field__adornment--append:has(.r-field-lock)) {
+  padding-inline-end: 3px;
+}
+.r-edit__fields
+  :deep(
+    .r-text-field--multiline .r-text-field__adornment--append:has(.r-field-lock)
+  ) {
+  margin-top: -5px;
+}
+
 .r-edit__file {
   position: absolute;
   width: 0;
