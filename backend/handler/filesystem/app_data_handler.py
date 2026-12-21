@@ -2,17 +2,17 @@ import asyncio
 import hashlib
 import os
 import re
-import shutil
-import tempfile
+from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from stat import S_ISREG
 from typing import Final
 
 from anyio import Path as AnyioPath
 
 from models.user import User
-from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
 
 from .assets_handler import FSAssetsHandler
 
@@ -82,10 +82,11 @@ class FSAppDataHandler:
     def _lock(self, user: User) -> asyncio.Lock:
         return self._locks.setdefault(user.id, asyncio.Lock())
 
+    def _root_path(self, user: User) -> str:
+        return os.path.join(self._assets.user_folder_path(user), "appdata")
+
     def _root(self, user: User) -> Path:
-        return self._assets.validate_path(
-            os.path.join(self._assets.user_folder_path(user), "appdata")
-        )
+        return self._assets.validate_path(self._root_path(user))
 
     def _file(self, user: User, namespace: str, key: str) -> Path:
         if not _is_name(namespace, APP_DATA_NAMESPACE_MAX_LENGTH) or not _is_name(
@@ -115,17 +116,12 @@ class FSAppDataHandler:
             return None
         return data, self._entry(namespace, key, data, mtime)
 
-    async def list_entries(
-        self, user: User, namespace: str | None = None
-    ) -> list[AppDataEntry]:
+    async def _files(self, user: User) -> AsyncIterator[AnyioPath]:
         root = AnyioPath(self._root(user))
         if not await root.is_dir():
-            return []
-        entries: list[AppDataEntry] = []
+            return
         async for ns_dir in root.iterdir():
             if not _is_name(ns_dir.name, APP_DATA_NAMESPACE_MAX_LENGTH):
-                continue
-            if namespace is not None and ns_dir.name != namespace:
                 continue
             # A delete removes a namespace's folder with its last key.
             try:
@@ -133,11 +129,24 @@ class FSAppDataHandler:
             except (FileNotFoundError, NotADirectoryError):
                 continue
             for file in files:
-                if not _is_name(file.name, APP_DATA_KEY_MAX_LENGTH):
-                    continue
-                loaded = await self._load(Path(file), ns_dir.name, file.name)
-                if loaded:
-                    entries.append(loaded[1])
+                if _is_name(file.name, APP_DATA_KEY_MAX_LENGTH):
+                    yield file
+
+    async def _used_bytes(self, user: User) -> int:
+        total = 0
+        async for file in self._files(user):
+            with suppress(FileNotFoundError):
+                info = await file.stat()
+                if S_ISREG(info.st_mode):
+                    total += info.st_size
+        return total
+
+    async def list_entries(self, user: User) -> list[AppDataEntry]:
+        entries: list[AppDataEntry] = []
+        async for file in self._files(user):
+            loaded = await self._load(Path(file), file.parent.name, file.name)
+            if loaded:
+                entries.append(loaded[1])
         return sorted(entries, key=lambda e: (e.namespace, e.key))
 
     async def read(
@@ -169,27 +178,16 @@ class FSAppDataHandler:
             if if_none_match is not None and etag_matches(if_none_match, current_hash):
                 raise AppDataPreconditionFailed()
 
-            used = sum(e.size_bytes for e in await self.list_entries(user))
+            used = await self._used_bytes(user)
             current_size = current[1].size_bytes if current else 0
             if used - current_size + len(data) > APP_DATA_MAX_USER_BYTES:
                 raise AppDataQuotaExceeded()
 
-            await asyncio.to_thread(self._replace, path, data)
+            await self._assets.write_file(
+                data, os.path.join(self._root_path(user), namespace), key
+            )
             mtime = (await AnyioPath(path).stat()).st_mtime
             return self._entry(namespace, key, data, mtime), current is None
-
-    @staticmethod
-    def _replace(path: Path, data: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=TEMP_FILE_PREFIX)
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(data)
-            os.chmod(temp, SERVED_FILE_MODE)
-            os.replace(temp, path)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
 
     async def delete(
         self, user: User, namespace: str, key: str, if_match: str | None = None
@@ -216,4 +214,5 @@ class FSAppDataHandler:
             return True
 
     async def delete_all(self, user: User) -> None:
-        await asyncio.to_thread(shutil.rmtree, self._root(user), ignore_errors=True)
+        with suppress(FileNotFoundError):
+            await self._assets.remove_directory(self._root_path(user))
