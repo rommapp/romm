@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// AppDataSection: the values third-party apps stored for the signed-in user.
-// The contents are opaque to RomM, so the only action is deleting one.
+// Lists the values third-party apps stored for the signed-in user. RomM can't
+// read their contents, so deleting one is the only action.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppDataEntrySchema } from "@/__generated__";

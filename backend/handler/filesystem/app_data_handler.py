@@ -192,7 +192,7 @@ class FSAppDataHandler:
     async def delete(
         self, user: User, namespace: str, key: str, if_match: str | None = None
     ) -> bool:
-        """Delete a value; False if there was none.
+        """Delete a value and return False if there was none.
 
         Raises:
             AppDataPreconditionFailed: If-Match did not name the current value.

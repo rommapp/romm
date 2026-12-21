@@ -28,7 +28,7 @@ router = APIRouter(
 NamespacePath = Annotated[
     str,
     PathVar(
-        description="The app's namespace, such as its client id. Lowercase letters, digits, `.`, `_` and `-`.",
+        description="The app's namespace, such as its client id. It starts with a lowercase letter or digit, followed by lowercase letters, digits, `.`, `_` or `-`.",
         pattern=APP_DATA_NAME_PATTERN,
         max_length=APP_DATA_NAMESPACE_MAX_LENGTH,
     ),
@@ -36,7 +36,7 @@ NamespacePath = Annotated[
 KeyPath = Annotated[
     str,
     PathVar(
-        description="The value's name within the namespace. Lowercase letters, digits, `.`, `_` and `-`.",
+        description="The value's name within the namespace. It starts with a lowercase letter or digit, followed by lowercase letters, digits, `.`, `_` or `-`.",
         pattern=APP_DATA_NAME_PATTERN,
         max_length=APP_DATA_KEY_MAX_LENGTH,
     ),
@@ -44,14 +44,14 @@ KeyPath = Annotated[
 IfMatchHeader = Annotated[
     str | None,
     Header(
-        description="Act only if the stored value has this ETag, or `*` for any stored value."
+        description="Act only if the stored value has this ETag. Send `*` to act if any value is stored."
     ),
 ]
 
 NOT_FOUND = {status.HTTP_404_NOT_FOUND: {"description": "No value has this key."}}
 PRECONDITION_FAILED = {
     status.HTTP_412_PRECONDITION_FAILED: {
-        "description": "The stored value doesn't match `If-Match` or `If-None-Match`."
+        "description": "The stored value fails the `If-Match` or `If-None-Match` condition."
     }
 }
 
@@ -101,7 +101,7 @@ async def list_app_data(
             "description": "The stored bytes, with the ETag header set.",
         },
         status.HTTP_304_NOT_MODIFIED: {
-            "description": "`If-None-Match` names the stored value."
+            "description": "The stored value's ETag matches `If-None-Match`."
         },
         **NOT_FOUND,
     },
@@ -145,11 +145,11 @@ async def get_app_data(
     responses={
         status.HTTP_201_CREATED: {
             "model": AppDataEntrySchema,
-            "description": "The key was new.",
+            "description": "The value was stored under a new key.",
         },
         **PRECONDITION_FAILED,
         status.HTTP_413_CONTENT_TOO_LARGE: {
-            "description": "The value is larger than one value may be, or would take you past your total."
+            "description": "The value is over the size limit for one value, or would take your stored values past their total limit."
         },
     },
 )
@@ -161,13 +161,15 @@ async def put_app_data(
     if_match: IfMatchHeader = None,
     if_none_match: Annotated[
         str | None,
-        Header(description="`*` writes only if no value is stored yet."),
+        Header(
+            description="Send `*` to write only if no value is stored under this key yet."
+        ),
     ] = None,
 ) -> AppDataEntrySchema:
     """Store a value, replacing any stored under the same key.
 
-    The request body is the raw bytes. Answers 201 for a new key and 200 for a
-    replaced one.
+    The request body holds the raw bytes of the value. Answers 201 for a new key
+    and 200 for a replaced one.
     """
     data = await request.body()
     if len(data) > APP_DATA_MAX_VALUE_BYTES:

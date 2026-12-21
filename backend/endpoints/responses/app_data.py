@@ -19,8 +19,8 @@ class AppDataEntrySchema(BaseModel):
 class AppDataUsageSchema(BaseModel):
     entries: list[AppDataEntrySchema]
     used_bytes: int
-    """The bytes the user's values take up in total."""
+    """The total bytes the user's values take up."""
     max_bytes: int
-    """The most the user's values may take up in total."""
+    """The most bytes the user's values may take up in total."""
     max_value_bytes: int
-    """The largest one value may be."""
+    """The most bytes one value may take up."""
