@@ -1,5 +1,6 @@
 """Tests for `/api/users/me/appdata`."""
 
+import asyncio
 import hashlib
 
 import pytest
@@ -163,4 +164,40 @@ def test_user_limit(client, access_token, assets_dir, monkeypatch):
 async def test_delete_all_removes_the_users_values(admin_user, assets_dir):
     await fs_app_data_handler.write(admin_user, "argosy", "key", b"data")
     await fs_app_data_handler.delete_all(admin_user)
+    assert await fs_app_data_handler.list_entries(admin_user) == []
+
+
+def test_entry_limit_counts_empty_values(client, access_token, assets_dir, monkeypatch):
+    monkeypatch.setattr(app_data_module, "APP_DATA_MAX_USER_ENTRIES", 2)
+    for key in ("one", "two"):
+        assert _put(client, access_token, path=f"a/{key}", content=b"").status_code == (
+            status.HTTP_201_CREATED
+        )
+    full = _put(client, access_token, path="a/three", content=b"")
+    assert full.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+    replaced = _put(client, access_token, path="a/one", content=b"x")
+    assert replaced.status_code == status.HTTP_200_OK
+
+
+async def test_delete_all_waits_for_a_write_in_progress(
+    admin_user, assets_dir, monkeypatch
+):
+    started, release = asyncio.Event(), asyncio.Event()
+    usage = fs_app_data_handler._usage
+
+    async def slow_usage(user):
+        started.set()
+        await release.wait()
+        return await usage(user)
+
+    monkeypatch.setattr(fs_app_data_handler, "_usage", slow_usage)
+    write = asyncio.create_task(
+        fs_app_data_handler.write(admin_user, "argosy", "key", b"data")
+    )
+    await started.wait()
+    delete = asyncio.create_task(fs_app_data_handler.delete_all(admin_user))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(write, delete)
+
     assert await fs_app_data_handler.list_entries(admin_user) == []

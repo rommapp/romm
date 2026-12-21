@@ -23,6 +23,8 @@ APP_DATA_NAME_PATTERN: Final = r"^[a-z0-9][a-z0-9._-]*$"
 APP_DATA_HASH_PATTERN: Final = r"^[0-9a-f]{32}$"
 APP_DATA_NAMESPACE_MAX_LENGTH: Final = 64
 APP_DATA_KEY_MAX_LENGTH: Final = 128
+# Caps the files a user can create, since an empty value costs no bytes.
+APP_DATA_MAX_USER_ENTRIES: Final = 1000
 # At most 1 MiB, or the asset upload limit if lower, since values are read whole and hashed on every listing.
 APP_DATA_MAX_VALUE_BYTES: Final = min(
     1024 * 1024, MAX_ASSET_UPLOAD_SIZE_BYTES or 1024 * 1024
@@ -36,7 +38,7 @@ class AppDataPreconditionFailed(Exception):
 
 
 class AppDataQuotaExceeded(Exception):
-    """The write would take the user past their storage limit."""
+    """The write would take the user past their byte or entry limit."""
 
 
 @dataclass(frozen=True)
@@ -57,11 +59,7 @@ def _is_name(name: str, max_length: int) -> bool:
 
 
 def etag_matches(header: str, content_hash: str | None) -> bool:
-    """Whether an If-Match or If-None-Match header names the current value.
-
-    `*` matches any existing value. Weak tags compare like strong ones, since
-    the tag is a hash of the bytes.
-    """
+    """Whether an If-Match or If-None-Match header names the current value, where `*` matches any."""
     if content_hash is None:
         return False
     for tag in header.split(","):
@@ -74,16 +72,13 @@ def etag_matches(header: str, content_hash: str | None) -> bool:
 
 
 class FSAppDataHandler:
-    """Per-user app data, one file per key under the user's assets folder.
-
-    Writes for a user are serialized within this process only; across worker
-    processes a conditional write is best effort.
-    """
+    """Per-user app data, one file per key under the user's assets folder."""
 
     def __init__(self, assets: FSAssetsHandler) -> None:
         self._assets = assets
         self._locks: dict[int, asyncio.Lock] = {}
 
+    # Serializes a user's writes within this process only; across workers they are best effort.
     def _lock(self, user: User) -> asyncio.Lock:
         return self._locks.setdefault(user.id, asyncio.Lock())
 
@@ -137,14 +132,16 @@ class FSAppDataHandler:
                 if _is_name(file.name, APP_DATA_KEY_MAX_LENGTH):
                     yield file
 
-    async def _used_bytes(self, user: User) -> int:
-        total = 0
+    async def _usage(self, user: User) -> tuple[int, int]:
+        """Return the bytes and the number of values the user has stored."""
+        total, count = 0, 0
         async for file in self._files(user):
             with suppress(FileNotFoundError):
                 info = await file.stat()
                 if S_ISREG(info.st_mode):
                     total += info.st_size
-        return total
+                    count += 1
+        return total, count
 
     async def list_entries(self, user: User) -> list[AppDataEntry]:
         entries: list[AppDataEntry] = []
@@ -183,9 +180,11 @@ class FSAppDataHandler:
             if if_none_match is not None and etag_matches(if_none_match, current_hash):
                 raise AppDataPreconditionFailed()
 
-            used = await self._used_bytes(user)
+            used, count = await self._usage(user)
             current_size = current[1].size_bytes if current else 0
             if used - current_size + len(data) > APPDATA_MAX_USER_BYTES:
+                raise AppDataQuotaExceeded()
+            if current is None and count >= APP_DATA_MAX_USER_ENTRIES:
                 raise AppDataQuotaExceeded()
 
             await self._assets.write_file(
@@ -219,5 +218,8 @@ class FSAppDataHandler:
             return True
 
     async def delete_all(self, user: User) -> None:
-        with suppress(FileNotFoundError):
-            await self._assets.remove_directory(self._root_path(user))
+        # Under the lock, so a write already in progress can't recreate the folder.
+        async with self._lock(user):
+            with suppress(FileNotFoundError):
+                await self._assets.remove_directory(self._root_path(user))
+        self._locks.pop(user.id, None)

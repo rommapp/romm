@@ -147,6 +147,8 @@ app.add_middleware(
     allow_credentials=cors_allow_credentials(ROMM_CORS_ALLOWED_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
+    # App data clients read the ETag to send it back in If-Match.
+    expose_headers=["ETag"],
 )
 
 # Bounds asset upload requests before their multipart body is spooled to disk

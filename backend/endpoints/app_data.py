@@ -156,7 +156,7 @@ async def get_app_data(
         },
         **PRECONDITION_FAILED,
         status.HTTP_413_CONTENT_TOO_LARGE: {
-            "description": "The value is over the size limit for one value, or would take your stored values past their total limit."
+            "description": "The value is over the size limit for one value, or would take your stored values past their total size or number of values."
         },
     },
 )
@@ -173,11 +173,7 @@ async def put_app_data(
         ),
     ] = None,
 ) -> AppDataEntrySchema:
-    """Store a value, replacing any stored under the same key.
-
-    The request body holds the raw bytes of the value. Answers 201 for a new key
-    and 200 for a replaced one.
-    """
+    """Store the raw request body as a value, replacing any stored under the same key."""
     data = await request.body()
     if len(data) > APP_DATA_MAX_VALUE_BYTES:
         raise HTTPException(
@@ -196,7 +192,7 @@ async def put_app_data(
     except AppDataQuotaExceeded as exc:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="The value would take your app data past its total limit.",
+            detail="The value would take your app data past its total size or number of values.",
         ) from exc
     response.headers["ETag"] = _etag(entry.content_hash)
     if created:
