@@ -216,3 +216,12 @@ class TestGetStatesRomIdsScope:
         )
 
         assert [s.id for s in states] == [state.id]
+
+
+def test_get_state_is_scoped_to_its_owner(
+    admin_user: User, editor_user: User, state: State
+):
+    found = db_state_handler.get_state(admin_user.id, state.id)
+
+    assert found is not None and found.id == state.id
+    assert db_state_handler.get_state(editor_user.id, state.id) is None
