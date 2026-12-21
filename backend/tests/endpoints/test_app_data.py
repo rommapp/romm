@@ -6,6 +6,7 @@ import pytest
 from fastapi import status
 from tests.auth_helpers import bearer
 
+from config import APPDATA_MAX_USER_BYTES, APPDATA_MAX_VALUE_BYTES
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
 
@@ -63,7 +64,7 @@ def test_put_get_list_round_trip(client, access_token, assets_dir):
         ("grout", "config.json"),
     ]
     assert listed["used_bytes"] == 6
-    assert listed["max_bytes"] == app_data_module.APP_DATA_MAX_USER_BYTES
+    assert listed["max_bytes"] == APPDATA_MAX_USER_BYTES
 
     filtered = client.get(
         URL, params={"namespace": "grout"}, headers=bearer(access_token)
@@ -142,13 +143,13 @@ def test_value_too_large(client, access_token, assets_dir):
     response = _put(
         client,
         access_token,
-        content=b"x" * (app_data_module.APP_DATA_MAX_VALUE_BYTES + 1),
+        content=b"x" * (APPDATA_MAX_VALUE_BYTES + 1),
     )
     assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
 
 
 def test_user_limit(client, access_token, assets_dir, monkeypatch):
-    monkeypatch.setattr(app_data_module, "APP_DATA_MAX_USER_BYTES", 5)
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_USER_BYTES", 5)
     assert _put(client, access_token, path="a/one", content=b"123").status_code == (
         status.HTTP_201_CREATED
     )

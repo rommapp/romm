@@ -12,16 +12,17 @@ from typing import Final
 
 from anyio import Path as AnyioPath
 
+from config import APPDATA_MAX_USER_BYTES
 from models.user import User
 
 from .assets_handler import FSAssetsHandler
 
 # Lowercase only, so two keys never share a file on a case-insensitive disk.
 APP_DATA_NAME_PATTERN: Final = r"^[a-z0-9][a-z0-9._-]*$"
+# The MD5 that the listing reports as `content_hash`, without the ETag's quotes.
+APP_DATA_HASH_PATTERN: Final = r"^[0-9a-f]{32}$"
 APP_DATA_NAMESPACE_MAX_LENGTH: Final = 64
 APP_DATA_KEY_MAX_LENGTH: Final = 128
-APP_DATA_MAX_VALUE_BYTES: Final = 1024 * 1024
-APP_DATA_MAX_USER_BYTES: Final = 16 * 1024 * 1024
 
 _NAME_RE: Final = re.compile(APP_DATA_NAME_PATTERN)
 
@@ -180,7 +181,7 @@ class FSAppDataHandler:
 
             used = await self._used_bytes(user)
             current_size = current[1].size_bytes if current else 0
-            if used - current_size + len(data) > APP_DATA_MAX_USER_BYTES:
+            if used - current_size + len(data) > APPDATA_MAX_USER_BYTES:
                 raise AppDataQuotaExceeded()
 
             await self._assets.write_file(

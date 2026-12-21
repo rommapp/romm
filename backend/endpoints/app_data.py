@@ -4,14 +4,13 @@ from fastapi import Header, HTTPException
 from fastapi import Path as PathVar
 from fastapi import Query, Request, Response, status
 
+from config import APPDATA_MAX_USER_BYTES, APPDATA_MAX_VALUE_BYTES
 from decorators.auth import protected_route
 from endpoints.responses.app_data import AppDataEntrySchema, AppDataUsageSchema
 from handler.auth.constants import Scope
 from handler.filesystem import fs_app_data_handler
 from handler.filesystem.app_data_handler import (
     APP_DATA_KEY_MAX_LENGTH,
-    APP_DATA_MAX_USER_BYTES,
-    APP_DATA_MAX_VALUE_BYTES,
     APP_DATA_NAME_PATTERN,
     APP_DATA_NAMESPACE_MAX_LENGTH,
     AppDataPreconditionFailed,
@@ -81,8 +80,8 @@ async def list_app_data(
             if namespace is None or e.namespace == namespace
         ],
         used_bytes=sum(e.size_bytes for e in entries),
-        max_bytes=APP_DATA_MAX_USER_BYTES,
-        max_value_bytes=APP_DATA_MAX_VALUE_BYTES,
+        max_bytes=APPDATA_MAX_USER_BYTES,
+        max_value_bytes=APPDATA_MAX_VALUE_BYTES,
     )
 
 
@@ -172,7 +171,7 @@ async def put_app_data(
     and 200 for a replaced one.
     """
     data = await request.body()
-    if len(data) > APP_DATA_MAX_VALUE_BYTES:
+    if len(data) > APPDATA_MAX_VALUE_BYTES:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE, detail="App data value too large"
         )
