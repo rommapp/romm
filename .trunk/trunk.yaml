@@ -114,7 +114,7 @@ lint:
         - graphql
         - vue
         - prettier_supported_configs
-    # The regex-decidable rules of the plain-prose skill, run on comments,
+    # The regex-decidable rules of writing:plain-prose, run on comments,
     # docstrings, API descriptions and en_US strings.
     - name: prose-check
       files: [python, typescript, vue, json]
