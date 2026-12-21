@@ -17,7 +17,6 @@ import endpoints.sockets.scan  # noqa
 import endpoints.sockets.sync  # noqa
 import islands.netplay.endpoints.sockets  # noqa
 from config import (
-    APPDATA_MAX_VALUE_BYTES,
     DEV_HOST,
     DEV_PORT,
     DISABLE_CSRF_PROTECTION,
@@ -63,6 +62,7 @@ from handler.auth.constants import SESSION_COOKIE_NAME
 from handler.auth.hybrid_auth import HybridAuthBackend
 from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
+from handler.filesystem.app_data_handler import APP_DATA_MAX_VALUE_BYTES
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints.playlists import router as music_playlists_router
@@ -173,7 +173,7 @@ app.add_middleware(
 
 app.add_middleware(
     UploadSizeLimitMiddleware,
-    max_size=APPDATA_MAX_VALUE_BYTES,
+    max_size=APP_DATA_MAX_VALUE_BYTES,
     paths=[re.compile(r"^/api/users/me/appdata/")],
 )
 

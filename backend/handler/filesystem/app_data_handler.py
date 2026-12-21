@@ -12,7 +12,7 @@ from typing import Final
 
 from anyio import Path as AnyioPath
 
-from config import APPDATA_MAX_USER_BYTES
+from config import APPDATA_MAX_USER_BYTES, MAX_ASSET_UPLOAD_SIZE_BYTES
 from models.user import User
 
 from .assets_handler import FSAssetsHandler
@@ -23,6 +23,10 @@ APP_DATA_NAME_PATTERN: Final = r"^[a-z0-9][a-z0-9._-]*$"
 APP_DATA_HASH_PATTERN: Final = r"^[0-9a-f]{32}$"
 APP_DATA_NAMESPACE_MAX_LENGTH: Final = 64
 APP_DATA_KEY_MAX_LENGTH: Final = 128
+# 1 MiB, lowered by a smaller asset upload limit. Values are read whole and hashed on every listing.
+APP_DATA_MAX_VALUE_BYTES: Final = min(
+    1024 * 1024, MAX_ASSET_UPLOAD_SIZE_BYTES or 1024 * 1024
+)
 
 _NAME_RE: Final = re.compile(APP_DATA_NAME_PATTERN)
 

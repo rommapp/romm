@@ -6,7 +6,7 @@ import pytest
 from fastapi import status
 from tests.auth_helpers import bearer
 
-from config import APPDATA_MAX_USER_BYTES, APPDATA_MAX_VALUE_BYTES
+from config import APPDATA_MAX_USER_BYTES
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
 
@@ -143,7 +143,7 @@ def test_value_too_large(client, access_token, assets_dir):
     response = _put(
         client,
         access_token,
-        content=b"x" * (APPDATA_MAX_VALUE_BYTES + 1),
+        content=b"x" * (app_data_module.APP_DATA_MAX_VALUE_BYTES + 1),
     )
     assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
 
