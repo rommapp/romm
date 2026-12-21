@@ -2947,6 +2947,92 @@ class DBRomsHandler(DBBaseHandler):
             link_channels_to_keys(session, id, rom.platform_id, [renamed])
         return rom
 
+    def _locked_fields_rows(
+        self,
+        session: Session,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+    ) -> list[Row[int, list[str] | None]]:
+        """The id and stored locks of every visible rom, or of the subset the filters select."""
+        query = select(Rom.id, Rom.locked_fields).where(*visibility.clauses())
+        if platform_id is not None:
+            query = query.where(Rom.platform_id == platform_id)
+        # Chunked, since PostgreSQL refuses a statement with over 65535 parameters.
+        queries = (
+            [query]
+            if rom_ids is None
+            else [
+                query.where(Rom.id.in_(chunk))
+                for chunk in batched(
+                    sorted(set(rom_ids)), _ROM_USER_WRITE_BATCH_SIZE, strict=False
+                )
+            ]
+        )
+        return [row for q in queries for row in session.execute(q).all()]
+
+    @begin_session
+    def count_locked_fields(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None = None,
+        platform_id: int | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[int, Counter[str]]:
+        """Count the roms that lock each field, over the roms `set_locked_fields` would cover.
+
+        Returns:
+            The number of roms covered, and how many of them lock each field.
+        """
+        rows = self._locked_fields_rows(session, visibility, rom_ids, platform_id)
+        return len(rows), Counter(
+            field for _, stored in rows for field in set(stored or [])
+        )
+
+    @begin_session
+    def set_locked_fields(
+        self,
+        fields: Iterable[str],
+        locked: bool,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None = None,
+        platform_id: int | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> list[int]:
+        """Lock or unlock `fields` on every visible rom, or on the subset the filters select.
+
+        Args:
+            rom_ids: Limit the change to these roms.
+            platform_id: Limit the change to this platform's roms.
+
+        Returns:
+            The ids of the roms the call covered, changed or not.
+        """
+        rows = self._locked_fields_rows(session, visibility, rom_ids, platform_id)
+
+        wanted = set(fields)
+        covered: list[int] = []
+        # Issue one UPDATE per resulting lock set rather than one per rom.
+        ids_by_locks: dict[tuple[str, ...], list[int]] = {}
+        for rom_id, stored in rows:
+            covered.append(rom_id)
+            current = set(stored or [])
+            new = current | wanted if locked else current - wanted
+            if new != current:
+                ids_by_locks.setdefault(tuple(sorted(new)), []).append(rom_id)
+
+        for locks, ids in ids_by_locks.items():
+            for chunk in batched(ids, _ROM_USER_WRITE_BATCH_SIZE, strict=False):
+                session.execute(
+                    update(Rom)
+                    .where(Rom.id.in_(chunk))
+                    .values(locked_fields=list(locks))
+                    .execution_options(synchronize_session=False)
+                )
+        return covered
+
     @begin_session
     def convert_rom_to_folder(
         self,

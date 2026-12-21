@@ -681,6 +681,121 @@ async def test_update_scan_keeps_locked_cover_with_no_stored_path(
     assert result.url_cover == ""
 
 
+PROVIDER_ANSWER = SSRom(
+    ss_id=321,
+    name="Provider Name",
+    summary="Provider summary",
+    url_cover=NEW_COVER_URL,
+    url_screenshots=["https://www.screenscraper.fr/ss?id=new"],
+    url_manual="https://www.screenscraper.fr/manual?id=new",
+)
+OWN_VALUES: dict[str, Any] = {
+    "name": "My Title",
+    "summary": "My summary",
+    "url_cover": "https://example.com/my-cover.png",
+    "url_screenshots": ["https://example.com/my-shot.png"],
+    "url_manual": "https://example.com/my-manual.pdf",
+}
+
+
+async def _rescan(platform: Platform, rom: Rom, scan_type: ScanType) -> Rom:
+    async with initialize_context():
+        return await scan_rom(
+            platform=platform,
+            scan_type=scan_type,
+            rom=rom,
+            fs_rom=_ss_quota_fs_rom("game.sfc"),
+            metadata_sources=[MetadataSource.SS],
+            newly_added=False,
+        )
+
+
+@pytest.mark.parametrize("scan_type", [ScanType.UPDATE, ScanType.COMPLETE])
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+@patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
+async def test_rescan_keeps_every_locked_field(
+    mock_ss_get_by_id, mock_ss_lookup, mock_playmatch_enabled, scan_type
+):
+    mock_ss_get_by_id.return_value = PROVIDER_ANSWER
+    mock_ss_lookup.return_value = (PROVIDER_ANSWER, False)
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(platform, **OWN_VALUES, locked_fields=list(OWN_VALUES))
+
+    result = await _rescan(platform, rom, scan_type)
+
+    assert result.ss_id == 321
+    for field, value in OWN_VALUES.items():
+        assert getattr(result, field) == value, field
+    assert result.locked_fields == list(OWN_VALUES)
+
+
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+@patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
+async def test_complete_rescan_replaces_unlocked_fields(
+    mock_ss_get_by_id, mock_ss_lookup, mock_playmatch_enabled
+):
+    mock_ss_get_by_id.return_value = PROVIDER_ANSWER
+    mock_ss_lookup.return_value = (PROVIDER_ANSWER, False)
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(platform, **OWN_VALUES, locked_fields=["summary"])
+
+    result = await _rescan(platform, rom, ScanType.COMPLETE)
+
+    assert result.name == "Provider Name"
+    assert result.summary == "My summary"
+    assert result.url_cover == NEW_COVER_URL
+    assert result.url_screenshots == PROVIDER_ANSWER["url_screenshots"]
+    assert result.locked_fields == ["summary"]
+
+
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+@patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
+async def test_complete_rescan_keeps_a_locked_names_custom_sort_key(
+    mock_ss_get_by_id, mock_ss_lookup, mock_playmatch_enabled
+):
+    mock_ss_get_by_id.return_value = PROVIDER_ANSWER
+    mock_ss_lookup.return_value = (PROVIDER_ANSWER, False)
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(
+        platform,
+        name="My Title",
+        name_sort_key="title, my",
+        name_sort_key_custom=True,
+        locked_fields=["name"],
+    )
+
+    result = await _rescan(platform, rom, ScanType.COMPLETE)
+
+    assert result.name == "My Title"
+    assert result.name_sort_key == "title, my"
+    assert result.name_sort_key_custom is True
+
+
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+async def test_complete_rescan_keeps_locks_on_an_unidentified_rom(
+    mock_ss_lookup, mock_playmatch_enabled
+):
+    mock_ss_lookup.return_value = (SSRom(ss_id=None), False)
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(
+        platform, ss_id=None, name="My Title", locked_fields=["name", "url_cover"]
+    )
+
+    result = await _rescan(platform, rom, ScanType.COMPLETE)
+
+    assert result.name == "My Title"
+    assert result.url_cover == rom.url_cover
+    assert result.locked_fields == ["name", "url_cover"]
+
+
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
 async def test_update_scan_replaces_screenshot_urls(

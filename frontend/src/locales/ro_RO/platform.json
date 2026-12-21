@@ -50,6 +50,7 @@
   "length-from-hours": "De la (ore)",
   "length-hides-unknown": "Jocurile fără un timp HowLongToBeat sunt ascunse cât timp este setat un interval de durată.",
   "length-to-hours": "Până la (ore)",
+  "lock-fields-hint": "Blochează sau deblochează câmpuri la toate jocurile de pe această platformă, ca scanările să nu le modifice.",
   "match-all-logic": "Corespunde TUTUROR valorilor selectate (logică ȘI)",
   "match-any-logic": "Corespunde ORICĂREIA dintre valorile selectate (logică SAU)",
   "match-none-logic": "Nu se potrivește cu NICIUNA dintre valorile selectate (logica NOT)",

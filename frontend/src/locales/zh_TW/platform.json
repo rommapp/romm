@@ -50,6 +50,7 @@
   "length-from-hours": "最短（小時）",
   "length-hides-unknown": "設定時長範圍時，沒有 HowLongToBeat 時長的遊戲將被隱藏。",
   "length-to-hours": "最長（小時）",
+  "lock-fields-hint": "鎖定或解鎖此平台所有遊戲的欄位，讓掃描不會變更它們。",
   "match-all-logic": "匹配所有選定值（與邏輯）",
   "match-any-logic": "匹配任何選定值（或邏輯）",
   "match-none-logic": "與所選值均不相符 (非邏輯)",

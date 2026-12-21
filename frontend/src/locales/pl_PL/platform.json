@@ -50,6 +50,7 @@
   "length-from-hours": "Od (godzin)",
   "length-hides-unknown": "Gry bez czasu HowLongToBeat są ukrywane, gdy ustawiony jest zakres długości.",
   "length-to-hours": "Do (godzin)",
+  "lock-fields-hint": "Zablokuj lub odblokuj pola we wszystkich grach tej platformy, aby skanowanie ich nie zmieniało.",
   "match-all-logic": "Dopasuj DO WSZYSTKICH wybranych wartości (logika I)",
   "match-any-logic": "Dopasuj DO DOWOLNEJ z wybranych wartości (logika LUB)",
   "match-none-logic": "Nie pasuje do ŻADNEJ z wybranych wartości (logika NOT)",

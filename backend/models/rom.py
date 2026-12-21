@@ -260,6 +260,16 @@ if TYPE_CHECKING:
     from models.user import User
 
 
+class LockableField(enum.StrEnum):
+    """A rom column a user can lock, so scans and rematches leave it alone."""
+
+    NAME = "name"
+    SUMMARY = "summary"
+    COVER = "url_cover"
+    SCREENSHOTS = "url_screenshots"
+    MANUAL = "url_manual"
+
+
 class RomFileCategory(enum.StrEnum):
     GAME = "game"
     DLC = "dlc"
@@ -1189,7 +1199,7 @@ class Rom(BaseModel):
     locked_fields: Mapped[list[str] | None] = mapped_column(
         CustomJSON(),
         default=[],
-        doc="Slots a user owns, whose stored file a scan must leave alone",
+        doc="The `LockableField`s a user owns, which scans and rematches leave alone",
     )
 
     revision: Mapped[str | None] = mapped_column(String(length=100))
@@ -1419,7 +1429,7 @@ class Rom(BaseModel):
         )
 
     def is_field_locked(self, field: str) -> bool:
-        """Whether a user supplied this field by hand, so scans must leave it."""
+        """Whether the user locked this field, so scans and rematches must leave it unchanged."""
         return field in (self.locked_fields or [])
 
     def locked_fields_with(self, field: str) -> list[str]:

@@ -50,6 +50,7 @@
   "length-from-hours": "Từ (giờ)",
   "length-hides-unknown": "Trò không có thời lượng HowLongToBeat sẽ bị ẩn khi đặt khoảng thời lượng.",
   "length-to-hours": "Đến (giờ)",
+  "lock-fields-hint": "Khóa hoặc mở khóa các trường trên mọi trò chơi của nền tảng này, để các lần quét không thay đổi chúng.",
   "match-all-logic": "Khớp TẤT CẢ giá trị đã chọn (logic AND)",
   "match-any-logic": "Khớp BẤT KỲ giá trị nào đã chọn (logic OR)",
   "match-none-logic": "KHÔNG khớp giá trị nào đã chọn (logic NOT)",

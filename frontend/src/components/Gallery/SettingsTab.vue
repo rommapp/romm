@@ -9,10 +9,14 @@
 //     Optimistic: the form updates the local platform reactively, a
 //     snackbar fires on success/failure.
 //
+// Locked fields: opens the global LockFieldsDialog for every ROM on
+// the platform.
+//
 // Delete: emitted upward (`@delete`) so the view orchestrator can
 // drive the confirm + router navigation. Same vocabulary as the
 // pre-tabs admin kebab.
-import { computed, ref, watch } from "vue";
+import type { Emitter } from "mitt";
+import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import DangerZone from "@/components/shared/DangerZone.vue";
 import { useCan } from "@/composables/useCan";
@@ -21,6 +25,7 @@ import { RButton, RForm, RIcon, RTextField } from "@/lib";
 import platformApi from "@/services/api/platform";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms, { type Platform } from "@/stores/platforms";
+import type { Events } from "@/types/emitter";
 import { formatBytes } from "@/utils";
 import { errorMessage } from "@/utils/errorMessage";
 import { required } from "@/utils/validation";
@@ -41,6 +46,8 @@ const snackbar = useSnackbar();
 const platformsStore = storePlatforms();
 const galleryRoms = storeGalleryRoms();
 const canEdit = useCan("platform.edit");
+const canEditRoms = useCan("rom.edit");
+const emitter = inject<Emitter<Events>>("emitter");
 const hasDeleteGrant = useCan("platform.delete");
 // `DELETE /platforms/{id}` gates on PLATFORMS_WRITE
 const canDelete = computed(() => hasDeleteGrant.value && canEdit.value);
@@ -211,6 +218,23 @@ const details = computed<DetailRow[]>(() => {
       </div>
     </section>
 
+    <section v-if="canEditRoms" class="r-plat-settings__section">
+      <header class="r-section-head">
+        <RIcon icon="mdi-lock-outline" size="14" />
+        <span>{{ t("rom.locked-fields") }}</span>
+      </header>
+      <p class="r-plat-settings__hint">{{ t("platform.lock-fields-hint") }}</p>
+      <RButton
+        variant="outlined"
+        prepend-icon="mdi-lock-outline"
+        @click="
+          emitter?.emit('showLockFieldsDialog', { platformId: platform.id })
+        "
+      >
+        {{ t("rom.lock-fields") }}
+      </RButton>
+    </section>
+
     <!-- Delete routes through the parent (confirm dialog + navigation
          lives in Platform.vue). -->
     <DangerZone
@@ -249,6 +273,12 @@ const details = computed<DetailRow[]>(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.r-plat-settings__hint {
+  margin: 0 0 var(--r-space-3);
+  font-size: 12px;
+  color: var(--r-color-fg-muted);
 }
 
 /* ── Read-only details table ─────────────────────────────────── */

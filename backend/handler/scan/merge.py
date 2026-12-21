@@ -31,7 +31,7 @@ from handler.scan.sources import (
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.platform import Platform
-from models.rom import PROVIDER_METADATA_COLUMNS, Rom, RomIdentity
+from models.rom import PROVIDER_METADATA_COLUMNS, LockableField, Rom, RomIdentity
 
 ARTWORK_FIELDS: Final = ("url_cover", "url_screenshots", "url_manual")
 
@@ -138,6 +138,7 @@ def seed_rom_attrs(
         "upc": rom.upc,
         "is_metadata_only": rom.is_metadata_only,
         "name_sort_key_custom": False,
+        "locked_fields": rom.locked_fields or [],
     }
 
     file_attrs = fs_rom_file_attrs(fs_rom)
@@ -174,7 +175,6 @@ def seed_rom_attrs(
                 "url_cover": rom.url_cover,
                 "url_screenshots": rom.url_screenshots,
                 "url_manual": rom.url_manual,
-                "locked_fields": rom.locked_fields,
                 "igdb_id": rom.igdb_id,
                 "moby_id": rom.moby_id,
                 "ss_id": rom.ss_id,
@@ -314,15 +314,8 @@ def reset_rematched_sources(
             if fields["metadata_field"]:
                 rom_attrs[fields["metadata_field"]] = {}
 
-    # Clear the sources and locks so whatever answers now can replace a file.
-    rom_attrs.update(
-        {
-            "url_cover": "",
-            "url_screenshots": [],
-            "url_manual": "",
-            "locked_fields": [],
-        }
-    )
+    # Clear the asset urls so the sources that match now can replace the files.
+    rom_attrs.update({"url_cover": "", "url_screenshots": [], "url_manual": ""})
 
 
 def resolve_scene_lock(
@@ -584,7 +577,7 @@ def apply_artwork_priority(
 
 
 def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
-    """Hold the stored name, summary and locked artwork against a refresh."""
+    """Keep the stored name, summary and uploaded manual through a refresh."""
     fs_name_no_tags = fs_rom_handler.get_file_name_with_no_tags(rom_attrs["fs_name"])
     # Filename placeholders and titles a source gave aren't the user's, so a
     # matched or better-ranked title may replace them; any other name is kept.
@@ -601,23 +594,27 @@ def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
         {
             "name": existing_name or matched_name or fs_name_no_tags or None,
             "summary": rom.summary or rom_attrs.get("summary") or None,
-            # Only a locked slot resists the freshly resolved url. A stored
-            # manual is pinned regardless, since one with no url was uploaded.
-            "url_cover": (
-                ""
-                if rom.is_field_locked("url_cover")
-                else rom_attrs.get("url_cover") or None
-            ),
+            "url_cover": rom_attrs.get("url_cover") or None,
+            # A stored manual with no url was uploaded, so it stays pinned.
             "url_manual": (
                 rom.url_manual
-                if rom.url_manual
-                or rom.path_manual
-                or rom.is_field_locked("url_manual")
+                if rom.url_manual or rom.path_manual
                 else rom_attrs.get("url_manual") or None
             ),
             "url_screenshots": rom_attrs.get("url_screenshots") or [],
         }
     )
+
+
+def hold_locked_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
+    """Put back the stored value of every field the user locked."""
+    for field in rom.locked_fields or []:
+        if field in LockableField:
+            rom_attrs[field] = getattr(rom, field)
+    # A locked name keeps its custom sort key, as it does through an unmatch.
+    if rom.is_field_locked(LockableField.NAME) and rom.name_sort_key_custom:
+        rom_attrs["name_sort_key"] = rom.name_sort_key
+        rom_attrs["name_sort_key_custom"] = True
 
 
 def apply_sgdb_match(

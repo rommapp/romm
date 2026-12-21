@@ -12,7 +12,7 @@ from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 from tests.auth_helpers import hide
-from tests.factories import make_rom
+from tests.factories import make_platform, make_rom
 from tests.utils.test_images import png_header_bytes
 
 from config.config_manager import MetadataMediaType
@@ -2242,24 +2242,13 @@ def test_saving_without_changing_urls_keeps_locks(
     new_callable=AsyncMock,
     return_value=("path/to/small.png", "path/to/big.png"),
 )
-def test_naming_new_source_urls_releases_both_locks(
+def test_naming_new_urls_locks_both(
     get_cover_mock: AsyncMock,
     get_manual_mock: AsyncMock,
     client: TestClient,
     access_token: str,
     rom: Rom,
 ):
-    # Choosing a provider's artwork is a handover, and both slots release in
-    # the one request.
-    db_rom_handler.update_rom(
-        rom.id,
-        {
-            "url_cover": "",
-            "url_manual": "https://www.screenscraper.fr/manual?id=1",
-            "locked_fields": ["url_cover", "url_manual"],
-        },
-    )
-
     response = client.put(
         f"/api/roms/{rom.id}",
         headers={"Authorization": f"Bearer {access_token}"},
@@ -2272,7 +2261,450 @@ def test_naming_new_source_urls_releases_both_locks(
 
     refreshed = db_rom_handler.get_rom(rom.id)
     assert refreshed is not None
-    assert refreshed.locked_fields == []
+    assert refreshed.locked_fields == ["url_cover", "url_manual"]
+
+
+class TestRomLocks:
+    def test_an_edit_locks_the_name_and_summary_it_changes(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"name": "My Title", "summary": "My summary"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["locked_fields"] == ["name", "summary"]
+
+    def test_saving_the_stored_values_locks_nothing(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"name": rom.name, "summary": rom.summary or ""},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["locked_fields"] == []
+
+    def test_sent_lock_changes_apply_over_the_stored_locks(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id, {"locked_fields": ["url_cover", "url_manual"]}
+        )
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"lock_fields": '["summary"]', "unlock_fields": '["url_cover"]'},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["locked_fields"] == ["summary", "url_manual"]
+
+    def test_an_unlocked_field_stays_unlocked_after_its_edit(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name"]})
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"name": "My Title", "unlock_fields": '["name"]'},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        body = response.json()
+        assert body["name"] == "My Title"
+        assert body["locked_fields"] == []
+
+    @pytest.mark.parametrize("form_key", ["lock_fields", "unlock_fields"])
+    @pytest.mark.parametrize("sent", ['["title"]', "name", '{"name": true}'])
+    def test_an_invalid_lock_change_is_refused(
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        form_key: str,
+        sent: str,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={form_key: sent},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_a_match_to_the_current_entry_keeps_locked_fields(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "igdb_id": MOCK_IGDB_ID,
+                "name": "My Title",
+                "summary": "Old summary",
+                "locked_fields": ["name"],
+            },
+        )
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"rematch": True},
+            data={
+                "igdb_id": str(MOCK_IGDB_ID),
+                "name": "Match Name",
+                "summary": "Match summary",
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["name"] == "My Title"
+        assert body["summary"] == "Match summary"
+        assert body["locked_fields"] == ["name"]
+
+    def test_a_rematch_keeps_locked_fields_and_locks_nothing_new(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {"name": "My Title", "summary": "Old summary", "locked_fields": ["name"]},
+        )
+        match = IGDBRom(
+            igdb_id=MOCK_IGDB_ID, name="Match Name", summary="Match summary"
+        )
+        with patch.object(IGDBHandler, "get_rom_by_id", return_value=match):
+            # The match dialog sends the match's values with the new id.
+            response = client.put(
+                f"/api/roms/{rom.id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={
+                    "igdb_id": str(MOCK_IGDB_ID),
+                    "name": "Match Name",
+                    "summary": "Match summary",
+                },
+            )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["igdb_id"] == MOCK_IGDB_ID
+        assert body["name"] == "My Title"
+        assert body["summary"] == "Match summary"
+        assert body["locked_fields"] == ["name"]
+
+    def test_a_rematch_skips_the_screenshots_of_a_locked_set(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "url_screenshots": ["https://example.com/mine.png"],
+                "locked_fields": ["url_screenshots"],
+            },
+        )
+        match = IGDBRom(
+            igdb_id=MOCK_IGDB_ID, url_screenshots=["https://example.com/shot.png"]
+        )
+        with (
+            patch.object(IGDBHandler, "get_rom_by_id", return_value=match),
+            patch.object(
+                FSResourcesHandler, "get_rom_screenshots", new_callable=AsyncMock
+            ) as get_screenshots,
+        ):
+            response = client.put(
+                f"/api/roms/{rom.id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                data={"igdb_id": str(MOCK_IGDB_ID)},
+            )
+        assert response.status_code == status.HTTP_200_OK
+        get_screenshots.assert_not_awaited()
+        stored = db_rom_handler.get_rom(rom.id)
+        assert stored is not None
+        assert stored.url_screenshots == ["https://example.com/mine.png"]
+
+    def test_unmatching_keeps_locked_fields(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "igdb_id": MOCK_IGDB_ID,
+                "name": "My Title",
+                "summary": "Provider summary",
+                "url_cover": "https://example.com/cover.png",
+                "path_cover_s": "roms/1/1/cover/small.png",
+                "path_cover_l": "roms/1/1/cover/big.png",
+                "locked_fields": ["name", "url_cover"],
+            },
+        )
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"unmatch_metadata": True},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        refreshed = db_rom_handler.get_rom(rom.id)
+        assert refreshed is not None
+        assert refreshed.igdb_id is None
+        assert refreshed.name == "My Title"
+        assert refreshed.summary == ""
+        assert refreshed.url_cover == "https://example.com/cover.png"
+        assert refreshed.path_cover_l == "roms/1/1/cover/big.png"
+        assert refreshed.locked_fields == ["name", "url_cover"]
+
+
+class TestBulkRomLocks:
+    def test_locks_the_listed_roms(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        other = make_rom(platform, "other", locked_fields=["summary"])
+        untouched = make_rom(platform, "untouched")
+
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={
+                "rom_ids": [rom.id, other.id],
+                "fields": ["name", "url_cover"],
+                "locked": True,
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "successful_items": 2,
+            "failed_ids": [],
+            "errors": [],
+        }
+
+        locks = {
+            r.id: r.locked_fields
+            for r in map(db_rom_handler.get_rom, (rom.id, other.id, untouched.id))
+            if r is not None
+        }
+        assert locks == {
+            rom.id: ["name", "url_cover"],
+            other.id: ["name", "summary", "url_cover"],
+            untouched.id: [],
+        }
+
+    def test_reads_the_listed_roms_in_chunks(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        other = make_rom(platform, "other")
+
+        with patch("handler.database.roms_handler._ROM_USER_WRITE_BATCH_SIZE", 1):
+            response = client.post(
+                "/api/roms/locks",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={
+                    "rom_ids": [rom.id, other.id, rom.id],
+                    "fields": ["name"],
+                    "locked": True,
+                },
+            )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["successful_items"] == 2
+        for rom_id in (rom.id, other.id):
+            stored = db_rom_handler.get_rom(rom_id)
+            assert stored is not None
+            assert stored.locked_fields == ["name"]
+
+    def test_unlocks_a_platforms_roms(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name", "summary"]})
+        elsewhere = make_rom(
+            make_platform("other_platform"), "elsewhere", locked_fields=["name"]
+        )
+
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"platform_id": platform.id, "fields": ["name"], "locked": False},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        refreshed = db_rom_handler.get_rom(rom.id)
+        other = db_rom_handler.get_rom(elsewhere.id)
+        assert refreshed is not None and other is not None
+        assert refreshed.locked_fields == ["summary"]
+        assert other.locked_fields == ["name"]
+
+    def test_with_no_target_covers_the_whole_library(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        elsewhere = make_rom(make_platform("other_platform"), "elsewhere")
+
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"fields": ["summary"], "locked": True},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["successful_items"] == 2
+
+        for rom_id in (rom.id, elsewhere.id):
+            refreshed = db_rom_handler.get_rom(rom_id)
+            assert refreshed is not None
+            assert refreshed.locked_fields == ["summary"]
+
+    def test_a_hidden_rom_is_reported_like_a_missing_one(
+        self,
+        client: TestClient,
+        editor_user: User,
+        editor_access_token: str,
+        platform: Platform,
+        rom: Rom,
+    ):
+        visible = make_rom(platform, "visible")
+        hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
+
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+            json={
+                "rom_ids": [visible.id, rom.id, 999999],
+                "fields": ["name"],
+                "locked": True,
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "successful_items": 1,
+            "failed_ids": [rom.id, 999999],
+            "errors": [
+                f"ROM with ID {rom.id} not found",
+                "ROM with ID 999999 not found",
+            ],
+        }
+        hidden = db_rom_handler.get_rom(rom.id)
+        assert hidden is not None
+        assert hidden.locked_fields == []
+
+    def test_a_hidden_platform_is_not_found(
+        self,
+        client: TestClient,
+        editor_user: User,
+        editor_access_token: str,
+        platform: Platform,
+        rom: Rom,
+    ):
+        hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
+
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+            json={"platform_id": platform.id, "fields": ["name"], "locked": True},
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        refreshed = db_rom_handler.get_rom(rom.id)
+        assert refreshed is not None
+        assert refreshed.locked_fields == []
+
+    @pytest.mark.parametrize("fields", [[], ["title"]])
+    def test_refuses_an_invalid_field_list(
+        self, client: TestClient, access_token: str, fields: list[str]
+    ):
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"fields": fields, "locked": True},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_a_viewer_cannot_change_locks(
+        self, client: TestClient, viewer_access_token: str, rom: Rom
+    ):
+        response = client.post(
+            "/api/roms/locks",
+            headers={"Authorization": f"Bearer {viewer_access_token}"},
+            json={"rom_ids": [rom.id], "fields": ["name"], "locked": True},
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+class TestRomLocksSummary:
+    def test_counts_the_locks_on_the_listed_roms(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name", "summary"]})
+        other = make_rom(platform, "other", locked_fields=["name"])
+        make_rom(platform, "unlisted", locked_fields=["url_cover"])
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"rom_ids": [rom.id, other.id]},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "total": 2,
+            "locked": {
+                "name": 2,
+                "summary": 1,
+                "url_cover": 0,
+                "url_screenshots": 0,
+                "url_manual": 0,
+            },
+        }
+
+    def test_counts_the_locks_on_a_platforms_roms(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["url_manual"]})
+        make_rom(make_platform("other_platform"), "elsewhere", locked_fields=["name"])
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"platform_id": platform.id},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        body = response.json()
+        assert body["total"] == 1
+        assert body["locked"]["url_manual"] == 1
+        assert body["locked"]["name"] == 0
+
+    def test_leaves_a_hidden_rom_out(
+        self,
+        client: TestClient,
+        editor_user: User,
+        editor_access_token: str,
+        platform: Platform,
+        rom: Rom,
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name"]})
+        visible = make_rom(platform, "visible")
+        hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+            json={"rom_ids": [visible.id, rom.id]},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        body = response.json()
+        assert body["total"] == 1
+        assert body["locked"]["name"] == 0
+
+    def test_a_hidden_platform_is_not_found(
+        self,
+        client: TestClient,
+        editor_user: User,
+        editor_access_token: str,
+        platform: Platform,
+    ):
+        hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+            json={"platform_id": platform.id},
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 def test_delete_roms(client: TestClient, access_token: str, rom: Rom):

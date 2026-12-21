@@ -19,7 +19,9 @@ import { useObjectUrl } from "@vueuse/core";
 import type { Emitter } from "mitt";
 import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type { LockableField } from "@/__generated__";
 import AdditionalDetails from "@/components/EditRom/AdditionalDetails.vue";
+import FieldLockButton from "@/components/EditRom/FieldLockButton.vue";
 import MetadataIdSection from "@/components/EditRom/MetadataIdSection.vue";
 import RawMetadataPanel from "@/components/EditRom/RawMetadataPanel.vue";
 import GameCard from "@/components/GameCard/GameCard.vue";
@@ -55,6 +57,11 @@ const imagePreviewUrl = computed(
   () => coverOverride.value || artworkUrl.value || "",
 );
 const removeCover = ref(false);
+// Null until the detailed rom arrives, so a save before then lets the
+// server lock what the edit changes instead of sending a guess.
+const locks = ref<LockableField[] | null>(null);
+// The save sends only these fields, so locks changed elsewhere meanwhile stay.
+const touchedLocks = ref(new Set<LockableField>());
 const coverFileInput = ref<HTMLInputElement | null>(null);
 // In-flight flag for the PUT: drives the footer button's spinner so
 // the user sees the action is running. v1 leaned on a global
@@ -77,10 +84,15 @@ const openHandler = async (romToEdit: SimpleRom) => {
   rom.value = romToEdit as EditableRom;
   removeCover.value = false;
   coverOverride.value = "";
+  locks.value = null;
+  touchedLocks.value = new Set();
   activeTab.value = "details";
   try {
     const { data } = await romApi.getRom({ romId: romToEdit.id });
-    if (show.value) rom.value = data as EditableRom;
+    if (show.value) {
+      rom.value = data as EditableRom;
+      locks.value = data.locked_fields;
+    }
   } catch (error) {
     console.error("Failed to fetch detailed rom", error);
   }
@@ -225,6 +237,34 @@ watch(tabItems, (items) => {
   }
 });
 
+function setLocks(next: LockableField[]) {
+  const before = locks.value ?? [];
+  for (const field of [...before, ...next]) {
+    if (before.includes(field) !== next.includes(field)) {
+      touchedLocks.value.add(field);
+    }
+  }
+  locks.value = next;
+}
+
+const isLocked = (field: LockableField) => !!locks.value?.includes(field);
+
+function toggleLock(field: LockableField) {
+  if (!locks.value) return;
+  setLocks(
+    isLocked(field)
+      ? locks.value.filter((f) => f !== field)
+      : [...locks.value, field],
+  );
+}
+
+// Editing a field locks it, and the user can still turn the toggle off.
+function lock(field: LockableField) {
+  if (locks.value && !locks.value.includes(field)) {
+    setLocks([...locks.value, field]);
+  }
+}
+
 function previewImage(event: Event) {
   if (!rom.value) return;
   const input = event.target as HTMLInputElement;
@@ -233,6 +273,7 @@ function previewImage(event: Event) {
   rom.value.artwork = input.files[0];
   coverOverride.value = "";
   removeCover.value = false;
+  lock("url_cover");
 }
 
 function setUrlCover(coverUrl: string) {
@@ -240,15 +281,17 @@ function setUrlCover(coverUrl: string) {
   rom.value.url_cover = coverUrl;
   coverOverride.value = coverUrl;
   removeCover.value = false;
+  lock("url_cover");
 }
 
 function removeArtwork() {
   coverOverride.value = missingCoverImage.value;
   removeCover.value = true;
+  if (locks.value) setLocks(locks.value.filter((f) => f !== "url_cover"));
 }
 
 async function handleRomUpdate(
-  options: { rom: UpdateRom; removeCover?: boolean; unmatch?: boolean },
+  options: Parameters<typeof romApi.updateRom>[0],
   successMessage: string,
 ) {
   if (saving.value) return;
@@ -290,7 +333,12 @@ async function updateRom() {
     return;
   }
   await handleRomUpdate(
-    { rom: rom.value, removeCover: removeCover.value },
+    {
+      rom: rom.value,
+      removeCover: removeCover.value,
+      lock: [...touchedLocks.value].filter((f) => locks.value?.includes(f)),
+      unlock: [...touchedLocks.value].filter((f) => !locks.value?.includes(f)),
+    },
     t("rom.update-success"),
   );
 }
@@ -377,6 +425,12 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
               :tooltip="t('rom.remove-cover')"
               @click="removeArtwork"
             />
+            <FieldLockButton
+              variant="outlined"
+              :locked="isLocked('url_cover')"
+              :disabled="locks === null"
+              @toggle="toggleLock('url_cover')"
+            />
           </div>
         </div>
 
@@ -386,7 +440,15 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
             prefix-label="stacked"
             hide-details
             :rules="[(v: string) => !!v || t('common.required')]"
+            @update:model-value="lock('name')"
           >
+            <template #append-inner>
+              <FieldLockButton
+                :locked="isLocked('name')"
+                :disabled="locks === null"
+                @toggle="toggleLock('name')"
+              />
+            </template>
             <template #prefix-label>
               <RIcon icon="mdi-format-title" size="14" />
               {{ t("common.name") }}
@@ -429,7 +491,15 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
             hide-details
             multiline
             :rows="3"
+            @update:model-value="lock('summary')"
           >
+            <template #append-inner>
+              <FieldLockButton
+                :locked="isLocked('summary')"
+                :disabled="locks === null"
+                @toggle="toggleLock('summary')"
+              />
+            </template>
             <template #prefix-label>
               <RIcon icon="mdi-text" size="14" />
               {{ t("rom.summary") }}
@@ -537,6 +607,18 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+/* Seat each padlock in its input's corner: the 32px button leaves 4px above
+   and below in a 40px field, so the end edge (and a textarea's top) matches. */
+.r-edit__fields :deep(.r-text-field__adornment--append:has(.r-field-lock)) {
+  padding-inline-end: 3px;
+}
+.r-edit__fields
+  :deep(
+    .r-text-field--multiline .r-text-field__adornment--append:has(.r-field-lock)
+  ) {
+  margin-top: -5px;
 }
 
 .r-edit__file {

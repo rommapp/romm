@@ -47,7 +47,7 @@ class TestRomUpdate:
         [event] = recorded_events()
         assert event.action == "rom.edit"
         assert event.target_name == "Metroid"
-        assert event.data["changed"] == ["name"]
+        assert event.data["changed"] == ["name", "locks"]
         assert event.data["name"] == {"from": "test_rom", "to": "Metroid"}
 
     def test_a_new_provider_id_is_a_manual_match(
@@ -174,6 +174,42 @@ def test_a_config_change_names_its_setting(client: TestClient, access_token: str
         "type": "EXCLUDED_SINGLE_FILES",
         "value": "README.txt",
     }
+
+
+class TestRomLocks:
+    def test_a_platform_lock_records_its_fields_and_count(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        client.post(
+            "/api/roms/locks",
+            headers=bearer(access_token),
+            json={
+                "platform_id": platform.id,
+                "fields": ["url_screenshots", "name"],
+                "locked": True,
+            },
+        )
+
+        [event] = recorded_events()
+        assert event.action == "rom.lock"
+        assert event.target_type == "platform"
+        assert event.target_id == str(platform.id)
+        assert event.data == {
+            "count": 1,
+            "locked": True,
+            "fields": ["name", "url_screenshots"],
+        }
+
+    def test_an_unlock_that_covers_no_rom_records_nothing(
+        self, client: TestClient, access_token: str, rom: Rom
+    ):
+        client.post(
+            "/api/roms/locks",
+            headers=bearer(access_token),
+            json={"rom_ids": [rom.id + 1000], "fields": ["name"], "locked": False},
+        )
+
+        assert recorded_events() == []
 
 
 class TestCollections:

@@ -50,6 +50,7 @@
   "length-from-hours": "Da (ore)",
   "length-hides-unknown": "I giochi senza un tempo HowLongToBeat vengono nascosti finché è impostato un intervallo di durata.",
   "length-to-hours": "A (ore)",
+  "lock-fields-hint": "Blocca o sblocca i campi di tutti i giochi di questa piattaforma, così le scansioni non li modificano.",
   "match-all-logic": "Corrisponde a TUTTI i valori selezionati (logica AND)",
   "match-any-logic": "Corrisponde a QUALSIASI dei valori selezionati (logica OR)",
   "match-none-logic": "Nessuno dei valori selezionati corrisponde (logica NOT)",

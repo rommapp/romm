@@ -283,7 +283,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
   }
 
   try {
-    const { data } = await romApi.updateRom({ rom: rom.value });
+    const { data } = await romApi.updateRom({ rom: rom.value, rematch: true });
     snackbar.success(t("rom.rom-updated-successfully"), {
       icon: "mdi-check-bold",
     });
