@@ -36,7 +36,7 @@ class Scope(enum.StrEnum):
 
 
 READ_SCOPES_MAP: Final = {
-    Scope.ME_READ: "View your profile",
+    Scope.ME_READ: "View your profile and app data",
     Scope.ROMS_READ: "View ROMs",
     Scope.PLATFORMS_READ: "View platforms",
     Scope.ASSETS_READ: "View assets",
@@ -48,7 +48,7 @@ READ_SCOPES_MAP: Final = {
 }
 
 WRITE_SCOPES_MAP: Final = {
-    Scope.ME_WRITE: "Modify your profile",
+    Scope.ME_WRITE: "Modify your profile and app data",
     Scope.ASSETS_WRITE: "Modify assets",
     Scope.DEVICES_WRITE: "Modify devices",
     Scope.ROMS_USER_WRITE: "Modify user-rom properties",

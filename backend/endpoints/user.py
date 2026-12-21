@@ -44,7 +44,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.device_install import device_install_handler
-from handler.filesystem import fs_asset_handler
+from handler.filesystem import fs_app_data_handler, fs_asset_handler
 from handler.filesystem.assets_handler import (
     build_asset_file_response,
     validate_image_upload,
@@ -762,6 +762,7 @@ async def delete_user(
         await fs_asset_handler.remove_directory(user_avatar_path)
     except FileNotFoundError:
         log.warning(f"Couldn't find avatar directory to delete for {user.username}")
+    await fs_app_data_handler.delete_all(user)
 
 
 @protected_route(

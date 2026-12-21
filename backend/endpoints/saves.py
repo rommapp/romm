@@ -64,6 +64,7 @@ from handler.database import (
     db_sync_session_handler,
 )
 from handler.filesystem import fs_asset_handler
+from handler.filesystem.app_data_handler import APP_DATA_HASH_PATTERN
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
 from handler.scan_handler import scan_save
 from islands.snapshots.content.restore import (
@@ -285,6 +286,17 @@ ContentHashQuery = Annotated[
         )
     ),
 ]
+AppDataHashQuery = Annotated[
+    str | None,
+    Query(
+        pattern=APP_DATA_HASH_PATTERN,
+        description=(
+            "The `content_hash` of the app data value the save was made with, such"
+            " as the console identity at `identity/3ds`. If left out, the save"
+            " keeps its current value."
+        ),
+    ),
+]
 SessionIdQuery = Annotated[
     int | None,
     Query(
@@ -387,6 +399,7 @@ async def add_save(
     device_id: DeviceIdWriteQuery = None,
     # Over-long hashes are stored as unknown by upsert_sync.
     content_hash: ContentHashQuery = None,
+    appdata_hash: AppDataHashQuery = None,
     session_id: SessionIdQuery = None,
     overwrite: Annotated[
         bool,
@@ -555,6 +568,13 @@ async def add_save(
                     or promoted
                 )
             existing_by_hash = promoted
+            if (
+                appdata_hash is not None
+                and existing_by_hash.appdata_hash != appdata_hash
+            ):
+                existing_by_hash = db_save_handler.update_save(
+                    existing_by_hash.id, {"appdata_hash": appdata_hash}, touch=False
+                )
             # A retry still counts as an upload to the slot, so the cap applies.
             if keep is not None:
                 await prune_save_slot(
@@ -588,6 +608,7 @@ async def add_save(
             "emulator_version": emulator_version,
             "core": core,
             "core_version": core_version,
+            "appdata_hash": appdata_hash,
         }
         update_data |= {k: v for k, v in reported.items() if v is not None}
         if slot is not None:
@@ -617,6 +638,7 @@ async def add_save(
         scanned_save.core = core
         scanned_save.core_version = core_version
         scanned_save.slot = slot
+        scanned_save.appdata_hash = appdata_hash
         scanned_save.origin_device_id = device.id if device else None
         db_save = db_save_handler.add_save(save=scanned_save)
 
@@ -1257,6 +1279,7 @@ async def update_save(
     id: SaveIdPath,
     device_id: DeviceIdWriteQuery = None,
     content_hash: ContentHashQuery = None,
+    appdata_hash: AppDataHashQuery = None,
     saveFile: UploadFile | None = SAVE_FILE_UPDATE,
     screenshotFile: UploadFile | None = SAVE_SCREENSHOT_UPDATE,
 ) -> SaveSchema:
@@ -1299,6 +1322,12 @@ async def update_save(
                 "content_hash": scanned_save.content_hash,
             },
             replaced_hash=replaced_hash,
+        )
+
+    if appdata_hash is not None:
+        # The hash is an annotation, so updated_at stays and device sync sees no new bytes.
+        db_save = db_save_handler.update_save(
+            db_save.id, {"appdata_hash": appdata_hash}, touch=False
         )
 
     if screenshotFile and sanitized_screenshot_filename:
