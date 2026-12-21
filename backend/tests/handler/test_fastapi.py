@@ -754,6 +754,31 @@ async def test_complete_rescan_replaces_unlocked_fields(
 
 @patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
 @patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
+@patch.object(meta_ss_handler, "get_rom_by_id", new_callable=AsyncMock)
+async def test_complete_rescan_keeps_a_locked_names_custom_sort_key(
+    mock_ss_get_by_id, mock_ss_lookup, mock_playmatch_enabled
+):
+    mock_ss_get_by_id.return_value = PROVIDER_ANSWER
+    mock_ss_lookup.return_value = (PROVIDER_ANSWER, False)
+
+    platform = _ss_quota_platform()
+    rom = _scraped_cover_rom(
+        platform,
+        name="My Title",
+        name_sort_key="title, my",
+        name_sort_key_custom=True,
+        locked_fields=["name"],
+    )
+
+    result = await _rescan(platform, rom, ScanType.COMPLETE)
+
+    assert result.name == "My Title"
+    assert result.name_sort_key == "title, my"
+    assert result.name_sort_key_custom is True
+
+
+@patch.object(meta_playmatch_handler, "is_enabled", return_value=False)
+@patch.object(meta_ss_handler, "lookup_rom", new_callable=AsyncMock)
 async def test_complete_rescan_keeps_locks_on_an_unidentified_rom(
     mock_ss_lookup, mock_playmatch_enabled
 ):

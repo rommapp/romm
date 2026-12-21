@@ -2968,16 +2968,26 @@ class DBRomsHandler(DBBaseHandler):
             The ids of the roms the call covered, changed or not.
         """
         query = select(Rom.id, Rom.locked_fields).where(*visibility.clauses())
-        if rom_ids is not None:
-            query = query.where(Rom.id.in_(rom_ids))
         if platform_id is not None:
             query = query.where(Rom.platform_id == platform_id)
+        # Chunked, since PostgreSQL refuses a statement with over 65535 parameters.
+        queries = (
+            [query]
+            if rom_ids is None
+            else [
+                query.where(Rom.id.in_(chunk))
+                for chunk in batched(
+                    sorted(set(rom_ids)), _ROM_USER_WRITE_BATCH_SIZE, strict=False
+                )
+            ]
+        )
+        rows = [row for q in queries for row in session.execute(q).all()]
 
         wanted = set(fields)
         covered: list[int] = []
         # One UPDATE per resulting lock set, not per rom.
         ids_by_locks: dict[tuple[str, ...], list[int]] = {}
-        for rom_id, stored in session.execute(query).all():
+        for rom_id, stored in rows:
             covered.append(rom_id)
             current = set(stored or [])
             new = current | wanted if locked else current - wanted

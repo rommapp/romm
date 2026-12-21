@@ -612,6 +612,10 @@ def hold_locked_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
     for field in rom.locked_fields or []:
         if field in LOCKABLE_FIELDS:
             rom_attrs[field] = getattr(rom, field)
+    # A locked name keeps its custom sort key, as it does through an unmatch.
+    if rom.is_field_locked(LockableField.NAME) and rom.name_sort_key_custom:
+        rom_attrs["name_sort_key"] = rom.name_sort_key
+        rom_attrs["name_sort_key_custom"] = True
 
 
 def apply_sgdb_match(

@@ -2422,9 +2422,9 @@ async def update_rom(
 
     refetched = await _refetch_changed_matches(rom, cleaned_data)
 
-    url_screenshots = (
-        [] if "url_screenshots" in held else cleaned_data.get("url_screenshots", [])
-    )
+    if "url_screenshots" in held:
+        cleaned_data.pop("url_screenshots", None)
+    url_screenshots = cleaned_data.get("url_screenshots", [])
     # Files are named by position, so a reorder is a change too.
     screenshots_changed = url_screenshots != (rom.url_screenshots or [])
     if url_screenshots:

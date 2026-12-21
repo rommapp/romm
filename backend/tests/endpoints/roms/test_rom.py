@@ -2358,7 +2358,13 @@ class TestRomLocks:
     def test_a_rematch_skips_the_screenshots_of_a_locked_set(
         self, client: TestClient, access_token: str, rom: Rom
     ):
-        db_rom_handler.update_rom(rom.id, {"locked_fields": ["url_screenshots"]})
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "url_screenshots": ["https://example.com/mine.png"],
+                "locked_fields": ["url_screenshots"],
+            },
+        )
         match = IGDBRom(
             igdb_id=MOCK_IGDB_ID, url_screenshots=["https://example.com/shot.png"]
         )
@@ -2375,6 +2381,9 @@ class TestRomLocks:
             )
         assert response.status_code == status.HTTP_200_OK
         get_screenshots.assert_not_awaited()
+        stored = db_rom_handler.get_rom(rom.id)
+        assert stored is not None
+        assert stored.url_screenshots == ["https://example.com/mine.png"]
 
     def test_unmatching_keeps_locked_fields(
         self, client: TestClient, access_token: str, rom: Rom
@@ -2442,6 +2451,28 @@ class TestBulkRomLocks:
             other.id: ["name", "summary", "url_cover"],
             untouched.id: [],
         }
+
+    def test_reads_the_listed_roms_in_chunks(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        other = make_rom(platform, "other")
+
+        with patch("handler.database.roms_handler._ROM_USER_WRITE_BATCH_SIZE", 1):
+            response = client.post(
+                "/api/roms/locks",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={
+                    "rom_ids": [rom.id, other.id, rom.id],
+                    "fields": ["name"],
+                    "locked": True,
+                },
+            )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["successful_items"] == 2
+        for rom_id in (rom.id, other.id):
+            stored = db_rom_handler.get_rom(rom_id)
+            assert stored is not None
+            assert stored.locked_fields == ["name"]
 
     def test_unlocks_a_platforms_roms(
         self, client: TestClient, access_token: str, platform: Platform, rom: Rom
