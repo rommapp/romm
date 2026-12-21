@@ -48,7 +48,7 @@ def _md5(data: bytes) -> str:
 
 
 def _is_name(name: str, max_length: int) -> bool:
-    return len(name) <= max_length and bool(_NAME_RE.match(name))
+    return len(name) <= max_length and bool(_NAME_RE.fullmatch(name))
 
 
 def etag_matches(header: str, content_hash: str | None) -> bool:
@@ -127,7 +127,12 @@ class FSAppDataHandler:
                 continue
             if namespace is not None and ns_dir.name != namespace:
                 continue
-            async for file in ns_dir.iterdir():
+            # A delete removes a namespace's folder with its last key.
+            try:
+                files = [f async for f in ns_dir.iterdir()]
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            for file in files:
                 if not _is_name(file.name, APP_DATA_KEY_MAX_LENGTH):
                     continue
                 loaded = await self._load(Path(file), ns_dir.name, file.name)
