@@ -47,7 +47,7 @@ class TestRomUpdate:
         [event] = recorded_events()
         assert event.action == "rom.edit"
         assert event.target_name == "Metroid"
-        assert event.data["changed"] == ["name"]
+        assert event.data["changed"] == ["name", "locks"]
         assert event.data["name"] == {"from": "test_rom", "to": "Metroid"}
 
     def test_a_new_provider_id_is_a_manual_match(
