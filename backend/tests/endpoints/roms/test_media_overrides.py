@@ -11,11 +11,13 @@ from main import app
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_physical_rom, make_rom
 
+import endpoints.roms as roms_endpoints
 import endpoints.roms.media as media_endpoints
 import utils.uploads as uploads
-from handler.database import db_rom_media_override_handler
+from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import fs_platform_handler
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
+from models.audit_event import AuditAction
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom, RomMediaType
@@ -39,10 +41,19 @@ def _bezel_path(game: Rom) -> str:
 def _upload(
     client: TestClient, token: str, game: Rom, name: str = "frame.png"
 ) -> Response:
-    return client.post(
-        f"/api/roms/{game.id}/media/bezel",
+    return client.put(
+        f"/api/roms/{game.id}",
         headers=bearer(token),
-        files={"file": (name, b"png bytes", "image/png")},
+        params={"media_type": "bezel"},
+        files={"media_file": (name, b"png bytes", "image/png")},
+    )
+
+
+def _remove(client: TestClient, token: str, game: Rom) -> Response:
+    return client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(token),
+        params={"remove_media": ["bezel"]},
     )
 
 
@@ -86,9 +97,7 @@ def test_deleting_brings_the_provider_art_back(
 ) -> None:
     _upload(client, access_token, game)
 
-    response = client.delete(
-        f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token)
-    )
+    response = _remove(client, access_token, game)
 
     assert response.status_code == status.HTTP_200_OK
     assert "bezel" not in response.json()["media_urls"]
@@ -98,16 +107,58 @@ def test_deleting_brings_the_provider_art_back(
     )
 
 
-def test_a_missing_override_is_not_found(
+def test_a_missing_file_is_not_found_and_removing_it_changes_nothing(
     client: TestClient, access_token: str, game: Rom
 ) -> None:
     get = client.get(f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token))
-    delete = client.delete(
-        f"/api/roms/{game.id}/media/bezel", headers=bearer(access_token)
-    )
+    remove = _remove(client, access_token, game)
 
     assert get.status_code == status.HTTP_404_NOT_FOUND
-    assert delete.status_code == status.HTTP_404_NOT_FOUND
+    assert remove.status_code == status.HTTP_200_OK
+
+
+def test_a_refused_media_file_saves_none_of_the_edit(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    response = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        params={"media_type": "bezel"},
+        data={"name": "Renamed"},
+        files={"media_file": ("clip.mp4", b"x", "video/mp4")},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    stored = db_rom_handler.get_rom(game.id)
+    assert stored is not None and stored.name == "Game"
+
+
+def test_a_media_file_needs_its_kind(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    response = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        files={"media_file": ("frame.png", b"x", "image/png")},
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_an_upload_is_audited_as_an_artwork_edit(
+    client: TestClient,
+    access_token: str,
+    game: Rom,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded = mock.Mock()
+    monkeypatch.setattr(roms_endpoints, "record", recorded)
+
+    _upload(client, access_token, game)
+
+    action, _request, _target, data = recorded.call_args.args
+    assert action == AuditAction.ROM_EDIT
+    assert data == {"changed": ["artwork"]}
 
 
 def test_an_extension_the_kind_cannot_take_is_refused(
@@ -128,14 +179,14 @@ def test_an_upload_over_the_size_limit_is_refused(
     assert not (real_library / _bezel_path(game)).exists()
 
 
-def test_the_size_limit_middleware_covers_media_uploads() -> None:
+def test_the_size_limit_middleware_covers_rom_edits() -> None:
     # Starlette types the stack loosely, so the casts name what it holds.
     paths: list[re.Pattern[str]] = []
     for middleware in app.user_middleware:
         if cast(object, middleware.cls) is UploadSizeLimitMiddleware:
             paths.extend(cast(list[re.Pattern[str]], middleware.kwargs["paths"]))
 
-    assert any(pattern.match("/api/roms/7/media/video") for pattern in paths)
+    assert any(pattern.match("/api/roms/7") for pattern in paths)
 
 
 def test_an_unknown_kind_is_rejected(

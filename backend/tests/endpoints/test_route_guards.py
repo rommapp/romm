@@ -145,10 +145,6 @@ def _request(
         return client.request(
             method, url, headers=headers, data={"patch_file_id": str(file_id)}
         )
-    if method == "POST" and "/media/" in url:
-        return client.request(
-            method, url, headers=headers, files={"file": ("x.png", b"x", "image/png")}
-        )
     return client.request(
         method,
         url,

@@ -1,9 +1,9 @@
 from typing import Annotated
 
 from anyio import Path
-from fastapi import Depends, File, HTTPException
+from fastapi import Depends, HTTPException
 from fastapi import Path as PathVar
-from fastapi import Query, Request, UploadFile, status
+from fastapi import Query, Request, status
 from fastapi.responses import Response
 from pydantic import Field
 from starlette.responses import FileResponse
@@ -11,25 +11,17 @@ from starlette.responses import FileResponse
 from config import DEV_MODE, DISABLE_DOWNLOAD_ENDPOINT_AUTH
 from decorators.auth import protected_route
 from endpoints.responses.base import LimitOffsetPage, PageParams
-from endpoints.responses.rom import DetailedRomSchema, RomMediaSetSchema
-from handler.audit_handler import AuditTarget, record
+from endpoints.responses.rom import RomMediaSetSchema
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions, visible_rom_or_404
 from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_resource_handler, fs_rom_handler
-from handler.media.overrides import (
-    InvalidMediaFileException,
-    remove_override,
-    store_override,
-)
 from handler.media.stored import describe_media, rom_media_candidates
-from models.audit_event import AuditAction
-from models.rom import Rom, RomMediaType
+from models.rom import RomMediaType
 from utils.media_types import guess_media_file_type
 from utils.nginx import FileRedirectResponse
 from utils.router import APIRouter, RomIdPath, as_query_dependency
-from utils.uploads import check_asset_upload_size
 from utils.validation import MAX_ROM_IDS_PER_QUERY, RomIdScope
 
 router = APIRouter()
@@ -136,22 +128,6 @@ MediaTypePath = Annotated[
 ]
 
 
-def _media_folder_rom(request: Request, id: int) -> Rom:
-    rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
-    if rom.never_has_file:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The rom has no file in the library, so it has no media folder.",
-        )
-    return rom
-
-
-def _record_artwork_edit(request: Request, rom: Rom) -> None:
-    record(
-        AuditAction.ROM_EDIT, request, AuditTarget.of_rom(rom), {"changed": ["artwork"]}
-    )
-
-
 @protected_route(
     router.get,
     "/{id}/media/{media_type}",
@@ -189,76 +165,4 @@ async def get_rom_media_file(
         disposition="inline",
         media_type=content_type,
         headers=headers,
-    )
-
-
-@protected_route(
-    router.post,
-    "/{id}/media/{media_type}",
-    [Scope.ROMS_WRITE],
-    responses={
-        status.HTTP_400_BAD_REQUEST: {
-            "description": "The rom has no file in the library, or the file's extension doesn't suit the kind of artwork."
-        },
-        status.HTTP_404_NOT_FOUND: {
-            "description": "No rom the caller can see has this ID."
-        },
-        status.HTTP_413_CONTENT_TOO_LARGE: {
-            "description": "The file is larger than the server allows."
-        },
-    },
-)
-async def upload_rom_media_file(
-    request: Request,
-    id: RomIdPath,
-    media_type: MediaTypePath,
-    file: Annotated[UploadFile, File(description="The image, or video for `video`.")],
-) -> DetailedRomSchema:
-    """Put a file, named after the rom as ES-DE expects, in its platform media folder, where it replaces any other file of the kind and shows ahead of every metadata provider's."""
-    check_asset_upload_size(file, "The file")
-    rom = _media_folder_rom(request, id)
-    try:
-        await store_override(
-            rom.platform, rom, media_type, file.file, file.filename or ""
-        )
-    except InvalidMediaFileException as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
-
-    _record_artwork_edit(request, rom)
-    return DetailedRomSchema.from_orm_with_request(
-        visible_rom_or_404(request, db_rom_handler.get_rom(id), id), request
-    )
-
-
-@protected_route(
-    router.delete,
-    "/{id}/media/{media_type}",
-    [Scope.ROMS_WRITE],
-    responses={
-        status.HTTP_400_BAD_REQUEST: {
-            "description": "The rom has no file in the library."
-        },
-        status.HTTP_404_NOT_FOUND: {
-            "description": "No rom the caller can see has this ID, or its media folder holds no file of this kind."
-        },
-    },
-)
-async def delete_rom_media_file(
-    request: Request, id: RomIdPath, media_type: MediaTypePath
-) -> DetailedRomSchema:
-    """Delete the files a rom's platform media folder holds for one kind of artwork, so the metadata providers' shows again."""
-    rom = _media_folder_rom(request, id)
-    override = db_rom_media_override_handler.get_override(id, media_type)
-    if override is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"The rom has no {media_type.value} in its media folder",
-        )
-
-    await remove_override(rom.platform, rom, override)
-    _record_artwork_edit(request, rom)
-    return DetailedRomSchema.from_orm_with_request(
-        visible_rom_or_404(request, db_rom_handler.get_rom(id), id), request
     )

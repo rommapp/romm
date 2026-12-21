@@ -101,6 +101,7 @@ from handler.database.roms_handler import (
 from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.resources_handler import LOCAL_FILE_SCHEMES
+from handler.media.overrides import accepts_upload, remove_override, store_override
 from handler.metadata import (
     meta_arcadedb_handler,
     meta_csdb_handler,
@@ -178,6 +179,7 @@ from models.rom import (
     Rom,
     RomFile,
     RomIdentity,
+    RomMediaType,
     RomUserStatus,
     SaveTargetLayout,
     apply_file_stats,
@@ -197,6 +199,7 @@ from utils.nginx import (
 )
 from utils.router import APIRouter, OrderDirQuery, RomIdPath, as_query_dependency
 from utils.screenshots import continue_playing_screenshot
+from utils.uploads import check_asset_upload_size
 from utils.validation import (
     MAX_ROM_IDS_PER_QUERY,
     RomIdScope,
@@ -429,8 +432,14 @@ _EDIT_AUDIT_FIELDS: Final[dict[str, tuple[str, ...]]] = {
 }
 
 
-def _record_rom_update(request: Request, before: Rom, after: Rom) -> None:
-    """Record an edit as a rematch when a provider id moved, else as the fields it changed."""
+def _record_rom_update(
+    request: Request, before: Rom, after: Rom, *, artwork: bool = False
+) -> None:
+    """Record an edit as a rematch when a provider id moved, or otherwise as the fields it changed.
+
+    Args:
+        artwork: The edit changed a media folder file, which the row doesn't show.
+    """
     providers = {
         f: getattr(after, f) for f in changed_fields(before, after, MATCH_ID_FIELDS)
     }
@@ -439,6 +448,8 @@ def _record_rom_update(request: Request, before: Rom, after: Rom) -> None:
         for label, columns in _EDIT_AUDIT_FIELDS.items()
         if changed_fields(before, after, columns)
     ]
+    if artwork:
+        changed.append("artwork")
     if not providers and not changed:
         return
 
@@ -2277,19 +2288,66 @@ async def _refetch_changed_matches(
     return frozenset(refetched)
 
 
+def _check_media_edit(
+    rom: Rom, media_file: UploadFile | None, media_type: RomMediaType | None
+) -> None:
+    """Refuse a media folder edit before any of the update is saved."""
+    if rom.never_has_file:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The rom has no file in the library, so it has no media folder.",
+        )
+    if media_file is None:
+        return
+    if media_type is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A media file needs a media_type.",
+        )
+    check_asset_upload_size(media_file, "The media file")
+    if not accepts_upload(media_type, media_file.filename or ""):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"A {media_type.value} can't be {media_file.filename or 'a file without an extension'}.",
+        )
+
+
+async def _apply_media_edit(
+    rom: Rom,
+    media_file: UploadFile | None,
+    media_type: RomMediaType | None,
+    remove_media: list[RomMediaType],
+) -> None:
+    for removed in dict.fromkeys(remove_media):
+        if removed == media_type and media_file is not None:
+            continue
+        await remove_override(
+            rom.platform,
+            rom,
+            db_rom_media_override_handler.get_override(rom.id, removed),
+        )
+    if media_file is not None and media_type is not None:
+        await store_override(
+            rom.platform, rom, media_type, media_file.file, media_file.filename or ""
+        )
+
+
 @protected_route(
     router.put,
     "/{id}",
     [Scope.ROMS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The new file name is not valid, a cover, manual or screenshot URL is not accepted, or the artwork is not a supported image."
+            "description": "The new file name is not valid, a cover, manual or screenshot URL is not accepted, the artwork is not a supported image, or a media folder edit names a rom with no file or a file that doesn't suit its kind."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "No rom the caller can see has this ID."
         },
         status.HTTP_409_CONFLICT: {
             "description": "A file with the new file name already exists."
+        },
+        status.HTTP_413_CONTENT_TOO_LARGE: {
+            "description": "The media file is larger than the server allows."
         },
         status.HTTP_500_INTERNAL_SERVER_ERROR: {
             "description": "The file could not be renamed on disk, or the update could not be saved."
@@ -2308,6 +2366,22 @@ async def update_rom(
         bool,
         Query(description="Whether to remove the cover image for this rom."),
     ] = False,
+    media_file: Annotated[
+        UploadFile | None,
+        File(
+            description="An image, or a video for `video`, to put in the rom's platform media folder as its `media_type` artwork, ahead of every metadata provider's."
+        ),
+    ] = None,
+    media_type: Annotated[
+        RomMediaType | None,
+        Query(description="The kind of artwork `media_file` is."),
+    ] = None,
+    remove_media: Annotated[
+        list[RomMediaType] | None,
+        Query(
+            description="The kinds of artwork whose files to delete from the rom's platform media folder, so the metadata providers' show again."
+        ),
+    ] = None,
     unmatch_metadata: Annotated[
         bool,
         Query(description="Whether to remove the metadata matches for this game."),
@@ -2322,6 +2396,9 @@ async def update_rom(
 ) -> DetailedRomSchema:
     """Update a rom."""
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
+    edits_media = media_file is not None or bool(remove_media)
+    if edits_media:
+        _check_media_edit(rom, media_file, media_type)
 
     if unmatch_metadata:
         unmatched = {f: getattr(rom, f) for f in UNMATCH_ID_FIELDS if getattr(rom, f)}
@@ -2663,7 +2740,13 @@ async def update_rom(
     refreshed = db_rom_handler.get_rom(id)
     if not refreshed:
         raise RomNotFoundInDatabaseException(id)
-    _record_rom_update(request, rom, refreshed)
+    if edits_media:
+        # After any rename, so the files take the rom's new name.
+        await _apply_media_edit(refreshed, media_file, media_type, remove_media or [])
+        refreshed = db_rom_handler.get_rom(id)
+        if not refreshed:
+            raise RomNotFoundInDatabaseException(id)
+    _record_rom_update(request, rom, refreshed, artwork=edits_media)
     rom = refreshed
 
     if meta_playmatch_handler.is_manual_match(form_data.model_fields_set):

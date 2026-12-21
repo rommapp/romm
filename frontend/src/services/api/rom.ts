@@ -2,7 +2,6 @@ import type { AxiosProgressEvent } from "axios";
 import Bowser from "bowser";
 import type {
   Body_delete_roms_api_roms_delete_post as DeleteRomsInput,
-  Body_upload_rom_media_file_api_roms__id__media__media_type__post as UploadRomMediaInput,
   Body_update_rom_api_roms__id__put as UpdateRomInput,
   BulkOperationResponse,
   DetailedRomSchema,
@@ -862,6 +861,7 @@ async function removeManual({ romId }: { romId: number }) {
   return api.delete<DetailedRom>(`/roms/${romId}/manuals`);
 }
 
+/** Put a file in the ROM's platform media folder as its `mediaType` artwork. */
 async function uploadRomMedia({
   romId,
   mediaType,
@@ -871,12 +871,14 @@ async function uploadRomMedia({
   mediaType: RomMediaType;
   file: File;
 }) {
-  const formData = buildFormInput<UploadRomMediaInput>([["file", file]]);
-  return api.post<DetailedRom>(`/roms/${romId}/media/${mediaType}`, formData, {
+  const formData = buildFormInput<UpdateRomInput>([["media_file", file]]);
+  return api.put<DetailedRom>(`/roms/${romId}`, formData, {
     headers: { "Content-Type": "multipart/form-data" },
+    params: { media_type: mediaType },
   });
 }
 
+/** Delete the ROM's media folder file for `mediaType`, so scraped art shows again. */
 async function removeRomMedia({
   romId,
   mediaType,
@@ -884,7 +886,9 @@ async function removeRomMedia({
   romId: number;
   mediaType: RomMediaType;
 }) {
-  return api.delete<DetailedRom>(`/roms/${romId}/media/${mediaType}`);
+  return api.put<DetailedRom>(`/roms/${romId}`, new FormData(), {
+    params: { remove_media: [mediaType] },
+  });
 }
 
 async function redownloadManual({ romId }: { romId: number }) {

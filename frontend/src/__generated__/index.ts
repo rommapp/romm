@@ -66,7 +66,6 @@ export type { Body_update_state_favorite_api_states__id__favorite_put } from './
 export type { Body_update_state_labels_api_states__id__labels_put } from './models/Body_update_state_labels_api_states__id__labels_put';
 export type { Body_update_state_visibility_api_states__id__visibility_put } from './models/Body_update_state_visibility_api_states__id__visibility_put';
 export type { Body_upload_memory_card_version_api_memory_cards__id__versions_post } from './models/Body_upload_memory_card_version_api_memory_cards__id__versions_post';
-export type { Body_upload_rom_media_file_api_roms__id__media__media_type__post } from './models/Body_upload_rom_media_file_api_roms__id__media__media_type__post';
 export type { BulkOperationResponse } from './models/BulkOperationResponse';
 export type { ChannelAttachPayload } from './models/ChannelAttachPayload';
 export type { ChannelCreatePayload } from './models/ChannelCreatePayload';
