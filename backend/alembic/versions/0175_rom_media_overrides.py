@@ -1,7 +1,7 @@
 """Files in a platform's media folders that a rom shows ahead of provider art
 
-Revision ID: 0174_rom_media_overrides
-Revises: 0173_state_save_pairing
+Revision ID: 0175_rom_media_overrides
+Revises: 0174_save_appdata_hash
 Create Date: 2026-12-21 00:00:00.000000
 
 """
@@ -9,8 +9,8 @@ Create Date: 2026-12-21 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0174_rom_media_overrides"
-down_revision = "0173_state_save_pairing"
+revision = "0175_rom_media_overrides"
+down_revision = "0174_save_appdata_hash"
 branch_labels = None
 depends_on = None
 
