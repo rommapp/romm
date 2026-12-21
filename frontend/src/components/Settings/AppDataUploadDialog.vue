@@ -20,6 +20,8 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   identity?: boolean;
   maxValueBytes: number;
+  /** The stored values as `namespace/key`, so the button says when it replaces one. */
+  existingKeys?: string[];
 }>();
 const show = defineModel<boolean>({ required: true });
 const emit = defineEmits<{ saved: [] }>();
@@ -74,6 +76,12 @@ const target = computed<[string, string] | null>(() => {
     ? [ns, k]
     : null;
 });
+
+const replaces = computed(
+  () =>
+    target.value !== null &&
+    (props.existingKeys ?? []).includes(target.value.join("/")),
+);
 
 const tooLarge = computed(
   () => file.value !== null && file.value.size > props.maxValueBytes,
@@ -170,7 +178,7 @@ async function submit() {
         :disabled="!target || !file || tooLarge"
         @click="submit"
       >
-        {{ t("common.upload") }}
+        {{ replaces ? t("settings.appdata-replace") : t("common.upload") }}
       </RButton>
     </template>
   </RDialog>

@@ -270,6 +270,7 @@ async function remove(entry: AppDataEntrySchema) {
       v-model="uploadOpen"
       :identity="uploadIdentity"
       :max-value-bytes="usage.max_value_bytes"
+      :existing-keys="usage.entries.map((e) => `${e.namespace}/${e.key}`)"
       @saved="refetch()"
     />
   </SettingsSection>

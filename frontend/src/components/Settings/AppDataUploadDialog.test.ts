@@ -48,9 +48,13 @@ const RButton = {
   template: `<button type="button" :disabled="disabled" @click="$emit('click')"><slot /></button>`,
 };
 
-function mountDialog(identity = false, maxValueBytes = 1024) {
+function mountDialog(
+  identity = false,
+  maxValueBytes = 1024,
+  existingKeys: string[] = [],
+) {
   return mount(AppDataUploadDialog, {
-    props: { modelValue: false, identity, maxValueBytes },
+    props: { modelValue: false, identity, maxValueBytes, existingKeys },
     global: { stubs: { RDialog, RTextField, RSelect, RDropzone, RButton } },
   });
 }
@@ -128,6 +132,16 @@ describe("AppDataUploadDialog", () => {
     await flushPromises();
 
     expect(putAppData).toHaveBeenCalledWith("identity", "3ds", file);
+  });
+
+  it("labels the button Replace when the target is already stored", async () => {
+    const wrapper = mountDialog(true, 1024, ["identity/3ds"]);
+    await open(wrapper);
+
+    expect(submit(wrapper).text()).toBe("common.upload");
+    await wrapper.get("select").setValue("3ds");
+
+    expect(submit(wrapper).text()).toBe("settings.appdata-replace");
   });
 
   it("refuses a file over the value limit", async () => {

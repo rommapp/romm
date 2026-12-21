@@ -568,6 +568,13 @@ async def add_save(
                     or promoted
                 )
             existing_by_hash = promoted
+            if (
+                appdata_hash is not None
+                and existing_by_hash.appdata_hash != appdata_hash
+            ):
+                existing_by_hash = db_save_handler.update_save(
+                    existing_by_hash.id, {"appdata_hash": appdata_hash}, touch=False
+                )
             # A retry still counts as an upload to the slot, so the cap applies.
             if keep is not None:
                 await prune_save_slot(

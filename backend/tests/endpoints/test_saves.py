@@ -4977,6 +4977,30 @@ class TestSaveAppDataHash:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["appdata_hash"] == self.HASH
 
+    def test_a_deduplicated_upload_records_the_hash(
+        self, client, access_token: str, rom: Rom, _isolated_assets_dir
+    ):
+        def upload(params: dict[str, str | int]):
+            return client.post(
+                "/api/saves",
+                params={"rom_id": rom.id, "slot": "slot1", **params},
+                files={
+                    "saveFile": (
+                        "game.zip",
+                        BytesIO(_build_fixture_a_zip()),
+                        "application/octet-stream",
+                    )
+                },
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+
+        first = upload({})
+        second = upload({"appdata_hash": self.HASH})
+
+        assert second.status_code == status.HTTP_200_OK
+        assert second.json()["id"] == first.json()["id"]
+        assert second.json()["appdata_hash"] == self.HASH
+
     def test_update_sets_the_hash_without_touching_updated_at(
         self, client, access_token: str, save: Save
     ):
