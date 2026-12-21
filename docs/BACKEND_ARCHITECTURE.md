@@ -440,7 +440,7 @@ The core of RomM. Orchestrates library scanning and metadata enrichment. The sca
 
 Search terms drop articles and punctuation and are NFKD-normalized; fuzzy results are ranked by Jaro-Winkler similarity.
 
-A user can lock a rom's name, summary, cover, screenshots and manual (`Rom.locked_fields`). Every scan type, a complete rescan included, puts a locked field's stored value back after the merge, and a rematch or unmatch from the edit endpoint leaves it as well. Editing a field locks it.
+A user can lock a rom's name, summary, cover, screenshots and manual (`Rom.locked_fields`). Every scan type, a complete rescan included, puts a locked field's stored value back after the merge, and a rematch or unmatch from the edit endpoint leaves it unchanged too. Editing a field locks it.
 
 ### 7.2 Database Handlers (`handler/database/`)
 

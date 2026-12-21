@@ -1429,7 +1429,7 @@ class Rom(BaseModel):
         )
 
     def is_field_locked(self, field: str) -> bool:
-        """Whether a user owns this field, so scans and rematches must leave it."""
+        """Whether the user locked this field, so scans and rematches must leave it unchanged."""
         return field in (self.locked_fields or [])
 
     def locked_fields_with(self, field: str) -> list[str]:

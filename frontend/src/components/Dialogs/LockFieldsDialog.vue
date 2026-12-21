@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// LockFieldsDialog: bulk lock/unlock of fields on the gallery selection or
-// on every ROM of a platform, through `POST /roms/locks`.
+// LockFieldsDialog: locks or unlocks fields in bulk on the gallery selection
+// or on every ROM of a platform, through `POST /roms/locks`.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LockableField } from "@/__generated__";

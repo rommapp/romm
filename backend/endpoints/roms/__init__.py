@@ -390,7 +390,7 @@ class RomUpdateForm(BaseModel):
     url_cover: str | None = None
     url_manual: str | None = None
     locked_fields: str | None = None
-    """Every field to lock on this rom, as a JSON array; the fields it leaves out are unlocked. Without it, an edit locks the fields whose values it changes, and a rematch keeps the stored value of each locked field."""
+    """Every field to lock on this rom, as a JSON array. Fields left out of the array are unlocked. When this is not sent, an edit locks each field whose value it changes, and a rematch keeps the stored value of each locked field."""
 
 
 MANUAL_METADATA_ADAPTER: Final = TypeAdapter(ManualMetadata)
@@ -505,7 +505,7 @@ def parse_locked_fields(form_data: RomUpdateForm) -> set[str] | None:
     except PydanticValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Invalid locked fields: {exc}",
+            detail=f"The locked fields are not valid: {exc}",
         ) from exc
 
 
@@ -2380,8 +2380,8 @@ async def update_rom(
         for field in MATCH_ID_FIELDS
     }
     stored_locks = set(rom.locked_fields or [])
-    # Without a lock set of its own, a rematch sends the new match's values,
-    # which a locked field refuses like a scan's.
+    # When the request sends no lock set, a rematch writes the new match's
+    # values, and locked fields reject them as they do during a scan.
     rematch = any(_match_changed(rom, cleaned_data, f) for f in MATCH_ID_FIELDS)
     refused = stored_locks if rematch and sent_locks is None else set()
     held = stored_locks if sent_locks is None else sent_locks
@@ -2483,8 +2483,8 @@ async def update_rom(
             }
         )
 
-    # Without a lock set of its own, an edit locks each field it changes by hand,
-    # and an uploaded cover.
+    # When the request sends no lock set, the edit locks each field it changes
+    # and any uploaded cover.
     edited: set[str] = set()
 
     if remove_cover:

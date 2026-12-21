@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // LockFieldToggles: one padlock toggle per lockable field, bound to a ROM's
-// lock set in the edit dialog and to the fields to change in the bulk one.
+// lock set in the edit dialog and to the fields to change in the bulk dialog.
 import { useI18n } from "vue-i18n";
 import type { LockableField } from "@/__generated__";
 import { RButton } from "@/lib";

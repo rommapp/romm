@@ -314,7 +314,7 @@ def reset_rematched_sources(
             if fields["metadata_field"]:
                 rom_attrs[fields["metadata_field"]] = {}
 
-    # Clear the sources so whatever answers now can replace a file.
+    # Clear the asset urls so the sources that match now can replace the files.
     rom_attrs.update({"url_cover": "", "url_screenshots": [], "url_manual": ""})
 
 
@@ -577,7 +577,7 @@ def apply_artwork_priority(
 
 
 def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
-    """Hold the stored name, summary and uploaded manual against a refresh."""
+    """Keep the stored name, summary and uploaded manual through a refresh."""
     fs_name_no_tags = fs_rom_handler.get_file_name_with_no_tags(rom_attrs["fs_name"])
     # Filename placeholders and titles a source gave aren't the user's, so a
     # matched or better-ranked title may replace them; any other name is kept.
@@ -595,7 +595,7 @@ def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
             "name": existing_name or matched_name or fs_name_no_tags or None,
             "summary": rom.summary or rom_attrs.get("summary") or None,
             "url_cover": rom_attrs.get("url_cover") or None,
-            # A stored manual is pinned, since one with no url was uploaded.
+            # A stored manual with no url was uploaded, so it stays pinned.
             "url_manual": (
                 rom.url_manual
                 if rom.url_manual or rom.path_manual

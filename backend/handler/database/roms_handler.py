@@ -2958,11 +2958,11 @@ class DBRomsHandler(DBBaseHandler):
         platform_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> list[int]:
-        """Lock or unlock `fields` on the visible roms, all of them unless narrowed.
+        """Lock or unlock `fields` on every visible rom, or on the subset the filters select.
 
         Args:
-            rom_ids: Only these roms.
-            platform_id: Only this platform's roms.
+            rom_ids: Limit the change to these roms.
+            platform_id: Limit the change to this platform's roms.
 
         Returns:
             The ids of the roms the call covered, changed or not.
@@ -2985,7 +2985,7 @@ class DBRomsHandler(DBBaseHandler):
 
         wanted = set(fields)
         covered: list[int] = []
-        # One UPDATE per resulting lock set, not per rom.
+        # Issue one UPDATE per resulting lock set rather than one per rom.
         ids_by_locks: dict[tuple[str, ...], list[int]] = {}
         for rom_id, stored in rows:
             covered.append(rom_id)

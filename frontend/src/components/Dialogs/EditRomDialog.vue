@@ -235,7 +235,7 @@ watch(tabItems, (items) => {
   }
 });
 
-// Editing a field locks it; the toggle stays free to turn back off.
+// Editing a field locks it, and the user can still turn the toggle off.
 function lock(field: LockableField) {
   if (locks.value && !locks.value.includes(field)) {
     locks.value = [...locks.value, field];
