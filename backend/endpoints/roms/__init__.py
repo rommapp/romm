@@ -2441,8 +2441,8 @@ async def update_rom(
             log.error(f"Invalid screenshot URL in update_rom: {str(e)}")
             raise HTTPException(status_code=400, detail=str(e)) from e
 
-    # A provider refetch above may have filled these in, so only fall back to
-    # the stored value when neither the form nor a provider supplied one.
+    # The form's value wins, then a held lock, then a refetched value, then the
+    # stored one.
     def edited_value(field: str) -> Any:
         if field in form_fields:
             return getattr(form_data, field)
@@ -2485,14 +2485,11 @@ async def update_rom(
 
     # Without a lock set of its own, an edit locks each field it changes by hand,
     # and an uploaded cover.
-    locks = set(held)
     edited: set[str] = set()
 
     if remove_cover:
         cleaned_data.update(await fs_resource_handler.remove_cover(rom))
         cleaned_data.update({"url_cover": ""})
-        if sent_locks is None:
-            locks.discard(LockableField.COVER)
     else:
         if artwork is not None and artwork.filename is not None:
             file_ext = validate_image_upload(
@@ -2530,15 +2527,6 @@ async def update_rom(
             except ValidationError as e:
                 log.error(f"Invalid cover URL in update_rom: {str(e)}")
                 raise HTTPException(status_code=400, detail=str(e)) from e
-            # The client posts the stored url on every save, so only a changed
-            # one is the user's own.
-            if (
-                not rematch
-                and "url_cover" in form_fields
-                and url_cover
-                and url_cover != rom.url_cover
-            ):
-                edited.add(LockableField.COVER)
 
     url_manual = form_data.url_manual if "url_manual" in form_fields else rom.url_manual
     try:
@@ -2564,11 +2552,22 @@ async def update_rom(
             if field in form_fields
             and (cleaned_data[field] or "") != (getattr(rom, field) or "")
         }
-        if url_manual and url_manual != rom.url_manual and "url_manual" in form_fields:
-            edited.add(LockableField.MANUAL)
+        # The client posts the stored urls on every save, so only a changed one
+        # is the user's own.
+        edited |= {
+            field
+            for field in (LockableField.COVER, LockableField.MANUAL)
+            if field in form_fields
+            and cleaned_data[field]
+            and cleaned_data[field] != getattr(rom, field)
+        }
     if sent_locks is None:
-        locks |= edited
-    cleaned_data["locked_fields"] = sorted(map(str, locks))
+        locks = stored_locks | edited
+        if remove_cover:
+            locks.discard(LockableField.COVER)
+    else:
+        locks = sent_locks
+    cleaned_data["locked_fields"] = sorted(locks)
 
     if "ra_id" in refetched:
         await fs_resource_handler.store_ra_badges(

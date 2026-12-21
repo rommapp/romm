@@ -20,6 +20,9 @@ const target = ref<Events["showLockFieldsDialog"] | null>(null);
 const fields = ref<LockableField[]>([]);
 // Which button is running, so only that one spins.
 const pending = ref<"lock" | "unlock" | null>(null);
+const canApply = computed(
+  () => fields.value.length > 0 && pending.value === null,
+);
 
 useEmitterEvent("showLockFieldsDialog", (next) => {
   target.value = next;
@@ -37,7 +40,7 @@ const hint = computed(() => {
 
 async function apply(locked: boolean) {
   const value = target.value;
-  if (!value || fields.value.length === 0 || pending.value) return;
+  if (!value || !canApply.value) return;
   pending.value = locked ? "lock" : "unlock";
   try {
     const { data } = await romApi.setRomLocks({
@@ -90,7 +93,7 @@ async function apply(locked: boolean) {
         variant="outlined"
         prepend-icon="mdi-lock-open-variant-outline"
         :loading="pending === 'unlock'"
-        :disabled="fields.length === 0 || pending !== null"
+        :disabled="!canApply"
         @click="apply(false)"
       >
         {{ t("rom.unlock") }}
@@ -100,7 +103,7 @@ async function apply(locked: boolean) {
         color="primary"
         prepend-icon="mdi-lock"
         :loading="pending === 'lock'"
-        :disabled="fields.length === 0 || pending !== null"
+        :disabled="!canApply"
         @click="apply(true)"
       >
         {{ t("rom.lock") }}

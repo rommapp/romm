@@ -89,7 +89,7 @@ const openHandler = async (romToEdit: SimpleRom) => {
     const { data } = await romApi.getRom({ romId: romToEdit.id });
     if (show.value) {
       rom.value = data as EditableRom;
-      locks.value = [...data.locked_fields];
+      locks.value = data.locked_fields;
     }
   } catch (error) {
     console.error("Failed to fetch detailed rom", error);

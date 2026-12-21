@@ -34,7 +34,6 @@ from models.platform import Platform
 from models.rom import PROVIDER_METADATA_COLUMNS, LockableField, Rom, RomIdentity
 
 ARTWORK_FIELDS: Final = ("url_cover", "url_screenshots", "url_manual")
-LOCKABLE_FIELDS: Final = frozenset(LockableField)
 
 
 def hash_source_tags(
@@ -610,7 +609,7 @@ def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
 def hold_locked_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
     """Put back the stored value of every field the user locked."""
     for field in rom.locked_fields or []:
-        if field in LOCKABLE_FIELDS:
+        if field in LockableField:
             rom_attrs[field] = getattr(rom, field)
     # A locked name keeps its custom sort key, as it does through an unmatch.
     if rom.is_field_locked(LockableField.NAME) and rom.name_sort_key_custom:
