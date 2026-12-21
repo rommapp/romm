@@ -164,6 +164,7 @@ from models.collection import (
 )
 from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
+from models.platform import Platform
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
@@ -2823,26 +2824,67 @@ async def delete_roms(
     }
 
 
-class RomLocksUpdate(BaseModel):
+class RomLocksScope(BaseModel):
+    rom_ids: list[int] | None = None
+    """The roms covered. With neither this nor `platform_id`, every rom in the library is covered."""
+    platform_id: int | None = None
+    """The platform whose roms are covered."""
+
+
+class RomLocksUpdate(RomLocksScope):
     fields: list[LockableField] = Field(min_length=1)
     """The fields to lock or unlock."""
     locked: bool
     """True locks the fields, false unlocks them."""
-    rom_ids: list[int] | None = None
-    """The roms to change. With neither this nor `platform_id`, every rom in the library changes."""
-    platform_id: int | None = None
-    """The platform whose roms change."""
+
+
+class RomLocksSummary(BaseModel):
+    total: int
+    """The number of roms covered."""
+    locked: dict[LockableField, int]
+    """The number of covered roms that lock each field."""
+
+
+def _locks_platform(request: Request, platform_id: int | None) -> Platform | None:
+    """The platform a bulk lock request names, or a 404 when the caller cannot see it."""
+    if platform_id is None:
+        return None
+    return visible_platform_or_404(
+        request, db_platform_handler.get_platform(platform_id), platform_id
+    )
+
+
+_LOCKS_PLATFORM_NOT_FOUND: Final[dict[int | str, dict[str, Any]]] = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": "No platform the caller can see has `platform_id`."
+    },
+}
+
+
+@protected_route(
+    router.post,
+    "/locks/summary",
+    [Scope.ROMS_READ],
+    responses=_LOCKS_PLATFORM_NOT_FOUND,
+)
+async def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocksSummary:
+    """Count how many of the listed roms, a platform's roms, or the whole library lock each field."""
+    _locks_platform(request, body.platform_id)
+    total, counts = db_rom_handler.count_locked_fields(
+        visibility=get_rom_visibility_filter(request),
+        rom_ids=body.rom_ids,
+        platform_id=body.platform_id,
+    )
+    return RomLocksSummary(
+        total=total, locked={field: counts[field] for field in LockableField}
+    )
 
 
 @protected_route(
     router.post,
     "/locks",
     [Scope.ROMS_WRITE],
-    responses={
-        status.HTTP_404_NOT_FOUND: {
-            "description": "No platform the caller can see has `platform_id`."
-        },
-    },
+    responses=_LOCKS_PLATFORM_NOT_FOUND,
 )
 async def update_rom_locks(
     request: Request, body: RomLocksUpdate
@@ -2851,15 +2893,7 @@ async def update_rom_locks(
 
     A locked field keeps its value through scans and rematches.
     """
-    platform = (
-        visible_platform_or_404(
-            request,
-            db_platform_handler.get_platform(body.platform_id),
-            body.platform_id,
-        )
-        if body.platform_id is not None
-        else None
-    )
+    platform = _locks_platform(request, body.platform_id)
     covered = db_rom_handler.set_locked_fields(
         body.fields,
         body.locked,

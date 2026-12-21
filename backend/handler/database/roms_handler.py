@@ -2947,6 +2947,49 @@ class DBRomsHandler(DBBaseHandler):
             link_channels_to_keys(session, id, rom.platform_id, [renamed])
         return rom
 
+    def _locked_fields_rows(
+        self,
+        session: Session,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None,
+        platform_id: int | None,
+    ) -> list[Row[int, list[str] | None]]:
+        """The id and stored locks of every visible rom, or of the subset the filters select."""
+        query = select(Rom.id, Rom.locked_fields).where(*visibility.clauses())
+        if platform_id is not None:
+            query = query.where(Rom.platform_id == platform_id)
+        # Chunked, since PostgreSQL refuses a statement with over 65535 parameters.
+        queries = (
+            [query]
+            if rom_ids is None
+            else [
+                query.where(Rom.id.in_(chunk))
+                for chunk in batched(
+                    sorted(set(rom_ids)), _ROM_USER_WRITE_BATCH_SIZE, strict=False
+                )
+            ]
+        )
+        return [row for q in queries for row in session.execute(q).all()]
+
+    @begin_session
+    def count_locked_fields(
+        self,
+        *,
+        visibility: RomVisibilityFilter,
+        rom_ids: Sequence[int] | None = None,
+        platform_id: int | None = None,
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[int, Counter[str]]:
+        """Count the roms that lock each field, over the roms `set_locked_fields` would cover.
+
+        Returns:
+            The number of roms covered, and how many of them lock each field.
+        """
+        rows = self._locked_fields_rows(session, visibility, rom_ids, platform_id)
+        return len(rows), Counter(
+            field for _, stored in rows for field in set(stored or [])
+        )
+
     @begin_session
     def set_locked_fields(
         self,
@@ -2967,21 +3010,7 @@ class DBRomsHandler(DBBaseHandler):
         Returns:
             The ids of the roms the call covered, changed or not.
         """
-        query = select(Rom.id, Rom.locked_fields).where(*visibility.clauses())
-        if platform_id is not None:
-            query = query.where(Rom.platform_id == platform_id)
-        # Chunked, since PostgreSQL refuses a statement with over 65535 parameters.
-        queries = (
-            [query]
-            if rom_ids is None
-            else [
-                query.where(Rom.id.in_(chunk))
-                for chunk in batched(
-                    sorted(set(rom_ids)), _ROM_USER_WRITE_BATCH_SIZE, strict=False
-                )
-            ]
-        )
-        rows = [row for q in queries for row in session.execute(q).all()]
+        rows = self._locked_fields_rows(session, visibility, rom_ids, platform_id)
 
         wanted = set(fields)
         covered: list[int] = []

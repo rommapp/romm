@@ -9,6 +9,8 @@ import type {
   ManualMetadata,
   PhysicalRomCreateForm,
   RecommendedRomSchema,
+  RomLocksScope,
+  RomLocksSummary,
   RomLocksUpdate,
   RomUserData,
   RomUserSchema,
@@ -1072,24 +1074,27 @@ async function deleteRoms({
   return api.post<BulkOperationResponse>("/roms/delete", payload);
 }
 
+type RomLocksTarget = { romIds?: number[]; platformId?: number };
+
+function romLocksScope({ romIds, platformId }: RomLocksTarget): RomLocksScope {
+  return { rom_ids: romIds ?? null, platform_id: platformId ?? null };
+}
+
+/** Count how many of the given ROMs, a platform's ROMs, or the whole library lock each field. */
+async function getRomLocksSummary(target: RomLocksTarget) {
+  return api.post<RomLocksSummary>(
+    "/roms/locks/summary",
+    romLocksScope(target),
+  );
+}
+
 /** Lock or unlock fields on the given ROMs, a platform's ROMs, or the whole library. */
 async function setRomLocks({
   fields,
   locked,
-  romIds,
-  platformId,
-}: {
-  fields: LockableField[];
-  locked: boolean;
-  romIds?: number[];
-  platformId?: number;
-}) {
-  const payload: RomLocksUpdate = {
-    fields,
-    locked,
-    rom_ids: romIds ?? null,
-    platform_id: platformId ?? null,
-  };
+  ...target
+}: RomLocksTarget & { fields: LockableField[]; locked: boolean }) {
+  const payload: RomLocksUpdate = { ...romLocksScope(target), fields, locked };
   return api.post<BulkOperationResponse>("/roms/locks", payload);
 }
 
@@ -1223,6 +1228,7 @@ export default {
   removeScreenshot,
   updateUserRomProps,
   deleteRoms,
+  getRomLocksSummary,
   setRomLocks,
   createRomNote,
   updateRomNote,

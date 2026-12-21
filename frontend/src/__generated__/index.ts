@@ -262,6 +262,8 @@ export type { RomHLTBMetadata } from './models/RomHLTBMetadata';
 export type { RomIdentityData } from './models/RomIdentityData';
 export type { RomIGDBMetadata } from './models/RomIGDBMetadata';
 export type { RomLaunchboxMetadata } from './models/RomLaunchboxMetadata';
+export type { RomLocksScope } from './models/RomLocksScope';
+export type { RomLocksSummary } from './models/RomLocksSummary';
 export type { RomLocksUpdate } from './models/RomLocksUpdate';
 export type { RomMediaSchema } from './models/RomMediaSchema';
 export type { RomMediaSetSchema } from './models/RomMediaSetSchema';

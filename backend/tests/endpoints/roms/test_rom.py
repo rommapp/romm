@@ -2626,6 +2626,87 @@ class TestBulkRomLocks:
         assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
+class TestRomLocksSummary:
+    def test_counts_the_locks_on_the_listed_roms(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name", "summary"]})
+        other = make_rom(platform, "other", locked_fields=["name"])
+        make_rom(platform, "unlisted", locked_fields=["url_cover"])
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"rom_ids": [rom.id, other.id]},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "total": 2,
+            "locked": {
+                "name": 2,
+                "summary": 1,
+                "url_cover": 0,
+                "url_screenshots": 0,
+                "url_manual": 0,
+            },
+        }
+
+    def test_counts_the_locks_on_a_platforms_roms(
+        self, client: TestClient, access_token: str, platform: Platform, rom: Rom
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["url_manual"]})
+        make_rom(make_platform("other_platform"), "elsewhere", locked_fields=["name"])
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"platform_id": platform.id},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        body = response.json()
+        assert body["total"] == 1
+        assert body["locked"]["url_manual"] == 1
+        assert body["locked"]["name"] == 0
+
+    def test_leaves_a_hidden_rom_out(
+        self,
+        client: TestClient,
+        editor_user: User,
+        editor_access_token: str,
+        platform: Platform,
+        rom: Rom,
+    ):
+        db_rom_handler.update_rom(rom.id, {"locked_fields": ["name"]})
+        visible = make_rom(platform, "visible")
+        hide(PermEntity.ROMS, rom.id, user_id=editor_user.id)
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+            json={"rom_ids": [visible.id, rom.id]},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        body = response.json()
+        assert body["total"] == 1
+        assert body["locked"]["name"] == 0
+
+    def test_a_hidden_platform_is_not_found(
+        self,
+        client: TestClient,
+        editor_user: User,
+        editor_access_token: str,
+        platform: Platform,
+    ):
+        hide(PermEntity.PLATFORMS, platform.id, user_id=editor_user.id)
+
+        response = client.post(
+            "/api/roms/locks/summary",
+            headers={"Authorization": f"Bearer {editor_access_token}"},
+            json={"platform_id": platform.id},
+        )
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
 def test_delete_roms(client: TestClient, access_token: str, rom: Rom):
     response = client.post(
         "/api/roms/delete",
