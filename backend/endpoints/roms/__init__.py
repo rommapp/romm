@@ -407,15 +407,6 @@ _LOCKED_COLUMNS: Final[dict[LockableField, tuple[str, ...]]] = {
     LockableField.SCREENSHOTS: ("url_screenshots", "path_screenshots"),
 }
 
-# The audit log's name for each lockable field.
-_LOCK_AUDIT_LABELS: Final[dict[LockableField, str]] = {
-    LockableField.NAME: "name",
-    LockableField.SUMMARY: "summary",
-    LockableField.COVER: "cover",
-    LockableField.SCREENSHOTS: "screenshots",
-    LockableField.MANUAL: "manual",
-}
-
 # The provider ids the edit form sets; changing one rematches the rom.
 MATCH_ID_FIELDS: Final = tuple(
     f for f in RomUpdateForm.model_fields if f.endswith("_id")
@@ -2884,7 +2875,7 @@ async def update_rom_locks(
             {
                 "count": len(covered),
                 "locked": body.locked,
-                "fields": sorted(_LOCK_AUDIT_LABELS[f] for f in set(body.fields)),
+                "fields": sorted(set(body.fields)),
             },
         )
     # A hidden rom is reported like a missing one.

@@ -195,7 +195,12 @@ const DESCRIBERS: Record<AuditAction, Describer> = {
       title: event.target_type
         ? t(`audit.action-rom-${action}`, n, { named: { n, target } })
         : t(`audit.action-rom-${action}-selection`, n, { named: { n } }),
-      detail: names(list(event.data.fields).map((f) => t(`audit.field-${f}`))),
+      // The fields are LockableField values; url_cover reads as "cover".
+      detail: names(
+        list(event.data.fields).map((f) =>
+          t(`audit.field-${kebab(f.replace(/^url_/, ""))}`),
+        ),
+      ),
     };
   },
   "rom.delete": simple(

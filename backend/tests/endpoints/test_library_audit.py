@@ -197,7 +197,7 @@ class TestRomLocks:
         assert event.data == {
             "count": 1,
             "locked": True,
-            "fields": ["name", "screenshots"],
+            "fields": ["name", "url_screenshots"],
         }
 
     def test_an_unlock_that_covers_no_rom_records_nothing(

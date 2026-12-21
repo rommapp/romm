@@ -96,7 +96,11 @@ describe("describeAuditEvent", () => {
         target_type: "platform",
         target_id: "3",
         target_name: "NES",
-        data: { count: 4, locked: true, fields: ["cover", "screenshots"] },
+        data: {
+          count: 4,
+          locked: true,
+          fields: ["url_cover", "url_screenshots"],
+        },
       }),
     );
 
