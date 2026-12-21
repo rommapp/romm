@@ -14,7 +14,7 @@ const { fetchAppData, deleteAppData, confirm, snackbarError } = vi.hoisted(
   }),
 );
 
-vi.mock("@/services/api/app-data", () => ({
+vi.mock("@/services/api/appdata", () => ({
   default: { fetchAppData, deleteAppData },
 }));
 vi.mock("vue-i18n");
@@ -73,7 +73,7 @@ describe("AppDataSection", () => {
 
     expect(deleteAppData).toHaveBeenCalledWith("argosy", "movable.sed");
     expect(fetchAppData).toHaveBeenCalledTimes(2);
-    expect(wrapper.text()).toContain("settings.app-data-empty");
+    expect(wrapper.text()).toContain("settings.appdata-empty");
   });
 
   it("keeps the value when the confirm is declined", async () => {
@@ -118,7 +118,7 @@ describe("AppDataSection", () => {
     const wrapper = mount(AppDataSection);
     await flushPromises();
 
-    expect(wrapper.text()).toContain("settings.app-data-load-failed");
+    expect(wrapper.text()).toContain("settings.appdata-load-failed");
     await wrapper.get("button").trigger("click");
     await flushPromises();
 

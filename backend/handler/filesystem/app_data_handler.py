@@ -84,7 +84,7 @@ class FSAppDataHandler:
 
     def _root(self, user: User) -> Path:
         return self._assets.validate_path(
-            os.path.join(self._assets.user_folder_path(user), "app-data")
+            os.path.join(self._assets.user_folder_path(user), "appdata")
         )
 
     def _file(self, user: User, namespace: str, key: str) -> Path:

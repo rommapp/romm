@@ -16,7 +16,7 @@ import {
   RSkeletonBlock,
   RTag,
 } from "@/lib";
-import appDataApi from "@/services/api/app-data";
+import appDataApi from "@/services/api/appdata";
 import storeAuth from "@/stores/auth";
 import { formatBytes, formatRelativeDate } from "@/utils";
 import { errorMessage } from "@/utils/errorMessage";
@@ -47,8 +47,8 @@ function label(entry: AppDataEntrySchema): string {
 
 async function remove(entry: AppDataEntrySchema) {
   const ok = await confirm({
-    title: t("settings.app-data-delete-title"),
-    body: t("settings.app-data-delete-body", { name: label(entry) }),
+    title: t("settings.appdata-delete-title"),
+    body: t("settings.appdata-delete-body", { name: label(entry) }),
     confirmText: t("common.delete"),
     tone: "danger",
   });
@@ -58,18 +58,18 @@ async function remove(entry: AppDataEntrySchema) {
     await refetch();
   } catch (err) {
     snackbar.error(
-      t("settings.app-data-delete-failed", { detail: errorMessage(err) }),
+      t("settings.appdata-delete-failed", { detail: errorMessage(err) }),
     );
   }
 }
 </script>
 
 <template>
-  <SettingsSection :title="t('settings.app-data')" icon="mdi-database-outline">
+  <SettingsSection :title="t('settings.appdata')" icon="mdi-database-outline">
     <template v-if="usage" #header-actions>
-      <RTag size="small" tone="neutral" class="r-app-data__usage">
+      <RTag size="small" tone="neutral" class="r-appdata__usage">
         {{
-          t("settings.app-data-usage", {
+          t("settings.appdata-usage", {
             used: formatBytes(usage.used_bytes, 1),
             max: formatBytes(usage.max_bytes, 0),
           })
@@ -77,13 +77,13 @@ async function remove(entry: AppDataEntrySchema) {
       </RTag>
     </template>
 
-    <p class="r-app-data__intro">{{ t("settings.app-data-description") }}</p>
+    <p class="r-appdata__intro">{{ t("settings.appdata-description") }}</p>
 
-    <div v-if="isLoading && !usage" class="r-app-data__body">
+    <div v-if="isLoading && !usage" class="r-appdata__body">
       <RSkeletonBlock height="40px" />
     </div>
-    <div v-else-if="error" class="r-app-data__body r-app-data__error">
-      <span>{{ t("settings.app-data-load-failed") }}</span>
+    <div v-else-if="error" class="r-appdata__body r-appdata__error">
+      <span>{{ t("settings.appdata-load-failed") }}</span>
       <RButton variant="text" size="small" @click="refetch()">
         {{ t("common.try-again") }}
       </RButton>
@@ -91,12 +91,12 @@ async function remove(entry: AppDataEntrySchema) {
     <REmptyState
       v-else-if="entries.length === 0"
       icon="mdi-database-off-outline"
-      :title="t('settings.app-data-empty')"
+      :title="t('settings.appdata-empty')"
       size="small"
       variant="plain"
-      class="r-app-data__body"
+      class="r-appdata__body"
     />
-    <RList v-else density="compact" class="r-app-data__list">
+    <RList v-else density="compact" class="r-appdata__list">
       <RListItem
         v-for="entry in entries"
         :key="`${entry.namespace}/${entry.key}`"
@@ -120,18 +120,18 @@ async function remove(entry: AppDataEntrySchema) {
 </template>
 
 <style scoped>
-.r-app-data__intro {
+.r-appdata__intro {
   margin: 0;
   padding: 14px 16px;
   color: var(--r-color-fg-muted);
 }
 
-.r-app-data__body {
+.r-appdata__body {
   padding: 14px 16px;
   border-top: 1px solid var(--r-color-border);
 }
 
-.r-app-data__error {
+.r-appdata__error {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -139,7 +139,7 @@ async function remove(entry: AppDataEntrySchema) {
   color: var(--r-color-fg-muted);
 }
 
-.r-app-data__list {
+.r-appdata__list {
   padding: 6px 8px;
   border-top: 1px solid var(--r-color-border);
 }

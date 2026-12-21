@@ -1,4 +1,4 @@
-"""Tests for `/api/users/me/app-data`."""
+"""Tests for `/api/users/me/appdata`."""
 
 import hashlib
 
@@ -9,7 +9,7 @@ from tests.auth_helpers import bearer
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
 
-URL = "/api/users/me/app-data"
+URL = "/api/users/me/appdata"
 
 
 @pytest.fixture

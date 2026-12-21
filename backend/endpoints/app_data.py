@@ -21,7 +21,7 @@ from handler.filesystem.app_data_handler import (
 from utils.router import APIRouter
 
 router = APIRouter(
-    prefix="/users/me/app-data",
+    prefix="/users/me/appdata",
     tags=["users"],
 )
 

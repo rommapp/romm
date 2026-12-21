@@ -127,7 +127,7 @@ before any route, so the routes don't list them:
   exempt, and so are the token routes such as `/api/token`.
 - **400** or **413**: an upload to `/api/saves`, `/api/states`, `/api/screenshots`,
   `/api/snapshots`, `/api/sync/retroarch`, `/api/memory-cards` or
-  `/api/users/me/app-data` has a
+  `/api/users/me/appdata` has a
   `Content-Length` header that is not a number (400), or a body larger than the
   server allows (413).
 """
@@ -174,7 +174,7 @@ app.add_middleware(
 app.add_middleware(
     UploadSizeLimitMiddleware,
     max_size=APP_DATA_MAX_VALUE_BYTES,
-    paths=[re.compile(r"^/api/users/me/app-data/")],
+    paths=[re.compile(r"^/api/users/me/appdata/")],
 )
 
 if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
