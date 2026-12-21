@@ -166,6 +166,8 @@
   "exclude-failed": "Couldn't exclude {n} deleted games from scans",
   "favorite": "Favorite",
   "favorites-updated-n": "{n} item updated | {n} items updated",
+  "field-locked": "Locked. Scans and rematches keep this value.",
+  "field-unlocked": "Unlocked. Scans and rematches can change this value.",
   "file": "File",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "File info",

@@ -17,10 +17,12 @@
 import { storeToRefs } from "pinia";
 import { computed, defineAsyncComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import FieldLockButton from "@/components/EditRom/FieldLockButton.vue";
 import ScreenshotEditDialog from "@/components/GameDetails/ScreenshotEditDialog.vue";
 import type { ScreenshotItem } from "@/components/GameDetails/ScreenshotsTab.vue";
 import { useCan } from "@/composables/useCan";
 import { useConfirm } from "@/composables/useConfirm";
+import { useFieldLock } from "@/composables/useFieldLock";
 import { usePinnedMedia } from "@/composables/usePinnedMedia";
 import {
   ROM_UPLOAD_FOLDERS,
@@ -57,6 +59,7 @@ const { user } = storeToRefs(authStore);
 // The shared ROM section writes to the ROM itself (roms.write); the "Mine"
 // section writes per-user assets and stays available to everyone.
 const canEditRom = useCan("rom.edit");
+const screenshotsLock = useFieldLock(() => props.rom, "url_screenshots");
 
 const { isPinned, togglePin } = usePinnedMedia(() => props.rom);
 
@@ -234,6 +237,12 @@ async function submitEdit(isPublic: boolean) {
             {{ t("rom.screenshots-section-scraped-desc") }}
           </p>
         </div>
+        <FieldLockButton
+          v-if="canEditRom"
+          :locked="screenshotsLock.isLocked()"
+          :loading="screenshotsLock.saving.value"
+          @toggle="screenshotsLock.toggle"
+        />
       </header>
       <ScreenshotsTab
         :screenshots="scrapedScreenshots"

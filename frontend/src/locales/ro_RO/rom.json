@@ -166,6 +166,8 @@
   "exclude-failed": "Nu s-au putut exclude {n} jocuri șterse din scanări",
   "favorite": "Favorit",
   "favorites-updated-n": "{n} element actualizat | {n} elemente actualizate",
+  "field-locked": "Blocat. Scanările și noile potriviri păstrează această valoare.",
+  "field-unlocked": "Deblocat. Scanările și noile potriviri pot schimba această valoare.",
   "file": "Fișier",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "Informații fișier",

@@ -166,6 +166,8 @@
   "exclude-failed": "无法将 {n} 个已删除的游戏排除在扫描之外",
   "favorite": "收藏",
   "favorites-updated-n": "已更新 {n} 个项目",
+  "field-locked": "已锁定。扫描和重新匹配会保留此值。",
+  "field-unlocked": "未锁定。扫描和重新匹配可能会更改此值。",
   "file": "文件",
   "file-delete-failed": "删除文件失败：{error}",
   "file-info": "文件信息",

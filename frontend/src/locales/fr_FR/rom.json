@@ -166,6 +166,8 @@
   "exclude-failed": "Impossible d'exclure {n} jeux supprimés des analyses",
   "favorite": "Favori",
   "favorites-updated-n": "{n} élément mis à jour | {n} éléments mis à jour",
+  "field-locked": "Verrouillé. Les scans et les nouvelles correspondances conservent cette valeur.",
+  "field-unlocked": "Déverrouillé. Les scans et les nouvelles correspondances peuvent modifier cette valeur.",
   "file": "Fichier",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "Infos du fichier",

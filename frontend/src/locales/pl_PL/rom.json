@@ -166,6 +166,8 @@
   "exclude-failed": "Nie udało się wykluczyć {n} usuniętych gier ze skanowania",
   "favorite": "Ulubione",
   "favorites-updated-n": "Zaktualizowano {n} element | Zaktualizowano {n} elementów",
+  "field-locked": "Zablokowane. Skanowania i ponowne dopasowania zachowują tę wartość.",
+  "field-unlocked": "Odblokowane. Skanowania i ponowne dopasowania mogą zmienić tę wartość.",
   "file": "Plik",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "Informacje o pliku",

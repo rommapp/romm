@@ -166,6 +166,8 @@
   "exclude-failed": "無法將 {n} 個已刪除的遊戲排除在掃描之外",
   "favorite": "喜好",
   "favorites-updated-n": "已更新 {n} 個項目",
+  "field-locked": "已鎖定。掃描和重新比對會保留此值。",
+  "field-unlocked": "未鎖定。掃描和重新比對可能會變更此值。",
   "file": "檔案",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "檔案資訊",

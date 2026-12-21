@@ -17,11 +17,11 @@
 // remain deep domain composites pulled from the EditRom feature folder.
 import { useObjectUrl } from "@vueuse/core";
 import type { Emitter } from "mitt";
-import { computed, inject, ref, useId, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LockableField } from "@/__generated__";
 import AdditionalDetails from "@/components/EditRom/AdditionalDetails.vue";
-import LockFieldToggles from "@/components/EditRom/LockFieldToggles.vue";
+import FieldLockButton from "@/components/EditRom/FieldLockButton.vue";
 import MetadataIdSection from "@/components/EditRom/MetadataIdSection.vue";
 import RawMetadataPanel from "@/components/EditRom/RawMetadataPanel.vue";
 import GameCard from "@/components/GameCard/GameCard.vue";
@@ -62,7 +62,6 @@ const removeCover = ref(false);
 const locks = ref<LockableField[] | null>(null);
 // The save sends only these fields, so locks changed elsewhere meanwhile stay.
 const touchedLocks = ref(new Set<LockableField>());
-const locksLabelId = useId();
 const coverFileInput = ref<HTMLInputElement | null>(null);
 // In-flight flag for the PUT: drives the footer button's spinner so
 // the user sees the action is running. v1 leaned on a global
@@ -248,6 +247,17 @@ function setLocks(next: LockableField[]) {
   locks.value = next;
 }
 
+const isLocked = (field: LockableField) => !!locks.value?.includes(field);
+
+function toggleLock(field: LockableField) {
+  if (!locks.value) return;
+  setLocks(
+    isLocked(field)
+      ? locks.value.filter((f) => f !== field)
+      : [...locks.value, field],
+  );
+}
+
 // Editing a field locks it, and the user can still turn the toggle off.
 function lock(field: LockableField) {
   if (locks.value && !locks.value.includes(field)) {
@@ -415,6 +425,12 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
               :tooltip="t('rom.remove-cover')"
               @click="removeArtwork"
             />
+            <FieldLockButton
+              variant="outlined"
+              :locked="isLocked('url_cover')"
+              :disabled="locks === null"
+              @toggle="toggleLock('url_cover')"
+            />
           </div>
         </div>
 
@@ -423,12 +439,16 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
             v-model="rom.name"
             prefix-label="stacked"
             hide-details
-            :append-inner-icon="
-              locks?.includes('name') ? 'mdi-lock' : undefined
-            "
             :rules="[(v: string) => !!v || t('common.required')]"
             @update:model-value="lock('name')"
           >
+            <template #append-inner>
+              <FieldLockButton
+                :locked="isLocked('name')"
+                :disabled="locks === null"
+                @toggle="toggleLock('name')"
+              />
+            </template>
             <template #prefix-label>
               <RIcon icon="mdi-format-title" size="14" />
               {{ t("common.name") }}
@@ -471,30 +491,20 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
             hide-details
             multiline
             :rows="3"
-            :append-inner-icon="
-              locks?.includes('summary') ? 'mdi-lock' : undefined
-            "
             @update:model-value="lock('summary')"
           >
+            <template #append-inner>
+              <FieldLockButton
+                :locked="isLocked('summary')"
+                :disabled="locks === null"
+                @toggle="toggleLock('summary')"
+              />
+            </template>
             <template #prefix-label>
               <RIcon icon="mdi-text" size="14" />
               {{ t("rom.summary") }}
             </template>
           </RTextField>
-
-          <section class="r-edit__locks">
-            <header class="r-edit__locks-head">
-              <RIcon icon="mdi-lock-outline" size="14" />
-              <span :id="locksLabelId">{{ t("rom.locked-fields") }}</span>
-            </header>
-            <LockFieldToggles
-              :model-value="locks ?? []"
-              :disabled="locks === null"
-              :aria-labelledby="locksLabelId"
-              @update:model-value="setLocks"
-            />
-            <p class="r-edit__locks-hint">{{ t("rom.locked-fields-hint") }}</p>
-          </section>
         </div>
       </div>
 
@@ -597,26 +607,6 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.r-edit__locks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--r-space-2);
-}
-
-.r-edit__locks-head {
-  display: flex;
-  align-items: center;
-  gap: var(--r-space-1);
-  font-size: 12px;
-  color: var(--r-color-fg-muted);
-}
-
-.r-edit__locks-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--r-color-fg-muted);
 }
 
 .r-edit__file {

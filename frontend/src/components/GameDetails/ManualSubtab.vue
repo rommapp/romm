@@ -11,7 +11,9 @@
 import type { Emitter } from "mitt";
 import { computed, defineAsyncComponent, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import FieldLockButton from "@/components/EditRom/FieldLockButton.vue";
 import { useCan } from "@/composables/useCan";
+import { useFieldLock } from "@/composables/useFieldLock";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RDropzone, REmptyState, RSelect } from "@/lib";
@@ -54,6 +56,7 @@ const { t } = useI18n();
 // Every manual endpoint (upload / redownload / delete) gates on the ROM write
 // grant, so a read-only user gets the viewer without any upload affordance.
 const canEdit = useCan("rom.edit");
+const manualLock = useFieldLock(() => props.rom, "url_manual");
 
 // ---------- Manual entries ----------
 type ManualEntry = {
@@ -185,7 +188,9 @@ function requestDeleteManual() {
     <!-- The subtab label in the sidebar already names the section, so the
          header skips a redundant title. -->
     <header
-      v-if="manualEntries.length > 1 || (canUploadMore && !hideUpload)"
+      v-if="
+        manualEntries.length > 1 || canEdit || (canUploadMore && !hideUpload)
+      "
       class="r-manual__head"
     >
       <RSelect
@@ -198,12 +203,18 @@ function requestDeleteManual() {
         hide-details
         class="r-manual__select"
       />
+      <FieldLockButton
+        v-if="canEdit"
+        class="r-manual__lock"
+        :locked="manualLock.isLocked()"
+        :loading="manualLock.saving.value"
+        @toggle="manualLock.toggle"
+      />
       <RButton
         v-if="canUploadMore && !hideUpload"
         variant="outlined"
         size="small"
         prepend-icon="mdi-cloud-upload-outline"
-        class="r-manual__upload"
         @click="openUpload"
       >
         {{ t("common.upload") }}
@@ -325,7 +336,7 @@ function requestDeleteManual() {
   flex-shrink: 1;
 }
 
-.r-manual__upload {
+.r-manual__lock {
   margin-left: auto;
 }
 

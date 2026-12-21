@@ -166,6 +166,8 @@
   "exclude-failed": "Impossibile escludere {n} giochi eliminati dalle scansioni",
   "favorite": "Preferito",
   "favorites-updated-n": "{n} elemento aggiornato | {n} elementi aggiornati",
+  "field-locked": "Bloccato. Le scansioni e le nuove corrispondenze mantengono questo valore.",
+  "field-unlocked": "Sbloccato. Le scansioni e le nuove corrispondenze possono modificare questo valore.",
   "file": "File",
   "file-delete-failed": "Rimozione file fallita: {error}",
   "file-info": "Info file",

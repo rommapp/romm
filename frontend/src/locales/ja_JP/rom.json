@@ -166,6 +166,8 @@
   "exclude-failed": "削除した{n}件のゲームをスキャン対象から除外できませんでした",
   "favorite": "お気に入り",
   "favorites-updated-n": "{n} 件を更新しました",
+  "field-locked": "ロック中。スキャンや再マッチでもこの値は変わりません。",
+  "field-unlocked": "ロック解除中。スキャンや再マッチでこの値が変わることがあります。",
   "file": "ファイル",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "ファイル情報",

@@ -39,6 +39,12 @@ const RButton = {
   template: `<button type="button" :data-icon="icon" :data-prepend="prependIcon" :aria-pressed="active" @click="$emit('click')"><slot /></button>`,
 };
 
+const RTextField = {
+  name: "RTextField",
+  emits: ["update:modelValue"],
+  template: `<div class="field"><slot name="append-inner" /></div>`,
+};
+
 const rom = detailedRomFixture({
   id: 3,
   name: "Blur",
@@ -56,7 +62,7 @@ async function mountDialog() {
         GameCard,
         RButton,
         RTabNav: true,
-        RTextField: true,
+        RTextField,
         RIcon: true,
         AdditionalDetails: true,
         MetadataIdSection: true,
@@ -133,26 +139,34 @@ describe("EditRomDialog locks", () => {
     await flushPromises();
   }
 
+  // The cover's padlock sits with the cover buttons; the others sit inside
+  // their text fields (name first, then summary).
   function toggle(
     wrapper: Awaited<ReturnType<typeof mountDialog>>["wrapper"],
-    label: string,
+    field: "url_cover" | "name" | "summary",
   ) {
-    const button = wrapper
-      .findAll("button[aria-pressed]")
-      .find((b) => b.text() === label);
-    if (!button) throw new Error(`no ${label} toggle`);
-    return button;
+    if (field === "url_cover") {
+      const button = wrapper
+        .findAll("button[aria-pressed]")
+        .find((b) => !b.element.closest(".field"));
+      if (!button) throw new Error("no cover lock");
+      return button;
+    }
+    const fields = wrapper.findAll(".field");
+    return fields[field === "name" ? 0 : 3]!.get("button[aria-pressed]");
   }
 
-  it("shows the stored locks", async () => {
+  it("shows the stored locks in their fields", async () => {
     const { wrapper } = await mountDialog();
 
-    expect(toggle(wrapper, "rom.cover").attributes("aria-pressed")).toBe(
+    expect(toggle(wrapper, "url_cover").attributes("aria-pressed")).toBe(
       "true",
     );
-    expect(toggle(wrapper, "common.name").attributes("aria-pressed")).toBe(
-      "false",
+    expect(toggle(wrapper, "url_cover").attributes("data-icon")).toBe(
+      "mdi-lock",
     );
+    expect(toggle(wrapper, "name").attributes("aria-pressed")).toBe("false");
+    expect(toggle(wrapper, "summary").attributes("aria-pressed")).toBe("false");
   });
 
   it("locks a field the user edits and sends only that change", async () => {
@@ -172,7 +186,7 @@ describe("EditRomDialog locks", () => {
   it("sends a lock the user turned off", async () => {
     const { wrapper } = await mountDialog();
 
-    await toggle(wrapper, "rom.cover").trigger("click");
+    await toggle(wrapper, "url_cover").trigger("click");
     await save(wrapper);
 
     expect(updateRom).toHaveBeenCalledWith(
@@ -187,7 +201,7 @@ describe("EditRomDialog locks", () => {
       .findAllComponents({ name: "RTextField" })[0]!
       .vm.$emit("update:modelValue", "Blur 2");
     await flushPromises();
-    await toggle(wrapper, "common.name").trigger("click");
+    await toggle(wrapper, "name").trigger("click");
     await save(wrapper);
 
     expect(updateRom).toHaveBeenCalledWith(

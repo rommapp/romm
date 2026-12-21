@@ -166,6 +166,8 @@
   "exclude-failed": "No se pudieron excluir {n} juegos eliminados de los escaneos",
   "favorite": "Favorito",
   "favorites-updated-n": "{n} elemento actualizado | {n} elementos actualizados",
+  "field-locked": "Bloqueado. Los escaneos y las nuevas coincidencias conservan este valor.",
+  "field-unlocked": "Desbloqueado. Los escaneos y las nuevas coincidencias pueden cambiar este valor.",
   "file": "Archivo",
   "file-delete-failed": "Failed to delete file: {error}",
   "file-info": "Información del archivo",
