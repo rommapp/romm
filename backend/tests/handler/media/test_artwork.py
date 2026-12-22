@@ -6,7 +6,7 @@ from config import FRONTEND_RESOURCES_PATH
 from config.config_manager import MetadataMediaType
 from handler.media.artwork import (
     ARTWORK_SLOTS,
-    OVERRIDE_SOURCE,
+    ROMM_MEDIA_SOURCE,
     ProviderMedia,
     pick_artwork,
     resolved_media_urls,
@@ -117,7 +117,7 @@ def test_a_media_folder_override_wins_its_slot() -> None:
     picks = pick_artwork(_with_overrides(rom, override))
 
     assert [(p.slot, p.path, p.source) for p in picks] == [
-        ("bezel", "snes/bezels/Game.png", OVERRIDE_SOURCE)
+        ("bezel", "snes/bezels/Game.png", ROMM_MEDIA_SOURCE)
     ]
     assert picks[0].url(rom) == "/api/roms/1/media/bezel?ts=1700000000500"
 

@@ -5,7 +5,13 @@ from sqlalchemy import Row, select, update
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
-from models.rom import MEDIA_OVERRIDES_KEY, Rom, RomMediaOverride, RomMediaType
+from models.rom import (
+    MEDIA_OVERRIDES_KEY,
+    Rom,
+    RomMediaOverride,
+    RomMediaType,
+    media_overrides_from,
+)
 
 from .base_handler import DBBaseHandler
 
@@ -41,10 +47,7 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
         manual_metadata = session.scalar(
             select(Rom.manual_metadata).where(Rom.id == rom_id)
         )
-        entry = ((manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}).get(
-            media_type.value
-        )
-        return RomMediaOverride.from_json(rom_id, media_type, entry) if entry else None
+        return media_overrides_from(rom_id, manual_metadata).get(media_type)
 
     @begin_session
     def set_overrides(
@@ -65,6 +68,7 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
             .where(Rom.id.in_(changes))
             .with_for_update()
         ).all()
+        updates: list[dict[str, Any]] = []
         for rom_id, manual_metadata in rows:
             manual = dict(manual_metadata or {})
             media = dict(manual.get(MEDIA_OVERRIDES_KEY) or {})
@@ -77,9 +81,6 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
                 manual[MEDIA_OVERRIDES_KEY] = media
             else:
                 manual.pop(MEDIA_OVERRIDES_KEY, None)
-            session.execute(
-                update(Rom)
-                .where(Rom.id == rom_id)
-                .values(manual_metadata=manual)
-                .execution_options(synchronize_session=False)
-            )
+            updates.append({"id": rom_id, "manual_metadata": manual})
+        if updates:
+            session.execute(update(Rom), updates)

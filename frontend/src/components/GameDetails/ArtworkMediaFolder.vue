@@ -21,21 +21,22 @@ const snackbar = useSnackbar();
 const confirm = useConfirm();
 const { syncCachedRom } = useRomSync();
 
-const MEDIA_TYPES: readonly RomMediaType[] = [
-  "box2d",
-  "box2d_back",
-  "box2d_side",
-  "box3d",
-  "physical",
-  "title_screen",
-  "fanart",
-  "logo",
-  "marquee",
-  "bezel",
-  "miximage",
-  "miximage_v2",
-  "video",
-];
+// Display order, as a record so a new media type can't be left out.
+const MEDIA_TYPES = Object.keys({
+  box2d: true,
+  box2d_back: true,
+  box2d_side: true,
+  box3d: true,
+  physical: true,
+  title_screen: true,
+  fanart: true,
+  logo: true,
+  marquee: true,
+  bezel: true,
+  miximage: true,
+  miximage_v2: true,
+  video: true,
+} satisfies Record<RomMediaType, true>) as RomMediaType[];
 
 const rows = computed(() =>
   MEDIA_TYPES.map((type) => {
@@ -75,26 +76,12 @@ async function onFileChosen(event: Event) {
   const type = pendingType.value;
   input.value = "";
   if (!file || !type) return;
-  const label = artworkSlotLabel(type);
-  busyType.value = type;
-  try {
-    const { data } = await romApi.uploadRomMedia({
-      romId: props.rom.id,
-      mediaType: type,
-      file,
-    });
-    syncCachedRom(data);
-    snackbar.success(t("rom.media-uploaded", { type: label }), {
-      icon: "mdi-check-bold",
-    });
-  } catch (error) {
-    snackbar.error(
-      t("rom.media-upload-failed", { type: label, error: errorMessage(error) }),
-      { icon: "mdi-close-circle" },
-    );
-  } finally {
-    busyType.value = null;
-  }
+  await runEdit(
+    type,
+    () => romApi.uploadRomMedia({ romId: props.rom.id, mediaType: type, file }),
+    "rom.media-uploaded",
+    "rom.media-upload-failed",
+  );
 }
 
 async function remove(type: RomMediaType) {
@@ -106,21 +93,32 @@ async function remove(type: RomMediaType) {
     tone: "danger",
   });
   if (!ok) return;
+  await runEdit(
+    type,
+    () => romApi.removeRomMedia({ romId: props.rom.id, mediaType: type }),
+    "rom.media-removed",
+    "rom.media-remove-failed",
+  );
+}
+
+async function runEdit(
+  type: RomMediaType,
+  edit: () => Promise<{ data: DetailedRom }>,
+  successKey: string,
+  failureKey: string,
+) {
+  const label = artworkSlotLabel(type);
   busyType.value = type;
   try {
-    const { data } = await romApi.removeRomMedia({
-      romId: props.rom.id,
-      mediaType: type,
-    });
+    const { data } = await edit();
     syncCachedRom(data);
-    snackbar.success(t("rom.media-removed", { type: label }), {
+    snackbar.success(t(successKey, { type: label }), {
       icon: "mdi-check-bold",
     });
   } catch (error) {
-    snackbar.error(
-      t("rom.media-remove-failed", { type: label, error: errorMessage(error) }),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(t(failureKey, { type: label, error: errorMessage(error) }), {
+      icon: "mdi-close-circle",
+    });
   } finally {
     busyType.value = null;
   }

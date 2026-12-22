@@ -347,6 +347,18 @@ class RomMediaOverride:
         }
 
 
+def media_overrides_from(
+    rom_id: int, manual_metadata: Mapping[str, Any] | None
+) -> dict[RomMediaType, RomMediaOverride]:
+    """The media folder overrides a rom's `manual_metadata` records, by media type."""
+    stored = (manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
+    return {
+        media_type: RomMediaOverride.from_json(rom_id, media_type, entry)
+        for media_type in RomMediaType
+        if (entry := stored.get(media_type.value))
+    }
+
+
 class SaveTargetLayout(enum.StrEnum):
     FOLDER_EXACT = "folder-exact"
     FOLDER_PREFIX = "folder-prefix"
@@ -1352,12 +1364,7 @@ class Rom(BaseModel):
     @property
     def media_overrides(self) -> list[RomMediaOverride]:
         """The media folder files the rom shows ahead of any provider's."""
-        stored = (self.manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
-        overrides: list[RomMediaOverride] = []
-        for media_type in RomMediaType:
-            if entry := stored.get(media_type.value):
-                overrides.append(RomMediaOverride.from_json(self.id, media_type, entry))
-        return overrides
+        return list(media_overrides_from(self.id, self.manual_metadata).values())
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

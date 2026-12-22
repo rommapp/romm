@@ -127,9 +127,6 @@ SLUG_TO_PEGASUS: dict[UPS, tuple[str, str]] = {
     UPS.STEAM: ("Steam", "steam"),
 }
 
-# Pegasus resolves media from the paths written in metadata.pegasus.txt, so its
-# files share the ES-DE media folders instead of a parallel assets/ tree. ES-DE
-# keeps logos under marquees.
 # The artwork slot each Pegasus asset copies.
 PEGASUS_ASSET_SLOTS: Final[dict[str, str]] = {
     "video": "video",
@@ -143,6 +140,9 @@ PEGASUS_ASSET_SLOTS: Final[dict[str, str]] = {
     "bezel": "bezel",
 }
 
+# Pegasus resolves media from the paths written in metadata.pegasus.txt, so its
+# files share the ES-DE media folders instead of a parallel assets/ tree. ES-DE
+# keeps logos under marquees.
 PEGASUS_MEDIA_KEYS: Final[dict[str, str]] = {
     "box_front": "box2d",
     "box_back": "box2d_back",
@@ -550,8 +550,8 @@ class PegasusExporter:
 
                 claimed: dict[Path, Path] = {}
                 for asset_key, source_path in assets.items():
-                    # A media folder file is referenced where it is: a copy
-                    # would land in another kind's folder and scan back as it.
+                    # A media folder file is referenced where it is: a copy would
+                    # land in another kind's folder and scan back as that kind.
                     if in_place := path_within(source_path, platform_dir):
                         exported_assets[asset_key] = in_place
                         continue

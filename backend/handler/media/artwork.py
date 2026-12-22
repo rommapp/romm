@@ -66,8 +66,9 @@ SURFACED_ELSEWHERE: Final = frozenset(
 )
 
 
-# The source of a media folder override, the rom's own art as the cover is.
-OVERRIDE_SOURCE: Final = "romm"
+# The source of RomM's own art: the rom's cover, manual, screenshot and
+# media folder slots.
+ROMM_MEDIA_SOURCE: Final = "romm"
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,7 @@ def pick_artwork(rom: Rom) -> list[ArtworkPick]:
                 ArtworkPick(
                     slot=slot,
                     path=override.file_path,
-                    source=OVERRIDE_SOURCE,
+                    source=ROMM_MEDIA_SOURCE,
                     type=MetadataMediaType(slot),
                     disc=None,
                     override=override,

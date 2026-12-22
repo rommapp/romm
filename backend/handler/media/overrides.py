@@ -3,7 +3,7 @@
 import filecmp
 import os
 import posixpath
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import BinaryIO, Final
@@ -18,18 +18,14 @@ from handler.filesystem import (
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.platform import Platform
-from models.rom import MEDIA_OVERRIDES_KEY, Rom, RomMediaOverride, RomMediaType
+from models.rom import Rom, RomMediaOverride, RomMediaType, media_overrides_from
 from utils.filesystem import join_rel_path, rel_platform_folder
 from utils.media_types import (
-    SCREENSHOT_UPLOAD_EXTENSIONS,
     esde_media_rank,
     is_allowed_image_file,
+    is_allowed_screenshot_upload,
     is_allowed_video_file,
 )
-
-OVERRIDE_DIRS: Final[dict[RomMediaType, str]] = {
-    media_type: PLATFORM_MEDIA_DIRS[media_type.value] for media_type in RomMediaType
-}
 
 # A scraped copy lands in the gamelist provider's metadata too, so only the
 # other providers' files mark a folder file as a copy RomM already holds.
@@ -57,7 +53,7 @@ def accepts_upload(media_type: RomMediaType, file_name: str) -> bool:
     """Whether an upload can supply `media_type`; images keep to what every browser renders."""
     if media_type == RomMediaType.VIDEO:
         return is_allowed_video_file(file_name)
-    return os.path.splitext(file_name)[1].lower() in SCREENSHOT_UPLOAD_EXTENSIONS
+    return is_allowed_screenshot_upload(file_name)
 
 
 def media_folder(platform: Platform, rom_fs_path: str, media_type: RomMediaType) -> str:
@@ -65,7 +61,7 @@ def media_folder(platform: Platform, rom_fs_path: str, media_type: RomMediaType)
     platform_dir = fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
     return join_rel_path(
         platform_dir,
-        OVERRIDE_DIRS[media_type],
+        PLATFORM_MEDIA_DIRS[media_type.value],
         rel_platform_folder(rom_fs_path, platform_dir),
     )
 
@@ -192,13 +188,12 @@ def sync_platform_overrides(
         multi_file,
         manual_metadata,
     ) in db_rom_media_override_handler.get_rom_names(platform.id, rom_ids):
-        stored = (manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
+        for media_type, override in media_overrides_from(
+            rom_id, manual_metadata
+        ).items():
+            existing[(rom_id, media_type)] = override
         stem = media_stem(fs_name, fs_name_no_ext, multi_file)
         for media_type in RomMediaType:
-            if entry := stored.get(media_type.value):
-                existing[(rom_id, media_type)] = RomMediaOverride.from_json(
-                    rom_id, media_type, entry
-                )
             folder_file = find_folder_file(
                 index, platform, media_type, fs_path=fs_path, stem=stem
             )
@@ -314,10 +309,9 @@ async def remove_override(
     override = db_rom_media_override_handler.get_override(rom.id, media_type)
     if override is None:
         return
-    paths: Sequence[str] = list(
-        dict.fromkeys([override.file_path, *_matching_files(platform, rom, media_type)])
-    )
-    for path in paths:
+    for path in dict.fromkeys(
+        [override.file_path, *_matching_files(platform, rom, media_type)]
+    ):
         await _remove_quietly(path)
     db_rom_media_override_handler.set_overrides({rom.id: {media_type: None}})
     log.info(f"Removed the {media_type.value} override for {hl(rom.fs_name)}")

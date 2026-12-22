@@ -12,7 +12,7 @@ from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import RomMediaSchema
 from handler.filesystem import fs_resource_handler
 from handler.media.artwork import (
-    OVERRIDE_SOURCE,
+    ROMM_MEDIA_SOURCE,
     library_media,
     pick_artwork,
     provider_metadata,
@@ -20,9 +20,7 @@ from handler.media.artwork import (
 )
 from models.rom import Rom, RomFile
 
-# Sources beside the metadata providers: the rom's own cover, manual,
-# screenshot and media folder slots, and media files next to the rom in the library.
-ROMM_MEDIA_SOURCE: Final = OVERRIDE_SOURCE
+# The source of media files next to the rom in the library.
 LIBRARY_MEDIA_SOURCE: Final = "library"
 
 # Stats are I/O-bound, and a network mount answers each one slowly.
@@ -45,7 +43,8 @@ class MediaCandidate:
     # resources are stat'ed.
     size_bytes: int | None = None
     modified_at: datetime | None = None
-    # The file name a served URL doesn't end in, for its format.
+    # For a file served from an API URL rather than as a resource, its name,
+    # which gives the format the URL can't.
     file_name: str | None = None
 
     @property
