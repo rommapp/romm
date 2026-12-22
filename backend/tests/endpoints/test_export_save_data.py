@@ -25,6 +25,7 @@ from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
 from models.user import User
+from utils.filesystem import FILE_NAME_MAX_BYTES
 
 URL = "/api/export/save-data"
 
@@ -280,3 +281,27 @@ def test_leaves_out_other_users_and_hidden_platforms_removed_games(
     files, manifest = _export(client, viewer_access_token)
     assert files == {}
     assert manifest["missing"] == []
+
+
+def test_names_fit_the_filesystem_limit(
+    client: TestClient,
+    access_token: str,
+    assets_dir: Path,
+    rom: Rom,
+    admin_user: User,
+    memory_card: MemoryCard,
+    memory_card_version: MemoryCardVersion,
+) -> None:
+    db_memory_card_handler.update_card(memory_card.id, {"name": "カ" * 255})
+    _store(assets_dir, memory_card_version, b"card")
+    longest = "a" * (FILE_NAME_MAX_BYTES - len(".srm")) + ".srm"
+    for folder in ("one", "two"):
+        save = make_save(rom, admin_user, longest, file_path=folder)
+        _store(assets_dir, save, folder.encode())
+
+    files, _ = _export(client, access_token)
+
+    assert sorted(files.values()) == [b"card", b"one", b"two"]
+    parts = [part for name in files for part in name.split("/")]
+    assert max(len(part.encode()) for part in parts) <= FILE_NAME_MAX_BYTES
+    assert any(name.endswith(" (2).srm") for name in files)

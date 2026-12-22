@@ -18,7 +18,7 @@ from logger.logger import log
 from models.base import compute_file_name_no_ext
 from utils import get_version
 from utils.datetime import to_utc
-from utils.filesystem import sanitize_filename
+from utils.filesystem import fit_filename, sanitize_filename
 
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = 1
@@ -57,7 +57,7 @@ class _ChunkBuffer(io.RawIOBase):
 def _path_part(name: str) -> str:
     try:
         # A card's name is free text, and the sanitizer drops everything before a slash.
-        return sanitize_filename(name.replace("/", "-"))
+        return fit_filename(sanitize_filename(name.replace("/", "-")), "")
     except ValueError:
         return "_"
 
@@ -69,7 +69,7 @@ def _unique_path(parts: Sequence[str | None], taken: set[str]) -> str:
     candidate = path
     number = 2
     while str(candidate).casefold() in taken:
-        candidate = path.with_name(f"{path.stem} ({number}){path.suffix}")
+        candidate = path.with_name(fit_filename(path.stem, f" ({number}){path.suffix}"))
         number += 1
     taken.add(str(candidate).casefold())
     return str(candidate)
