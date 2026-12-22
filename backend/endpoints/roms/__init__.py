@@ -2301,7 +2301,7 @@ def _check_media_edit(
     if media_type is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A media file needs a media_type.",
+            detail="A media_file requires a media_type.",
         )
     check_asset_upload_size(media_file, "The media file")
     if not accepts_upload(media_type, media_file.filename or ""):

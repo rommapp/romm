@@ -1187,8 +1187,8 @@ async def _identify_platform(
             else:
                 log.warning(f" - {r.fs_name}")
 
-    # Every rom's, whatever the scan type: the folders are cheap to read, and a
-    # file dropped in by hand changes no rom the scan would otherwise revisit.
+    # Read every rom's media folder whatever the scan type: the folders are cheap to
+    # read, and a file dropped in by hand changes no rom the scan would revisit.
     sync_platform_overrides(platform)
 
     missing_firmware = db_firmware_handler.mark_missing_firmware(

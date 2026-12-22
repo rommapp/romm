@@ -147,10 +147,11 @@ async def get_rom_media_file(
     if override is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"The rom has no {media_type.value} in its media folder",
+            detail=f"The rom has no {media_type.value} in its media folder.",
         )
 
-    # Served inline under a type set from the stored name, which nosniff keeps.
+    # Served inline with a type taken from the stored name; nosniff stops browsers
+    # overriding it.
     content_type = guess_media_file_type(override.file_path)
     headers = {"X-Content-Type-Options": "nosniff"}
     if DEV_MODE:

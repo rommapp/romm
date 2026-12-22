@@ -302,7 +302,7 @@ DEFAULT_EXCLUDED_PLATFORM_DIRS: Final = [
 ]
 # The per-media-type folders beside the ROMs, at <platform>/<folder>/<rom>.<ext>.
 # ES-DE and Batocera resolve media here by name; the Pegasus export shares them.
-# ES-DE has no folder for spines or logos, so `sidecovers` and `logos` are RomM's.
+# ES-DE has no folder for spines or logos, so RomM adds `sidecovers` and `logos`.
 PLATFORM_MEDIA_DIRS: Final = {
     "image": "images",
     "box2d": "covers",

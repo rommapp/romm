@@ -1,4 +1,4 @@
-"""Artwork a file in the platform's ES-DE media folders supplies for a rom, ahead of every provider's."""
+"""Artwork from files in a platform's ES-DE media folders, shown for a rom ahead of every provider's."""
 
 import filecmp
 import os
@@ -39,7 +39,7 @@ _UPLOAD_CHUNK_SIZE: Final = 1024 * 1024
 
 
 class InvalidMediaFileException(Exception):
-    """An upload whose extension its media type doesn't take."""
+    """Raised when an upload's extension doesn't suit its media type."""
 
 
 def accepts_file(media_type: RomMediaType, file_name: str) -> bool:
@@ -50,7 +50,7 @@ def accepts_file(media_type: RomMediaType, file_name: str) -> bool:
 
 
 def accepts_upload(media_type: RomMediaType, file_name: str) -> bool:
-    """Whether an upload can supply `media_type`; images keep to what every browser renders."""
+    """Whether an upload can supply `media_type`; images are limited to formats every browser renders."""
     if media_type == RomMediaType.VIDEO:
         return is_allowed_video_file(file_name)
     return is_allowed_screenshot_upload(file_name)
@@ -172,7 +172,7 @@ def sync_platform_overrides(
 
     Args:
         platform: The platform whose folders are read.
-        rom_ids: Only these roms; all of the platform's when None.
+        rom_ids: Only these roms, or all of the platform's roms when None.
 
     Returns:
         The ids of the roms whose overrides changed.

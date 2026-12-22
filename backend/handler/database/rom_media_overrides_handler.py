@@ -24,7 +24,7 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
         rom_ids: Collection[int] | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Row[int, str, str, str, bool, dict[str, Any] | None]]:
-        """The id, `fs_path`, `fs_name`, `fs_name_no_ext`, `multi_file` and `manual_metadata` of a platform's roms that have a file, all of them or only `rom_ids`."""
+        """The id, `fs_path`, `fs_name`, `fs_name_no_ext`, `multi_file` and `manual_metadata` of a platform's roms that have a file, limited to `rom_ids` when given."""
         query = select(
             Rom.id,
             Rom.fs_path,
@@ -58,8 +58,8 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
         """Record or clear media folder overrides in each rom's manual metadata.
 
         Args:
-            changes: By rom id, the override to record for each media type, or
-                None to clear it. Types left out keep their override.
+            changes: The override to record for each media type, keyed by rom id.
+                None clears an override, and types left out keep theirs.
         """
         if not changes:
             return
