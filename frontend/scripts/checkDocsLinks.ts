@@ -1,7 +1,5 @@
 /**
- * checkDocsLinks: fails when a target in src/utils/docsLinks.ts has no page or
- * heading in a checkout of rommapp/docs.
- *
+ * Fails when a docsLinks.ts target is missing from a checkout of rommapp/docs.
  * Usage: tsx scripts/checkDocsLinks.ts <docs checkout>
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -30,7 +28,6 @@ export function headingIds(markdown: string): Set<string> {
     }
     const slug = heading
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replace(/<[^>]+>/g, "")
       .normalize("NFKD")
       .replace(/[^\w\s-]/g, "")
       .trim()

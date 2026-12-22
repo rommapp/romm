@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// DocsLink: the (?) icon that opens the docs page for the control it sits
-// beside. An (i) icon explains in place instead, so the two never mix.
+// DocsLink: the (?) icon that opens a docs page, where (i) explains in place.
 // It is a link, so it can't go inside a button, tab or toggle row.
 import { useI18n } from "vue-i18n";
 import { RButton } from "@/lib";

@@ -153,11 +153,8 @@ watch(
       stackDepth.value = overlayCount();
       lockBodyScroll();
       pushEscapable(stackEntry);
-      // Defer to the next tick so the panel is mounted before we
-      // try to move focus into it. An explicit [autofocus] wins over
-      // DOM order; a combined selector list would resolve in document
-      // order and always land on the header close button. The header's
-      // extra actions are skipped, so opening a dialog never lands on them.
+      // Wait for the panel to mount. [autofocus] needs its own query to win
+      // over DOM order, and the header's extra actions never take focus.
       void nextTick(() => {
         const focusTarget =
           panelRef.value?.querySelector<HTMLElement>("[autofocus]") ??
