@@ -1402,6 +1402,8 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
 }
 
 .r-ejs__play {
+  /* On a short viewport the hero scrolls; its buttons keep their height. */
+  flex-shrink: 0;
   margin-top: 4px;
   font-weight: var(--r-font-weight-semibold) !important;
   letter-spacing: 0.02em;
