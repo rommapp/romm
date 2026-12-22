@@ -175,6 +175,7 @@
   "resume-failed": "Seçilen durum yüklenemedi. Oyun sıfırdan başladı.",
   "resume-from-save": "Kayıttan devam et",
   "resume-from-state": "Durum kaydından devam et",
+  "rom-files-unreadable": "ROM dosyaları okunamadı.",
   "save-and-quit": "Kaydet ve çık",
   "save-data": "Kayıt verisi",
   "save-data-none": "Henüz kayıt verisi yok",

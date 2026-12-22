@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROMs: {n_scanned_roms} escaneados de {n_total_roms}, com {n_new_roms} novos e {n_identified_roms} identificados",
   "scan": "Escanear",
   "scan-complete": "Varredura concluída",
+  "scan-failed-error": "Falha no escaneamento: {error}",
   "scan-in-progress": "Já há um escaneamento em andamento",
   "scan-options": "Opções de escaneamento",
   "scan-types": "Tipos de varredura",

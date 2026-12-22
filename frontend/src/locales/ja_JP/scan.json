@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "Rom: {n_scanned_roms}/{n_total_roms} スキャン済み 新規: {n_new_roms} 識別済み: {n_identified_roms}",
   "scan": "スキャン",
   "scan-complete": "スキャン完了",
+  "scan-failed-error": "スキャンに失敗しました: {error}",
   "scan-in-progress": "スキャンはすでに実行中です",
   "scan-options": "スキャンオプション",
   "scan-types": "スキャンタイプ",

@@ -4,6 +4,7 @@
   "create-collection": "ایجاد مجموعه",
   "create-failed": "ایجاد مجموعه ناموفق بود",
   "create-smart-collection": "ایجاد مجموعه هوشمند",
+  "created-success": "مجموعه {name} با موفقیت ساخته شد!",
   "current-filters": "فیلترهای فعلی",
   "delete-collection": "حذف مجموعه",
   "delete-collection-body": "با این کار مجموعه «{name}» (شامل {count} فایل ROM) حذف می‌شود. خود فایل‌های ROM حذف نخواهند شد.",

@@ -4,6 +4,7 @@
   "create-collection": "Crea collezione",
   "create-failed": "Impossibile creare la collezione",
   "create-smart-collection": "Crea collezione intelligente",
+  "created-success": "Collezione {name} creata con successo!",
   "current-filters": "Filtri attuali",
   "delete-collection": "Elimina collezione",
   "delete-collection-body": "Rimuove \"{name}\" ({count} ROM nella collezione). I file ROM non verranno eliminati.",

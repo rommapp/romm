@@ -19,10 +19,7 @@ import {
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
 import RTooltip from "@/lib/structural/RTooltip/RTooltip.vue";
 import PlayModeBadge from "./PlayModeBadge.vue";
-import {
-  platformGenerationLabel,
-  prettifyPlatformCategory,
-} from "./platformListColumns";
+import { prettifyPlatformCategory } from "./platformListColumns";
 
 defineOptions({ inheritAttrs: false });
 
@@ -73,7 +70,7 @@ const categoryLabel = computed(() =>
 );
 const generationLabel = computed(() =>
   typeof props.generation === "number" && props.generation > 0
-    ? platformGenerationLabel(props.generation)
+    ? t("rom.generation-n", { n: props.generation })
     : null,
 );
 

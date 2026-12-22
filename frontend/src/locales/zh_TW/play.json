@@ -175,6 +175,7 @@
   "resume-failed": "無法載入所選的存檔狀態。遊戲已重新開始。",
   "resume-from-save": "從存檔繼續",
   "resume-from-state": "從即時存檔繼續",
+  "rom-files-unreadable": "無法讀取此 ROM 的檔案。",
   "save-and-quit": "保存並退出",
   "save-data": "存檔資料",
   "save-data-none": "尚無存檔資料",

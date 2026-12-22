@@ -55,12 +55,12 @@ const hashes = computed<RomHash[]>(() => {
         />
       </div>
       <div class="r-files-summary__stats">
-        <span>{{ fileCount }} file{{ fileCount === 1 ? "" : "s" }}</span>
+        <span>{{ t("rom.files-count-n", { n: fileCount }, fileCount) }}</span>
         <span class="r-files-summary__sep">·</span>
         <span>{{ formatBytes(rom.fs_size_bytes) }}</span>
         <template v-if="rom.revision">
           <span class="r-files-summary__sep">·</span>
-          <span>Rev. {{ rom.revision }}</span>
+          <span>{{ t("rom.revision-short", { revision: rom.revision }) }}</span>
         </template>
       </div>
     </header>

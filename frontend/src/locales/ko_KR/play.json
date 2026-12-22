@@ -175,6 +175,7 @@
   "resume-failed": "선택한 상태를 불러오지 못했습니다. 게임이 처음부터 시작되었습니다.",
   "resume-from-save": "세이브에서 이어하기",
   "resume-from-state": "상태에서 이어하기",
+  "rom-files-unreadable": "ROM 파일을 읽을 수 없습니다.",
   "save-and-quit": "저장하고 종료",
   "save-data": "저장 데이터",
   "save-data-none": "아직 저장 데이터가 없습니다",

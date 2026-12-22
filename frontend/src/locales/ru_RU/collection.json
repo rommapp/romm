@@ -4,6 +4,7 @@
   "create-collection": "Создать коллекцию",
   "create-failed": "Не удалось создать коллекцию",
   "create-smart-collection": "Создать умную коллекцию",
+  "created-success": "Коллекция {name} создана!",
   "current-filters": "Текущие фильтры",
   "delete-collection": "Удалить коллекцию",
   "delete-collection-body": "Удаляет «{name}» ({count} ROM в коллекции). Сами файлы ROM не удаляются.",

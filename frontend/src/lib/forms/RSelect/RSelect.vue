@@ -1437,7 +1437,7 @@ const describedBy = computed(() => {
           </ul>
 
           <div v-if="!filteredItems.length" class="r-select__empty">
-            <slot name="no-data">No options</slot>
+            <slot name="no-data">{{ labels.noOptions }}</slot>
           </div>
         </div>
       </Transition>

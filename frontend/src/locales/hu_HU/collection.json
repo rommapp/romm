@@ -4,6 +4,7 @@
   "create-collection": "Gyűjtemény létrehozása",
   "create-failed": "A gyűjtemény létrehozása sikertelen",
   "create-smart-collection": "Intelligens Gyűjtemény létrehozása",
+  "created-success": "A(z) {name} gyűjtemény sikeresen létrehozva!",
   "current-filters": "Jelenlegi Szűrők",
   "delete-collection": "Gyüjtemény törlése",
   "delete-collection-body": "Eltávolítja a(z) „{name}” gyűjteményt ({count} ROM a gyűjteményben). A ROM fájlok nem törlődnek.",

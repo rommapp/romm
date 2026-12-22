@@ -175,6 +175,7 @@
   "resume-failed": "Could not load the selected state. The game started fresh.",
   "resume-from-save": "Resume from save",
   "resume-from-state": "Resume from state",
+  "rom-files-unreadable": "The rom's files could not be read.",
   "save-and-quit": "Save and quit",
   "save-data": "Save data",
   "save-data-none": "No save data yet",

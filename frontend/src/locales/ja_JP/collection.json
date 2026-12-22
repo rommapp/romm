@@ -4,6 +4,7 @@
   "create-collection": "コレクションを作成",
   "create-failed": "コレクションの作成に失敗しました",
   "create-smart-collection": "スマートコレクションを作成",
+  "created-success": "コレクション {name} を作成しました",
   "current-filters": "現在のフィルター",
   "delete-collection": "コレクションを削除",
   "delete-collection-body": "「{name}」（コレクション内のROM {count} 件）を削除します。ROMファイル自体は削除されません。",

@@ -57,6 +57,9 @@ export function createChromeLabels(): ChromeLabels {
     get search() {
       return t("common.search");
     },
+    get noOptions() {
+      return t("common.no-options");
+    },
     step: (current, total) =>
       i18n.global.t("common.step-of", { current, total }),
   };

@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROM-filer: {n_scanned_roms} genomsökta av {n_total_roms}, varav {n_new_roms} nya och {n_identified_roms} identifierade",
   "scan": "Genomsök",
   "scan-complete": "Genomsökningen är klar",
+  "scan-failed-error": "Skanningen misslyckades: {error}",
   "scan-in-progress": "En genomsökning pågår redan",
   "scan-options": "Alternativ för genomsökning",
   "scan-types": "Typer av genomsökning",

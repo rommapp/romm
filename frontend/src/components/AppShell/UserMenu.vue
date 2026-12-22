@@ -140,7 +140,11 @@ async function onLogout() {
         variant="text"
         class="r-user"
         data-user-menu-trigger
-        :aria-label="`Account menu for ${user?.username ?? 'Guest'}`"
+        :aria-label="
+          t('common.account-menu', {
+            name: user?.username ?? t('common.guest'),
+          })
+        "
       >
         <RBadge
           :model-value="unreadCount > 0"
@@ -151,7 +155,7 @@ async function onLogout() {
           <RAvatar :image="avatarSrc" size="30" />
         </RBadge>
         <span class="r-user__name">
-          {{ user?.username ?? "Guest" }}
+          {{ user?.username ?? t("common.guest") }}
         </span>
         <RIcon
           icon="mdi-chevron-down"
@@ -167,7 +171,7 @@ async function onLogout() {
       <RAvatar :image="avatarSrc" size="30" />
       <div class="r-user-menu__header-text">
         <div class="r-user-menu__header-title">
-          {{ user?.username ?? "Guest" }}
+          {{ user?.username ?? t("common.guest") }}
         </div>
         <div v-if="user?.role" class="r-user-menu__header-sub">
           {{ user.role }}

@@ -6,6 +6,7 @@
 // Phones and tablets have no columns to head (the rows go compact), so the
 // sort key they carried moves into a menu, same as the collections list.
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import ListSortMenu from "@/components/shared/ListSortMenu.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { RSortHeader, type RSortDir } from "@/lib";
@@ -22,11 +23,12 @@ const emit = defineEmits<{
   (e: "sort", payload: { key: PlatformSortKey; dir: RSortDir }): void;
 }>();
 
+const { t } = useI18n();
 const { smAndDown } = useBreakpoint();
 const sortOptions = computed(() =>
   PLATFORM_COLUMNS.filter((col) => col.sortable).map((col) => ({
     key: col.key,
-    label: col.label,
+    label: t(col.labelKey),
   })),
 );
 </script>
@@ -45,7 +47,7 @@ const sortOptions = computed(() =>
     <RSortHeader
       v-for="col in PLATFORM_COLUMNS"
       :key="col.key"
-      :label="col.label"
+      :label="t(col.labelKey)"
       :sortable="col.sortable"
       :active="sortKey === col.key"
       :dir="sortDir"
