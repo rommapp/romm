@@ -11,6 +11,8 @@
   "age-limit-inherit": "Mint a csoportnál ({setting})",
   "age-limit-none": "Nincs korhatár",
   "age-limit-option": "{age} éves korig",
+  "app-launch": "Játék telepített alkalmazásban",
+  "app-launch-desc": "Gomb megjelenítése, amely az erre az eszközre telepített RomM-alkalmazásban, például a RomP-ban indítja el a játékokat. Csak erre a böngészőre vonatkozik.",
   "appdata": "Alkalmazásadatok",
   "appdata-choose-file": "Válassz fájlt",
   "appdata-delete-body": "Törlöd ezt: {name}? Az alkalmazás, amely mentette, nem tudja visszaállítani.",

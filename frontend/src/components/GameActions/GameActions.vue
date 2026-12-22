@@ -83,7 +83,18 @@ useGridNav(rootEl, {
       variant="emphasized"
       with-label
     />
-    <div v-if="actions.canPlay.value" class="game-actions__break" />
+    <GameActionButton
+      v-if="actions.canPlayInApp.value"
+      :rom="rom"
+      action="app"
+      :size="btnSize"
+      variant="surface"
+      with-label
+    />
+    <div
+      v-if="actions.canPlay.value || actions.canPlayInApp.value"
+      class="game-actions__break"
+    />
     <GameActionButton
       v-if="actions.canDownload.value"
       :rom="rom"

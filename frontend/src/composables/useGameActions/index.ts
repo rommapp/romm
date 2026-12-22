@@ -3,6 +3,7 @@ import { computed, inject, type InjectionKey, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type { RomUserData, RomUserStatus } from "@/__generated__";
+import { appPlayLink, useAppLaunch } from "@/composables/useAppLaunch";
 import { useCan } from "@/composables/useCan";
 import { useCanPlay } from "@/composables/useCanPlay";
 import { useClipboard } from "@/composables/useClipboard";
@@ -69,6 +70,7 @@ export function useGameActions(
   const snackbar = useSnackbar();
   const confirm = useConfirm();
   const { confirmProtectedLaunch } = useUISettings();
+  const { enabled: appLaunchEnabled } = useAppLaunch();
   const clipboard = useClipboard();
   const romsStore = storeRoms();
   const { syncCachedRom, refreshAfterUserStateChange, refreshIfOrderedBy } =
@@ -125,6 +127,11 @@ export function useGameActions(
   // Download, the copied link and the QR code all resolve to the download
   // endpoint, which has nothing to serve without a file behind the rom.
   const canDownload = computed(() => Boolean(getRom()?.has_file_on_disk));
+
+  // The desktop shell plays natively by itself, so it needs no app to hand to.
+  const canPlayInApp = computed(
+    () => appLaunchEnabled.value && canDownload.value && !canPlayNative.value,
+  );
 
   // Only the detailed rom carries them, already narrowed to what this caller
   // can convert its single file to.
@@ -542,6 +549,13 @@ export function useGameActions(
     clickLink(`steam://run/${rom.steam_id}`);
   }
 
+  async function playInApp() {
+    const rom = getRom();
+    if (!rom || !canPlayInApp.value) return;
+    if (!(await confirmLaunch())) return;
+    clickLink(appPlayLink(rom.id));
+  }
+
   // Copies the API download URL (origin + /api/roms/.../content/...) so
   // the user can paste it into another device or share it. v1 used this
   // for handhelds that can ingest a direct download URL. Falls back to a
@@ -658,6 +672,7 @@ export function useGameActions(
     canPlay,
     canPlayStream,
     canPlayLocally,
+    canPlayInApp,
     streamLabel,
     streamActionLabel,
     canJoinStream,
@@ -676,6 +691,7 @@ export function useGameActions(
     needsLaunchConfirm,
     play,
     playPath,
+    playInApp,
     goToPlatform,
     platformPath,
     download,

@@ -11,6 +11,8 @@
   "age-limit-inherit": "Grupla aynı ({setting})",
   "age-limit-none": "Sınır yok",
   "age-limit-option": "{age} yaşa kadar",
+  "app-launch": "Yüklü bir uygulamada oyna",
+  "app-launch-desc": "Oyunları bu cihazda yüklü olan RomP gibi bir RomM uygulamasında başlatan bir düğme göster. Yalnızca bu tarayıcı için geçerlidir.",
   "appdata": "Uygulama verileri",
   "appdata-choose-file": "Bir dosya seçin",
   "appdata-delete-body": "{name} silinsin mi? Onu kaydeden uygulama geri alamaz.",

@@ -11,6 +11,8 @@
   "age-limit-inherit": "Comme le groupe ({setting})",
   "age-limit-none": "Aucune limite",
   "age-limit-option": "Jusqu'à {age} ans",
+  "app-launch": "Jouer dans une application installée",
+  "app-launch-desc": "Afficher un bouton qui lance les jeux dans une application RomM installée sur cet appareil, comme RomP. S'applique uniquement à ce navigateur.",
   "appdata": "Données d'applications",
   "appdata-choose-file": "Choisir un fichier",
   "appdata-delete-body": "Supprimer {name} ? L'application qui l'a enregistré ne pourra pas le récupérer.",

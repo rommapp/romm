@@ -1,10 +1,11 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import mitt from "mitt";
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import type { SnapshotSchema } from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
+import { useAppLaunch } from "@/composables/useAppLaunch";
 import {
   channelFixture,
   snapshotFixture,
@@ -301,6 +302,49 @@ beforeEach(() => {
   mocks.route.query = {};
   mocks.getSnapshot.mockReset();
   mocks.snackbarError.mockReset();
+});
+
+describe("EmulatorJS launch screen: installed app", () => {
+  const { enabled } = useAppLaunch();
+
+  function appHref(wrapper: VueWrapper): unknown {
+    return wrapper
+      .findAllComponents(RButton)
+      .find((btn) => btn.text() === "play.play-native")
+      ?.props("href");
+  }
+
+  beforeEach(() => {
+    enabled.value = true;
+  });
+
+  afterEach(() => {
+    enabled.value = false;
+  });
+
+  it("links to the rom when there is no save to resume", async () => {
+    expect(appHref(await launchScreen())).toBe("romm://play/7");
+  });
+
+  it("carries the save the page resumes from", async () => {
+    mocks.getRom.mockResolvedValue({
+      data: detailedRomFixture({
+        ...ROM,
+        user_saves: [saveFixture({ id: 9 })],
+      }),
+    });
+    expect(appHref(await launchScreen())).toBe("romm://play/7?save_id=9");
+  });
+
+  it("is absent inside the desktop shell and without the opt-in", async () => {
+    mocks.canPlayNative = true;
+    mocks.emulator = "PCSX2";
+    expect(appHref(await launchScreen())).toBeUndefined();
+
+    mocks.canPlayNative = false;
+    enabled.value = false;
+    expect(appHref(await launchScreen())).toBeUndefined();
+  });
 });
 
 describe("EmulatorJS launch screen — play routes", () => {

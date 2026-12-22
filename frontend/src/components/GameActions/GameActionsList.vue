@@ -26,6 +26,7 @@ const hasPrimaryActions = computed(
     actions.canPlayLocally.value ||
     actions.canPlayStream.value ||
     actions.canJoinStream.value ||
+    actions.canPlayInApp.value ||
     actions.canDownload.value ||
     actions.downloadFormats.value.length > 0 ||
     actions.canInstallOnDevice.value ||
@@ -64,6 +65,12 @@ function run(fn: () => void | Promise<void>) {
     :label="actions.joinActionLabel.value"
     icon="mdi-account-multiple-plus"
     @click="run(actions.joinStream)"
+  />
+  <RMenuItem
+    v-if="actions.canPlayInApp.value"
+    :label="t('play.play-native')"
+    icon="mdi-laptop"
+    @click="run(actions.playInApp)"
   />
   <RMenuItem
     v-if="actions.canDownload.value"

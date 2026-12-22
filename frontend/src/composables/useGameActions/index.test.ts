@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionKey } from "@/__generated__";
+import { useAppLaunch } from "@/composables/useAppLaunch";
 import storeFormatConversions from "@/islands/conversion/store";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
 import {
@@ -294,6 +295,75 @@ describe("useGameActions: Open in Steam", () => {
     await actions.openInSteam();
     expect(confirmFn).toHaveBeenCalledTimes(1);
     expect(opened).toEqual(["steam://run/220"]);
+  });
+});
+
+describe("useGameActions: Play in an installed app", () => {
+  const { enabled } = useAppLaunch();
+  let opened: string[];
+
+  beforeEach(() => {
+    enabled.value = true;
+    canPlayNative.value = false;
+    opened = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      opened.push(this.href);
+    });
+  });
+
+  afterEach(() => {
+    enabled.value = false;
+    canPlayNative.value = false;
+  });
+
+  it("hands the rom to the app", async () => {
+    const actions = useGameActions(() =>
+      romFixture({ id: 123, has_file_on_disk: true }),
+    );
+
+    expect(actions.canPlayInApp.value).toBe(true);
+    await actions.playInApp();
+    expect(opened).toEqual(["romm://play/123"]);
+  });
+
+  it("stays hidden until the user opts in", async () => {
+    enabled.value = false;
+    const actions = useGameActions(() =>
+      romFixture({ has_file_on_disk: true }),
+    );
+
+    expect(actions.canPlayInApp.value).toBe(false);
+    await actions.playInApp();
+    expect(opened).toEqual([]);
+  });
+
+  it("needs a file for the app to download", () => {
+    const actions = useGameActions(() =>
+      romFixture({ has_file_on_disk: false }),
+    );
+    expect(actions.canPlayInApp.value).toBe(false);
+  });
+
+  it("leaves native play to the desktop shell", () => {
+    canPlayNative.value = true;
+    const actions = useGameActions(() =>
+      romFixture({ has_file_on_disk: true }),
+    );
+    expect(actions.canPlayInApp.value).toBe(false);
+  });
+
+  it("asks before launching a shelved game and aborts on cancel", async () => {
+    confirmFn.mockResolvedValue(false);
+    const actions = useGameActions(() => ({
+      ...romWithStatus("retired"),
+      has_file_on_disk: true,
+    }));
+
+    await actions.playInApp();
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(opened).toEqual([]);
   });
 });
 

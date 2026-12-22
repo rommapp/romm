@@ -11,6 +11,8 @@
   "age-limit-inherit": "Stejné jako skupina ({setting})",
   "age-limit-none": "Bez limitu",
   "age-limit-option": "Do {age} let",
+  "app-launch": "Hrát v nainstalované aplikaci",
+  "app-launch-desc": "Zobrazit tlačítko, které spustí hry v aplikaci pro RomM nainstalované na tomto zařízení, například RomP. Platí jen pro tento prohlížeč.",
   "appdata": "Data aplikací",
   "appdata-choose-file": "Vyberte soubor",
   "appdata-delete-body": "Smazat {name}? Aplikace, která je uložila, je nebude moci obnovit.",

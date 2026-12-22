@@ -33,6 +33,7 @@ import AssetList from "@/components/shared/AssetList.vue";
 import AssetStrip from "@/components/shared/AssetStrip.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import { useActivityPresence } from "@/composables/useActivityPresence";
+import { appPlayLink, useAppLaunch } from "@/composables/useAppLaunch";
 import { useCanPlay } from "@/composables/useCanPlay";
 import { useCoverArt } from "@/composables/useCoverArt";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
@@ -306,6 +307,14 @@ useEventListener(document, "fullscreenchange", () => {
 });
 
 const { canPlayEJS, canPlayNative } = useCanPlay(() => heroRom.value);
+
+const { enabled: appLaunchEnabled } = useAppLaunch();
+const canPlayInApp = computed(
+  () =>
+    appLaunchEnabled.value &&
+    !canPlayNative.value &&
+    Boolean(heroRom.value?.has_file_on_disk),
+);
 
 // A platform the shell can run but no in-browser core can. Everything this
 // page offers besides the hero belongs to EmulatorJS, so none of it is shown.
@@ -972,6 +981,18 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           @click="onPlay"
         >
           {{ canPlayNative ? t("play.play-in-browser") : t("play.play") }}
+        </RButton>
+        <RButton
+          v-if="canPlayInApp"
+          size="x-large"
+          variant="outlined"
+          block
+          prepend-icon="mdi-laptop"
+          class="r-ejs__play r-ejs__play--secondary"
+          :disabled="!playReady"
+          :href="appPlayLink(romId, resume.save?.id)"
+        >
+          {{ t("play.play-native") }}
         </RButton>
         <div class="r-ejs__hero-links">
           <RButton
