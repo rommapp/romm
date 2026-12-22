@@ -1,12 +1,15 @@
 """Background task to convert existing images to WebP format."""
 
 import asyncio
+import os
 import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, List
 
 from PIL import Image, UnidentifiedImageError
+from rq.timeouts import JobTimeoutException
 
 from config import (
     RESOURCES_BASE_PATH,
@@ -14,6 +17,7 @@ from config import (
 from logger.logger import log
 from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
 from tasks.tasks import JobMetaStats, PeriodicTask
+from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
 from utils.images import WEBP_QUALITY, frame_durations, webp_loop
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
 
@@ -82,16 +86,28 @@ class ImageConverter:
             log.debug(f"WebP already exists for {image_path}")
             return True
 
+        tmp_path: Path | None = None
         try:
             with Image.open(image_path) as img:
-                if img.format == "WEBP":
+                if img.format == "WEBP" and webp_path == image_path:
                     # Re-encoding would only lose quality, and writing over the
                     # source in place would truncate it mid-read.
-                    if webp_path != image_path:
-                        shutil.copyfile(image_path, webp_path)
+                    log.info(f"Created WebP version: {webp_path}")
+                    return True
+
+                fd, tmp_name = tempfile.mkstemp(
+                    dir=webp_path.parent,
+                    prefix=TEMP_FILE_PREFIX,
+                    suffix=".webp",
+                )
+                os.close(fd)
+                tmp_path = Path(tmp_name)
+
+                if img.format == "WEBP":
+                    shutil.copyfile(image_path, tmp_path)
                 elif durations := frame_durations(img):
                     img.save(
-                        webp_path,
+                        tmp_path,
                         "WEBP",
                         save_all=True,
                         duration=durations,
@@ -100,14 +116,23 @@ class ImageConverter:
                     )
                 else:
                     self._convert_image_mode(img).save(
-                        webp_path, "WEBP", quality=self.quality
+                        tmp_path, "WEBP", quality=self.quality
                     )
-                log.info(f"Created WebP version: {webp_path}")
-                return True
 
+            os.chmod(tmp_path, SERVED_FILE_MODE)
+            os.replace(tmp_path, webp_path)
+            tmp_path = None
+            log.info(f"Created WebP version: {webp_path}")
+            return True
+
+        except JobTimeoutException:
+            raise
         except Exception as exc:
             log.error(f"Failed to create WebP version of {image_path}: {str(exc)}")
             return False
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
 
 
 @dataclass
@@ -160,6 +185,7 @@ class ConvertImagesToWebPTask(PeriodicTask):
             for p in root.rglob("*")
             if p.is_file()
             and not p.is_symlink()
+            and not p.name.startswith(TEMP_FILE_PREFIX)
             and is_convertible_image_path(p)
             and not p.with_suffix(".webp").exists()
         ]
@@ -187,6 +213,8 @@ class ConvertImagesToWebPTask(PeriodicTask):
                 self.errors.append(f"Conversion failed: {image_path}")
                 return False
 
+        except JobTimeoutException:
+            raise
         except (UnidentifiedImageError, OSError) as exc:
             log.warning(f"Skipping invalid image file {image_path}: {str(exc)}")
             self.error_count += 1

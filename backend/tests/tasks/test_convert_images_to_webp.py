@@ -1,9 +1,11 @@
+import stat
 from pathlib import Path
 from typing import Any
 
 import pytest
 from PIL import Image
 from pytest_mock import MockerFixture
+from rq.timeouts import JobTimeoutException
 from tests.utils.test_images import (
     DURATIONS,
     animated_image_bytes,
@@ -15,6 +17,7 @@ from tasks.scheduled.convert_images_to_webp import (
     ConvertImagesToWebPTask,
     ImageConverter,
 )
+from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
 from utils.images import WEBP_QUALITY, frame_durations
 
 
@@ -165,6 +168,49 @@ class TestImageConverter:
         assert not converter.convert_to_webp(source)
         assert not (tmp_path / "big.webp").exists()
 
+    def test_writes_atomically_with_served_file_mode(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+
+        assert converter.convert_to_webp(source)
+
+        webp = tmp_path / "big.webp"
+        assert stat.S_IMODE(webp.stat().st_mode) == SERVED_FILE_MODE
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_failed_save_leaves_no_partial_webp_or_temp_file(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+
+        def fail_mid_write(fp, *_args, **_kwargs):
+            Path(fp).write_bytes(b"")
+            raise OSError("disk full")
+
+        mocker.patch.object(Image.Image, "save", side_effect=fail_mid_write)
+
+        assert not converter.convert_to_webp(source)
+        assert not (tmp_path / "big.webp").exists()
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_reraises_job_timeout_and_cleans_up_temp_file(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        mocker.patch.object(
+            Image.Image, "save", side_effect=JobTimeoutException("timed out")
+        )
+
+        with pytest.raises(JobTimeoutException):
+            converter.convert_to_webp(source)
+
+        assert not (tmp_path / "big.webp").exists()
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
 
 def _image(root: Path, rel: str) -> Path:
     path = root / rel
@@ -222,6 +268,7 @@ class TestConvertImagesToWebPTask:
         (tmp_path / "roms" / "gba" / "zelda" / "cover" / "link.png").symlink_to(
             tmp_path / "roms" / "gba" / "zelda" / "screenshots" / "0.jpg"
         )
+        _image(tmp_path, f"roms/gba/zelda/cover/{TEMP_FILE_PREFIX}partial.png")
         # Non-artwork trees under resources/ are skipped.
         _image(tmp_path, "metadata/dump.png")
         _image(tmp_path, "tmp/uploads/chunk.png")
@@ -308,6 +355,23 @@ class TestConvertImagesToWebPTask:
         assert result == {"processed": 0, "errors": 1, "total": 1}
         assert task.errors == [f"Unexpected error: {cover} - boom"]
         assert job_meta == [{"conversion_stats": result}]
+
+    async def test_run_does_not_swallow_job_timeout(
+        self,
+        task: ConvertImagesToWebPTask,
+        tmp_path: Path,
+        job_meta: list[dict[str, Any]],
+        mocker: MockerFixture,
+    ):
+        _cover(tmp_path, "zelda")
+        mocker.patch.object(
+            task.converter,
+            "convert_to_webp",
+            side_effect=JobTimeoutException("timed out"),
+        )
+
+        with pytest.raises(JobTimeoutException):
+            await task.run()
 
     async def test_run_with_nothing_to_convert(
         self, task: ConvertImagesToWebPTask, job_meta: list[dict[str, Any]]
