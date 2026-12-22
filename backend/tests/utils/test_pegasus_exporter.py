@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from tests.factories import make_platform, make_rom
 
-from config.config_manager import PLATFORM_MEDIA_DIRS
+from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
 from handler.database import db_rom_handler
 from handler.filesystem import (
     fs_platform_handler,
@@ -13,7 +13,7 @@ from handler.filesystem import (
     fs_rom_handler,
 )
 from models.platform import Platform
-from models.rom import Rom, RomMediaOverride, RomMediaType
+from models.rom import Rom, RomMediaOverride
 from models.user import User
 from utils.pegasus_exporter import (
     PEGASUS_MEDIA_KEYS,
@@ -397,7 +397,7 @@ class TestCollectAssets:
         upload.write_bytes(b"x")
         override = RomMediaOverride(
             rom_id=1,
-            media_type=RomMediaType.BOX2D,
+            media_type=MetadataMediaType.BOX2D,
             file_path="snes/covers/Game.png",
             file_size_bytes=1,
             last_modified=1700000000.0,

@@ -370,6 +370,20 @@ class MetadataMediaType(enum.StrEnum):
     MANUAL = "manual"
 
 
+# The kinds a file in the platform's media folders can supply for a rom. Screenshots
+# and manuals have uploads of their own, and only ScreenScraper makes a normalized video.
+MEDIA_FOLDER_TYPES: Final = tuple(
+    media_type
+    for media_type in MetadataMediaType
+    if media_type
+    not in {
+        MetadataMediaType.SCREENSHOT,
+        MetadataMediaType.MANUAL,
+        MetadataMediaType.VIDEO_NORMALIZED,
+    }
+)
+
+
 # User-facing scan.priority.* keys that each override SCAN_ARTWORK_PRIORITY for a
 # single artwork field. Maps the config key to the Rom field it controls.
 ARTWORK_PRIORITY_KEYS = {

@@ -47,6 +47,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import ScalarSelect
 
 from config import FRONTEND_RESOURCES_PATH
+from config.config_manager import MEDIA_FOLDER_TYPES, MetadataMediaType
 from models.base import (
     FILE_EXTENSION_MAX_LENGTH,
     FILE_NAME_MAX_LENGTH,
@@ -287,24 +288,6 @@ class RomFileCategory(enum.StrEnum):
     SCREENSHOT = "screenshot"
 
 
-class RomMediaType(enum.StrEnum):
-    """An artwork kind a file in the platform's media folders can supply for a rom."""
-
-    BEZEL = "bezel"
-    BOX2D = "box2d"
-    BOX2D_BACK = "box2d_back"
-    BOX2D_SIDE = "box2d_side"
-    BOX3D = "box3d"
-    FANART = "fanart"
-    LOGO = "logo"
-    MARQUEE = "marquee"
-    MIXIMAGE = "miximage"
-    MIXIMAGE_V2 = "miximage_v2"
-    PHYSICAL = "physical"
-    TITLE_SCREEN = "title_screen"
-    VIDEO = "video"
-
-
 # The `manual_metadata` key holding the rom's media folder overrides, by media type.
 MEDIA_OVERRIDES_KEY: Final = "media"
 
@@ -314,7 +297,7 @@ class RomMediaOverride:
     """A file in the platform's media folders that a rom shows ahead of any provider's."""
 
     rom_id: int
-    media_type: RomMediaType
+    media_type: MetadataMediaType
     # Relative to the library root, as `RomFile.full_path` is.
     file_path: str
     file_size_bytes: int
@@ -329,7 +312,7 @@ class RomMediaOverride:
 
     @classmethod
     def from_json(
-        cls, rom_id: int, media_type: RomMediaType, entry: Mapping[str, Any]
+        cls, rom_id: int, media_type: MetadataMediaType, entry: Mapping[str, Any]
     ) -> RomMediaOverride:
         return cls(
             rom_id=rom_id,
@@ -349,12 +332,12 @@ class RomMediaOverride:
 
 def media_overrides_from(
     rom_id: int, manual_metadata: Mapping[str, Any] | None
-) -> dict[RomMediaType, RomMediaOverride]:
+) -> dict[MetadataMediaType, RomMediaOverride]:
     """The media folder overrides a rom's `manual_metadata` records, by media type."""
     stored = (manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
     return {
         media_type: RomMediaOverride.from_json(rom_id, media_type, entry)
-        for media_type in RomMediaType
+        for media_type in MEDIA_FOLDER_TYPES
         if (entry := stored.get(media_type.value))
     }
 

@@ -8,7 +8,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import BinaryIO, Final
 
-from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
+from config.config_manager import (
+    MEDIA_FOLDER_TYPES,
+    PLATFORM_MEDIA_DIRS,
+    MetadataMediaType,
+)
 from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import (
     fs_platform_handler,
@@ -18,7 +22,7 @@ from handler.filesystem import (
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.platform import Platform
-from models.rom import Rom, RomMediaOverride, RomMediaType, media_overrides_from
+from models.rom import Rom, RomMediaOverride, media_overrides_from
 from utils.filesystem import join_rel_path, rel_platform_folder
 from utils.media_types import (
     esde_media_rank,
@@ -42,21 +46,23 @@ class InvalidMediaFileException(Exception):
     """Raised when an upload's extension doesn't suit its media type."""
 
 
-def accepts_file(media_type: RomMediaType, file_name: str) -> bool:
+def accepts_file(media_type: MetadataMediaType, file_name: str) -> bool:
     """Whether a folder file can supply `media_type`."""
-    if media_type == RomMediaType.VIDEO:
+    if media_type == MetadataMediaType.VIDEO:
         return is_allowed_video_file(file_name)
     return is_allowed_image_file(file_name)
 
 
-def accepts_upload(media_type: RomMediaType, file_name: str) -> bool:
+def accepts_upload(media_type: MetadataMediaType, file_name: str) -> bool:
     """Whether an upload can supply `media_type`; images are limited to formats every browser renders."""
-    if media_type == RomMediaType.VIDEO:
+    if media_type == MetadataMediaType.VIDEO:
         return is_allowed_video_file(file_name)
     return is_allowed_screenshot_upload(file_name)
 
 
-def media_folder(platform: Platform, rom_fs_path: str, media_type: RomMediaType) -> str:
+def media_folder(
+    platform: Platform, rom_fs_path: str, media_type: MetadataMediaType
+) -> str:
     """The folder, relative to the library, holding a rom's `media_type` file, nested like the rom below its platform folder."""
     platform_dir = fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
     return join_rel_path(
@@ -109,7 +115,7 @@ class FolderFile:
 def find_folder_file(
     index: FolderIndex,
     platform: Platform,
-    media_type: RomMediaType,
+    media_type: MetadataMediaType,
     *,
     fs_path: str,
     stem: str,
@@ -178,8 +184,8 @@ def sync_platform_overrides(
         The ids of the roms whose overrides changed.
     """
     index = FolderIndex()
-    existing: dict[tuple[int, RomMediaType], RomMediaOverride] = {}
-    found: dict[tuple[int, RomMediaType], FolderFile] = {}
+    existing: dict[tuple[int, MetadataMediaType], RomMediaOverride] = {}
+    found: dict[tuple[int, MetadataMediaType], FolderFile] = {}
     for (
         rom_id,
         fs_path,
@@ -193,14 +199,14 @@ def sync_platform_overrides(
         ).items():
             existing[(rom_id, media_type)] = override
         stem = media_stem(fs_name, fs_name_no_ext, multi_file)
-        for media_type in RomMediaType:
+        for media_type in MEDIA_FOLDER_TYPES:
             folder_file = find_folder_file(
                 index, platform, media_type, fs_path=fs_path, stem=stem
             )
             if folder_file is not None:
                 found[(rom_id, media_type)] = folder_file
 
-    def unchanged(key: tuple[int, RomMediaType], folder_file: FolderFile) -> bool:
+    def unchanged(key: tuple[int, MetadataMediaType], folder_file: FolderFile) -> bool:
         override = existing.get(key)
         return (
             override is not None
@@ -217,7 +223,7 @@ def sync_platform_overrides(
         )
     }
 
-    changes: dict[int, dict[RomMediaType, RomMediaOverride | None]] = {}
+    changes: dict[int, dict[MetadataMediaType, RomMediaOverride | None]] = {}
     for (rom_id, media_type), folder_file in changed.items():
         rom = roms.get(rom_id)
         if rom is None or is_copy_of_held_art(rom, folder_file):
@@ -242,7 +248,7 @@ def sync_platform_overrides(
 
 
 def _matching_files(
-    platform: Platform, rom: Rom, media_type: RomMediaType
+    platform: Platform, rom: Rom, media_type: MetadataMediaType
 ) -> Iterable[str]:
     """Every file in the rom's media folder that could supply `media_type`."""
     index = FolderIndex()
@@ -259,7 +265,7 @@ def _rom_stem(rom: Rom) -> str:
 async def store_override(
     platform: Platform,
     rom: Rom,
-    media_type: RomMediaType,
+    media_type: MetadataMediaType,
     upload: BinaryIO,
     file_name: str,
 ) -> RomMediaOverride:
@@ -303,7 +309,7 @@ async def store_override(
 
 
 async def remove_override(
-    platform: Platform, rom: Rom, media_type: RomMediaType
+    platform: Platform, rom: Rom, media_type: MetadataMediaType
 ) -> None:
     """Delete every folder file that could supply the rom's `media_type` override, and its record."""
     override = db_rom_media_override_handler.get_override(rom.id, media_type)
@@ -320,7 +326,7 @@ async def remove_override(
 async def rename_overrides(rom: Rom) -> None:
     """Give the rom's media folder files its current name, so a renamed rom keeps them."""
     stem = _rom_stem(rom)
-    changes: dict[RomMediaType, RomMediaOverride | None] = {}
+    changes: dict[MetadataMediaType, RomMediaOverride | None] = {}
     for override in rom.media_overrides:
         folder, old_name = posixpath.split(override.file_path)
         new_name = f"{stem}{os.path.splitext(old_name)[1]}"

@@ -269,7 +269,6 @@ export type { RomLocksSummary } from './models/RomLocksSummary';
 export type { RomLocksUpdate } from './models/RomLocksUpdate';
 export type { RomMediaSchema } from './models/RomMediaSchema';
 export type { RomMediaSetSchema } from './models/RomMediaSetSchema';
-export type { RomMediaType } from './models/RomMediaType';
 export type { RomMetadataSchema } from './models/RomMetadataSchema';
 export type { RomMobyMetadata } from './models/RomMobyMetadata';
 export type { RomPatcherDict } from './models/RomPatcherDict';

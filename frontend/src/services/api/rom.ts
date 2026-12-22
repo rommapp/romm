@@ -7,7 +7,7 @@ import type {
   DetailedRomSchema,
   LockableField,
   ManualMetadata,
-  RomMediaType,
+  MetadataMediaType,
   PhysicalRomCreateForm,
   RecommendedRomSchema,
   RomLocksScope,
@@ -861,6 +861,12 @@ async function removeManual({ romId }: { romId: number }) {
   return api.delete<DetailedRom>(`/roms/${romId}/manuals`);
 }
 
+/** The kinds of artwork a ROM's platform media folders hold; the edit endpoint refuses the rest. */
+export type MediaFolderType = Exclude<
+  MetadataMediaType,
+  "screenshot" | "manual" | "video_normalized"
+>;
+
 /** Put a file in the ROM's platform media folder as its `mediaType` artwork. */
 async function uploadRomMedia({
   romId,
@@ -868,7 +874,7 @@ async function uploadRomMedia({
   file,
 }: {
   romId: number;
-  mediaType: RomMediaType;
+  mediaType: MediaFolderType;
   file: File;
 }) {
   const formData = buildFormInput<UpdateRomInput>([["media_file", file]]);
@@ -884,7 +890,7 @@ async function removeRomMedia({
   mediaType,
 }: {
   romId: number;
-  mediaType: RomMediaType;
+  mediaType: MediaFolderType;
 }) {
   return api.put<DetailedRom>(`/roms/${romId}`, new FormData(), {
     params: { remove_media: [mediaType] },

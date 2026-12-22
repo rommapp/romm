@@ -4,12 +4,12 @@ from typing import Any
 from sqlalchemy import Row, select, update
 from sqlalchemy.orm import Session
 
+from config.config_manager import MetadataMediaType
 from decorators.database import INJECTED_SESSION, begin_session
 from models.rom import (
     MEDIA_OVERRIDES_KEY,
     Rom,
     RomMediaOverride,
-    RomMediaType,
     media_overrides_from,
 )
 
@@ -41,7 +41,7 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
     def get_override(
         self,
         rom_id: int,
-        media_type: RomMediaType,
+        media_type: MetadataMediaType,
         session: Session = INJECTED_SESSION,
     ) -> RomMediaOverride | None:
         manual_metadata = session.scalar(
@@ -52,7 +52,7 @@ class DBRomMediaOverridesHandler(DBBaseHandler):
     @begin_session
     def set_overrides(
         self,
-        changes: Mapping[int, Mapping[RomMediaType, RomMediaOverride | None]],
+        changes: Mapping[int, Mapping[MetadataMediaType, RomMediaOverride | None]],
         session: Session = INJECTED_SESSION,
     ) -> None:
         """Record or clear media folder overrides in each rom's manual metadata.

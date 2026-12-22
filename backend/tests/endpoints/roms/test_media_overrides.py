@@ -15,13 +15,14 @@ from tests.factories import make_physical_rom, make_rom
 import endpoints.roms as roms_endpoints
 import endpoints.roms.media as media_endpoints
 import utils.uploads as uploads
+from config.config_manager import MetadataMediaType
 from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import fs_platform_handler
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from models.audit_event import AuditAction
 from models.permission import PermEntity
 from models.platform import Platform
-from models.rom import Rom, RomMediaType
+from models.rom import Rom
 from models.user import User
 
 
@@ -104,7 +105,8 @@ def test_deleting_brings_the_provider_art_back(
     assert "bezel" not in response.json()["media_urls"]
     assert not (real_library / _bezel_path(game)).exists()
     assert (
-        db_rom_media_override_handler.get_override(game.id, RomMediaType.BEZEL) is None
+        db_rom_media_override_handler.get_override(game.id, MetadataMediaType.BEZEL)
+        is None
     )
 
 
@@ -194,7 +196,7 @@ def test_an_unknown_kind_is_rejected(
     client: TestClient, access_token: str, game: Rom
 ) -> None:
     response = client.get(
-        f"/api/roms/{game.id}/media/screenshot", headers=bearer(access_token)
+        f"/api/roms/{game.id}/media/poster", headers=bearer(access_token)
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -297,5 +299,27 @@ def test_a_rename_carries_the_media_folder_files(
     renamed = f"{game.fs_path}/bezels/Renamed.png"
     assert (real_library / renamed).read_bytes() == b"png bytes"
     assert not (real_library / _bezel_path(game)).exists()
-    override = db_rom_media_override_handler.get_override(game.id, RomMediaType.BEZEL)
+    override = db_rom_media_override_handler.get_override(
+        game.id, MetadataMediaType.BEZEL
+    )
     assert override is not None and override.file_path == renamed
+
+
+@pytest.mark.parametrize("kind", ["screenshot", "manual", "video_normalized"])
+def test_a_kind_the_media_folders_dont_hold_is_refused(
+    client: TestClient, access_token: str, game: Rom, kind: str
+) -> None:
+    upload = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        params={"media_type": kind},
+        files={"media_file": ("frame.png", b"x", "image/png")},
+    )
+    remove = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        params={"remove_media": [kind]},
+    )
+
+    assert upload.status_code == status.HTTP_400_BAD_REQUEST
+    assert remove.status_code == status.HTTP_400_BAD_REQUEST

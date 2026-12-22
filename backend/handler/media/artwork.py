@@ -9,7 +9,7 @@ from config.config_manager import MetadataMediaType
 from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.scan.sources import MetadataSource
 from handler.scan_handler import MEDIA_PROVIDERS
-from models.rom import Rom, RomFile, RomFileCategory, RomMediaOverride, RomMediaType
+from models.rom import Rom, RomFile, RomFileCategory, RomMediaOverride
 from utils.media_types import is_allowed_image_file, is_allowed_video_file
 
 
@@ -190,7 +190,7 @@ def resolved_media_files(rom: Rom) -> dict[str, Path]:
 def box_front_file(rom: Rom) -> Path | None:
     """The box front exports carry: an uploaded one, or otherwise the rom's cover."""
     for override in rom.media_overrides:
-        if override.media_type == RomMediaType.BOX2D:
+        if override.media_type == MetadataMediaType.BOX2D:
             return fs_rom_handler.validate_path(override.file_path)
     if rom.path_cover_l:
         return fs_resource_handler.validate_path(rom.path_cover_l)

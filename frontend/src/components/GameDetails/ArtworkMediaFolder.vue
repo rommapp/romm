@@ -4,12 +4,11 @@
 // scraped art, and removing it lets the scraped art show again.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { RomMediaType } from "@/__generated__";
 import { useConfirm } from "@/composables/useConfirm";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RList, RListItem } from "@/lib";
-import romApi from "@/services/api/rom";
+import romApi, { type MediaFolderType } from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
 import { errorMessage } from "@/utils/errorMessage";
 import { artworkSlotLabel } from "@/utils/pinnedMedia";
@@ -36,7 +35,7 @@ const MEDIA_TYPES = Object.keys({
   miximage: true,
   miximage_v2: true,
   video: true,
-} satisfies Record<RomMediaType, true>) as RomMediaType[];
+} satisfies Record<MediaFolderType, true>) as MediaFolderType[];
 
 const rows = computed(() =>
   MEDIA_TYPES.map((type) => {
@@ -57,14 +56,14 @@ const rows = computed(() =>
 );
 
 const fileInput = ref<HTMLInputElement | null>(null);
-const pendingType = ref<RomMediaType | null>(null);
-const busyType = ref<RomMediaType | null>(null);
+const pendingType = ref<MediaFolderType | null>(null);
+const busyType = ref<MediaFolderType | null>(null);
 
 const accept = computed(() =>
   pendingType.value === "video" ? "video/*" : "image/*",
 );
 
-function pick(type: RomMediaType) {
+function pick(type: MediaFolderType) {
   pendingType.value = type;
   // Let `accept` follow the type before the picker opens.
   queueMicrotask(() => fileInput.value?.click());
@@ -84,7 +83,7 @@ async function onFileChosen(event: Event) {
   );
 }
 
-async function remove(type: RomMediaType) {
+async function remove(type: MediaFolderType) {
   const label = artworkSlotLabel(type);
   const ok = await confirm({
     title: t("rom.media-remove-title", { type: label }),
@@ -102,7 +101,7 @@ async function remove(type: RomMediaType) {
 }
 
 async function runEdit(
-  type: RomMediaType,
+  type: MediaFolderType,
   edit: () => Promise<{ data: DetailedRom }>,
   successKey: string,
   failureKey: string,

@@ -9,6 +9,7 @@ from pydantic import Field
 from starlette.responses import FileResponse
 
 from config import DEV_MODE, DISABLE_DOWNLOAD_ENDPOINT_AUTH
+from config.config_manager import MetadataMediaType
 from decorators.auth import protected_route
 from endpoints.responses.base import LimitOffsetPage, PageParams
 from endpoints.responses.rom import RomMediaSetSchema
@@ -18,7 +19,6 @@ from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.media.stored import describe_media, rom_media_candidates
-from models.rom import RomMediaType
 from utils.media_types import guess_media_file_type
 from utils.nginx import FileRedirectResponse
 from utils.router import APIRouter, RomIdPath, as_query_dependency
@@ -124,7 +124,7 @@ def get_roms_media(
 
 
 MediaTypePath = Annotated[
-    RomMediaType, PathVar(description="The kind of artwork, such as `bezel`.")
+    MetadataMediaType, PathVar(description="The kind of artwork, such as `bezel`.")
 ]
 
 
@@ -154,9 +154,10 @@ async def get_rom_media_file(
     # overriding it.
     content_type = guess_media_file_type(override.file_path)
     headers = {"X-Content-Type-Options": "nosniff"}
+    source = fs_rom_handler.validate_path(override.file_path)
     if DEV_MODE:
         return FileResponse(
-            path=fs_rom_handler.validate_path(override.file_path),
+            path=source,
             media_type=content_type,
             content_disposition_type="inline",
             headers=headers,

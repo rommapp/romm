@@ -48,7 +48,7 @@ from config import (
     DISABLE_DOWNLOAD_ENDPOINT_AUTH,
     LIBRARY_BASE_PATH,
 )
-from config.config_manager import MetadataMediaType
+from config.config_manager import MEDIA_FOLDER_TYPES, MetadataMediaType
 from decorators.auth import protected_route
 from endpoints.responses import BulkOperationResponse
 from endpoints.responses.base import PAGE_QUERY, BaseModel, LimitOffsetPage, PageParams
@@ -184,7 +184,6 @@ from models.rom import (
     Rom,
     RomFile,
     RomIdentity,
-    RomMediaType,
     RomUserStatus,
     SaveTargetLayout,
     apply_file_stats,
@@ -2288,9 +2287,17 @@ async def _refetch_changed_matches(
 
 
 def _check_media_edit(
-    rom: Rom, media_file: UploadFile | None, media_type: RomMediaType | None
+    rom: Rom,
+    media_file: UploadFile | None,
+    media_type: MetadataMediaType | None,
+    remove_media: list[MetadataMediaType],
 ) -> None:
     """Refuse a media folder edit before any of the update is saved."""
+    if other_kinds := {media_type, *remove_media} - {None, *MEDIA_FOLDER_TYPES}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"A media folder file can't be a {', '.join(sorted(str(k) for k in other_kinds))}.",
+        )
     if rom.never_has_file:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -2314,8 +2321,8 @@ def _check_media_edit(
 async def _apply_media_edit(
     rom: Rom,
     media_file: UploadFile | None,
-    media_type: RomMediaType | None,
-    remove_media: list[RomMediaType],
+    media_type: MetadataMediaType | None,
+    remove_media: list[MetadataMediaType],
 ) -> None:
     for removed in dict.fromkeys(remove_media):
         if removed == media_type and media_file is not None:
@@ -2333,7 +2340,7 @@ async def _apply_media_edit(
     [Scope.ROMS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The new file name is not valid, a cover, manual or screenshot URL is not accepted, the artwork is not a supported image, or a media folder edit names a rom with no file or a file that doesn't suit its kind."
+            "description": "The new file name is not valid, a cover, manual or screenshot URL is not accepted, the artwork is not a supported image, or a media folder edit names a kind of artwork the media folders don't hold, a rom with no file, or a file that doesn't suit its kind."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "No rom the caller can see has this ID."
@@ -2368,13 +2375,15 @@ async def update_rom(
         ),
     ] = None,
     media_type: Annotated[
-        RomMediaType | None,
-        Query(description="The kind of artwork `media_file` is."),
+        MetadataMediaType | None,
+        Query(
+            description="The kind of artwork `media_file` is. Screenshots, manuals and `video_normalized` are refused: screenshots and manuals have uploads of their own."
+        ),
     ] = None,
     remove_media: Annotated[
-        list[RomMediaType] | None,
+        list[MetadataMediaType] | None,
         Query(
-            description="The kinds of artwork whose files to delete from the rom's platform media folder, so the metadata providers' show again."
+            description="The kinds of artwork whose files to delete from the rom's platform media folder, so the metadata providers' show again. The kinds `media_type` refuses are refused here too."
         ),
     ] = None,
     unmatch_metadata: Annotated[
@@ -2393,7 +2402,7 @@ async def update_rom(
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
     edits_media = media_file is not None or bool(remove_media)
     if edits_media:
-        _check_media_edit(rom, media_file, media_type)
+        _check_media_edit(rom, media_file, media_type, remove_media or [])
 
     if unmatch_metadata:
         unmatched = {f: getattr(rom, f) for f in UNMATCH_ID_FIELDS if getattr(rom, f)}

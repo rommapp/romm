@@ -8,7 +8,7 @@ from starlette.requests import Request
 from tests.factories import make_platform, make_rom
 
 from config import FRONTEND_RESOURCES_PATH
-from config.config_manager import PLATFORM_MEDIA_DIRS
+from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
 from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import (
     fs_platform_handler,
@@ -17,7 +17,7 @@ from handler.filesystem import (
 )
 from handler.metadata.gamelist_handler import GamelistHandler
 from models.platform import Platform
-from models.rom import RomMediaOverride, RomMediaType
+from models.rom import RomMediaOverride
 from models.user import User
 from utils.gamelist_exporter import GamelistExporter
 
@@ -1057,13 +1057,13 @@ def test_a_media_folder_override_is_exported_ahead_of_provider_art(
     )
     override = RomMediaOverride(
         rom_id=roms[0].id,
-        media_type=RomMediaType.BEZEL,
+        media_type=MetadataMediaType.BEZEL,
         file_path="snes/roms/bezels/Super Mario World (USA).png",
         file_size_bytes=4,
         last_modified=1700000000.0,
     )
     db_rom_media_override_handler.set_overrides(
-        {roms[0].id: {RomMediaType.BEZEL: override}}
+        {roms[0].id: {MetadataMediaType.BEZEL: override}}
     )
     request = Request(
         {
@@ -1095,10 +1095,10 @@ def test_a_local_export_points_at_media_folder_files_in_place(
     library = (tmp_path / "library").resolve()
     monkeypatch.setattr(fs_rom_handler, "base_path", library)
     platform_dir = library / "snes/roms"
-    overrides: dict[RomMediaType, RomMediaOverride | None] = {}
+    overrides: dict[MetadataMediaType, RomMediaOverride | None] = {}
     for media_type, folder in (
-        (RomMediaType.LOGO, "logos"),
-        (RomMediaType.BOX2D, "covers"),
+        (MetadataMediaType.LOGO, "logos"),
+        (MetadataMediaType.BOX2D, "covers"),
     ):
         file = platform_dir / folder / "Super Mario World (USA).png"
         file.parent.mkdir(parents=True)
