@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_rom, make_save, make_screenshot, make_state
 
-from handler.database import db_memory_card_handler
+from handler.database import db_memory_card_handler, db_rom_handler
+from handler.database.base_handler import sync_session
 from models.assets import (
     BaseAsset,
     MemoryCard,
@@ -19,6 +20,7 @@ from models.assets import (
     Screenshot,
     State,
 )
+from models.channel import Channel
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
@@ -198,3 +200,83 @@ def test_a_card_name_stays_one_folder(
     files, _ = _export(client, access_token)
 
     assert list(files) == [f"memory_cards/pcsx2/{folder}/test_card.zip"]
+
+
+def _store_on_channel(assets_dir: Path, rom: Rom, user: User) -> None:
+    """Persist a save and a state of `rom`, filed under a channel keyed to its file."""
+    with sync_session.begin() as session:
+        channel = Channel(
+            user_id=user.id,
+            rom_id=rom.id,
+            platform_id=rom.platform_id,
+            target_file_name=rom.fs_name,
+            target_file_size=1,
+            target_file_hash="a" * 40,
+            label="default",
+        )
+        session.add(channel)
+        session.flush()
+        channel_id = channel.id
+    for make in (make_save, make_state):
+        asset = make(rom, user, "game.bin", emulator="snes9x", channel_id=channel_id)
+        _store(assets_dir, asset, b"data")
+
+
+def test_exports_the_saves_and_states_of_a_removed_game(
+    client: TestClient,
+    access_token: str,
+    assets_dir: Path,
+    rom: Rom,
+    admin_user: User,
+) -> None:
+    _store_on_channel(assets_dir, rom, admin_user)
+    db_rom_handler.delete_rom(rom.id)
+
+    files, manifest = _export(client, access_token)
+
+    game = "removed_games/test_platform_slug/test_rom"
+    assert files == {
+        f"{game}/saves/snes9x/game.bin": b"data",
+        f"{game}/states/snes9x/game.bin": b"data",
+    }
+    for entry in manifest["files"]:
+        assert entry["rom"]["fs_name"] == "test_rom.zip"
+        assert entry["rom"]["sha1_hash"] == "a" * 40
+
+
+def test_exports_a_removed_games_save_that_no_longer_names_its_game(
+    client: TestClient,
+    access_token: str,
+    assets_dir: Path,
+    rom: Rom,
+    save: Save,
+) -> None:
+    _store(assets_dir, save, b"save")
+    db_rom_handler.delete_rom(rom.id)
+
+    files, manifest = _export(client, access_token)
+
+    assert files == {"removed_games/unknown/saves/test_emulator/test_save.sav": b"save"}
+    assert "rom" not in manifest["files"][0]
+
+
+def test_leaves_out_other_users_and_hidden_platforms_removed_games(
+    client: TestClient,
+    viewer_access_token: str,
+    assets_dir: Path,
+    rom: Rom,
+    platform: Platform,
+    admin_user: User,
+    viewer_user: User,
+) -> None:
+    _store_on_channel(assets_dir, rom, admin_user)
+    _store_on_channel(assets_dir, rom, viewer_user)
+    db_rom_handler.delete_rom(rom.id)
+
+    files, _ = _export(client, viewer_access_token)
+    assert len(files) == 2
+
+    hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
+    files, manifest = _export(client, viewer_access_token)
+    assert files == {}
+    assert manifest["missing"] == []

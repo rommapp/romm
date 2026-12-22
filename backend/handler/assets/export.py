@@ -15,12 +15,14 @@ from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_save_data_handler
 from handler.filesystem import fs_asset_handler
 from logger.logger import log
+from models.base import compute_file_name_no_ext
 from utils import get_version
 from utils.datetime import to_utc
 from utils.filesystem import sanitize_filename
 
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = 1
+REMOVED_GAMES_FOLDER: Final = "removed_games"
 CHUNK_SIZE: Final = 1024 * 1024
 
 
@@ -86,7 +88,7 @@ def _export_file(
     for key in ("emulator", "core", "slot", "card_name", "platform"):
         if key in row:
             entry[key] = row[key]
-    if "rom_fs_name" in row:
+    if row.get("rom_fs_name") is not None:
         entry["rom"] = {
             "name": row["rom_name"],
             "fs_name": row["rom_fs_name"],
@@ -121,6 +123,26 @@ def collect_save_data(
                 taken,
             )
             for row in get_rows(user_id, visibility=visibility)
+        )
+    for kind, get_removed in (
+        ("save", db_save_data_handler.get_removed_game_saves),
+        ("state", db_save_data_handler.get_removed_game_states),
+    ):
+        files.extend(
+            _export_file(
+                kind,
+                row,
+                (
+                    REMOVED_GAMES_FOLDER,
+                    row["platform"],
+                    # Only a file synced under a channel still names its game.
+                    compute_file_name_no_ext(row["rom_fs_name"] or "unknown"),
+                    f"{kind}s",
+                    row["emulator"],
+                ),
+                taken,
+            )
+            for row in get_removed(user_id, visibility=visibility)
         )
     files.extend(
         _export_file(

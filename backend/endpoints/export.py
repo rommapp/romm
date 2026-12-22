@@ -177,7 +177,7 @@ async def export_pegasus(
     },
 )
 def export_save_data(request: Request) -> StreamingResponse:
-    """Download all of your saves, states, screenshots and memory cards as one zip. Files of games that were removed from the library are not included."""
+    """Download all of your saves, states, screenshots and memory cards as one zip. Saves and states of games that were removed from the library are in the `removed_games` folder."""
     files = collect_save_data(
         request.user.id, visibility=get_rom_visibility_filter(request)
     )
