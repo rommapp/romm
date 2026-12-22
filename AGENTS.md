@@ -8,8 +8,8 @@ The frontend talks to the backend over `/api/*` (REST) and `/ws` (Socket.IO). Ty
 
 ## Deep-dive references
 
-- **`docs/BACKEND_ARCHITECTURE.md`** - layers, request flow, auth and visibility model, scanning, sockets, tasks. Routes, columns and env vars live in the code it points to.
-- **`docs/FRONTEND_ARCHITECTURE.md`** - routing, stores, services, theming, build tooling.
+- **`.claude/skills/backend-development/`** - backend layers and conventions in `SKILL.md`, and one file per area in `references/` (runtime, database, auth, library, sockets, sync, snapshots, notifications).
+- **`frontend/AGENTS.md`** - frontend directories, startup and the route guard. The `frontend-*` skills hold the rules for components, theming, input, i18n and data flow.
 - **`DEVELOPER_SETUP.md`** - Docker and manual local setup (mock library, `.env`, services).
 - **`CONTRIBUTING.md`** - contribution flow, the vouch system, translations.
 - **`AI_POLICY.md`** - **AI-assistance disclosure** and the rules for AI-written contributions.
@@ -18,7 +18,7 @@ The frontend talks to the backend over `/api/*` (REST) and `/ws` (Socket.IO). Ty
 
 ## Stack-specific guidance
 
-`frontend/AGENTS.md` (frontend layout and commands) and `backend/AGENTS.md` (backend commands) load when you work in those directories. The UI lives in `frontend/src/`.
+`frontend/AGENTS.md` (frontend layout, startup, routing and commands) and `backend/AGENTS.md` (backend commands) load when you work in those directories. The UI lives in `frontend/src/`.
 
 ---
 

@@ -7,6 +7,8 @@ description: Cross-cutting feature patterns for the RomM v2 frontend: error/snac
 
 How v2 features behave. Each pattern has one canonical mechanism; don't invent a parallel one.
 
+For player views, cross-origin isolation or EmulatorJS saves, read [`references/players.md`](references/players.md).
+
 ---
 
 ## A. Errors & snackbars
@@ -36,6 +38,14 @@ How v2 features behave. Each pattern has one canonical mechanism; don't invent a
 - Subscriptions go through `useSocketEvent(event, handler)` (`src/composables/useSocketEvent/`): typed payload, auto-connect by default (`{ connect: false }` opts out), cleanup via `onScopeDispose` so it also works inside a store action or a manual `effectScope`. No v2 code wires `socket.on/off` by hand; don't start.
 - **Ownership rule:** state living only while a view is open → subscribe in the view; state that must outlive a view (e.g. scan badge in navbar) → a Pinia store subscribes globally and views just read.
 - Reconnection is socket.io's job; don't roll your own.
+
+## C2. One ROM, several stores
+
+The same ROM can sit in the gallery window map (`galleryRoms`), Home's rows and the detail cache (both in `roms`). `useRomSync` is the only place that writes a changed ROM into all of them; don't update each store by hand.
+
+- `galleryRoms` is windowed: a sparse `byPosition` map filled by random-access fetches as rows enter the viewport, plus a total and a per-letter offset table. Never assume a position is loaded.
+- `applyRomWrite` is for metadata edits, which can move a ROM in the sort order. `syncCachedRom` is for optimistic toggles and asset writes, because refetching the windows costs skeletons and the scroll position.
+- `services/cache/` is an optional stale-while-revalidate cache behind `settings.enableExperimentalCache`, used by Home's recent and continue-playing requests. The `roms` store's add and remove helpers for those rows clear it; `applyRomWrite` does not.
 
 ## D. UI state persistence: three layers
 
@@ -83,7 +93,7 @@ Name a helper for what it touches: `syncCachedRom`, not `syncRom`, when it updat
     | { kind: "rom"; id: number };
   ```
 - **`useCan(action, scope?)`** returns `ComputedRef<boolean>`, reactive to `permissionsStore.grants`. Without scope: "can do this anywhere."
-- `stores/permissions.ts` holds normalised grants, hydrated from `authStore.user.role` via the role-map (`installPermissionsHydration()` in `AppLayout`); a future `/permissions/me` will replace it.
+- `stores/permissions.ts` holds normalised grants, fetched from `/permissions/me` by `installPermissionsHydration()` (called in `AppLayout`) when the user changes and on the `permissions:changed` socket event.
 - **`v-if`** to hide options a user shouldn't see; **`:disabled`** with tooltip when the option must be visible but blocked.
 - **Backend is source of truth**: frontend is a UX hint. Never bypass with inline `user.role === "..."`. All grants are pre-loaded (no `useCanAsync`).
 

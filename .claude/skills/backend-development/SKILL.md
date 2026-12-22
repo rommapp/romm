@@ -7,7 +7,20 @@ description: Working on the RomM Python backend (backend/), a FastAPI app with S
 
 Python 3.14+, FastAPI, SQLAlchemy 2.1 (MariaDB default; MySQL/PostgreSQL supported), Alembic, Redis + RQ for jobs/cache/sessions, Socket.IO for real-time. Managed with **uv**.
 
-Architecture reference: **`docs/BACKEND_ARCHITECTURE.md`** (layers, request flow, auth and visibility model, scanning, sockets, tasks). Read it before non-trivial changes. For routes, scopes and response shapes read `/api/docs` or `endpoints/`; for columns read `models/`.
+This file covers what every backend change needs. Read the reference for the area you're changing first:
+
+| Working on                                                       | Read                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------ |
+| Containers, startup, workers, queues, scheduled and manual tasks | [`references/runtime.md`](references/runtime.md)             |
+| Query SQL, gallery search, model relationships                   | [`references/database.md`](references/database.md)           |
+| Credentials, scopes, grants, visibility, sessions                | [`references/auth.md`](references/auth.md)                   |
+| Scans, metadata providers, hashing, title IDs, conversion        | [`references/library.md`](references/library.md)             |
+| Socket events, netplay rooms, device installs                    | [`references/sockets.md`](references/sockets.md)             |
+| Device and console save sync, RetroArch Cloud Sync               | [`references/sync.md`](references/sync.md)                   |
+| Save channels, snapshots, the legacy save bridge                 | [`references/snapshots.md`](references/snapshots.md)         |
+| `notify()`, webhooks, Apprise, email                             | [`references/notifications.md`](references/notifications.md) |
+
+Facts that change with most pull requests live only in the code: routes and shapes in `endpoints/` (or `/api/docs`), columns in `models/`, scopes in `handler/auth/constants.py`, environment variables in `env.template`, `config.yml` keys in `examples/config.example.yml`, tasks in `tasks/registry.py`. Don't copy them into these files.
 
 ---
 
@@ -34,6 +47,10 @@ alembic/          Migrations (env.py + versions/)
 
 **Endpoint → handler → (database | metadata | filesystem) → models/adapters.** Endpoints stay thin: validate, enforce scopes, call handlers, serialize via a response schema. Don't put business logic or raw queries in endpoints.
 
+### Islands
+
+An island is a feature kept apart from the layers on purpose. It lives in `islands/<name>/`, where its handler modules, `endpoints.py` or an `endpoints/` package (the router), `responses.py` (the schemas) and `tasks.py` sit together with an `owners.yaml`. A larger island groups its handler modules into folders by layer, as streaming does with `containers/`, `sync/` and `sessions/`, snapshots with `content/` and `legacy/`, and notification channels with `delivery/`. Its tests go in `tests/islands/<name>/`, where the shared fixtures in `tests/conftest.py` still apply. Models and migrations stay in `models/` and `alembic/`. An island's database handler lives in the island and creates its own instance there, even when other code uses it; that code imports it from the island. Streaming, conversion, snapshots, music, netplay and notification channels are islands so far.
+
 ## Conventions
 
 - **Naming:** Classes `PascalCase`; functions/vars `snake_case`; constants `UPPER_SNAKE_CASE`; private `_prefixed`.
@@ -45,10 +62,21 @@ alembic/          Migrations (env.py + versions/)
 - **Statement types:** type a statement by its columns, as SQLAlchemy 2.1 does: `Select[Rom]`, `Row[int, str]`, not 2.0's `Select[tuple[Rom]]`. A helper that takes a select of any shape uses `Select[*tuple[Any, ...]]`; `Select[Any]` means one column.
 - **Engine-specific query SQL:** reach for a portable SQLAlchemy expression first. If the engines need different SQL, build both with `DialectCase(postgresql=..., mysql=...)` from `utils/sql_dialect.py` (or add a helper or `@compiles` construct there) rather than branching on `ROMM_DB_DRIVER` in a handler. `@compiles(..., "mysql")` alone misses MariaDB; use `_compiles_on_mysql_family`. Pin each spelling in tests by compiling for `MARIADB_DIALECT`/`POSTGRESQL_DIALECT` from `tests/sql_dialects.py`.
 
+## API conventions
+
+- **Base URL** `/api`. The OpenAPI schema is the contract: the frontend generates its types from it (`npm run generate`).
+- **Registration.** Every authenticated route is registered through `@protected_route(router.<method>, path, [scopes])` in `decorators/auth.py`, which adds the bearer and Basic security dependencies and checks the scopes. A route that answers callers with no credential (login, token, password reset, invite, pairing, heartbeat, public config, the RetroArch WebDAV router) is registered with the bare router and checks its caller itself.
+- **Trailing slashes.** `utils/router.APIRouter` registers each path with and without a trailing slash instead of redirecting.
+- **Pagination.** `PageParams` (`limit`, `offset`) through the `PAGE_QUERY` dependency, returning a `LimitOffsetPage` (`items`, `total`, `limit`, `offset`); both live in `endpoints/responses/base.py`. Routes with a smaller page cap subclass `PageParams` (`MusicPageParams`, `AuditPageParams`).
+- **Hidden reads as missing.** A rom, platform or firmware hidden from the caller answers exactly as a missing id would (see [`references/auth.md`](references/auth.md)).
+- **Chunked uploads.** Large ROM uploads go through `/api/roms/upload/start`, chunk `PUT`s, then `complete` or `cancel` (`endpoints/roms/upload.py`).
+- **Audit trail.** Events are written by `handler/audit_handler.record()` after an action succeeds, and a failure to write never fails the action. A ROM content fetch is a `rom.download`, or a `rom.player_load` when the in-browser player marks it `purpose=play`; a fetch whose Range starts past byte 0, or that the same caller made in the last 10 minutes, isn't recorded. A failed login keeps the attempted name only when an account has it. The client address comes from `X-Forwarded-For` only when the connection is from a proxy in `FORWARDED_ALLOW_IPS`.
+
 ## Auth & scopes
 
-- Roles: `VIEWER` (read), `EDITOR` (+write roms/platforms/assets), `ADMIN` (+users/tasks/logs). Defined on `models/user.py`; scope tiers in `handler/auth/constants.py`.
-- Granular scopes: `me.read/write`, `roms.read/write`, `platforms.*`, `assets.*`, `devices.*`, `firmware.*`, `collections.*`, `users.*`, `tasks.run`, `logs.read`.
+- Two roles (`models/user.py`): `admin` bypasses every permission check, and `user` gets its access from a permission group plus per-user overrides.
+- Two layers apply to every request: coarse scopes on the credential (`Scope` in `handler/auth/constants.py`), then entity and action grants checked in the endpoint (`handler/auth/dependencies.py`).
+- Any route, task or socket event that reaches a ROM, platform or firmware also checks visibility. See [`references/auth.md`](references/auth.md).
 - Protect routes with `@protected_route(router.<method>, "<path>", [Scope.X])`. The frontend mirrors these scopes; keep them aligned.
 
 ## Adding things

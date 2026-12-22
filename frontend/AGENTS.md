@@ -2,9 +2,51 @@
 
 ## Layout
 
-The UI lives under `frontend/src/`. It has its own design system (tokens), primitive library (`R*` components in `src/lib/`), universal input (mouse/touch/keyboard/gamepad), and responsive system. Shared stores, services, composables, utils, locales and the router live directly under `frontend/src/`.
+The UI lives under `frontend/src/`. It has its own design system (tokens), primitive library (`R*` components in `src/lib/`), universal input (mouse/touch/keyboard/gamepad), and responsive system. Everything under `frontend/src/` is imported through the `@/` alias.
+
+| Directory                              | What it holds                                                                                                                       |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `views/`, `layouts/`                   | One component per route, and the shells they render in                                                                              |
+| `components/`                          | Feature composites grouped by feature, plus `shared/` for cross-feature ones                                                        |
+| `lib/`                                 | `R*` primitives: no stores, no API calls                                                                                            |
+| `composables/`, `stores/`, `services/` | Reusable logic, Pinia stores, and the API, cache and socket clients                                                                 |
+| `plugins/`, `router/`                  | Router and guards (`plugins/router.ts`), route names, lazy route components                                                         |
+| `tokens/`, `styles/`                   | Design tokens and the generated `styles/tokens.css`                                                                                 |
+| `__generated__/`                       | Types generated from the backend's OpenAPI schema. Never edited by hand                                                             |
+| `islands/`                             | Features kept apart on purpose, one folder each with its own components, composables, views, `api.ts`, `store.ts` and `owners.yaml` |
+
+Dependencies point one way: views and components use composables, composables use stores, stores use services.
 
 The `frontend-*` skills in `.claude/skills/` hold the detailed rules. **Read the relevant skill before editing v2 code.**
+
+## Startup
+
+`main.ts` does the following, in order:
+
+1. Imports the icon font and the global stylesheets (`fonts`, `global`, `reset`, `scrollbar`).
+2. Creates the app and registers plugins: Pinia, i18n, and a typed `mitt` event emitter provided as `emitter`.
+3. Starts syncing the per-user localStorage namespace with the signed-in user (`setStorageUser`), synchronously, so stored preferences switch user before anything renders.
+4. Provides the accessible-name labels the `R*` primitives use for their own controls (`ChromeLabelsKey`).
+5. Awaits, together, the initial data (`heartbeat`, current user, config) and the locale messages. The router waits for both because the first guard resolves the page title.
+6. Installs the router and mounts `#app`.
+
+Stale chunks after a redeploy are handled once, by a guarded reload on `vite:preloadError` and on router import errors.
+
+## Route guard
+
+The global `beforeEach` in `plugins/router.ts`:
+
+1. If the backend is unreachable, lets navigation through on cached state (a banner explains it and re-routes once the backend answers).
+2. Sends everyone to `/setup` while the setup wizard is pending, and away from it afterwards.
+3. Sends unauthenticated users to `/login?next=...` unless the route is auth-exempt (`login`, `setup`, `reset-password`, `register`, `pair`).
+4. Checks `ROUTE_SCOPES` (for example `scan` needs `platforms.write`, `administration` needs `users.write`) against the user's OAuth scopes and sends a user without them to the 404 view.
+5. Applies the route title (`meta.title` is a locale key; views that own their title call `usePageTitle`).
+
+Guard scopes come with the user record (`auth.user.oauth_scopes`), while `useCan` reads the permissions store.
+
+## Build plugins
+
+`vite.config.js` loads the project's plugins from `scripts/`. `trimMdiIcons` drops every `@mdi/font` icon the source never names, and fails the build on a name joined at runtime, so write icon names in full.
 
 ## Commands (`cd frontend`)
 
