@@ -20,7 +20,7 @@ ARG ALPINE_VERSION=3.24
 ARG ALPINE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # Pins the base image tag, so it cannot read ../.python-version; keep the two in sync.
 ARG PYTHON_VERSION=3.14
-ARG PYTHON_ALPINE_DIGEST=sha256:b2b27d69687bdc7f560d17c3dd9b588d944aea91d665389bd8ca80d2dd11d6fa
+ARG PYTHON_ALPINE_DIGEST=sha256:648478d95d4e8bc6962522ad90027fbef3ffce2cfe17f964138dfab8f2c5b6c7
 # Build stages get pip from CPython's bundled ensurepip, which lags pip's security releases.
 ARG PIP_VERSION=26.2.2
 ARG NODE_VERSION=26.13
