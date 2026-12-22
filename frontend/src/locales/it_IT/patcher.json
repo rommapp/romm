@@ -17,7 +17,7 @@
   "patch-file": "File patch",
   "powered-by": "Basato su patcherjs",
   "rom-file": "File ROM",
-  "select-archive-member": "Select file inside archive",
+  "select-archive-member": "Seleziona un file nell'archivio",
   "select-file": "Seleziona file",
   "select-patch-file": "Seleziona file di patch",
   "status-downloading": "Download ROM patchata...",

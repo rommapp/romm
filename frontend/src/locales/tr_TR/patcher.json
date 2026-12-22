@@ -17,7 +17,7 @@
   "patch-file": "Yama dosyası",
   "powered-by": "patcherjs ile çalışmaktadır",
   "rom-file": "ROM dosyası",
-  "select-archive-member": "Select file inside archive",
+  "select-archive-member": "Arşiv içinden dosya seç",
   "select-file": "Dosya seç",
   "select-patch-file": "Yama dosyası seç",
   "status-downloading": "Yamalı ROM indiriliyor...",
