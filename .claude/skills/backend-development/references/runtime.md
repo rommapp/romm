@@ -26,7 +26,7 @@ Behaviour worth knowing:
 - **A failed startup step exits the container** (`S6_BEHAVIOUR_IF_STAGE2_FAILS=2`). An unreachable database at boot is normal when the daemon's restart policy starts containers before their dependencies, so migrations fail, the container exits non-zero, and the restart policy retries.
 - **A crashed service is restarted on its own**, without taking the rest of the container down. Its leftover children are swept first (`finish`), so a replacement can rebind the port a hard-killed parent's workers were still holding.
 - **Gunicorn imports the app once and forks its workers from it** (`WEB_SERVER_PRELOAD`, on by default), so they share its memory. Importing the app must not open a connection or start a thread, which `tests/test_api_import_is_fork_safe.py` pins, and anything holding a per-process identity is renewed after the fork (`docker/gunicorn/gunicorn.conf.py`, `os.register_at_fork` in `handler/socket_handler.py`).
-- **Shutdown is bounded.** Each service gets `timeout-kill` (10s) before SIGKILL, escalated to the whole process group (`flag-timeout-killpg`). No process can hold PID 1 open indefinitely.
+- **Shutdown is bounded.** Each service has 10 seconds to stop (`timeout-kill`) before SIGKILL is sent to its whole process group (`flag-timeout-killpg`), so no process can hold PID 1 open indefinitely.
 
 Optional services have no conditional mechanism in `s6-rc`: they start, check their environment variable, and take themselves down with `s6-svc -O` when disabled.
 
@@ -71,34 +71,17 @@ Jobs run on RQ (`handler/redis_handler.py`):
 
 ## Scheduled tasks
 
-Declared in `tasks/registry.py` and registered with RQ's cron scheduler by
-`tasks/cron_config.py`, which the `rq cron` process loads at start. The registry
-holds each task's `TaskSpec` (title, schedule, queue, timeout) and the dotted
-path to the `Task` that runs it, which `get_task` imports only when a job runs.
-The scheduler, the tasks API and the worker's failure reporting read specs
-alone, so they never load task code. A task is registered only when it is
-enabled and has a cron string, so turning one off is a restart rather than an
-unschedule. Each task's toggle and default schedule are in its spec and in
-`env.template`. Delayed jobs, which is how the filesystem watcher defers a
-rescan, are released by the worker itself (`--with-scheduler`).
+Scheduled tasks are declared in `tasks/registry.py` and registered with RQ's cron scheduler by `tasks/cron_config.py`, which the `rq cron` process loads at start. The registry holds each task's `TaskSpec` (title, schedule, queue, timeout) and the dotted path to the `Task` that runs it, which `get_task` imports only when a job runs. The scheduler, the tasks API and the worker's failure reporting read specs alone, so they never load task code. A task is registered only when it is enabled and has a cron string, so turning one off takes effect at the next restart, with nothing to unschedule. Each task's toggle and default schedule are in its spec and in `env.template`. Delayed jobs, which is how the filesystem watcher defers a rescan, are released by the worker itself (`--with-scheduler`).
 
-Everything is registered on `low_prio_queue`. A scan is registered as a dispatch
-job that enqueues the real scan onto `scan_queue`, because cron can attach no
-failure callback and a scan needs one to report a worker that died mid-scan.
+Everything is registered on `low_prio_queue`. A scan is registered as a dispatch job that enqueues the real scan onto `scan_queue`, because cron can attach no failure callback and a scan needs one to report a worker that died mid-scan.
 
 ## Manual tasks
 
-Triggered via `POST /api/tasks/run/{task_name}`, which enqueues on
-`low_prio_queue` and answers 503 when no live worker is listening on it. A spec
-marked `destructive` asks for a typed confirmation before the UI runs it, and
-one marked `single_instance` answers 409 while a job of it is queued or running.
+A manual task is started with `POST /api/tasks/run/{task_name}`, which enqueues it on `low_prio_queue` and answers 503 when no live worker is listening on that queue. A spec marked `destructive` asks for a typed confirmation before the UI runs it, and one marked `single_instance` answers 409 while a job of it is queued or running.
 
-`convert_library` is both; [library.md](library.md) covers what it converts and when it deletes originals.
+`convert_library` is both destructive and single-instance; [library.md](library.md) covers what it converts and when it deletes originals.
 
-`cleanup_orphaned_resources` skips the cleanup when the database reports no
-platforms at all while artwork is still on disk, since that usually means the
-database is unavailable rather than the library being empty. Pass
-`{"force": true}` as the request body to clean up a genuinely emptied library.
+`cleanup_orphaned_resources` skips the cleanup when the database reports no platforms at all while artwork is still on disk, since that usually means the database is unavailable rather than the library being empty. Pass `{"force": true}` as the request body to clean up a genuinely emptied library.
 
 ## File serving
 

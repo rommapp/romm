@@ -44,7 +44,7 @@ For player views, cross-origin isolation or EmulatorJS saves, read [`references/
 The same ROM can sit in the gallery window map (`galleryRoms`), Home's rows and the detail cache (both in `roms`). `useRomSync` is the only place that writes a changed ROM into all of them; don't update each store by hand.
 
 - `galleryRoms` is windowed: a sparse `byPosition` map filled by random-access fetches as rows enter the viewport, plus a total and a per-letter offset table. Never assume a position is loaded.
-- `applyRomWrite` is for metadata edits, which can move a ROM in the sort order. `syncCachedRom` is for optimistic toggles and asset writes, because refetching the windows costs skeletons and the scroll position.
+- `applyRomWrite` is for metadata edits, which can move a ROM in the sort order. `syncCachedRom` is for optimistic toggles and asset writes, because refetching the windows would flash skeletons and lose the scroll position.
 - `services/cache/` is an optional stale-while-revalidate cache behind `settings.enableExperimentalCache`, used by Home's recent and continue-playing requests. The `roms` store's add and remove helpers for those rows clear it; `applyRomWrite` does not.
 
 ## D. UI state persistence: three layers
