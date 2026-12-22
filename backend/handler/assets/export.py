@@ -160,21 +160,26 @@ def stream_save_data(files: Sequence[ExportFile]) -> Iterator[bytes]:
         for file in files:
             try:
                 path = fs_asset_handler.validate_path(file.source)
+                info = zipfile.ZipInfo.from_file(
+                    path, file.archive_path, strict_timestamps=False
+                )
                 source = path.open("rb")
             except (OSError, ValueError) as exc:
                 log.warning(f"Left {file.source} out of a save data export: {exc}")
                 missing.append(file.entry)
                 continue
-            with source:
-                info = zipfile.ZipInfo.from_file(
-                    path, file.archive_path, strict_timestamps=False
-                )
-                info.compress_type = zipfile.ZIP_DEFLATED
-                with archive.open(info, "w") as target:
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with source, archive.open(info, "w") as target:
+                try:
                     while chunk := source.read(CHUNK_SIZE):
                         target.write(chunk)
                         if data := buffer.drain():
                             yield data
+                except OSError as exc:
+                    # The bytes already sent stay in the zip, but the file isn't whole.
+                    log.warning(f"Cut {file.source} short in an export: {exc}")
+                    missing.append(file.entry)
+                    continue
             exported.append(file.entry)
 
         # Last, so it lists the files that made it in.

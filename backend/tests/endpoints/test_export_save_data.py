@@ -25,6 +25,7 @@ def _export(client, token: str) -> tuple[dict[str, bytes], dict[str, Any]]:
     response = client.get(URL, headers=bearer(token))
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["content-type"] == "application/zip"
+    assert response.headers["cache-control"] == "no-store"
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert archive.testzip() is None
         files = {name: archive.read(name) for name in archive.namelist()}
@@ -116,6 +117,38 @@ def test_lists_a_file_gone_from_disk_as_missing(
     files, manifest = _export(client, access_token)
 
     assert list(files.values()) == [b"state"]
+    assert [entry["file_name"] for entry in manifest["missing"]] == ["test_save.sav"]
+
+
+def test_a_read_error_does_not_end_the_export(
+    client,
+    access_token: str,
+    assets_dir: Path,
+    save,
+    state,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _store(assets_dir, save, b"save")
+    _store(assets_dir, state, b"state")
+    open_path = Path.open
+
+    class FailingReader(io.BytesIO):
+        def read(self, size: int | None = -1, /) -> bytes:
+            if self.tell():
+                raise OSError("I/O error")
+            return super().read(2)
+
+    def open_or_fail(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if path.name == save.file_name:
+            return FailingReader(b"save")
+        return open_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_or_fail)
+
+    files, manifest = _export(client, access_token)
+
+    assert b"state" in files.values()
+    assert [entry["type"] for entry in manifest["files"]] == ["state"]
     assert [entry["file_name"] for entry in manifest["missing"]] == ["test_save.sav"]
 
 

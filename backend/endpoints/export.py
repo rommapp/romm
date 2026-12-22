@@ -190,5 +190,8 @@ def export_save_data(request: Request) -> StreamingResponse:
     return StreamingResponse(
         stream_save_data(files),
         media_type="application/zip",
-        headers={"Content-Disposition": content_disposition(file_name)},
+        headers={
+            "Content-Disposition": content_disposition(file_name),
+            "Cache-Control": "no-store",
+        },
     )
