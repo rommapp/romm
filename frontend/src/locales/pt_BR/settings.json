@@ -423,6 +423,7 @@
   "romm-platform-header": "Plataforma RomM",
   "run-task": "Executar {title}",
   "running": "Executando",
+  "save-data-description": "Baixe seus saves, save states, capturas de tela e cartões de memória em um único arquivo zip.",
   "saves": "Saves",
   "scan": "Escanear",
   "scan-artwork-overrides": "Substituições de imagens por campo",

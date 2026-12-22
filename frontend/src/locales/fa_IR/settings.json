@@ -423,6 +423,7 @@
   "romm-platform-header": "پلتفرم RomM",
   "run-task": "اجرای {title}",
   "running": "در حال اجرا",
+  "save-data-description": "ذخیره‌های بازی، وضعیت‌های ذخیره‌شده، تصاویر بازی و کارت‌های حافظه خود را در یک فایل zip دانلود کنید.",
   "saves": "ذخیره‌های بازی",
   "scan": "اسکن",
   "scan-artwork-overrides": "اولویت اختصاصی تصاویر هر فیلد",

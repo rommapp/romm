@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM platformu",
   "run-task": "{title} görevini çalıştır",
   "running": "Çalışıyor",
+  "save-data-description": "Kayıtlarınızı, durum kayıtlarınızı, ekran görüntülerinizi ve hafıza kartlarınızı tek bir zip dosyası olarak indirin.",
   "saves": "Kayıtlar",
   "scan": "Tarama",
   "scan-artwork-overrides": "Alan bazlı görsel geçersiz kılmaları",

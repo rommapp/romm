@@ -314,13 +314,16 @@ export const BorderModifier: Story = {
 // ── Polymorphic root ────────────────────────────────────────────────
 
 export const AsLink: Story = {
-  name: "Polymorphic (href / to)",
+  name: "Polymorphic (href / download / to)",
   render: () => ({
     components: { RButton },
     template: `
       <div style="display:flex;flex-direction:column;gap:12px;align-items:flex-start">
         <RButton href="https://romm.app" target="_blank" append-icon="mdi-open-in-new" color="primary">
           External link (&lt;a&gt;)
+        </RButton>
+        <RButton href="data:text/plain,RomM" download="romm.txt" variant="outlined" prepend-icon="mdi-download">
+          Download link
         </RButton>
         <span style="font:12px/1.4 sans-serif;color:var(--r-color-fg-muted)">
           With <code>to</code>, RButton renders <code>&lt;router-link&gt;</code> (invisible in this story without a router, but the prop is accepted).

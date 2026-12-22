@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import Select, delete, desc, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from decorators.database import INJECTED_SESSION, begin_session
 from handler.auth.rom_visibility import RomVisibilityFilter
@@ -11,16 +11,19 @@ from models.assets import MemoryCard, MemoryCardVersion
 from .base_handler import DBBaseHandler
 
 
-def _without_hidden_platforms(
-    query: Select[MemoryCard], visibility: RomVisibilityFilter
-) -> Select[MemoryCard]:
+def without_hidden_platforms[S: Select[*tuple[Any, ...]]](
+    query: S,
+    visibility: RomVisibilityFilter,
+    platform_id_col: InstrumentedAttribute[int | None] = MemoryCard.platform_id,
+) -> S:
+    """Drop the rows on a hidden platform, and keep those with no platform."""
     hidden_platform_ids = visibility.hidden_platform_ids
     if not hidden_platform_ids:
         return query
     return query.filter(
         or_(
-            MemoryCard.platform_id.is_(None),
-            MemoryCard.platform_id.not_in(hidden_platform_ids),
+            platform_id_col.is_(None),
+            platform_id_col.not_in(hidden_platform_ids),
         )
     )
 
@@ -75,7 +78,7 @@ class DBMemoryCardsHandler(DBBaseHandler):
         query = select(MemoryCard).filter_by(user_id=user_id)
         if emulator is not None:
             query = query.filter(MemoryCard.emulator == emulator)
-        query = _without_hidden_platforms(query, visibility)
+        query = without_hidden_platforms(query, visibility)
         return session.scalars(query.order_by(desc(MemoryCard.updated_at))).all()
 
     @begin_session
@@ -97,7 +100,7 @@ class DBMemoryCardsHandler(DBBaseHandler):
             .filter(or_(MemoryCard.user_id == user_id, MemoryCard.is_public))
             .order_by(desc(MemoryCard.updated_at))
         )
-        query = _without_hidden_platforms(query, visibility)
+        query = without_hidden_platforms(query, visibility)
         return session.scalars(query).all()
 
     @begin_session

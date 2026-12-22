@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM-Plattform",
   "run-task": "{title} ausführen",
   "running": "Läuft",
+  "save-data-description": "Lade deine Spielstände, Zustände, Screenshots und Speicherkarten als eine ZIP-Datei herunter.",
   "saves": "Spielstände",
   "scan": "Scannen",
   "scan-artwork-overrides": "Feldspezifische Artwork-Überschreibungen",

@@ -423,6 +423,7 @@
   "romm-platform-header": "Nền tảng RomM",
   "run-task": "Chạy {title}",
   "running": "Đang chạy",
+  "save-data-description": "Tải về bản lưu, state, ảnh chụp và thẻ nhớ của bạn trong một tệp zip.",
   "saves": "Bản lưu",
   "scan": "Quét",
   "scan-artwork-overrides": "Ghi đè nguồn ảnh theo từng trường",

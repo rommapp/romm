@@ -1,16 +1,22 @@
+from datetime import UTC, datetime
 from typing import Annotated, List
 
 from fastapi import HTTPException, Query, Request, status
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 
 from decorators.auth import protected_route
+from handler.assets.export import collect_save_data, stream_save_data
 from handler.auth.constants import Scope
-from handler.auth.dependencies import visible_platform_or_404
+from handler.auth.dependencies import (
+    get_rom_visibility_filter,
+    visible_platform_or_404,
+)
 from handler.database import db_platform_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
 from utils.gamelist_exporter import GamelistExporter
+from utils.nginx import content_disposition
 from utils.pegasus_exporter import PegasusExporter
 from utils.router import APIRouter
 
@@ -154,3 +160,38 @@ async def export_pegasus(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to export Pegasus metadata",
         ) from e
+
+
+@protected_route(
+    router.get,
+    "/save-data",
+    [Scope.ASSETS_READ],
+    response_class=StreamingResponse,
+    responses={
+        status.HTTP_200_OK: {
+            "description": "A zip of the files, with a `manifest.json` that describes them.",
+            "content": {
+                "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+def export_save_data(request: Request) -> StreamingResponse:
+    """Download all of your saves, states, screenshots and memory cards as one zip. Saves and states of games that were removed from the library are in the `removed_games` folder."""
+    files = collect_save_data(
+        request.user.id, visibility=get_rom_visibility_filter(request)
+    )
+    log.info(
+        f"Exporting {hl(str(len(files)), color=BLUE)} save data file(s) for {hl(request.user.username)}"
+    )
+    file_name = (
+        f"romm-save-data-{request.user.username}-{datetime.now(UTC):%Y-%m-%d}.zip"
+    )
+    return StreamingResponse(
+        stream_save_data(files),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": content_disposition(file_name),
+            "Cache-Control": "no-store",
+        },
+    )

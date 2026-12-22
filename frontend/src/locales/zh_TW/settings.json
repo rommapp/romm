@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM 平台",
   "run-task": "執行 {title}",
   "running": "執行中",
+  "save-data-description": "將你的存檔、即時存檔、截圖和記憶卡下載為一個 zip 檔案。",
   "saves": "存檔",
   "scan": "掃描",
   "scan-artwork-overrides": "各欄位美術圖覆蓋",

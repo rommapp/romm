@@ -423,6 +423,7 @@
   "romm-platform-header": "Platformă RomM",
   "run-task": "Rulează {title}",
   "running": "Rulează",
+  "save-data-description": "Descarcă salvările, stările, capturile de ecran și cardurile tale de memorie într-un singur fișier zip.",
   "saves": "Salvări",
   "scan": "Scanează",
   "scan-artwork-overrides": "Suprascrieri de grafică per câmp",

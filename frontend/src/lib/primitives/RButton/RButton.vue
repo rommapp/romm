@@ -98,6 +98,8 @@ interface Props {
   href?: string | undefined;
   /** Target for `<a>` mode. */
   target?: string | undefined;
+  /** Downloads the `href` instead of opening it. A string sets the file name. */
+  download?: boolean | string | undefined;
   /** Native tooltip: when set, RButton mounts an RTooltip anchored to
    *  itself that reveals this text on hover / focus. Skips the
    *  `<RTooltip><template #activator>…` wrapping ceremony for the
@@ -132,6 +134,7 @@ const props = withDefaults(defineProps<Props>(), {
   to: undefined,
   href: undefined,
   target: undefined,
+  download: undefined,
   tooltip: undefined,
   tooltipLocation: "top",
   tooltipOpenDelay: 400,
@@ -162,6 +165,7 @@ const dynamicAttrs = computed<Record<string, unknown>>(() => {
       // doesn't fire: links can't be `disabled` natively.
       href: props.disabled ? undefined : props.href,
       target: props.target,
+      download: props.download === true ? "" : props.download || undefined,
       ariaDisabled: props.disabled ? "true" : undefined,
     };
   }

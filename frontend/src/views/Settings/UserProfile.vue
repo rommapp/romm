@@ -23,6 +23,7 @@ import { useI18n } from "vue-i18n";
 import AppDataSection from "@/components/Settings/AppDataSection.vue";
 import ChangePasswordDialog from "@/components/Settings/ChangePasswordDialog.vue";
 import RetroAchievementsSection from "@/components/Settings/RetroAchievementsSection.vue";
+import SaveDataSection from "@/components/Settings/SaveDataSection.vue";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import SteamLibrarySection from "@/components/Settings/SteamLibrarySection.vue";
 import PasswordField from "@/components/shared/PasswordField.vue";
@@ -355,6 +356,7 @@ onMounted(reset);
       <SteamLibrarySection
         v-if="heartbeat.value.METADATA_SOURCES.STEAM_LIBRARY_ENABLED"
       />
+      <SaveDataSection />
       <AppDataSection />
     </template>
 

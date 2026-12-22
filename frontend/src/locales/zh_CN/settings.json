@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM 平台",
   "run-task": "运行 {title}",
   "running": "运行中",
+  "save-data-description": "将你的存档、状态、截图和记忆卡下载为一个 zip 文件。",
   "saves": "存档",
   "scan": "扫描",
   "scan-artwork-overrides": "各字段美术图覆盖",

@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM platform",
   "run-task": "{title} futtatása",
   "running": "Fut",
+  "save-data-description": "Töltsd le a mentéseidet, állásaidat, képernyőképeidet és memóriakártyáidat egyetlen zip fájlban.",
   "saves": "Mentések",
   "scan": "Szkennelés",
   "scan-artwork-overrides": "Mezőnkénti grafika-felülbírálás",
