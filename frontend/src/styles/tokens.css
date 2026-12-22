@@ -40,6 +40,7 @@ html.r-app {
   --r-color-provider-steam: #66c0f4;
   --r-color-provider-gog: #7e41bc;
   --r-color-provider-arcadedb: #eab308;
+  --r-color-provider-ifdb: #0f766e;
   --r-color-overlay-fg: rgba(255, 255, 255, 0.95);
   --r-color-overlay-fg-secondary: rgba(255, 255, 255, 0.85);
   --r-color-overlay-fg-muted: rgba(255, 255, 255, 0.45);

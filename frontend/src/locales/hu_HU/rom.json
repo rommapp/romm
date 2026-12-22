@@ -358,6 +358,7 @@
   "provider-gog-id": "GOG termékazonosító",
   "provider-hasheous-id": "Hasheous azonosító",
   "provider-howlongtobeat-id": "HowLongToBeat azonosító",
+  "provider-ifdb-id": "IFDB-azonosító",
   "provider-igdb-id": "IGDB azonosító",
   "provider-launchbox-id": "LaunchBox azonosító",
   "provider-match": "{provider}-találat",

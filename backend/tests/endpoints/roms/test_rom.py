@@ -28,6 +28,7 @@ from handler.metadata.csdb_handler import CsdbHandler
 from handler.metadata.demozoo_handler import DemozooHandler
 from handler.metadata.flashpoint_handler import FlashpointHandler, FlashpointRom
 from handler.metadata.hltb_handler import HLTBHandler, HLTBRom
+from handler.metadata.ifdb_handler import IfdbHandler, IfdbRom
 from handler.metadata.igdb_handler import IGDBHandler, IGDBRom
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.metadata.launchbox_handler.types import LaunchboxRom
@@ -3847,6 +3848,32 @@ class TestUpdateMetadataIDs:
         body = response.json()
         assert body["arcadedb_id"] is None
         assert body["arcadedb_metadata"] == {}
+
+    @patch.object(
+        IfdbHandler,
+        "get_rom_by_id",
+        return_value=IfdbRom(
+            ifdb_id="0dbnusxunq7fw5ro", ifdb_metadata={"genres": ["Cave crawl"]}
+        ),
+    )
+    def test_update_rom_ifdb_id(
+        self,
+        get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"ifdb_id": "0dbnusxunq7fw5ro"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        body = response.json()
+        assert body["ifdb_id"] == "0dbnusxunq7fw5ro"
+        assert body["ifdb_metadata"]["genres"] == ["Cave crawl"]
+        get_rom_by_id_mock.assert_called_once_with("0dbnusxunq7fw5ro")
 
     @patch.object(SteamHandler, "get_rom_by_id", return_value=SteamRom(steam_id=None))
     def test_update_rom_steam_id_persists_when_handler_disabled(

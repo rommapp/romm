@@ -40,7 +40,8 @@ type SourceName =
   | "Launchbox"
   | "Libretro"
   | "Steam"
-  | "GOG";
+  | "GOG"
+  | "IFDB";
 
 type SourceFilter = {
   name: SourceName;
@@ -108,6 +109,7 @@ const isLaunchboxFiltered = ref(true);
 const isLibretroFiltered = ref(true);
 const isSteamFiltered = ref(true);
 const isGogFiltered = ref(true);
+const isIfdbFiltered = ref(true);
 
 const sourceFilters = computed<SourceFilter[]>(() => [
   {
@@ -166,6 +168,13 @@ const sourceFilters = computed<SourceFilter[]>(() => [
     enabled: !!heartbeat.value.METADATA_SOURCES.GOG_API_ENABLED,
     active: isGogFiltered.value,
   },
+  {
+    name: "IFDB",
+    label: "IFDB",
+    logo: "/assets/scrappers/ifdb.png",
+    enabled: !!heartbeat.value.METADATA_SOURCES.IFDB_API_ENABLED,
+    active: isIfdbFiltered.value,
+  },
 ]);
 
 function toggleSourceFilter(name: SourceName) {
@@ -182,6 +191,7 @@ function toggleSourceFilter(name: SourceName) {
     isLibretroFiltered.value = !isLibretroFiltered.value;
   else if (name === "Steam") isSteamFiltered.value = !isSteamFiltered.value;
   else if (name === "GOG") isGogFiltered.value = !isGogFiltered.value;
+  else if (name === "IFDB") isIfdbFiltered.value = !isIfdbFiltered.value;
 }
 
 const filteredMatchedRoms = computed(() =>
@@ -194,7 +204,8 @@ const filteredMatchedRoms = computed(() =>
       (r.launchbox_id && isLaunchboxFiltered.value) ||
       (r.libretro_id && isLibretroFiltered.value) ||
       (r.steam_id && isSteamFiltered.value) ||
-      (r.gog_id && isGogFiltered.value),
+      (r.gog_id && isGogFiltered.value) ||
+      (r.ifdb_id && isIfdbFiltered.value),
   ),
 );
 
@@ -262,6 +273,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
     libretro_id: matchedRom.libretro_id || null,
     steam_id: matchedRom.steam_id || null,
     gog_id: matchedRom.gog_id || null,
+    ifdb_id: matchedRom.ifdb_id || null,
     name: matchedRom.name || null,
     slug: matchedRom.slug || null,
     summary: matchedRom.summary || null,
@@ -275,6 +287,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
       matchedRom.libretro_url_cover ||
       matchedRom.steam_url_cover ||
       matchedRom.gog_url_cover ||
+      matchedRom.ifdb_url_cover ||
       null,
   };
 

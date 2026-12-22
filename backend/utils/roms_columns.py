@@ -23,6 +23,7 @@ from models.limits import TITLE_ID_MAX_LENGTH
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     FULL_PATH_HASH_LENGTH,
+    IFDB_ID_MAX_LENGTH,
     RomFacets,
     RomSearch,
 )
@@ -68,6 +69,7 @@ SAVE_TARGET_LAYOUT_VALUES = (
 STEAM_METADATA_COLUMN = "steam_metadata"
 GOG_METADATA_COLUMN = "gog_metadata"
 ARCADEDB_METADATA_COLUMN = "arcadedb_metadata"
+IFDB_METADATA_COLUMN = "ifdb_metadata"
 
 # Provider precedence per array column, as 0098 and 0112 left it; 0123
 # appended Steam at the lowest precedence, and 0169 GOG after it.
@@ -141,8 +143,14 @@ _DATE_SOURCES = [
 _STEAM_DATE = (STEAM_METADATA_COLUMN, 1000)
 _GOG_DATE = (GOG_METADATA_COLUMN, 1000)
 _ARCADEDB_DATE = (ARCADEDB_METADATA_COLUMN, 1000)
+_IFDB_DATE = (IFDB_METADATA_COLUMN, 1000)
 # The providers that revisions after 0112 appended to the chains.
-_LATE_SOURCES = (STEAM_METADATA_COLUMN, GOG_METADATA_COLUMN, ARCADEDB_METADATA_COLUMN)
+_LATE_SOURCES = (
+    STEAM_METADATA_COLUMN,
+    GOG_METADATA_COLUMN,
+    ARCADEDB_METADATA_COLUMN,
+    IFDB_METADATA_COLUMN,
+)
 
 # The array chains 0171 appended Arcade Database to, after GOG.
 _ARCADEDB_FED_ARRAYS = (
@@ -151,8 +159,16 @@ _ARCADEDB_FED_ARRAYS = (
     "generated_franchises",
 )
 
-# 0098's franchise precedence, which 0169 extends with GOG and 0171 with Arcade
-# Database. Steam has no series.
+# The array chains 0175 appended IFDB to, after every other provider.
+_IFDB_FED_ARRAYS = (
+    "generated_genres",
+    "generated_companies",
+    "generated_developers",
+    "generated_franchises",
+)
+
+# 0098's franchise precedence, which 0169 extends with GOG, 0171 with Arcade
+# Database and 0175 with IFDB. Steam has no series.
 _FRANCHISE_SOURCES = [
     "manual_metadata",
     "igdb_metadata",
@@ -202,6 +218,8 @@ _RATING_SOURCES = [
 _STEAM_RATING = (STEAM_METADATA_COLUMN, "total_rating", 1)
 # GOG carries the gamesdb critic score, also on a 0-100 scale.
 _GOG_RATING = (GOG_METADATA_COLUMN, "total_rating", 1)
+# IFDB carries its members' average, out of five stars.
+_IFDB_RATING = (IFDB_METADATA_COLUMN, "average_rating", 20)
 
 # The player count sources, in the order of precedence 0098 set.
 _PLAYER_COUNT_SOURCES = [
@@ -229,6 +247,8 @@ ARCADEDB_FED_COLUMNS = [
     "generated_first_release_date",
     PLAYER_COUNT_COLUMN,
 ]
+# The columns 0175 redefined to read IFDB.
+IFDB_FED_COLUMNS = [*_IFDB_FED_ARRAYS, *INDEXED_GENERATED_COLUMNS]
 
 # 0112 added the other two store-fed columns; these predate 5.3.0, so this
 # module redefines them but never adds or drops them.
@@ -362,7 +382,7 @@ def _maria_gamelist_date_branch() -> str:
 
 
 def _maria_first_release_date(
-    with_steam: bool, with_gog: bool, with_arcadedb: bool
+    with_steam: bool, with_gog: bool, with_arcadedb: bool, with_ifdb: bool
 ) -> str:
     branches = [_maria_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     branches.append(_maria_gamelist_date_branch())
@@ -372,6 +392,8 @@ def _maria_first_release_date(
         branches.append(_maria_int_date_branch(*_GOG_DATE))
     if with_arcadedb:
         branches.append(_maria_int_date_branch(*_ARCADEDB_DATE))
+    if with_ifdb:
+        branches.append(_maria_int_date_branch(*_IFDB_DATE))
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -472,7 +494,7 @@ def _postgres_int_date_branch(src: str, mult: int) -> str:
 
 
 def _postgres_first_release_date(
-    with_steam: bool, with_gog: bool, with_arcadedb: bool
+    with_steam: bool, with_gog: bool, with_arcadedb: bool, with_ifdb: bool
 ) -> str:
     branches = [_postgres_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     gl = "gamelist_metadata ->> 'first_release_date'"
@@ -489,6 +511,8 @@ def _postgres_first_release_date(
         branches.append(_postgres_int_date_branch(*_GOG_DATE))
     if with_arcadedb:
         branches.append(_postgres_int_date_branch(*_ARCADEDB_DATE))
+    if with_ifdb:
+        branches.append(_postgres_int_date_branch(*_IFDB_DATE))
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -586,14 +610,17 @@ def store_fed_columns(
     with_steam: bool,
     with_gog: bool | None = None,
     with_arcadedb: bool = False,
+    with_ifdb: bool = False,
 ) -> list[GeneratedColumn]:
-    """The columns 0123 redefined, with or without Steam, GOG and Arcade Database in their chains.
+    """The columns 0123 redefined, with or without each late provider in their chains.
 
     Args:
         with_gog: Defaults to `with_steam`, since every table that reads Steam
             reads GOG as well once 0169 has run.
         with_arcadedb: Whether the genre, company and release date chains read
             Arcade Database, as they do from 0171 on.
+        with_ifdb: Whether the genre, company, developer, release date and rating
+            columns read IFDB, as they do from 0175 on.
     """
     if with_gog is None:
         with_gog = with_steam
@@ -606,6 +633,8 @@ def store_fed_columns(
         chain = sources + late_sources
         if with_arcadedb and name in _ARCADEDB_FED_ARRAYS:
             chain = chain + [ARCADEDB_METADATA_COLUMN]
+        if with_ifdb and name in _IFDB_FED_ARRAYS:
+            chain = chain + [IFDB_METADATA_COLUMN]
         columns.append(
             GeneratedColumn(name, "JSONB" if pg else "JSON", array_expr(key, chain))
         )
@@ -614,12 +643,13 @@ def store_fed_columns(
     release_date = GeneratedColumn(
         "generated_first_release_date",
         "BIGINT",
-        date_expr(with_steam, with_gog, with_arcadedb),
+        date_expr(with_steam, with_gog, with_arcadedb, with_ifdb),
     )
 
     rating_expr = _postgres_rating if pg else _maria_rating
     rating_sources = _RATING_SOURCES + ([_STEAM_RATING] if with_steam else [])
     rating_sources += [_GOG_RATING] if with_gog else []
+    rating_sources += [_IFDB_RATING] if with_ifdb else []
     ratings = [rating_expr(src, key, mult) for src, key, mult in rating_sources]
     average_rating = GeneratedColumn(
         "generated_average_rating",
@@ -635,17 +665,19 @@ def store_fed_columns(
 
 
 def gog_fed_columns(
-    pg: bool, *, with_gog: bool, with_arcadedb: bool = False
+    pg: bool, *, with_gog: bool, with_arcadedb: bool = False, with_ifdb: bool = False
 ) -> list[GeneratedColumn]:
     """The 0098 columns only GOG extends, with or without it in their chains.
 
     Args:
         with_arcadedb: Whether the franchise chain reads Arcade Database after
             GOG, as it does from 0171 on.
+        with_ifdb: Whether it then reads IFDB, as it does from 0175 on.
     """
     array_expr = _postgres_array_expr if pg else _maria_array_expr
     franchise_sources = _FRANCHISE_SOURCES + ([GOG_METADATA_COLUMN] if with_gog else [])
     franchise_sources += [ARCADEDB_METADATA_COLUMN] if with_arcadedb else []
+    franchise_sources += [IFDB_METADATA_COLUMN] if with_ifdb else []
     return [
         GeneratedColumn(
             "generated_franchises",
@@ -661,14 +693,18 @@ def gog_fed_columns(
 
 
 def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
-    """Every array, date and rating column Steam, GOG or Arcade Database feeds.
+    """Every array, date and rating column a late provider feeds.
 
     Args:
-        current: Read all three providers, or none of them.
+        current: Read all of the late providers, or none of them.
     """
     return [
-        *store_fed_columns(pg, with_steam=current, with_arcadedb=current),
-        *gog_fed_columns(pg, with_gog=current, with_arcadedb=current),
+        *store_fed_columns(
+            pg, with_steam=current, with_arcadedb=current, with_ifdb=current
+        ),
+        *gog_fed_columns(
+            pg, with_gog=current, with_arcadedb=current, with_ifdb=current
+        ),
     ]
 
 
@@ -685,6 +721,21 @@ def arcadedb_fed_columns(pg: bool, *, with_arcadedb: bool) -> list[GeneratedColu
     return [column for column in columns if column.name in names] + [
         player_count_column(pg, arcadedb=with_arcadedb)
     ]
+
+
+def ifdb_fed_columns(pg: bool, *, with_ifdb: bool) -> list[GeneratedColumn]:
+    """The columns 0175 redefined, with or without IFDB in their chains."""
+    columns = [
+        *store_fed_columns(
+            pg, with_steam=True, with_arcadedb=True, with_ifdb=with_ifdb
+        ),
+        *gog_fed_columns(pg, with_gog=True, with_arcadedb=True, with_ifdb=with_ifdb),
+    ]
+    names = {
+        *IFDB_FED_COLUMNS,
+        *(rom_unset_flag_column(name) for name in INDEXED_GENERATED_COLUMNS),
+    }
+    return [column for column in columns if column.name in names]
 
 
 def generated_columns(pg: bool) -> list[GeneratedColumn]:
@@ -768,6 +819,8 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
     sa.Column("gog_metadata", CustomJSON()),
     sa.Column("arcadedb_id", sa.String(length=ARCADEDB_ID_MAX_LENGTH)),
     sa.Column("arcadedb_metadata", CustomJSON()),
+    sa.Column("ifdb_id", sa.String(length=IFDB_ID_MAX_LENGTH)),
+    sa.Column(IFDB_METADATA_COLUMN, CustomJSON()),
 ]
 
 
@@ -1006,7 +1059,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         column for column in generated_columns(pg) if column.name not in present
     ]
     # The engine reports a generated column's expression, so a chain that
-    # predates 0123, 0169 or 0171 is recognisable by the provider it does not read yet.
+    # predates 0123, 0169, 0171 or 0175 is recognisable by the provider it does not read yet.
     outdated = [
         column
         for column in provider_fed_columns(pg, current=True)

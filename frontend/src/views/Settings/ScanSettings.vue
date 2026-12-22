@@ -50,6 +50,7 @@ const PROVIDER_LABELS = {
   steam: "Steam",
   gog: "GOG",
   arcadedb: "Arcade Database",
+  ifdb: "IFDB",
   gamelist: "ES-DE gamelist",
   libretro: "Libretro",
   playmatch: "Playmatch",
@@ -73,6 +74,7 @@ const METADATA_SOURCES = toSources([
   "pouet",
   "csdb",
   "arcadedb",
+  "ifdb",
   "sgdb",
   "libretro",
   "playmatch",
@@ -96,6 +98,7 @@ const ARTWORK_SOURCES = toSources([
   "pouet",
   "csdb",
   "arcadedb",
+  "ifdb",
   "playmatch",
 ]);
 

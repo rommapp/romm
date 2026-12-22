@@ -13,6 +13,7 @@ from handler.metadata import (
     meta_demozoo_handler,
     meta_flashpoint_handler,
     meta_gog_handler,
+    meta_ifdb_handler,
     meta_igdb_handler,
     meta_launchbox_handler,
     meta_libretro_handler,
@@ -25,6 +26,7 @@ from handler.metadata.base_handler import CoverResult, MetadataHandler
 from handler.metadata.demozoo_handler import DemozooRom
 from handler.metadata.flashpoint_handler import FlashpointRom
 from handler.metadata.gog_handler import GogRom
+from handler.metadata.ifdb_handler import IfdbRom
 from handler.metadata.igdb_handler import IGDBRom
 from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.libretro_handler import LibretroRom
@@ -80,6 +82,7 @@ _NAME_SEARCH_PROVIDERS = (
     "Demozoo",
     "Steam",
     "GOG",
+    "IFDB",
 )
 
 
@@ -142,6 +145,7 @@ async def search_rom(
         and not meta_demozoo_handler.is_enabled()
         and not meta_steam_handler.is_enabled()
         and not meta_gog_handler.is_enabled()
+        and not meta_ifdb_handler.is_enabled()
     ):
         log.error("Search error: No metadata providers enabled")
         raise HTTPException(
@@ -178,6 +182,7 @@ async def search_rom(
     demozoo_matched_roms: list[DemozooRom] = []
     steam_matched_roms: list[SteamRom] = []
     gog_matched_roms: list[GogRom] = []
+    ifdb_matched_roms: list[IfdbRom] = []
 
     if search_by.lower() == "id":
         try:
@@ -226,6 +231,7 @@ async def search_rom(
             demozoo_matched_roms,
             steam_matched_roms,
             gog_matched_roms,
+            ifdb_matched_roms,
         ) = _resolved(
             await asyncio.gather(
                 meta_igdb_handler.get_matched_roms_by_name(
@@ -250,6 +256,9 @@ async def search_rom(
                     search_term, rom.platform.slug
                 ),
                 meta_gog_handler.get_matched_roms_by_name(
+                    search_term, rom.platform.slug
+                ),
+                meta_ifdb_handler.get_matched_roms_by_name(
                     search_term, rom.platform.slug
                 ),
                 return_exceptions=True,
@@ -305,6 +314,12 @@ async def search_rom(
             meta_gog_handler,
             "gog_id",
             "gog_url_cover",
+        ),
+        MetadataSource.IFDB: (
+            ifdb_matched_roms,
+            meta_ifdb_handler,
+            "ifdb_id",
+            "ifdb_url_cover",
         ),
     }
 

@@ -113,6 +113,7 @@ from handler.metadata import (
     meta_flashpoint_handler,
     meta_gog_handler,
     meta_hltb_handler,
+    meta_ifdb_handler,
     meta_igdb_handler,
     meta_launchbox_handler,
     meta_moby_handler,
@@ -174,6 +175,7 @@ from models.platform import Platform
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
+    IFDB_ID_MAX_LENGTH,
     MEDIA_OVERRIDES_KEY,
     METADATA_SOURCE_COLUMNS,
     PINNED_MEDIA_KEY_MAX_LENGTH,
@@ -360,6 +362,8 @@ class RomUpdateForm(BaseModel):
     """GOG product ID."""
     arcadedb_id: str | None = Field(default=None, max_length=ARCADEDB_ID_MAX_LENGTH)
     """Arcade Database ID, a MAME romset's short name."""
+    ifdb_id: str | None = Field(default=None, max_length=IFDB_ID_MAX_LENGTH)
+    """Interactive Fiction Database (IFDB) ID."""
     libretro_id: str | None = None
     """Libretro thumbnail ID."""
     raw_igdb_metadata: str | None = None
@@ -388,6 +392,8 @@ class RomUpdateForm(BaseModel):
     """Raw GOG metadata, as a JSON string."""
     raw_arcadedb_metadata: str | None = None
     """Raw Arcade Database metadata, as a JSON string."""
+    raw_ifdb_metadata: str | None = None
+    """Raw IFDB metadata, as a JSON string."""
     raw_manual_metadata: str | None = None
     """Raw manual metadata, as a JSON string."""
     name: str | None = None
@@ -2151,7 +2157,7 @@ async def create_physical_rom(
 
 # Ids the form takes as text; the scene archives also accept a production URL.
 _STRING_MATCH_ID_FIELDS: Final = frozenset(
-    {"flashpoint_id", "libretro_id", "arcadedb_id"}
+    {"flashpoint_id", "libretro_id", "arcadedb_id", "ifdb_id"}
 )
 _SCENE_MATCH_ID_FIELDS: Final = frozenset({"demozoo_id", "pouet_id", "csdb_id"})
 # The providers whose raw metadata the edit form can overwrite.
@@ -2247,6 +2253,9 @@ _MATCH_REFETCHES: Final = (
     _MatchRefetch(
         MetadataSource.ARCADEDB,
         lambda _rom, i: meta_arcadedb_handler.get_rom_by_id(i),
+    ),
+    _MatchRefetch(
+        MetadataSource.IFDB, lambda _rom, i: meta_ifdb_handler.get_rom_by_id(i)
     ),
 )
 

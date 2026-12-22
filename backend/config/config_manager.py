@@ -435,6 +435,7 @@ VALID_SCAN_PRIORITY_SOURCES = frozenset(
         "steam",
         "gog",
         "arcadedb",
+        "ifdb",
         "gamelist",
         "libretro",
         "playmatch",
@@ -855,6 +856,7 @@ class ConfigManager:
                     "pouet",
                     "csdb",
                     "arcadedb",
+                    "ifdb",
                 ],
             ),
             SCAN_ARTWORK_PRIORITY=self._raw_value(
@@ -878,6 +880,7 @@ class ConfigManager:
                     "pouet",
                     "csdb",
                     "arcadedb",
+                    "ifdb",
                 ],
             ),
             SCAN_ARTWORK_PRIORITY_OVERRIDES={

@@ -34,6 +34,7 @@ from handler.metadata.gamelist_handler import GamelistRom
 from handler.metadata.gog_handler import GogRom
 from handler.metadata.hasheous_handler import HasheousRom
 from handler.metadata.hltb_handler import HLTBRom
+from handler.metadata.ifdb_handler import IfdbRom
 from handler.metadata.igdb_handler import IGDBRom
 from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.libretro_handler import LibretroRom
@@ -451,6 +452,7 @@ async def scan_rom(
             lookups.fetch_arcadedb_rom(),
             ArcadeDBRom(arcadedb_id=None),
         ),
+        (MetadataSource.IFDB, lookups.fetch_ifdb_rom(), IfdbRom(ifdb_id=None)),
         (
             MetadataSource.GAMELIST,
             lookups.fetch_gamelist_rom(),
