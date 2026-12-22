@@ -128,5 +128,3 @@ import storeAuth from "@/stores/auth";
 ## Known debt (focused follow-ups)
 
 - **Left over from v1**: drop `.r-*` scope classes (tokens move to `:root`); simplify `useUISettings` sync; drop the color-string→tone collapser in `NotificationHost`; remove the Vuetify rule arrays in `stores/users.ts`; remove the `@deprecated` gallery-list state in `stores/roms.ts` once its remaining v2 callers move to `useGalleryRoms`.
-
-Full reference: `docs/FRONTEND_ARCHITECTURE.md`.

@@ -53,7 +53,7 @@ If you would like to translate the project into another language, create a new f
 1. Fork the repository.
 2. Clone your forked repository: `git clone https://github.com/your-username/romm.git`
 3. Checkout the `master` branch: `git checkout master`
-4. Follow the steps in the [developer setup guide](DEVELOPER_SETUP.md)
+4. Follow the steps in the [developer setup guide](DEVELOPER_SETUP.md). For how the code fits together, start from the references listed in [`AGENTS.md`](AGENTS.md#deep-dive-references)
 5. Create a new branch for your feature/fix: `git checkout -b feature-or-fix-name`
 6. Make your changes and commit them with descriptive commit messages: `git commit -am 'Add feature XYZ'`
 7. Push your changes to your fork: `git push origin feature-or-fix-name`
