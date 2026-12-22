@@ -35,6 +35,8 @@ export interface ChromeLabels {
   required: string;
   /** A select's filter field. */
   search: string;
+  /** A select with nothing to list. */
+  noOptions: string;
   /** Accessible name for a stepper, e.g. "Step 2 of 5". */
   step: (current: number, total: number) => string;
 }
@@ -55,6 +57,7 @@ export const DEFAULT_CHROME_LABELS: ChromeLabels = {
   today: "Today",
   required: "Required",
   search: "Search",
+  noOptions: "No options",
   step: (current, total) => `Step ${current} of ${total}`,
 };
 

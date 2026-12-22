@@ -4,6 +4,7 @@
   "create-collection": "Створити добірку",
   "create-failed": "Не вдалося створити добірку",
   "create-smart-collection": "Створити розумну добірку",
+  "created-success": "Колекцію {name} створено!",
   "current-filters": "Поточні фільтри",
   "delete-collection": "Видалити добірку",
   "delete-collection-body": "Добірку «{name}» буде видалено. Кількість ROM у добірці: {count}. Самі файли залишаться.",

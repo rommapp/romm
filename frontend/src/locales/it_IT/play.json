@@ -175,6 +175,7 @@
   "resume-failed": "Impossibile caricare lo stato selezionato. La partita è iniziata da zero.",
   "resume-from-save": "Riprendi da salvataggio",
   "resume-from-state": "Riprendi da stato",
+  "rom-files-unreadable": "Impossibile leggere i file della ROM.",
   "save-and-quit": "Salva e esci",
   "save-data": "Dati di salvataggio",
   "save-data-none": "Nessun dato di salvataggio",

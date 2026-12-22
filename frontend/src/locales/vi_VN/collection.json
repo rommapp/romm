@@ -4,6 +4,7 @@
   "create-collection": "Tạo bộ sưu tập",
   "create-failed": "Tạo bộ sưu tập thất bại",
   "create-smart-collection": "Tạo bộ sưu tập thông minh",
+  "created-success": "Đã tạo bộ sưu tập {name}!",
   "current-filters": "Bộ lọc hiện tại",
   "delete-collection": "Xoá bộ sưu tập",
   "delete-collection-body": "Thao tác này gỡ \"{name}\" ({count} ROM trong bộ sưu tập). Bản thân tệp ROM không bị xoá.",

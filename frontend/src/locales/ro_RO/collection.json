@@ -4,6 +4,7 @@
   "create-collection": "Creează colecție",
   "create-failed": "Crearea colecției a eșuat",
   "create-smart-collection": "Creează colecție inteligentă",
+  "created-success": "Colecția {name} a fost creată!",
   "current-filters": "Filtrele actuale",
   "delete-collection": "Șterge colecția",
   "delete-collection-body": "Elimină „{name}” ({count} ROM-uri în colecție). Fișierele ROM nu sunt șterse.",

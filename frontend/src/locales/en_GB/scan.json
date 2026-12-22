@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROMs: {n_scanned_roms} scanned out of {n_total_roms}, with {n_new_roms} new and {n_identified_roms} identified",
   "scan": "Scan",
   "scan-complete": "Scan complete",
+  "scan-failed-error": "Scan failed: {error}",
   "scan-in-progress": "A scan is already in progress",
   "scan-options": "Scan options",
   "scan-types": "Scan types",

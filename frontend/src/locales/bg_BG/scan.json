@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROM-ове: {n_scanned_roms} сканирани от {n_total_roms}, от които {n_new_roms} нови и {n_identified_roms} идентифицирани",
   "scan": "Сканирай",
   "scan-complete": "Сканирането приключи",
+  "scan-failed-error": "Сканирането беше неуспешно: {error}",
   "scan-in-progress": "Вече се изпълнява сканиране",
   "scan-options": "Опции за сканиране",
   "scan-types": "Типове сканиране",

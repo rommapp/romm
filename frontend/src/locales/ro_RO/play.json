@@ -175,6 +175,7 @@
   "resume-failed": "Starea selectată nu a putut fi încărcată. Jocul a pornit de la zero.",
   "resume-from-save": "Reia din salvare",
   "resume-from-state": "Reia din stare",
+  "rom-files-unreadable": "Fișierele ROM-ului nu au putut fi citite.",
   "save-and-quit": "Salvează și ieși",
   "save-data": "Date de salvare",
   "save-data-none": "Încă nu există date de salvare",

@@ -1,5 +1,6 @@
 import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
+import i18n from "@/locales";
 import collectionApi from "@/services/api/collection";
 import storeCollections from "@/stores/collections";
 import type { SimpleRom } from "@/stores/roms";
@@ -27,7 +28,7 @@ export function useFavoriteToggle(emitter?: Emitter<Events>) {
     });
     collectionsStore.addCollection(data);
     emitter?.emit("snackbarShow", {
-      msg: `Collection ${data.name} created successfully!`,
+      msg: i18n.global.t("collection.created-success", { name: data.name }),
       icon: "mdi-check-bold",
       color: "green",
       timeout: 2000,
@@ -51,7 +52,12 @@ export function useFavoriteToggle(emitter?: Emitter<Events>) {
       collectionsStore.updateCollection(data);
 
       emitter?.emit("snackbarShow", {
-        msg: `${rom.name} ${currentlyFav ? "removed from" : "added to"} ${data.name} successfully!`,
+        msg: i18n.global.t(
+          currentlyFav
+            ? "rom.removed-from-collection"
+            : "rom.added-to-collection",
+          { rom: rom.name, collection: data.name },
+        ),
         icon: "mdi-check-bold",
         color: "green",
         timeout: 2000,
@@ -60,7 +66,7 @@ export function useFavoriteToggle(emitter?: Emitter<Events>) {
       const detail = (error as { response?: { data?: { detail?: string } } })
         ?.response?.data?.detail;
       emitter?.emit("snackbarShow", {
-        msg: detail || "Failed to update favorites",
+        msg: detail || i18n.global.t("gallery.selection-favorite-fail"),
         icon: "mdi-close-circle",
         color: "red",
       });

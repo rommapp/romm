@@ -4,6 +4,7 @@
   "create-collection": "Koleksiyon oluştur",
   "create-failed": "Koleksiyon oluşturulamadı",
   "create-smart-collection": "Akıllı koleksiyon oluştur",
+  "created-success": "{name} koleksiyonu oluşturuldu!",
   "current-filters": "Mevcut filtreler",
   "delete-collection": "Koleksiyonu sil",
   "delete-collection-body": "\"{name}\" koleksiyonunu kaldırır (koleksiyonda {count} ROM). ROM dosyalarının kendisi silinmez.",

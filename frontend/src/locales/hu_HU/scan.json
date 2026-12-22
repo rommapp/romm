@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROM-ok: {n_scanned_roms} beolvasva a {n_total_roms} közül,ebből {n_new_roms} új és {n_identified_roms} azonosított",
   "scan": "Szkennelés",
   "scan-complete": "Szkennelés kész",
+  "scan-failed-error": "A beolvasás sikertelen: {error}",
   "scan-in-progress": "Már folyamatban van egy szkennelés",
   "scan-options": "Szkennelési beállítások",
   "scan-types": "Szkennelési típusok",

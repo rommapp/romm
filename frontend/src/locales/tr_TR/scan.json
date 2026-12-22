@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "{n_total_roms} ROM'dan {n_scanned_roms} tarandı, {n_new_roms} yeni ve {n_identified_roms} tanımlandı",
   "scan": "Tara",
   "scan-complete": "Tarama tamamlandı",
+  "scan-failed-error": "Tarama başarısız oldu: {error}",
   "scan-in-progress": "Zaten bir tarama devam ediyor",
   "scan-options": "Tarama seçenekleri",
   "scan-types": "Tarama türleri",

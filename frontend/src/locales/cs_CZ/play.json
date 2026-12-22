@@ -175,6 +175,7 @@
   "resume-failed": "Vybraný stav se nepodařilo načíst. Hra začala od začátku.",
   "resume-from-save": "Pokračovat z uložené pozice",
   "resume-from-state": "Pokračovat ze stavu",
+  "rom-files-unreadable": "Soubory této ROM se nepodařilo přečíst.",
   "save-and-quit": "Uložit a ukončit",
   "save-data": "Uložená data",
   "save-data-none": "Zatím žádná uložená data",

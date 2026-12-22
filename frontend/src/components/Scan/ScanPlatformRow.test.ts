@@ -30,8 +30,8 @@ describe("ScanPlatformRow", () => {
 
     const tips = wrapper.findAll(".tip");
     expect(tips.map((tip) => tip.attributes("data-text"))).toEqual([
-      "IGDB match",
-      "ScreenScraper match",
+      'rom.provider-match:{"provider":"IGDB"}',
+      'rom.provider-match:{"provider":"ScreenScraper"}',
     ]);
     for (const badge of wrapper.findAll(".r-scan-platform__provider")) {
       expect(badge.attributes("title")).toBeUndefined();

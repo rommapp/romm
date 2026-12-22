@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROMها: {n_scanned_roms} از {n_total_roms} اسکن شد، شامل {n_new_roms} مورد جدید و {n_identified_roms} مورد شناسایی‌شده",
   "scan": "اسکن",
   "scan-complete": "اسکن پایان یافت",
+  "scan-failed-error": "اسکن ناموفق بود: {error}",
   "scan-in-progress": "اسکن دیگری در حال اجراست",
   "scan-options": "گزینه‌های اسکن",
   "scan-types": "انواع اسکن",

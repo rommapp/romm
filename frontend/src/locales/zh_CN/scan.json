@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROMs：{n_scanned_roms}/{n_total_roms} 已扫描，新增 {n_new_roms}，识别 {n_identified_roms}",
   "scan": "扫描",
   "scan-complete": "扫描完成",
+  "scan-failed-error": "扫描失败：{error}",
   "scan-in-progress": "已有扫描正在进行中",
   "scan-options": "扫描选项",
   "scan-types": "扫描类型",

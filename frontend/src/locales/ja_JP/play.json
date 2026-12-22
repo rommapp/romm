@@ -175,6 +175,7 @@
   "resume-failed": "選択したステートを読み込めませんでした。ゲームは最初から開始されました。",
   "resume-from-save": "セーブから再開",
   "resume-from-state": "ステートセーブから再開",
+  "rom-files-unreadable": "ROM のファイルを読み込めませんでした。",
   "save-and-quit": "保存して終了",
   "save-data": "セーブデータ",
   "save-data-none": "セーブデータはまだありません",

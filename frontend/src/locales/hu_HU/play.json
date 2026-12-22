@@ -175,6 +175,7 @@
   "resume-failed": "A kiválasztott állapot betöltése nem sikerült. A játék tiszta lappal indult.",
   "resume-from-save": "Folytatás mentésből",
   "resume-from-state": "Folytatás állásból",
+  "rom-files-unreadable": "A ROM fájljai nem olvashatók.",
   "save-and-quit": "Mentés és Kilépés",
   "save-data": "Mentési adatok",
   "save-data-none": "Még nincs mentési adat",

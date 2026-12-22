@@ -175,6 +175,7 @@
   "resume-failed": "Nie udało się wczytać wybranego stanu. Gra rozpoczęła się od nowa.",
   "resume-from-save": "Wznów z zapisu",
   "resume-from-state": "Wznów ze stanu",
+  "rom-files-unreadable": "Nie udało się odczytać plików tego ROM-u.",
   "save-and-quit": "Zapisz i zakończ",
   "save-data": "Dane zapisu",
   "save-data-none": "Brak danych zapisu",

@@ -4,6 +4,7 @@
   "create-collection": "Skapa samling",
   "create-failed": "Kunde inte skapa samlingen",
   "create-smart-collection": "Skapa smart samling",
+  "created-success": "Samlingen {name} har skapats!",
   "current-filters": "Aktuella filter",
   "delete-collection": "Ta bort samling",
   "delete-collection-body": "Detta tar bort ”{name}” ({count} ROM-filer i samlingen). Själva ROM-filerna tas inte bort.",
