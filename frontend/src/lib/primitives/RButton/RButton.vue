@@ -98,7 +98,7 @@ interface Props {
   href?: string | undefined;
   /** Target for `<a>` mode. */
   target?: string | undefined;
-  /** Saves the `href` instead of opening it; a string names the file. */
+  /** Downloads the `href` instead of opening it. A string sets the file name. */
   download?: boolean | string | undefined;
   /** Native tooltip: when set, RButton mounts an RTooltip anchored to
    *  itself that reveals this text on hover / focus. Skips the

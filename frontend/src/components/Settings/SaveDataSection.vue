@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Downloads all of the signed-in user's save data. A plain link, so the
-// browser streams the zip to disk instead of holding it in memory.
+// Downloads all of the signed-in user's save data. It uses a plain link so
+// the browser streams the zip to disk instead of holding it in memory.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";

@@ -34,7 +34,7 @@ class ExportFile:
 
 
 class _ChunkBuffer(io.RawIOBase):
-    """A write-only sink that hands back what the zip writer produced so far."""
+    """A write-only stream whose `drain` returns the bytes written since the last call."""
 
     def __init__(self) -> None:
         self._pending = bytearray()
