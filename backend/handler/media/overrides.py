@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import BinaryIO, Final
 
 from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
-from handler.database import db_rom_media_override_handler
+from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import (
     fs_platform_handler,
     fs_resource_handler,
@@ -17,7 +17,7 @@ from handler.filesystem import (
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.platform import Platform
-from models.rom import Rom, RomMediaOverride, RomMediaType
+from models.rom import MEDIA_OVERRIDES_KEY, Rom, RomMediaOverride, RomMediaType
 from utils.filesystem import join_rel_path, rel_platform_folder
 from utils.media_types import (
     SCREENSHOT_UPLOAD_EXTENSIONS,
@@ -181,13 +181,7 @@ def sync_platform_overrides(
         The ids of the roms whose overrides changed.
     """
     index = FolderIndex()
-    existing: dict[tuple[int, RomMediaType], RomMediaOverride] = {
-        (o.rom_id, o.media_type): o
-        for o in db_rom_media_override_handler.get_overrides_for_platform(
-            platform.id, rom_ids
-        )
-    }
-
+    existing: dict[tuple[int, RomMediaType], RomMediaOverride] = {}
     found: dict[tuple[int, RomMediaType], FolderFile] = {}
     for (
         rom_id,
@@ -195,9 +189,15 @@ def sync_platform_overrides(
         fs_name,
         fs_name_no_ext,
         multi_file,
+        manual_metadata,
     ) in db_rom_media_override_handler.get_rom_names(platform.id, rom_ids):
+        stored = (manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
         stem = media_stem(fs_name, fs_name_no_ext, multi_file)
         for media_type in RomMediaType:
+            if entry := stored.get(media_type.value):
+                existing[(rom_id, media_type)] = RomMediaOverride.from_json(
+                    rom_id, media_type, entry
+                )
             folder_file = find_folder_file(
                 index, platform, media_type, fs_path=fs_path, stem=stem
             )
@@ -216,35 +216,33 @@ def sync_platform_overrides(
     changed = {key: f for key, f in found.items() if not unchanged(key, f)}
     roms = {
         rom.id: rom
-        for rom in db_rom_media_override_handler.get_roms(
-            {rom_id for rom_id, _ in changed}
+        for rom in db_rom_handler.get_roms_by_ids(
+            list({rom_id for rom_id, _ in changed})
         )
     }
 
-    touched: set[int] = set()
+    changes: dict[int, dict[RomMediaType, RomMediaOverride | None]] = {}
     for (rom_id, media_type), folder_file in changed.items():
         rom = roms.get(rom_id)
         if rom is None or is_copy_of_held_art(rom, folder_file):
             found.pop((rom_id, media_type))
             continue
-        db_rom_media_override_handler.set_override(
-            rom_id,
-            media_type,
+        changes.setdefault(rom_id, {})[media_type] = RomMediaOverride(
+            rom_id=rom_id,
+            media_type=media_type,
             file_path=folder_file.path,
             file_size_bytes=folder_file.size_bytes,
             last_modified=folder_file.last_modified,
         )
-        touched.add(rom_id)
+    for rom_id, media_type in existing.keys() - found.keys():
+        changes.setdefault(rom_id, {})[media_type] = None
 
-    gone = [o for key, o in existing.items() if key not in found]
-    db_rom_media_override_handler.delete_overrides([o.id for o in gone])
-    touched.update(o.rom_id for o in gone)
-
-    if touched:
+    db_rom_media_override_handler.set_overrides(changes)
+    if changes:
         log.info(
-            f"Media folder overrides changed for {len(touched)} rom(s) on {hl(platform.name)}"
+            f"Media folder overrides changed for {len(changes)} rom(s) on {hl(platform.name)}"
         )
-    return touched
+    return set(changes)
 
 
 def _matching_files(
@@ -294,33 +292,34 @@ async def store_override(
         await _remove_quietly(path)
 
     st = fs_rom_handler.validate_path(target).stat()
-    log.info(
-        f"Stored the {media_type.value} override for {hl(rom.fs_name)} at {target}"
-    )
-    return db_rom_media_override_handler.set_override(
-        rom.id,
-        media_type,
+    override = RomMediaOverride(
+        rom_id=rom.id,
+        media_type=media_type,
         file_path=target,
         file_size_bytes=st.st_size,
         last_modified=st.st_mtime,
     )
+    db_rom_media_override_handler.set_overrides({rom.id: {media_type: override}})
+    log.info(
+        f"Stored the {media_type.value} override for {hl(rom.fs_name)} at {target}"
+    )
+    return override
 
 
 async def remove_override(
-    platform: Platform, rom: Rom, override: RomMediaOverride | None
+    platform: Platform, rom: Rom, media_type: RomMediaType
 ) -> None:
-    """Delete every folder file that could supply the override's type, and its record."""
+    """Delete every folder file that could supply the rom's `media_type` override, and its record."""
+    override = db_rom_media_override_handler.get_override(rom.id, media_type)
     if override is None:
         return
     paths: Sequence[str] = list(
-        dict.fromkeys(
-            [override.file_path, *_matching_files(platform, rom, override.media_type)]
-        )
+        dict.fromkeys([override.file_path, *_matching_files(platform, rom, media_type)])
     )
     for path in paths:
         await _remove_quietly(path)
-    db_rom_media_override_handler.delete_overrides([override.id])
-    log.info(f"Removed the {override.media_type.value} override for {hl(rom.fs_name)}")
+    db_rom_media_override_handler.set_overrides({rom.id: {media_type: None}})
+    log.info(f"Removed the {media_type.value} override for {hl(rom.fs_name)}")
 
 
 async def _remove_quietly(path: str) -> None:

@@ -17,7 +17,7 @@ from handler.filesystem import (
 )
 from handler.metadata.gamelist_handler import GamelistHandler
 from models.platform import Platform
-from models.rom import RomMediaType
+from models.rom import RomMediaOverride, RomMediaType
 from models.user import User
 from utils.gamelist_exporter import GamelistExporter
 
@@ -1055,12 +1055,15 @@ def test_a_media_folder_override_is_exported_ahead_of_provider_art(
     db_rom_handler.update_rom(
         roms[0].id, {"ss_metadata": {"bezel_path": "snes/bezel/ss.png"}}
     )
-    override = db_rom_media_override_handler.set_override(
-        roms[0].id,
-        RomMediaType.BEZEL,
+    override = RomMediaOverride(
+        rom_id=roms[0].id,
+        media_type=RomMediaType.BEZEL,
         file_path="snes/roms/bezels/Super Mario World (USA).png",
         file_size_bytes=4,
         last_modified=1700000000.0,
+    )
+    db_rom_media_override_handler.set_overrides(
+        {roms[0].id: {RomMediaType.BEZEL: override}}
     )
     request = Request(
         {
@@ -1078,10 +1081,8 @@ def test_a_media_folder_override_is_exported_ahead_of_provider_art(
     assert rom is not None
     exporter = GamelistExporter(local_export=False)
 
-    assets = exporter._collect_assets(rom, [override])
-    refs = exporter._build_asset_refs(
-        rom, request=request, assets=assets, overrides=[override]
-    )
+    assets = exporter._collect_assets(rom)
+    refs = exporter._build_asset_refs(rom, request=request, assets=assets)
 
     assert assets["bezel"] == bezel
     assert refs["bezel"] == f"http://romm.test{override.url}"
@@ -1094,7 +1095,7 @@ def test_a_local_export_points_at_media_folder_files_in_place(
     library = (tmp_path / "library").resolve()
     monkeypatch.setattr(fs_rom_handler, "base_path", library)
     platform_dir = library / "snes/roms"
-    overrides = []
+    overrides: dict[RomMediaType, RomMediaOverride | None] = {}
     for media_type, folder in (
         (RomMediaType.LOGO, "logos"),
         (RomMediaType.BOX2D, "covers"),
@@ -1102,20 +1103,19 @@ def test_a_local_export_points_at_media_folder_files_in_place(
         file = platform_dir / folder / "Super Mario World (USA).png"
         file.parent.mkdir(parents=True)
         file.write_bytes(folder.encode())
-        overrides.append(
-            db_rom_media_override_handler.set_override(
-                roms[0].id,
-                media_type,
-                file_path=f"snes/roms/{folder}/{file.name}",
-                file_size_bytes=4,
-                last_modified=1700000000.0,
-            )
+        overrides[media_type] = RomMediaOverride(
+            rom_id=roms[0].id,
+            media_type=media_type,
+            file_path=f"snes/roms/{folder}/{file.name}",
+            file_size_bytes=4,
+            last_modified=1700000000.0,
         )
+    db_rom_media_override_handler.set_overrides({roms[0].id: overrides})
     rom = db_rom_handler.get_rom(roms[0].id)
     assert rom is not None
     exporter = GamelistExporter(local_export=True)
 
-    assets = exporter._collect_assets(rom, overrides)
+    assets = exporter._collect_assets(rom)
     refs = exporter._build_asset_refs(
         rom, request=None, assets=assets, platform_dir=platform_dir
     )

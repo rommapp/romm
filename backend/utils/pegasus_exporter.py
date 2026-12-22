@@ -1,4 +1,3 @@
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -7,16 +6,12 @@ from fastapi import Request
 
 from config.config_manager import PLATFORM_MEDIA_DIRS
 from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import (
-    db_platform_handler,
-    db_rom_handler,
-    db_rom_media_override_handler,
-)
+from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler
 from handler.media.artwork import box_front_file, resolved_media_files
 from logger.logger import log
 from models.platform import Platform
-from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom, RomMediaOverride
+from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom
 from utils import safe_int
 from utils.datetime import format_utc
 from utils.filesystem import (
@@ -375,16 +370,14 @@ class PegasusExporter:
             + "\n".join(f"  {line}" if line.strip() else "  ." for line in lines[1:])
         )
 
-    def _collect_assets(
-        self, rom: Rom, overrides: Sequence[RomMediaOverride] | None = None
-    ) -> dict[str, Path]:
+    def _collect_assets(self, rom: Rom) -> dict[str, Path]:
         """Collect available media assets for a ROM using model properties.
 
         Returns a dict mapping Pegasus asset key to the absolute source file path.
         """
         assets: dict[str, Path] = {}
 
-        if box_front := box_front_file(rom, overrides):
+        if box_front := box_front_file(rom):
             assets["box_front"] = box_front
 
         if rom.path_screenshots:
@@ -392,7 +385,7 @@ class PegasusExporter:
                 rom.path_screenshots[0]
             )
 
-        resolved = resolved_media_files(rom, overrides)
+        resolved = resolved_media_files(rom)
         for pegasus_key, slot in PEGASUS_ASSET_SLOTS.items():
             if slot in resolved:
                 assets[pegasus_key] = resolved[slot]
@@ -522,9 +515,6 @@ class PegasusExporter:
             visibility=UNRESTRICTED,
             **HAS_FILE_ON_DISK_FILTERS,
         )
-        overrides_by_rom = db_rom_media_override_handler.get_overrides_for_roms(
-            [rom.id for rom in roms]
-        )
 
         existing = existing or ExistingPegasus()
         unmatched_games = dict(enumerate(existing.games))
@@ -556,7 +546,7 @@ class PegasusExporter:
             rel_folder = rel_platform_folder(rom.fs_path, platform_fs_path)
 
             if platform_dir is not None:
-                assets = self._collect_assets(rom, overrides_by_rom.get(rom.id, []))
+                assets = self._collect_assets(rom)
 
                 claimed: dict[Path, Path] = {}
                 for asset_key, source_path in assets.items():

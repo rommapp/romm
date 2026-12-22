@@ -15,7 +15,6 @@ from sqlalchemy import (
     TIMESTAMP,
     BigInteger,
     Boolean,
-    Double,
     Enum,
     FetchedValue,
     Float,
@@ -304,6 +303,48 @@ class RomMediaType(enum.StrEnum):
     PHYSICAL = "physical"
     TITLE_SCREEN = "title_screen"
     VIDEO = "video"
+
+
+# The `manual_metadata` key holding the rom's media folder overrides, by media type.
+MEDIA_OVERRIDES_KEY: Final = "media"
+
+
+@dataclass(frozen=True)
+class RomMediaOverride:
+    """A file in the platform's media folders that a rom shows ahead of any provider's."""
+
+    rom_id: int
+    media_type: RomMediaType
+    # Relative to the library root, as `RomFile.full_path` is.
+    file_path: str
+    file_size_bytes: int
+    # The file's mtime, so a scan can tell a replaced file from the recorded one.
+    last_modified: float
+
+    @property
+    def url(self) -> str:
+        """Where the file is served from, versioned so a replaced file is refetched."""
+        version = int(self.last_modified * 1000)
+        return f"/api/roms/{self.rom_id}/media/{self.media_type.value}?ts={version}"
+
+    @classmethod
+    def from_json(
+        cls, rom_id: int, media_type: RomMediaType, entry: Mapping[str, Any]
+    ) -> RomMediaOverride:
+        return cls(
+            rom_id=rom_id,
+            media_type=media_type,
+            file_path=entry["file_path"],
+            file_size_bytes=entry["file_size_bytes"],
+            last_modified=entry["last_modified"],
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "file_path": self.file_path,
+            "file_size_bytes": self.file_size_bytes,
+            "last_modified": self.last_modified,
+        }
 
 
 class SaveTargetLayout(enum.StrEnum):
@@ -1307,9 +1348,16 @@ class Rom(BaseModel):
         back_populates="rom",
         passive_deletes=True,
     )
-    media_overrides: Mapped[list[RomMediaOverride]] = relationship(
-        lazy="select", back_populates="rom", passive_deletes=True
-    )
+
+    @property
+    def media_overrides(self) -> list[RomMediaOverride]:
+        """The media folder files the rom shows ahead of any provider's."""
+        stored = (self.manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
+        overrides: list[RomMediaOverride] = []
+        for media_type in RomMediaType:
+            if entry := stored.get(media_type.value):
+                overrides.append(RomMediaOverride.from_json(self.id, media_type, entry))
+        return overrides
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -1851,39 +1899,6 @@ class RomUserStatus(enum.StrEnum):
     COMPLETED_100 = "completed_100"  # Completed 100%
     RETIRED = "retired"  # Won't play again
     NEVER_PLAYING = "never_playing"  # Will never play
-
-
-class RomMediaOverride(BaseModel):
-    """A file in the platform's media folders that a rom shows ahead of any provider's."""
-
-    __tablename__ = "rom_media_overrides"
-    __table_args__ = (
-        UniqueConstraint("rom_id", "media_type", name="uq_rom_media_overrides_type"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    rom_id: Mapped[int] = mapped_column(ForeignKey("roms.id", ondelete="CASCADE"))
-    media_type: Mapped[RomMediaType] = mapped_column(
-        Enum(
-            RomMediaType,
-            native_enum=False,
-            length=32,
-            values_callable=lambda e: [m.value for m in e],
-        )
-    )
-    # Relative to the library root, as `RomFile.full_path` is.
-    file_path: Mapped[str] = mapped_column(String(length=FILE_PATH_MAX_LENGTH))
-    file_size_bytes: Mapped[int] = mapped_column(BigInteger(), default=0)
-    # The file's mtime, so a scan can tell a replaced file from the recorded one.
-    last_modified: Mapped[float] = mapped_column(Double())
-
-    rom: Mapped[Rom] = relationship(lazy="raise", back_populates="media_overrides")
-
-    @property
-    def url(self) -> str:
-        """Where the file is served from, versioned so a replaced file is refetched."""
-        version = int(self.last_modified * 1000)
-        return f"/api/roms/{self.rom_id}/media/{self.media_type.value}?ts={version}"
 
 
 class RomNote(BaseModel):

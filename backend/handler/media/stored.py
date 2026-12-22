@@ -14,7 +14,6 @@ from handler.filesystem import fs_resource_handler
 from handler.media.artwork import (
     OVERRIDE_SOURCE,
     library_media,
-    loaded_overrides,
     pick_artwork,
     provider_metadata,
     rom_file_content_path,
@@ -88,7 +87,7 @@ def _romm_candidates(rom: Rom) -> list[MediaCandidate]:
             modified_at=datetime.fromtimestamp(override.last_modified, tz=timezone.utc),
             file_name=override.file_path,
         )
-        for override in loaded_overrides(rom)
+        for override in rom.media_overrides
     ]
 
 

@@ -1,10 +1,8 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 from urllib.parse import quote
-
-from sqlalchemy import inspect
 
 from config import FRONTEND_RESOURCES_PATH
 from config.config_manager import MetadataMediaType
@@ -101,14 +99,6 @@ class ArtworkPick:
         return fs_resource_handler.validate_path(self.path)
 
 
-def loaded_overrides(rom: Rom) -> list[RomMediaOverride]:
-    """The rom's media folder overrides, or none when it left its session unloaded."""
-    state = inspect(rom, raiseerr=False)
-    if state is not None and "media_overrides" in state.unloaded and state.detached:
-        return []
-    return list(rom.media_overrides)
-
-
 def provider_metadata(rom: Rom) -> dict[MetadataSource, dict[str, Any]]:
     """Each provider's metadata dict, in ``MEDIA_PROVIDERS`` priority order."""
     return {
@@ -117,25 +107,15 @@ def provider_metadata(rom: Rom) -> dict[MetadataSource, dict[str, Any]]:
     }
 
 
-def pick_artwork(
-    rom: Rom, overrides: Sequence[RomMediaOverride] | None = None
-) -> list[ArtworkPick]:
+def pick_artwork(rom: Rom) -> list[ArtworkPick]:
     """The artwork the details view shows, in display order.
 
     A slot shows its media folder override, or otherwise its first candidate with a
     recorded path, whether or not the file is still on disk. A path an earlier
     slot shows is not repeated.
-
-    Args:
-        rom: The rom.
-        overrides: The rom's overrides, when the caller batched them; read off
-            the rom otherwise.
     """
     metadata = provider_metadata(rom)
-    by_type = {
-        o.media_type.value: o
-        for o in (loaded_overrides(rom) if overrides is None else overrides)
-    }
+    by_type = {o.media_type.value: o for o in rom.media_overrides}
     picks: list[ArtworkPick] = []
     seen: set[str] = set()
 
@@ -185,23 +165,19 @@ def pick_artwork(
     return picks
 
 
-def resolved_media_urls(
-    rom: Rom, overrides: Sequence[RomMediaOverride] | None = None
-) -> dict[str, str]:
+def resolved_media_urls(rom: Rom) -> dict[str, str]:
     """The URL of the file each artwork slot shows, keyed by slot."""
     return {
         pick.slot: pick.url(rom)
-        for pick in pick_artwork(rom, overrides)
+        for pick in pick_artwork(rom)
         if pick.slot in ARTWORK_SLOTS
     }
 
 
-def resolved_media_files(
-    rom: Rom, overrides: Sequence[RomMediaOverride] | None = None
-) -> dict[str, Path]:
+def resolved_media_files(rom: Rom) -> dict[str, Path]:
     """The file on disk each artwork slot shows, keyed by slot, for exports."""
     files: dict[str, Path] = {}
-    for pick in pick_artwork(rom, overrides):
+    for pick in pick_artwork(rom):
         if pick.slot not in ARTWORK_SLOTS:
             continue
         try:
@@ -211,11 +187,9 @@ def resolved_media_files(
     return files
 
 
-def box_front_file(
-    rom: Rom, overrides: Sequence[RomMediaOverride] | None = None
-) -> Path | None:
+def box_front_file(rom: Rom) -> Path | None:
     """The box front exports carry: an uploaded one, or otherwise the rom's cover."""
-    for override in overrides if overrides is not None else loaded_overrides(rom):
+    for override in rom.media_overrides:
         if override.media_type == RomMediaType.BOX2D:
             return fs_rom_handler.validate_path(override.file_path)
     if rom.path_cover_l:

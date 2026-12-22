@@ -55,7 +55,6 @@ from models.rom import (
     RomArchiveMember,
     RomFile,
     RomFileCategory,
-    RomMediaOverride,
     RomNote,
     RomUserStatus,
     SaveTargetLayout,
@@ -635,17 +634,12 @@ class RomSchema(BaseModel):
 
     @classmethod
     def populate_properties(
-        cls,
-        db_rom: Rom,
-        request: Request,
-        has_notes: bool | None = None,
-        media_overrides: Sequence[RomMediaOverride] | None = None,
+        cls, db_rom: Rom, request: Request, has_notes: bool | None = None
     ) -> Rom:
         from handler.media.artwork import resolved_media_urls
 
         db_rom.rom_user = RomUserSchema.for_user(request.user.id, db_rom)  # type: ignore[attr-defined]
-        # Callers that batched the overrides pass them in and never load the relationship.
-        db_rom.media_urls = resolved_media_urls(db_rom, media_overrides)  # type: ignore[attr-defined]
+        db_rom.media_urls = resolved_media_urls(db_rom)  # type: ignore[attr-defined]
         # Callers that batched the flag pass it in and never load `Rom.notes`.
         db_rom.has_notes = (  # type: ignore[attr-defined]
             any(
@@ -831,11 +825,8 @@ class SimpleRomSchema(RomSchema):
         screenshot_path: str | None = None,
         has_notes: bool | None = None,
         with_provider_metadata: bool = True,
-        media_overrides: Sequence[RomMediaOverride] | None = None,
     ) -> SimpleRomSchema:
-        db_rom = cls.populate_properties(
-            db_rom, request, has_notes=has_notes, media_overrides=media_overrides
-        )
+        db_rom = cls.populate_properties(db_rom, request, has_notes=has_notes)
         db_rom.screenshot_path = screenshot_path  # type: ignore[attr-defined]
 
         # The list endpoint passes pre-fetched `files`/`siblings` (batched via

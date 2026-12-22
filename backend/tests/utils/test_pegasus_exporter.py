@@ -396,11 +396,17 @@ class TestCollectAssets:
         upload.parent.mkdir(parents=True)
         upload.write_bytes(b"x")
         override = RomMediaOverride(
-            media_type=RomMediaType.BOX2D, file_path="snes/covers/Game.png"
+            rom_id=1,
+            media_type=RomMediaType.BOX2D,
+            file_path="snes/covers/Game.png",
+            file_size_bytes=1,
+            last_modified=1700000000.0,
         )
 
-        rom = _mock_rom(path_cover_l="roms/1/1/cover/big.png", gamelist_metadata=None)
-        assets = PegasusExporter(local_export=True)._collect_assets(rom, [override])
+        rom = _mock_rom(
+            path_cover_l="roms/1/1/cover/big.png", media_overrides=[override]
+        )
+        assets = PegasusExporter(local_export=True)._collect_assets(rom)
 
         assert assets["box_front"] == upload
 

@@ -12,7 +12,7 @@ from handler.media.artwork import (
     resolved_media_urls,
 )
 from handler.scan.sources import MetadataSource
-from models.rom import Rom, RomMediaOverride, RomMediaType
+from models.rom import MEDIA_OVERRIDES_KEY, Rom, RomMediaOverride, RomMediaType
 
 COLUMNS = {
     MetadataSource.SS: "ss_metadata",
@@ -103,11 +103,18 @@ def _override(media_type: RomMediaType, path: str) -> RomMediaOverride:
     )
 
 
+def _with_overrides(rom: Rom, *overrides: RomMediaOverride) -> Rom:
+    rom.manual_metadata = {
+        MEDIA_OVERRIDES_KEY: {o.media_type.value: o.to_json() for o in overrides}
+    }
+    return rom
+
+
 def test_a_media_folder_override_wins_its_slot() -> None:
     rom = _rom([ProviderMedia(MetadataSource.SS, MetadataMediaType.BEZEL)])
     override = _override(RomMediaType.BEZEL, "snes/bezels/Game.png")
 
-    picks = pick_artwork(rom, [override])
+    picks = pick_artwork(_with_overrides(rom, override))
 
     assert [(p.slot, p.path, p.source) for p in picks] == [
         ("bezel", "snes/bezels/Game.png", OVERRIDE_SOURCE)
@@ -124,7 +131,9 @@ def test_resolved_urls_key_each_slot_once() -> None:
         ss_metadata={"physical_extra_discs": [{"path": "ss/disc2", "disc": 2}]},
     )
 
-    urls = resolved_media_urls(rom, [_override(RomMediaType.MARQUEE, "m.png")])
+    urls = resolved_media_urls(
+        _with_overrides(rom, _override(RomMediaType.MARQUEE, "m.png"))
+    )
 
     assert set(urls) == {"logo", "box2d_back", "marquee"}
     assert urls["logo"].startswith(f"{FRONTEND_RESOURCES_PATH}/ss/logo?ts=")

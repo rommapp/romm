@@ -768,7 +768,6 @@ def _rom_card_loaders(
             raiseload(RomUser.rom), raiseload(RomUser.user)
         ),
         selectinload(Rom.metadatum).options(raiseload(RomMetadata.rom)),
-        selectinload(Rom.media_overrides),
     ]
     if files:
         rom_backref = joinedload(RomFile.rom).load_only(Rom.fs_path, Rom.fs_name)
@@ -1148,8 +1147,8 @@ class DBRomsHandler(DBBaseHandler):
                     Rom.ss_metadata,
                     Rom.gamelist_metadata,
                     Rom.launchbox_metadata,
+                    Rom.manual_metadata,
                 ),
-                selectinload(Rom.media_overrides),
                 raiseload("*"),
             )
             .order_by(Rom.id)

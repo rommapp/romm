@@ -88,7 +88,6 @@ from handler.database import (
     db_collection_handler,
     db_platform_handler,
     db_rom_handler,
-    db_rom_media_override_handler,
     db_save_handler,
 )
 from handler.database.base_handler import statement_timeout, sync_session
@@ -170,6 +169,7 @@ from models.platform import Platform
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
+    MEDIA_OVERRIDES_KEY,
     METADATA_SOURCE_COLUMNS,
     PINNED_MEDIA_KEY_MAX_LENGTH,
     PINNED_MEDIA_KEY_PATTERN,
@@ -875,9 +875,6 @@ def get_roms(
         rom_ids_with_notes = db_rom_handler.get_rom_ids_with_notes(
             item_ids, user_id=request.user.id, session=session
         )
-        overrides_by_rom = db_rom_media_override_handler.get_overrides_for_roms(
-            item_ids, session=session
-        )
         if with_files:
             for item in items:
                 apply_file_stats(item, files_by_rom.get(item.id, []))
@@ -892,7 +889,6 @@ def get_roms(
                 screenshot_by_rom[item.id] = continue_playing_screenshot(
                     item,
                     latest_saves.get(item.id),
-                    overrides_by_rom.get(item.id, []),
                 )
 
         return [
@@ -904,7 +900,6 @@ def get_roms(
                 screenshot_path=screenshot_by_rom.get(item.id),
                 has_notes=item.id in rom_ids_with_notes,
                 with_provider_metadata=with_provider_metadata,
-                media_overrides=overrides_by_rom.get(item.id, []),
             )
             for item in items
         ]
@@ -2321,11 +2316,7 @@ async def _apply_media_edit(
     for removed in dict.fromkeys(remove_media):
         if removed == media_type and media_file is not None:
             continue
-        await remove_override(
-            rom.platform,
-            rom,
-            db_rom_media_override_handler.get_override(rom.id, removed),
-        )
+        await remove_override(rom.platform, rom, removed)
     if media_file is not None and media_type is not None:
         await store_override(
             rom.platform, rom, media_type, media_file.file, media_file.filename or ""
@@ -2507,9 +2498,14 @@ async def update_rom(
     raw_manual_metadata = parse_raw_metadata(form_data, "raw_manual_metadata")
     if raw_manual_metadata is not None:
         try:
-            cleaned_data["manual_metadata"] = MANUAL_METADATA_ADAPTER.validate_python(
-                raw_manual_metadata
+            manual: dict[str, Any] = dict(
+                MANUAL_METADATA_ADAPTER.validate_python(raw_manual_metadata)
             )
+            # Media folder overrides are set by uploads and scans, never by the editor.
+            manual.pop(MEDIA_OVERRIDES_KEY, None)
+            if media := (rom.manual_metadata or {}).get(MEDIA_OVERRIDES_KEY):
+                manual[MEDIA_OVERRIDES_KEY] = media
+            cleaned_data["manual_metadata"] = manual
         except PydanticValidationError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

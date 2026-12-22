@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from tests.factories import make_rom, make_rom_file
 
-from handler.database import db_rom_handler, db_rom_media_override_handler
+from handler.database import db_rom_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
 from handler.media.overrides import (
     InvalidMediaFileException,
@@ -71,12 +71,9 @@ def _put(library: Path, relative_path: str, content: bytes = b"art") -> Path:
 
 
 def _overrides(rom: Rom) -> dict[RomMediaType, str]:
-    return {
-        o.media_type: o.file_path
-        for o in db_rom_media_override_handler.get_overrides_for_roms([rom.id]).get(
-            rom.id, []
-        )
-    }
+    stored = db_rom_handler.get_rom(rom.id)
+    assert stored is not None
+    return {o.media_type: o.file_path for o in stored.media_overrides}
 
 
 def test_media_folders_sit_in_the_games_folder(platform: Platform) -> None:
@@ -243,11 +240,7 @@ async def test_folder_roms_sharing_a_stem_keep_their_own_files(
 
     await store_override(platform, v11, RomMediaType.BEZEL, io.BytesIO(b"a"), "a.png")
     await store_override(platform, v12, RomMediaType.BEZEL, io.BytesIO(b"b"), "b.png")
-    await remove_override(
-        platform,
-        v12,
-        db_rom_media_override_handler.get_override(v12.id, RomMediaType.BEZEL),
-    )
+    await remove_override(platform, v12, RomMediaType.BEZEL)
 
     assert (library / folder / "Game v1.1.png").read_bytes() == b"a"
     assert not (library / folder / "Game v1.2.png").exists()
@@ -276,11 +269,7 @@ async def test_removing_an_override_deletes_every_candidate_file(
     jpg = _put(library, f"{_games_dir(platform)}/logos/Game.jpg")
     sync_platform_overrides(platform)
 
-    await remove_override(
-        platform,
-        rom,
-        db_rom_media_override_handler.get_override(rom.id, RomMediaType.LOGO),
-    )
+    await remove_override(platform, rom, RomMediaType.LOGO)
 
     assert not png.exists()
     assert not jpg.exists()

@@ -1,5 +1,4 @@
 import re
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -21,16 +20,12 @@ from config import FRONTEND_RESOURCES_PATH, YOUTUBE_BASE_URL
 from config.config_manager import PLATFORM_MEDIA_DIRS
 from config.config_manager import config_manager as cm
 from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import (
-    db_platform_handler,
-    db_rom_handler,
-    db_rom_media_override_handler,
-)
+from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
 from handler.media.artwork import box_front_file, resolved_media_files
 from handler.metadata.gamelist_handler import gamelist_path_to_rel_path
 from logger.logger import log
-from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom, RomMediaOverride
+from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom
 from utils.datetime import format_utc
 from utils.filesystem import (
     join_rel_path,
@@ -154,16 +149,14 @@ class GamelistExporter:
         """Format release date to YYYYMMDDTHHMMSS format"""
         return format_utc(timestamp, "%Y%m%dT%H%M%S")
 
-    def _collect_assets(
-        self, rom: Rom, overrides: Sequence[RomMediaOverride] | None = None
-    ) -> dict[str, Path]:
+    def _collect_assets(self, rom: Rom) -> dict[str, Path]:
         """Collect available media assets for a ROM.
 
         Returns a dict mapping gamelist asset key to the absolute source file path.
         """
         assets: dict[str, Path] = {}
 
-        if box_front := box_front_file(rom, overrides):
+        if box_front := box_front_file(rom):
             assets["box2d"] = box_front
 
         if rom.path_screenshots:
@@ -174,7 +167,7 @@ class GamelistExporter:
         if rom.path_manual:
             assets["manual"] = fs_resource_handler.validate_path(rom.path_manual)
 
-        resolved = resolved_media_files(rom, overrides)
+        resolved = resolved_media_files(rom)
         for asset_key, slots in GAMELIST_ASSET_SLOTS.items():
             if source := next((resolved[s] for s in slots if s in resolved), None):
                 assets[asset_key] = source
@@ -188,7 +181,6 @@ class GamelistExporter:
         assets: dict[str, Path],
         platform_dir: Path | None = None,
         rel_folder: str = "",
-        overrides: Sequence[RomMediaOverride] = (),
     ) -> dict[str, str]:
         """Build the asset references that will appear in gamelist.xml.
 
@@ -227,7 +219,8 @@ class GamelistExporter:
 
         # A media folder override is served by the API, the rest as resources.
         override_urls = {
-            fs_rom_handler.validate_path(o.file_path): o.url for o in overrides
+            fs_rom_handler.validate_path(o.file_path): o.url
+            for o in rom.media_overrides
         }
         resources_base = Path(fs_resource_handler.base_path).resolve()
         for asset_key, source_path in assets.items():
@@ -362,9 +355,6 @@ class GamelistExporter:
             visibility=UNRESTRICTED,
             **HAS_FILE_ON_DISK_FILTERS,
         )
-        overrides_by_rom = db_rom_media_override_handler.get_overrides_for_roms(
-            [rom.id for rom in roms]
-        )
 
         existing = existing or ExistingGamelist()
         unmatched_games = dict(existing.games)
@@ -383,15 +373,13 @@ class GamelistExporter:
                 continue
 
             rel_folder = rel_platform_folder(rom.fs_path, platform_fs_path)
-            overrides = overrides_by_rom.get(rom.id, [])
-            assets = self._collect_assets(rom, overrides)
+            assets = self._collect_assets(rom)
             asset_refs = self._build_asset_refs(
                 rom,
                 request=request,
                 assets=assets,
                 platform_dir=platform_dir,
                 rel_folder=rel_folder,
-                overrides=overrides,
             )
 
             game_element = self._create_game_element(

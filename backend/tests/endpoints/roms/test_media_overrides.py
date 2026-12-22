@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from typing import cast
@@ -232,3 +233,46 @@ def test_a_hidden_rom_answers_like_a_missing_one(
 
     assert get.status_code == status.HTTP_404_NOT_FOUND
     assert upload.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_saving_the_metadata_editor_keeps_the_uploads(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    _upload(client, access_token, game)
+
+    response = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        data={"raw_manual_metadata": json.dumps({"genres": ["Puzzle"]})},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "bezel" in response.json()["media_urls"]
+    assert "media" not in response.json()["manual_metadata"]
+    stored = db_rom_handler.get_rom(game.id)
+    assert stored is not None
+    assert stored.manual_metadata is not None
+    assert stored.manual_metadata["genres"] == ["Puzzle"]
+
+
+def test_the_metadata_editor_cannot_point_media_at_a_file(
+    client: TestClient, access_token: str, game: Rom
+) -> None:
+    planted = {
+        "media": {
+            "bezel": {
+                "file_path": "other/secret.png",
+                "file_size_bytes": 1,
+                "last_modified": 1.0,
+            }
+        }
+    }
+
+    response = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        data={"raw_manual_metadata": json.dumps(planted)},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "bezel" not in response.json()["media_urls"]
