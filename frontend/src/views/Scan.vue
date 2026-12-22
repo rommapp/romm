@@ -35,6 +35,7 @@ import ScanLiveCounters from "@/components/Scan/ScanLiveCounters.vue";
 import ScanPlatform from "@/components/Scan/ScanPlatform.vue";
 import ScanProviderSelect from "@/components/Scan/ScanProviderSelect.vue";
 import ScanTypeSelect from "@/components/Scan/ScanTypeSelect.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import { useScanProviders } from "@/composables/useScanProviders";
 import { useScanTrigger } from "@/composables/useScanTrigger";
@@ -298,9 +299,12 @@ function stopScan() {
 
         <!-- 3. Scan type controls -->
         <section class="r-scan-card__section">
-          <h3 class="r-scan-card__section-title">
-            {{ t("scan.section-scan-type") }}
-          </h3>
+          <div class="r-scan-card__section-head">
+            <h3 class="r-scan-card__section-title">
+              {{ t("scan.section-scan-type") }}
+            </h3>
+            <DocsLink docs="scan-modes" :topic="t('scan.section-scan-type')" />
+          </div>
           <ScanTypeSelect v-model="scanType" :items="scanOptions" />
         </section>
       </div>
@@ -515,6 +519,11 @@ function stopScan() {
 .r-scan-card__section:first-child {
   padding-top: 0;
   border-top: 0;
+}
+.r-scan-card__section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .r-scan-card__section-title {
   margin: 0;

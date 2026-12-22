@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import type { DeviceSchema } from "@/__generated__/models/DeviceSchema";
 import CreateClientTokenDialog from "@/components/Settings/CreateClientTokenDialog.vue";
 import ScopeCell from "@/components/Settings/ScopeCell.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -167,18 +168,24 @@ async function deleteToken(token: ClientTokenSchema) {
 
 <template>
   <div class="r-section-stack">
-    <RTextField
-      v-model="search"
-      prefix-label="inline"
-      :placeholder="t('common.search')"
-      hide-details
-      density="compact"
-      :aria-label="t('settings.search-tokens')"
-    >
-      <template #prefix-label>
-        <RIcon icon="mdi-magnify" size="15" />
-      </template>
-    </RTextField>
+    <div class="r-tok__toolbar">
+      <RTextField
+        v-model="search"
+        prefix-label="inline"
+        :placeholder="t('common.search')"
+        hide-details
+        density="compact"
+        :aria-label="t('settings.search-tokens')"
+      >
+        <template #prefix-label>
+          <RIcon icon="mdi-magnify" size="15" />
+        </template>
+      </RTextField>
+      <DocsLink
+        docs="client-api-tokens"
+        :topic="t('settings.client-api-tokens')"
+      />
+    </div>
 
     <RTable
       :columns="columns"
@@ -275,6 +282,11 @@ async function deleteToken(token: ClientTokenSchema) {
 </template>
 
 <style scoped>
+.r-tok__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .r-tok__name-cell {
   display: flex;
   flex-direction: column;

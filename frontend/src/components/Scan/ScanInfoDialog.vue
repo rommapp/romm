@@ -14,6 +14,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import MetadataProviderCard from "@/components/shared/MetadataProviderCard/MetadataProviderCard.vue";
 import { RDialog, RIcon, RTabNav } from "@/lib";
+import { docsUrl } from "@/utils/docsLinks";
 import {
   groupProviders,
   SETUP_GROUP_LABELS,
@@ -46,10 +47,10 @@ const tabs = computed(() => [
   },
 ]);
 
-const docsUrl = computed(() =>
-  activeTab.value === "providers"
-    ? "https://docs.romm.app/latest/Getting-Started/Metadata-Providers/"
-    : "https://docs.romm.app/latest/Usage/LibraryManagement/#scan",
+const fullDocsUrl = computed(() =>
+  docsUrl(
+    activeTab.value === "providers" ? "metadata-providers" : "scan-modes",
+  ),
 );
 
 interface ScanTypeRow {
@@ -185,7 +186,7 @@ function paragraphs(text: string): string[] {
 
     <template #footer>
       <a
-        :href="docsUrl"
+        :href="fullDocsUrl"
         target="_blank"
         rel="noopener"
         class="r-scan-info__doc-link"

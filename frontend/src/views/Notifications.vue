@@ -6,9 +6,10 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import NotificationInbox from "@/components/Notifications/NotificationInbox.vue";
 import SendNotificationSection from "@/components/Notifications/SendNotificationSection.vue";
+import DocsTabNav from "@/components/shared/DocsTabNav.vue";
 import { useCan } from "@/composables/useCan";
 import NotificationChannelsSection from "@/islands/notification_channels/components/NotificationChannelsSection.vue";
-import { RTabNav, type RTabNavItem } from "@/lib";
+import type { RTabNavItem } from "@/lib";
 import storePermissions from "@/stores/permissions";
 import { syncQueryParam } from "@/utils/routeQuery";
 
@@ -62,7 +63,15 @@ const tabModel = computed<string>({
 
 <template>
   <div class="r-section-stack">
-    <RTabNav v-model="tabModel" :items="tabs" />
+    <DocsTabNav
+      v-model="tabModel"
+      :items="tabs"
+      :docs="{
+        inbox: 'notification-events',
+        channels: 'notification-channels',
+        send: 'send-notification',
+      }"
+    />
     <SendNotificationSection v-if="tab === 'send'" />
     <NotificationChannelsSection v-else-if="tab === 'channels'" />
     <NotificationInbox v-else-if="tab === 'inbox'" />

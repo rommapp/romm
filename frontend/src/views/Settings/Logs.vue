@@ -7,8 +7,9 @@ import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import EventLog from "@/components/Settings/EventLog.vue";
 import LogViewer from "@/components/Settings/LogViewer.vue";
+import DocsTabNav from "@/components/shared/DocsTabNav.vue";
 import { useCan } from "@/composables/useCan";
-import { RTabNav, type RTabNavItem } from "@/lib";
+import type { RTabNavItem } from "@/lib";
 import storeAuth from "@/stores/auth";
 import storeHeartbeat from "@/stores/heartbeat";
 import { replaceQuery } from "@/utils/routeQuery";
@@ -66,7 +67,15 @@ const tabModel = computed<string>({
 
 <template>
   <div class="r-logs-page">
-    <RTabNav v-if="tabs.length > 1" v-model="tabModel" :items="tabs" />
+    <DocsTabNav
+      v-if="tabs.length > 1"
+      v-model="tabModel"
+      :items="tabs"
+      :docs="{
+        events: 'audit-log',
+        logs: 'logs',
+      }"
+    />
     <div class="r-logs-page__body">
       <EventLog v-if="tab === 'events'" />
       <LogViewer v-else-if="tab === 'logs'" />

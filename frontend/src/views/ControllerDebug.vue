@@ -16,6 +16,7 @@ import { useRouter } from "vue-router";
 import ControllerPad from "@/components/ControllerDebug/ControllerPad.vue";
 import type { GamepadSnapshot } from "@/components/ControllerDebug/types";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useInputModality } from "@/composables/useInputModality";
 import { RButton, RIcon } from "@/lib";
 import { ROUTES } from "@/plugins/routeNames";
@@ -154,6 +155,10 @@ function formatTime(t: number) {
       />
       <RIcon icon="mdi-information-outline" size="15" />
       <span>{{ t("settings.controller-debug-test-hint") }}</span>
+      <DocsLink
+        docs="controller-debug"
+        :topic="t('settings.controller-debug')"
+      />
     </div>
 
     <!-- Status -->

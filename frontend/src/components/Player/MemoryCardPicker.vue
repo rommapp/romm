@@ -18,6 +18,7 @@ import MemoryCardDialog, {
   type MemoryCardFields,
 } from "@/components/Player/MemoryCardDialog.vue";
 import MemoryCardManager from "@/components/Player/MemoryCardManager.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RDialog, RSelect } from "@/lib";
@@ -167,6 +168,7 @@ async function submitCreate({
         :disabled="loading"
         @click="showManage = true"
       />
+      <DocsLink docs="memory-cards" :topic="t('play.memory-cards')" />
     </div>
 
     <MemoryCardDialog

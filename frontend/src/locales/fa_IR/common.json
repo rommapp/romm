@@ -100,6 +100,7 @@
   "not-linked": "متصل نیست",
   "offline": "آفلاین",
   "online": "آنلاین",
+  "open-docs-for": "باز کردن مستندات: {topic}",
   "open-item": "باز کردن {name}",
   "or": "یا",
   "overwrite": "جایگزینی",

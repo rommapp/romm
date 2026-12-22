@@ -17,6 +17,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import MetadataProviderCard from "@/components/shared/MetadataProviderCard/MetadataProviderCard.vue";
 import type { ProviderCardStatus } from "@/components/shared/MetadataProviderCard/types";
 import { RAlert, RButton } from "@/lib";
@@ -197,6 +198,7 @@ onMounted(() => {
             >
               {{ t("settings.metadata-website") }}
             </RButton>
+            <DocsLink :docs="`provider-${source.key}`" :topic="source.name" />
           </template>
         </MetadataProviderCard>
       </div>

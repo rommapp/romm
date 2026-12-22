@@ -48,4 +48,26 @@ describe("RDialog", () => {
     ).toBe("Edit game");
     wrapper.unmount();
   });
+
+  it("keeps initial focus and its name clear of the header actions", async () => {
+    const wrapper = mount(RDialog, {
+      attachTo: document.body,
+      props: { modelValue: false },
+      slots: {
+        header: "<span>Edit game</span>",
+        "header-actions": '<a href="#help">Help</a>',
+        content: "<p>Body</p>",
+      },
+      global: { stubs: { teleport: true } },
+    });
+    await wrapper.setProps({ modelValue: true });
+    await nextTick();
+
+    expect(document.activeElement).toBe(
+      wrapper.get(".r-dialog__close").element,
+    );
+    const labelId = wrapper.get("[role=dialog]").attributes("aria-labelledby");
+    expect(wrapper.get(`[id="${labelId}"]`).text()).toBe("Edit game");
+    wrapper.unmount();
+  });
 });

@@ -9,8 +9,9 @@ import ExcludedSection from "@/components/Settings/ExcludedSection.vue";
 import FolderMappingsSection from "@/components/Settings/FolderMappingsSection.vue";
 import MissingFirmwareSection from "@/components/Settings/MissingFirmwareSection.vue";
 import MissingGamesSection from "@/components/Settings/MissingGamesSection.vue";
+import DocsTabNav from "@/components/shared/DocsTabNav.vue";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
-import { RTabNav, type RTabNavItem } from "@/lib";
+import type { RTabNavItem } from "@/lib";
 
 const { t } = useI18n();
 
@@ -60,7 +61,15 @@ const tabModel = computed<string>({
   <div class="r-section-stack">
     <ConfigFileAlerts />
 
-    <RTabNav v-model="tabModel" :items="tabs" />
+    <DocsTabNav
+      v-model="tabModel"
+      :items="tabs"
+      :docs="{
+        mapping: 'folder-mappings',
+        excluded: 'excluded-files',
+        'missing-firmware': 'firmware-missing',
+      }"
+    />
 
     <FolderMappingsSection v-if="tab === 'mapping'" />
     <ExcludedSection v-else-if="tab === 'excluded'" />
