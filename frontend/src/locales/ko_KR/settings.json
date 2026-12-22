@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM 플랫폼",
   "run-task": "{title} 실행",
   "running": "실행 중",
+  "save-data-description": "세이브, 상태, 스크린샷, 메모리 카드를 하나의 zip 파일로 다운로드합니다.",
   "saves": "세이브",
   "scan": "스캔",
   "scan-artwork-overrides": "필드별 아트워크 재정의",

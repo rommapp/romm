@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM platform",
   "run-task": "Run {title}",
   "running": "Running",
+  "save-data-description": "Download your saves, states, screenshots and memory cards as one zip file.",
   "saves": "Saves",
   "scan": "Scan",
   "scan-artwork-overrides": "Per-field artwork overrides",

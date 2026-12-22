@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM платформа",
   "run-task": "Изпълни {title}",
   "running": "Изпълнява се",
+  "save-data-description": "Свалете своите записи, бързи записи, екранни снимки и карти памет в един zip файл.",
   "saves": "Записи",
   "scan": "Сканиране",
   "scan-artwork-overrides": "Замествания на графиките по полета",

@@ -11,9 +11,9 @@ from models.assets import MemoryCard, MemoryCardVersion
 from .base_handler import DBBaseHandler
 
 
-def _without_hidden_platforms(
-    query: Select[MemoryCard], visibility: RomVisibilityFilter
-) -> Select[MemoryCard]:
+def without_hidden_platforms[S: Select[*tuple[Any, ...]]](
+    query: S, visibility: RomVisibilityFilter
+) -> S:
     hidden_platform_ids = visibility.hidden_platform_ids
     if not hidden_platform_ids:
         return query
@@ -75,7 +75,7 @@ class DBMemoryCardsHandler(DBBaseHandler):
         query = select(MemoryCard).filter_by(user_id=user_id)
         if emulator is not None:
             query = query.filter(MemoryCard.emulator == emulator)
-        query = _without_hidden_platforms(query, visibility)
+        query = without_hidden_platforms(query, visibility)
         return session.scalars(query.order_by(desc(MemoryCard.updated_at))).all()
 
     @begin_session
@@ -97,7 +97,7 @@ class DBMemoryCardsHandler(DBBaseHandler):
             .filter(or_(MemoryCard.user_id == user_id, MemoryCard.is_public))
             .order_by(desc(MemoryCard.updated_at))
         )
-        query = _without_hidden_platforms(query, visibility)
+        query = without_hidden_platforms(query, visibility)
         return session.scalars(query).all()
 
     @begin_session

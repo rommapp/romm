@@ -423,6 +423,7 @@
   "romm-platform-header": "Platforma RomM",
   "run-task": "Uruchom {title}",
   "running": "Uruchomione",
+  "save-data-description": "Pobierz swoje zapisy, stany, zrzuty ekranu i karty pamięci w jednym pliku zip.",
   "saves": "Zapisy",
   "scan": "Skanuj",
   "scan-artwork-overrides": "Nadpisania grafik dla pól",

@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM platforma",
   "run-task": "Spustit {title}",
   "running": "Probíhá",
+  "save-data-description": "Stáhněte si své uložené pozice, stavy, screenshoty a paměťové karty v jednom souboru zip.",
   "saves": "Uložené pozice",
   "scan": "Skenovat",
   "scan-artwork-overrides": "Přepisy grafiky pro jednotlivá pole",

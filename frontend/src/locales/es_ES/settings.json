@@ -423,6 +423,7 @@
   "romm-platform-header": "Plataforma RomM",
   "run-task": "Ejecutar {title}",
   "running": "Ejecutándose",
+  "save-data-description": "Descarga tus partidas, estados, capturas y tarjetas de memoria en un solo archivo zip.",
   "saves": "Partidas",
   "scan": "Escanear",
   "scan-artwork-overrides": "Anulaciones de ilustraciones por campo",

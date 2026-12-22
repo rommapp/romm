@@ -423,6 +423,7 @@
   "romm-platform-header": "RomMプラットフォーム",
   "run-task": "{title}を実行",
   "running": "実行中",
+  "save-data-description": "セーブ、ステートセーブ、スクリーンショット、メモリーカードを1つのzipファイルでダウンロードします。",
   "saves": "セーブ",
   "scan": "スキャン",
   "scan-artwork-overrides": "フィールドごとのアートワーク上書き",

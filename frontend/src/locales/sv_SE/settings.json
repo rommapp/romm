@@ -423,6 +423,7 @@
   "romm-platform-header": "RomM-plattform",
   "run-task": "Kör {title}",
   "running": "Körs",
+  "save-data-description": "Hämta dina sparfiler, sparlägen, skärmbilder och minneskort som en enda zip-fil.",
   "saves": "Sparfiler",
   "scan": "Genomsök",
   "scan-artwork-overrides": "Åsidosättningar av grafik per fält",
