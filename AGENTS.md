@@ -32,7 +32,7 @@ The generic skills (security audit, the PR gauntlet, review-bot triage, prose, d
 for p in review writing design planning; do claude plugin install "$p@rommapp-skills" --scope project; done
 ```
 
-They are namespaced: `/review:pr-ready` and `/review:address-bot-reviews` are run by the user, and `review:security-audit`, `writing:humanizer` and the rest load on their own. `review-polish` and `plain-prose` here are overlays on `review:code-polish` and `writing:plain-prose`: they hold RomM's commands and cases, and win where the two disagree. When an org skill runs agents in parallel, give each its own `ROMM_TEST_DB_TAG`.
+They are namespaced: `/review:pr-ready` and `/review:address-bot-reviews` are run by the user, and `review:security-audit`, `writing:humanizer` and the rest load on their own. `review-polish` here is an overlay on `review:code-polish`: it holds RomM's commands and cases, and wins where the two disagree. When an org skill runs agents in parallel, give each its own `ROMM_TEST_DB_TAG`.
 
 ---
 
