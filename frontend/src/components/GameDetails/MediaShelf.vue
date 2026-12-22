@@ -30,6 +30,10 @@ const props = defineProps<{
   suspended?: boolean;
 }>();
 const emit = defineEmits<{ "toggle-pin": [key: string] }>();
+defineSlots<{
+  /** Controls on an asset's corner, shown like the pin. */
+  actions?: (props: { item: MediaShelfItem }) => unknown;
+}>();
 
 const { t } = useI18n();
 
@@ -123,6 +127,9 @@ function onClipPlay(event: Event, key: string) {
               loading="lazy"
             />
           </button>
+          <div v-if="$slots.actions" class="r-media-shelf__actions">
+            <slot name="actions" :item="item" />
+          </div>
           <MediaPinButton
             v-if="isPinned"
             class="r-media-shelf__pin"
@@ -249,12 +256,25 @@ function onClipPlay(event: Event, key: string) {
   opacity: 0;
   transition: opacity var(--r-motion-fast) var(--r-motion-ease-out);
 }
-.r-media-shelf__cell:hover .r-media-shelf__pin,
-.r-media-shelf__cell:focus-within .r-media-shelf__pin {
+.r-media-shelf__actions {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: var(--r-space-1);
+  opacity: 0;
+  transition: opacity var(--r-motion-fast) var(--r-motion-ease-out);
+}
+.r-media-shelf__actions:empty {
+  display: none;
+}
+.r-media-shelf__cell:hover :is(.r-media-shelf__pin, .r-media-shelf__actions),
+.r-media-shelf__cell:focus-within
+  :is(.r-media-shelf__pin, .r-media-shelf__actions) {
   opacity: 1;
 }
-/* No hover to reveal it with at phone and tablet widths. */
-html[data-bp~="sm-and-down"] .r-media-shelf__pin {
+/* No hover to reveal them with at phone and tablet widths. */
+html[data-bp~="sm-and-down"] :is(.r-media-shelf__pin, .r-media-shelf__actions) {
   opacity: 1;
 }
 

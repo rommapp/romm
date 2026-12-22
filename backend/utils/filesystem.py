@@ -140,6 +140,14 @@ def link_or_copy_file(source: Path, dest: Path) -> None:
         raise
 
 
+def path_within(path: Path, root: Path) -> str | None:
+    """`path` relative to `root` in POSIX form, or None when it lies outside `root`."""
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def place_export_asset(source: Path, dest: Path) -> bool:
     """Link or copy an exported asset to ``dest``, keeping one already there.
 

@@ -91,6 +91,12 @@ const SLOT_LABEL_KEYS: Record<string, string> = {
 
 const EXTRA_DISC_SLOT = /_disc(\d+)$/;
 
+/** The display name of an artwork slot, or the slot id when it has none. */
+export function artworkSlotLabel(slot: string): string {
+  const key = SLOT_LABEL_KEYS[slot];
+  return key ? i18n.global.t(key) : slot;
+}
+
 function artworkLabel(entry: RomArtworkSchema, hasExtraDiscs: boolean): string {
   if (entry.slot === "file") {
     return (entry.file_name ?? "").replace(/\.[^.]+$/, "");
@@ -101,8 +107,7 @@ function artworkLabel(entry: RomArtworkSchema, hasExtraDiscs: boolean): string {
   if (isDiscArt && entry.disc != null) {
     return i18n.global.t("rom.media-physical-disc", { n: entry.disc });
   }
-  const key = SLOT_LABEL_KEYS[entry.slot];
-  return key ? i18n.global.t(key) : entry.slot;
+  return artworkSlotLabel(entry.slot);
 }
 
 /** The URL of the file the backend picked for an artwork slot, or null when none. */

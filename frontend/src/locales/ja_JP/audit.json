@@ -80,6 +80,7 @@
   "detail-role": "役割: {from} → {to}",
   "empty": "まだ何も記録されていません",
   "events": "イベント",
+  "field-artwork": "アートワーク",
   "field-cover": "カバーアート",
   "field-custom-name": "名前",
   "field-description": "説明",

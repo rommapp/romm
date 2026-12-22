@@ -139,6 +139,7 @@ export function romFixture(overrides: Partial<SimpleRom> = {}): SimpleRom {
     path_manual: null,
     url_manual: null,
     path_video: null,
+    media_urls: {},
     is_unidentified: false,
     is_identified: false,
     revision: null,

@@ -4,7 +4,7 @@ import { computed, ref, shallowRef } from "vue";
 import type { TrackMetaSchema } from "@/__generated__";
 import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
 import type { DetailedRom } from "@/stores/roms";
-import { FRONTEND_RESOURCES_PATH, isCDBasedSystem, shuffled } from "@/utils";
+import { isCDBasedSystem, shuffled } from "@/utils";
 import { artworkSlotUrl } from "@/utils/pinnedMedia";
 
 const volumeStorage = useUserLocalStorage<number>("soundtrack.volume", 1);
@@ -61,7 +61,6 @@ export interface PendingResume {
 
 export type SoundtrackArtworkRom = Pick<
   DetailedRom,
-  | "ss_metadata"
   | "resolved_artwork"
   | "launchbox_metadata"
   | "platform_slug"
@@ -92,8 +91,8 @@ export function resolveSoundtrackGameArtwork(
 ): string | undefined {
   // A disc scan reads as album art, so it outranks the logo on CD systems.
   if (isCDBasedSystem(rom.platform_slug)) {
-    const physicalPath = rom.ss_metadata?.physical_path;
-    if (physicalPath) return `${FRONTEND_RESOURCES_PATH}/${physicalPath}`;
+    const physicalUrl = artworkSlotUrl(rom, "physical");
+    if (physicalUrl) return physicalUrl;
 
     const discUrl = launchboxDiscArtwork(rom);
     if (discUrl) return discUrl;

@@ -5,7 +5,8 @@
 //   * CTA (default): renders an empty-state call-to-action, icon, title,
 //     hint, and click/keyboard to browse. The whole surface is the drop
 //     target and brightens while dragging over it.
-//     `compact` lays it out as a single row for tight panels.
+//     `compact` lays it out as a single row for tight panels; without a
+//     hint, the icon and title sit centered on one line, like a tile.
 //   * Overlay (`overlay` prop): renders the default slot (the consumer's
 //     filled content: a file list, a grid, a card) and floats a "release to
 //     upload" overlay over it while dragging. Use the exposed `open()` to wire
@@ -109,6 +110,7 @@ defineExpose({ open, isOver: isOverDropZone });
       'r-dropzone--active': isOverDropZone && !disabled,
       'r-dropzone--disabled': disabled,
       'r-dropzone--compact': compact,
+      'r-dropzone--title-only': compact && !hint,
       'r-dropzone--fill': fill,
     }"
   >
@@ -251,6 +253,13 @@ defineExpose({ open, isOver: isOverDropZone });
 }
 .r-dropzone--compact .r-dropzone__cta-title {
   font-size: 13px;
+}
+.r-dropzone--title-only .r-dropzone__cta {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
 }
 .r-dropzone__cta-icon--pulse {
   animation: r-dropzone-pulse 1.4s ease-in-out infinite;

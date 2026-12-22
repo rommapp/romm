@@ -2,20 +2,18 @@
 // (front / back / spine) for a rom, and reports whether the full set is
 // available.
 //
-//   * front  - box2d_path, falling back to the rom's own cover chain
+//   * front  - the `box2d` slot, falling back to the rom's own cover chain
 //              (webp-rewritten like everywhere else). The stored front comes
 //              from the same scan set as the back and spine, so preferring
 //              it keeps the three faces visually consistent even when
 //              another provider won the cover.
-//   * back   - box2d_back_path
-//   * spine  - box2d_side_path
+//   * back   - the `box2d_back` slot
+//   * spine  - the `box2d_side` slot
 //
-// Each path comes from ss_metadata, else launchbox_metadata. Both providers
-// store a face at the same resource path, so either one names the same file.
-//
-// Each face is persisted locally only when the user enabled the matching
-// `box2d` / `box2d_back` / `box2d_side` media type in `scan.media`, so
-// `complete` is false for most libraries until they opt in and re-scan.
+// Each slot's URL comes resolved in `media_urls`: a media folder file, or
+// otherwise the first provider's. A provider face is stored only when the
+// user enabled its media type in `scan.media`, so without uploads `complete`
+// is false for most libraries until they opt in and re-scan.
 // RBox3D is only mounted when `complete` is true; otherwise the surface
 // keeps the flat cover.
 import {
@@ -26,13 +24,12 @@ import {
 } from "vue";
 import { toWebpUrl, useWebpSupport } from "@/composables/useWebpSupport";
 import type { SimpleRom } from "@/stores/roms";
-import { FRONTEND_RESOURCES_PATH } from "@/utils";
 
 /** The face-relevant slice of a rom: satisfied by both `SimpleRom` and
  *  `DetailedRom`. */
 export type BoxFacesRom = Pick<
   SimpleRom,
-  "ss_metadata" | "launchbox_metadata" | "path_cover_large" | "path_cover_small"
+  "media_urls" | "path_cover_large" | "path_cover_small"
 >;
 
 export interface BoxFaces {
@@ -43,10 +40,6 @@ export interface BoxFaces {
   complete: boolean;
 }
 
-function resourceUrl(path: string | null | undefined): string | null {
-  return path ? `${FRONTEND_RESOURCES_PATH}/${path}` : null;
-}
-
 /** Pure resolution core: no Vue, exported for unit tests. */
 export function computeBoxFaces(
   rom: BoxFacesRom,
@@ -55,11 +48,9 @@ export function computeBoxFaces(
   const localCover = rom.path_cover_large ?? rom.path_cover_small ?? null;
   const cover = localCover ? toWebpUrl(localCover, supportsWebp) : localCover;
 
-  const ss = rom.ss_metadata;
-  const lb = rom.launchbox_metadata;
-  const front = resourceUrl(ss?.box2d_path ?? lb?.box2d_path) ?? cover;
-  const back = resourceUrl(ss?.box2d_back_path ?? lb?.box2d_back_path);
-  const spine = resourceUrl(ss?.box2d_side_path ?? lb?.box2d_side_path);
+  const front = rom.media_urls.box2d ?? cover;
+  const back = rom.media_urls.box2d_back ?? null;
+  const spine = rom.media_urls.box2d_side ?? null;
 
   return {
     front,

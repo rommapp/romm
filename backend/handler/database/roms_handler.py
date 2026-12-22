@@ -1147,6 +1147,7 @@ class DBRomsHandler(DBBaseHandler):
                     Rom.ss_metadata,
                     Rom.gamelist_metadata,
                     Rom.launchbox_metadata,
+                    Rom.manual_metadata,
                 ),
                 raiseload("*"),
             )

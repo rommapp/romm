@@ -8,12 +8,18 @@ from config.config_manager import PLATFORM_MEDIA_DIRS
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler
+from handler.media.artwork import box_front_file, resolved_media_files
 from logger.logger import log
 from models.platform import Platform
 from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom
 from utils import safe_int
 from utils.datetime import format_utc
-from utils.filesystem import join_rel_path, place_export_asset, rel_platform_folder
+from utils.filesystem import (
+    join_rel_path,
+    path_within,
+    place_export_asset,
+    rel_platform_folder,
+)
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.urls import rom_content_url, rom_id_from_content_url
 
@@ -119,6 +125,19 @@ SLUG_TO_PEGASUS: dict[UPS, tuple[str, str]] = {
     UPS.ZXS: ("ZX Spectrum", "zxspectrum"),
     UPS.ZX81: ("ZX81", "zx81"),
     UPS.STEAM: ("Steam", "steam"),
+}
+
+# The artwork slot each Pegasus asset copies.
+PEGASUS_ASSET_SLOTS: Final[dict[str, str]] = {
+    "video": "video",
+    "box_full": "box3d",
+    "box_back": "box2d_back",
+    "logo": "logo",
+    "marquee": "marquee",
+    "cartridge": "physical",
+    "background": "fanart",
+    "titlescreen": "title_screen",
+    "bezel": "bezel",
 }
 
 # Pegasus resolves media from the paths written in metadata.pegasus.txt, so its
@@ -358,52 +377,18 @@ class PegasusExporter:
         """
         assets: dict[str, Path] = {}
 
-        if rom.path_cover_l:
-            assets["box_front"] = fs_resource_handler.validate_path(rom.path_cover_l)
+        if box_front := box_front_file(rom):
+            assets["box_front"] = box_front
 
         if rom.path_screenshots:
             assets["screenshot"] = fs_resource_handler.validate_path(
                 rom.path_screenshots[0]
             )
 
-        if rom.path_video:
-            assets["video"] = fs_resource_handler.validate_path(rom.path_video)
-
-        # Extended media from screenscraper, gamelist, launchbox and GOG metadata
-        ss = rom.ss_metadata or {}
-        gl = rom.gamelist_metadata or {}
-        lb = rom.launchbox_metadata or {}
-        gog = rom.gog_metadata or {}
-
-        extended: dict[str, list[str]] = {
-            "box_full": [
-                ss.get("box3d_path", ""),
-                gl.get("box3d_path", ""),
-                lb.get("box3d_path", ""),
-            ],
-            "box_back": [
-                ss.get("box2d_back_path", ""),
-                gl.get("box2d_back_path", ""),
-                lb.get("box2d_back_path", ""),
-            ],
-            "logo": [ss.get("logo_path", ""), gog.get("logo_path", "")],
-            "marquee": [gl.get("marquee_path", "")],
-            "cartridge": [ss.get("physical_path", ""), gl.get("physical_path", "")],
-            "background": [ss.get("fanart_path", ""), gl.get("fanart_path", "")],
-            "titlescreen": [
-                ss.get("title_screen_path", ""),
-                gl.get("title_screen_path", ""),
-            ],
-            "bezel": [ss.get("bezel_path", "")],
-        }
-
-        for pegasus_key, candidates in extended.items():
-            if pegasus_key in assets:
-                continue
-            for candidate in candidates:
-                if candidate:
-                    assets[pegasus_key] = fs_resource_handler.validate_path(candidate)
-                    break
+        resolved = resolved_media_files(rom)
+        for pegasus_key, slot in PEGASUS_ASSET_SLOTS.items():
+            if slot in resolved:
+                assets[pegasus_key] = resolved[slot]
 
         return assets
 
@@ -565,6 +550,12 @@ class PegasusExporter:
 
                 claimed: dict[Path, Path] = {}
                 for asset_key, source_path in assets.items():
+                    # A media folder file is referenced where it is: a copy would
+                    # land in another kind's folder and scan back as that kind.
+                    if in_place := path_within(source_path, platform_dir):
+                        exported_assets[asset_key] = in_place
+                        continue
+
                     subdir = PLATFORM_MEDIA_DIRS[PEGASUS_MEDIA_KEYS[asset_key]]
                     dest_name = f"{rom.fs_name_no_ext}{source_path.suffix}"
                     rel_dest = join_rel_path(subdir, rel_folder, dest_name)

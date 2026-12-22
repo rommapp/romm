@@ -226,7 +226,7 @@ const DISC_SET = detailedRomFixture({
 // A scraped bezel, which is what puts the panel's bezel switch on screen.
 const BEZELED_ROM = detailedRomFixture({
   ...ROM,
-  ss_metadata: { bezel_path: "roms/7/bezel/bezel.png" },
+  media_urls: { bezel: "/assets/romm/resources/roms/7/bezel/bezel.png" },
 });
 
 // One BIOS file for the platform, which is what puts the firmware picker on

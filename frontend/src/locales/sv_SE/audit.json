@@ -80,6 +80,7 @@
   "detail-role": "Roll: {from} → {to}",
   "empty": "Inget har registrerats ännu",
   "events": "Händelser",
+  "field-artwork": "grafik",
   "field-cover": "omslag",
   "field-custom-name": "namn",
   "field-description": "beskrivning",

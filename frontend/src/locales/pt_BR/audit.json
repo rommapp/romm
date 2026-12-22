@@ -80,6 +80,7 @@
   "detail-role": "Papel: {from} → {to}",
   "empty": "Nada foi registrado ainda",
   "events": "Eventos",
+  "field-artwork": "arte",
   "field-cover": "capa",
   "field-custom-name": "nome",
   "field-description": "descrição",
