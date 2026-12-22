@@ -21,7 +21,6 @@ from utils.filesystem import sanitize_filename
 
 MANIFEST_NAME: Final = "manifest.json"
 MANIFEST_VERSION: Final = 1
-MEMORY_CARDS_FOLDER: Final = "memory_cards"
 CHUNK_SIZE: Final = 1024 * 1024
 
 
@@ -55,17 +54,15 @@ class _ChunkBuffer(io.RawIOBase):
 
 def _path_part(name: str) -> str:
     try:
-        # A card's name is free text, and the sanitizer drops all before a slash.
+        # A card's name is free text, and the sanitizer drops everything before a slash.
         return sanitize_filename(name.replace("/", "-"))
     except ValueError:
         return "_"
 
 
 def _unique_path(parts: Sequence[str | None], taken: set[str]) -> str:
-    """Join `parts`, numbering the file when another one has the path.
-
-    Paths are compared without case, since Windows and macOS would merge them.
-    """
+    """Join `parts` into a path, and number the file when the path is taken."""
+    # Windows and macOS would merge paths that differ only by case.
     path = PurePosixPath(*(_path_part(part) for part in parts if part))
     candidate = path
     number = 2
@@ -129,7 +126,7 @@ def collect_save_data(
         _export_file(
             "memory_card",
             row,
-            (MEMORY_CARDS_FOLDER, row["emulator"], row["card_name"]),
+            ("memory_cards", row["emulator"], row["card_name"]),
             taken,
         )
         for row in db_save_data_handler.get_memory_card_versions(
@@ -170,7 +167,7 @@ def stream_save_data(files: Sequence[ExportFile]) -> Iterator[bytes]:
                     continue
             exported.append(file.entry)
 
-        # Last, so it lists the files that made it in.
+        # Written last, once it is known which files are missing.
         archive.writestr(
             MANIFEST_NAME,
             json.dumps(

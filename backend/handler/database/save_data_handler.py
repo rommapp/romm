@@ -29,7 +29,7 @@ def _rom_asset_query(
     user_id: int,
     visibility: RomVisibilityFilter,
 ) -> Select[*tuple[Any, ...]]:
-    """Plain columns, so no wide ROM row is loaded for every file."""
+    """Select a user's files as plain columns, so that no wide ROM row is loaded."""
     query = (
         select(
             model.file_path,
@@ -54,7 +54,7 @@ def _rom_asset_query(
 
 
 class DBSaveDataHandler(DBBaseHandler):
-    """Everything a user's save data export lists, across the asset tables."""
+    """Lists the files of a user's save data export across the asset tables."""
 
     @begin_session
     def get_saves(

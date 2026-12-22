@@ -6,22 +6,34 @@ from typing import Any
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_rom, make_save, make_screenshot, make_state
 
 from handler.database import db_memory_card_handler
+from models.assets import (
+    BaseAsset,
+    MemoryCard,
+    MemoryCardVersion,
+    Save,
+    Screenshot,
+    State,
+)
 from models.permission import PermEntity
+from models.platform import Platform
+from models.rom import Rom
+from models.user import User
 
 URL = "/api/export/save-data"
 
 
-def _store(assets_dir: Path, asset: Any, content: bytes) -> None:
+def _store(assets_dir: Path, asset: BaseAsset, content: bytes) -> None:
     path = assets_dir / asset.full_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
 
 
-def _export(client, token: str) -> tuple[dict[str, bytes], dict[str, Any]]:
+def _export(client: TestClient, token: str) -> tuple[dict[str, bytes], dict[str, Any]]:
     response = client.get(URL, headers=bearer(token))
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["content-type"] == "application/zip"
@@ -32,19 +44,19 @@ def _export(client, token: str) -> tuple[dict[str, bytes], dict[str, Any]]:
     return files, json.loads(files.pop("manifest.json"))
 
 
-def test_rejects_anonymous(client):
+def test_rejects_anonymous(client: TestClient) -> None:
     assert client.get(URL).status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_exports_every_kind_of_file(
-    client,
+    client: TestClient,
     access_token: str,
     assets_dir: Path,
-    save,
-    state,
-    screenshot,
-    memory_card_version,
-):
+    save: Save,
+    state: State,
+    screenshot: Screenshot,
+    memory_card_version: MemoryCardVersion,
+) -> None:
     _store(assets_dir, save, b"save")
     _store(assets_dir, state, b"state" * 1_000_000)
     _store(assets_dir, screenshot, b"picture")
@@ -66,15 +78,17 @@ def test_exports_every_kind_of_file(
     assert entry["rom"]["fs_name"] == "test_rom.zip"
 
 
-def test_an_account_without_files_gets_an_empty_manifest(client, access_token: str):
+def test_an_account_without_files_gets_an_empty_manifest(
+    client: TestClient, access_token: str
+) -> None:
     files, manifest = _export(client, access_token)
     assert files == {}
     assert manifest["files"] == []
 
 
 def test_leaves_out_other_users_files(
-    client, access_token: str, assets_dir: Path, rom, viewer_user
-):
+    client: TestClient, access_token: str, assets_dir: Path, rom: Rom, viewer_user: User
+) -> None:
     theirs = make_save(rom, viewer_user, "theirs.sav", is_public=True)
     _store(assets_dir, theirs, b"theirs")
 
@@ -86,14 +100,14 @@ def test_leaves_out_other_users_files(
 
 @pytest.mark.parametrize("entity", [PermEntity.ROMS, PermEntity.PLATFORMS])
 def test_leaves_out_hidden_games(
-    client,
+    client: TestClient,
     viewer_access_token: str,
     assets_dir: Path,
-    platform,
-    other_platform,
-    viewer_user,
+    platform: Platform,
+    other_platform: Platform,
+    viewer_user: User,
     entity: PermEntity,
-):
+) -> None:
     hidden_rom = make_rom(platform, "hidden")
     visible_rom = make_rom(other_platform, "visible")
     for rom in (hidden_rom, visible_rom):
@@ -110,8 +124,8 @@ def test_leaves_out_hidden_games(
 
 
 def test_lists_a_file_gone_from_disk_as_missing(
-    client, access_token: str, assets_dir: Path, save, state
-):
+    client: TestClient, access_token: str, assets_dir: Path, save: Save, state: State
+) -> None:
     _store(assets_dir, state, b"state")
 
     files, manifest = _export(client, access_token)
@@ -153,8 +167,8 @@ def test_a_read_error_does_not_end_the_export(
 
 
 def test_numbers_files_whose_paths_differ_only_by_case(
-    client, access_token: str, assets_dir: Path, rom, admin_user
-):
+    client: TestClient, access_token: str, assets_dir: Path, rom: Rom, admin_user: User
+) -> None:
     for folder, name in (("a", "game.srm"), ("b", "GAME.srm")):
         asset = make_save(rom, admin_user, name, file_path=folder)
         _store(assets_dir, asset, folder.encode())
@@ -170,14 +184,14 @@ def test_numbers_files_whose_paths_differ_only_by_case(
     [("RPGs/Action", "RPGs-Action"), ("../..", "..-.."), ("..", "_")],
 )
 def test_a_card_name_stays_one_folder(
-    client,
+    client: TestClient,
     access_token: str,
     assets_dir: Path,
-    memory_card,
-    memory_card_version,
+    memory_card: MemoryCard,
+    memory_card_version: MemoryCardVersion,
     name: str,
     folder: str,
-):
+) -> None:
     db_memory_card_handler.update_card(memory_card.id, {"name": name})
     _store(assets_dir, memory_card_version, b"card")
 
