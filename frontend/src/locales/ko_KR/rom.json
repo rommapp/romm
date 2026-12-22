@@ -283,7 +283,6 @@
   "media-remove-title": "{type}을(를) 제거할까요?",
   "media-removed": "{type} 제거됨",
   "media-replace": "{type} 교체",
-  "media-source-custom": "내 파일",
   "media-title-screen": "타이틀 화면",
   "media-upload": "{type} 업로드",
   "media-upload-failed": "{type}을(를) 업로드하지 못했습니다: {error}",

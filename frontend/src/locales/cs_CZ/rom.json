@@ -283,7 +283,6 @@
   "media-remove-title": "Odebrat {type}?",
   "media-removed": "Odebráno: {type}",
   "media-replace": "Nahradit: {type}",
-  "media-source-custom": "Váš soubor",
   "media-title-screen": "Úvodní obrazovka",
   "media-upload": "Nahrát: {type}",
   "media-upload-failed": "Nepodařilo se nahrát {type}: {error}",

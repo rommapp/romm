@@ -283,7 +283,6 @@
   "media-remove-title": "Remove {type}?",
   "media-removed": "{type} removed",
   "media-replace": "Replace {type}",
-  "media-source-custom": "Your file",
   "media-title-screen": "Title screen",
   "media-upload": "Upload {type}",
   "media-upload-failed": "Couldn't upload {type}: {error}",

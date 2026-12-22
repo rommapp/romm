@@ -283,7 +283,6 @@
   "media-remove-title": "{type}を削除しますか？",
   "media-removed": "{type}を削除しました",
   "media-replace": "{type}を置き換え",
-  "media-source-custom": "自分のファイル",
   "media-title-screen": "タイトル画面",
   "media-upload": "{type}をアップロード",
   "media-upload-failed": "{type}をアップロードできませんでした：{error}",

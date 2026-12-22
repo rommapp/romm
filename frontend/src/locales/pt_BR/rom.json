@@ -283,7 +283,6 @@
   "media-remove-title": "Remover {type}?",
   "media-removed": "{type} removido",
   "media-replace": "Substituir {type}",
-  "media-source-custom": "Seu arquivo",
   "media-title-screen": "Tela de título",
   "media-upload": "Enviar {type}",
   "media-upload-failed": "Não foi possível enviar {type}: {error}",

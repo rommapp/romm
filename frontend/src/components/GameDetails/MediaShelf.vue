@@ -17,8 +17,6 @@ export type MediaShelfItem = {
   poster?: string;
   /** Renders a YouTube embed instead of an image or clip; `url` is unused. */
   youtubeId?: string;
-  /** Marks the asset with a dot before its caption; the text names the mark. */
-  mark?: string;
 };
 
 defineOptions({ inheritAttrs: false });
@@ -145,13 +143,6 @@ function onClipPlay(event: Event, key: string) {
           v-if="item.isVideo || item.youtubeId"
           icon="mdi-play-circle-outline"
           size="13"
-        />
-        <span
-          v-if="item.mark"
-          class="r-media-shelf__mark"
-          role="img"
-          :aria-label="item.mark"
-          :title="item.mark"
         />
         {{ item.label }}
       </figcaption>
@@ -298,14 +289,6 @@ html[data-bp~="sm-and-down"] :is(.r-media-shelf__pin, .r-media-shelf__actions) {
   text-transform: uppercase;
   color: var(--r-color-fg-faint);
   transition: color var(--r-motion-fast) var(--r-motion-ease-out);
-}
-.r-media-shelf__mark {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-radius-full);
-  background: var(--r-color-brand-primary);
-  box-shadow: 0 0 0 3px
-    color-mix(in srgb, var(--r-color-brand-primary) 22%, transparent);
 }
 .r-media-shelf__cell:hover .r-media-shelf__caption {
   color: var(--r-color-fg-secondary);

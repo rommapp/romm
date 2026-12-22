@@ -283,7 +283,6 @@
   "media-remove-title": "{type} entfernen?",
   "media-removed": "{type} entfernt",
   "media-replace": "{type} ersetzen",
-  "media-source-custom": "Deine Datei",
   "media-title-screen": "Titelbildschirm",
   "media-upload": "{type} hochladen",
   "media-upload-failed": "{type} konnte nicht hochgeladen werden: {error}",

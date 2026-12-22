@@ -283,7 +283,6 @@
   "media-remove-title": "Eltávolítod: {type}?",
   "media-removed": "Eltávolítva: {type}",
   "media-replace": "Csere: {type}",
-  "media-source-custom": "Saját fájl",
   "media-title-screen": "Címképernyő",
   "media-upload": "Feltöltés: {type}",
   "media-upload-failed": "Nem sikerült feltölteni ({type}): {error}",

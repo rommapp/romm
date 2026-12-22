@@ -45,14 +45,7 @@ function folderType(item: MediaShelfItem): MediaFolderType | null {
     : null;
 }
 
-const artwork = computed(() =>
-  romArtworkItems(props.rom).map((item) => {
-    const type = folderType(item);
-    return editsMediaFolder.value && type && yourSlots.value.has(type)
-      ? { ...item, mark: t("rom.media-source-custom") }
-      : item;
-  }),
-);
+const artwork = computed(() => romArtworkItems(props.rom));
 
 const folder = ref<InstanceType<typeof ArtworkMediaFolder> | null>(null);
 const busyType = computed(() => folder.value?.busyType ?? null);

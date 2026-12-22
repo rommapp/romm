@@ -283,7 +283,6 @@
   "media-remove-title": "Usunąć {type}?",
   "media-removed": "Usunięto: {type}",
   "media-replace": "Zastąp: {type}",
-  "media-source-custom": "Twój plik",
   "media-title-screen": "Ekran tytułowy",
   "media-upload": "Prześlij: {type}",
   "media-upload-failed": "Nie udało się przesłać {type}: {error}",

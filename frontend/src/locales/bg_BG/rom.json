@@ -283,7 +283,6 @@
   "media-remove-title": "Премахване на {type}?",
   "media-removed": "Премахнато: {type}",
   "media-replace": "Замяна: {type}",
-  "media-source-custom": "Ваш файл",
   "media-title-screen": "Заглавен екран",
   "media-upload": "Качване: {type}",
   "media-upload-failed": "{type} не можа да се качи: {error}",

@@ -283,7 +283,6 @@
   "media-remove-title": "Rimuovere {type}?",
   "media-removed": "{type} rimosso",
   "media-replace": "Sostituisci {type}",
-  "media-source-custom": "Il tuo file",
   "media-title-screen": "Schermata del titolo",
   "media-upload": "Carica {type}",
   "media-upload-failed": "Impossibile caricare {type}: {error}",

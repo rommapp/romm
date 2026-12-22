@@ -283,7 +283,6 @@
   "media-remove-title": "Supprimer {type} ?",
   "media-removed": "{type} supprimé",
   "media-replace": "Remplacer : {type}",
-  "media-source-custom": "Votre fichier",
   "media-title-screen": "Écran-titre",
   "media-upload": "Téléverser : {type}",
   "media-upload-failed": "Échec du téléversement de {type} : {error}",

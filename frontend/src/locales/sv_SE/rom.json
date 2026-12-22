@@ -283,7 +283,6 @@
   "media-remove-title": "Ta bort {type}?",
   "media-removed": "{type} borttagen",
   "media-replace": "Ersätt {type}",
-  "media-source-custom": "Din fil",
   "media-title-screen": "Titelskärm",
   "media-upload": "Ladda upp {type}",
   "media-upload-failed": "Kunde inte ladda upp {type}: {error}",

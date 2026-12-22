@@ -283,7 +283,6 @@
   "media-remove-title": "{type} kaldırılsın mı?",
   "media-removed": "{type} kaldırıldı",
   "media-replace": "{type} değiştir",
-  "media-source-custom": "Dosyanız",
   "media-title-screen": "Başlık ekranı",
   "media-upload": "{type} yükle",
   "media-upload-failed": "{type} yüklenemedi: {error}",

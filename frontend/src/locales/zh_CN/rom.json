@@ -283,7 +283,6 @@
   "media-remove-title": "要移除{type}吗？",
   "media-removed": "已移除{type}",
   "media-replace": "替换{type}",
-  "media-source-custom": "你的文件",
   "media-title-screen": "标题画面",
   "media-upload": "上传{type}",
   "media-upload-failed": "无法上传{type}：{error}",
