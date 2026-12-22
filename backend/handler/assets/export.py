@@ -106,22 +106,10 @@ def collect_save_data(
     """List the user's files, each with its path in the archive."""
     taken = {MANIFEST_NAME}
     files: list[ExportFile] = []
-    for kind, folder, rows in (
-        (
-            "save",
-            "saves",
-            db_save_data_handler.get_saves(user_id, visibility=visibility),
-        ),
-        (
-            "state",
-            "states",
-            db_save_data_handler.get_states(user_id, visibility=visibility),
-        ),
-        (
-            "screenshot",
-            "screenshots",
-            db_save_data_handler.get_screenshots(user_id, visibility=visibility),
-        ),
+    for kind, get_rows in (
+        ("save", db_save_data_handler.get_saves),
+        ("state", db_save_data_handler.get_states),
+        ("screenshot", db_save_data_handler.get_screenshots),
     ):
         files.extend(
             _export_file(
@@ -130,12 +118,12 @@ def collect_save_data(
                 (
                     row["platform"],
                     row["rom_fs_name_no_ext"],
-                    folder,
+                    f"{kind}s",
                     row.get("emulator"),
                 ),
                 taken,
             )
-            for row in rows
+            for row in get_rows(user_id, visibility=visibility)
         )
     files.extend(
         _export_file(
