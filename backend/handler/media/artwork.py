@@ -73,8 +73,7 @@ ROMM_MEDIA_SOURCE: Final = "romm"
 
 @dataclass(frozen=True)
 class ArtworkPick:
-    """The file a slot shows: a media folder override, or a resource path
-    recorded by a provider."""
+    """The file a slot shows: a media folder override, or a resource path a provider recorded."""
 
     slot: str
     path: str

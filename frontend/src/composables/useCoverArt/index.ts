@@ -32,6 +32,7 @@ import {
   type ComputedRef,
   type MaybeRefOrGetter,
 } from "vue";
+import type { RomMediaType } from "@/__generated__";
 import { useUISettings } from "@/composables/useUISettings";
 import { toWebpUrl, useWebpSupport } from "@/composables/useWebpSupport";
 import type { SimpleRom } from "@/stores/roms";
@@ -54,7 +55,7 @@ export type BoxartContext = "gallery" | "details" | "player";
 export type AltBoxartStyle = Exclude<BoxartStyle, "cover_path">;
 
 /** The `media_urls` slot each alt-art style shows. */
-const ALT_ART_SLOTS: Record<AltBoxartStyle, string> = {
+const ALT_ART_SLOTS: Record<AltBoxartStyle, RomMediaType> = {
   box3d_path: "box3d",
   physical_path: "physical",
   miximage_path: "miximage",

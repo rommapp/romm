@@ -443,7 +443,7 @@ def _record_rom_update(
     """Record an edit as a rematch when a provider id moved, or otherwise as the fields it changed.
 
     Args:
-        artwork: The edit changed a media folder file, which the row doesn't show.
+        artwork: Whether the edit changed a media folder file, which no column shows.
     """
     providers = {
         f: getattr(after, f) for f in changed_fields(before, after, MATCH_ID_FIELDS)
@@ -892,8 +892,7 @@ def get_roms(
             )
             for item in items:
                 screenshot_by_rom[item.id] = continue_playing_screenshot(
-                    item,
-                    latest_saves.get(item.id),
+                    item, latest_saves.get(item.id)
                 )
 
         return [
