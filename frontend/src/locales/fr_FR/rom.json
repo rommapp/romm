@@ -284,8 +284,6 @@
   "media-removed": "{type} supprimé",
   "media-replace": "Remplacer : {type}",
   "media-source-custom": "Votre fichier",
-  "media-source-none": "Aucun",
-  "media-source-scraped": "Récupéré",
   "media-title-screen": "Écran-titre",
   "media-upload": "Téléverser : {type}",
   "media-upload-failed": "Échec du téléversement de {type} : {error}",

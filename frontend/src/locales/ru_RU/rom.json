@@ -284,8 +284,6 @@
   "media-removed": "Удалено: {type}",
   "media-replace": "Заменить: {type}",
   "media-source-custom": "Ваш файл",
-  "media-source-none": "Нет",
-  "media-source-scraped": "Загружено",
   "media-title-screen": "Титульный экран",
   "media-upload": "Загрузить: {type}",
   "media-upload-failed": "Не удалось загрузить {type}: {error}",

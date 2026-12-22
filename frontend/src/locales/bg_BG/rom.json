@@ -284,8 +284,6 @@
   "media-removed": "Премахнато: {type}",
   "media-replace": "Замяна: {type}",
   "media-source-custom": "Ваш файл",
-  "media-source-none": "Няма",
-  "media-source-scraped": "Изтеглено",
   "media-title-screen": "Заглавен екран",
   "media-upload": "Качване: {type}",
   "media-upload-failed": "{type} не можа да се качи: {error}",

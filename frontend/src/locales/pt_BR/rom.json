@@ -284,8 +284,6 @@
   "media-removed": "{type} removido",
   "media-replace": "Substituir {type}",
   "media-source-custom": "Seu arquivo",
-  "media-source-none": "Nenhum",
-  "media-source-scraped": "Obtido",
   "media-title-screen": "Tela de título",
   "media-upload": "Enviar {type}",
   "media-upload-failed": "Não foi possível enviar {type}: {error}",

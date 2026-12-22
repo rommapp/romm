@@ -284,8 +284,6 @@
   "media-removed": "{type} quitado",
   "media-replace": "Reemplazar {type}",
   "media-source-custom": "Tu archivo",
-  "media-source-none": "Ninguno",
-  "media-source-scraped": "Obtenido",
   "media-title-screen": "Pantalla de título",
   "media-upload": "Subir {type}",
   "media-upload-failed": "No se pudo subir {type}: {error}",

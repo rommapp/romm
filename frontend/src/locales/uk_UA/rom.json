@@ -284,8 +284,6 @@
   "media-removed": "Вилучено: {type}",
   "media-replace": "Замінити: {type}",
   "media-source-custom": "Ваш файл",
-  "media-source-none": "Немає",
-  "media-source-scraped": "Завантажено",
   "media-title-screen": "Титульний екран",
   "media-upload": "Завантажити: {type}",
   "media-upload-failed": "Не вдалося завантажити {type}: {error}",

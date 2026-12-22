@@ -284,8 +284,6 @@
   "media-removed": "Odebráno: {type}",
   "media-replace": "Nahradit: {type}",
   "media-source-custom": "Váš soubor",
-  "media-source-none": "Žádný",
-  "media-source-scraped": "Staženo",
   "media-title-screen": "Úvodní obrazovka",
   "media-upload": "Nahrát: {type}",
   "media-upload-failed": "Nepodařilo se nahrát {type}: {error}",

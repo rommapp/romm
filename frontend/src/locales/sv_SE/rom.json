@@ -284,8 +284,6 @@
   "media-removed": "{type} borttagen",
   "media-replace": "Ersätt {type}",
   "media-source-custom": "Din fil",
-  "media-source-none": "Ingen",
-  "media-source-scraped": "Hämtad",
   "media-title-screen": "Titelskärm",
   "media-upload": "Ladda upp {type}",
   "media-upload-failed": "Kunde inte ladda upp {type}: {error}",

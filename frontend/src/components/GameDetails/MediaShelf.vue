@@ -17,6 +17,8 @@ export type MediaShelfItem = {
   poster?: string;
   /** Renders a YouTube embed instead of an image or clip; `url` is unused. */
   youtubeId?: string;
+  /** A short tag shown beside the caption. */
+  badge?: string;
 };
 
 defineOptions({ inheritAttrs: false });
@@ -30,6 +32,10 @@ const props = defineProps<{
   suspended?: boolean;
 }>();
 const emit = defineEmits<{ "toggle-pin": [key: string] }>();
+defineSlots<{
+  /** Controls on an asset's corner, shown like the pin. */
+  actions?: (props: { item: MediaShelfItem }) => unknown;
+}>();
 
 const { t } = useI18n();
 
@@ -123,6 +129,9 @@ function onClipPlay(event: Event, key: string) {
               loading="lazy"
             />
           </button>
+          <div v-if="$slots.actions" class="r-media-shelf__actions">
+            <slot name="actions" :item="item" />
+          </div>
           <MediaPinButton
             v-if="isPinned"
             class="r-media-shelf__pin"
@@ -138,6 +147,9 @@ function onClipPlay(event: Event, key: string) {
           size="13"
         />
         {{ item.label }}
+        <span v-if="item.badge" class="r-media-shelf__badge">{{
+          item.badge
+        }}</span>
       </figcaption>
     </figure>
   </section>
@@ -249,12 +261,25 @@ function onClipPlay(event: Event, key: string) {
   opacity: 0;
   transition: opacity var(--r-motion-fast) var(--r-motion-ease-out);
 }
-.r-media-shelf__cell:hover .r-media-shelf__pin,
-.r-media-shelf__cell:focus-within .r-media-shelf__pin {
+.r-media-shelf__actions {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: var(--r-space-1);
+  opacity: 0;
+  transition: opacity var(--r-motion-fast) var(--r-motion-ease-out);
+}
+.r-media-shelf__actions:empty {
+  display: none;
+}
+.r-media-shelf__cell:hover :is(.r-media-shelf__pin, .r-media-shelf__actions),
+.r-media-shelf__cell:focus-within
+  :is(.r-media-shelf__pin, .r-media-shelf__actions) {
   opacity: 1;
 }
-/* No hover to reveal it with at phone and tablet widths. */
-html[data-bp~="sm-and-down"] .r-media-shelf__pin {
+/* No hover to reveal them with at phone and tablet widths. */
+html[data-bp~="sm-and-down"] :is(.r-media-shelf__pin, .r-media-shelf__actions) {
   opacity: 1;
 }
 
@@ -269,6 +294,13 @@ html[data-bp~="sm-and-down"] .r-media-shelf__pin {
   text-transform: uppercase;
   color: var(--r-color-fg-faint);
   transition: color var(--r-motion-fast) var(--r-motion-ease-out);
+}
+.r-media-shelf__badge {
+  padding: 1px var(--r-space-2);
+  border-radius: var(--r-radius-pill);
+  background: color-mix(in srgb, var(--r-color-brand-primary) 18%, transparent);
+  color: var(--r-color-brand-primary);
+  letter-spacing: 0.06em;
 }
 .r-media-shelf__cell:hover .r-media-shelf__caption {
   color: var(--r-color-fg-secondary);

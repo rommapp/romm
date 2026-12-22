@@ -284,8 +284,6 @@
   "media-removed": "Đã gỡ {type}",
   "media-replace": "Thay thế {type}",
   "media-source-custom": "Tệp của bạn",
-  "media-source-none": "Không có",
-  "media-source-scraped": "Đã tải về",
   "media-title-screen": "Màn hình tiêu đề",
   "media-upload": "Tải lên {type}",
   "media-upload-failed": "Không thể tải lên {type}: {error}",

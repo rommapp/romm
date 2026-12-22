@@ -284,8 +284,6 @@
   "media-removed": "{type} eliminat",
   "media-replace": "Înlocuiește {type}",
   "media-source-custom": "Fișierul tău",
-  "media-source-none": "Niciunul",
-  "media-source-scraped": "Preluat",
   "media-title-screen": "Ecran de titlu",
   "media-upload": "Încarcă {type}",
   "media-upload-failed": "Nu s-a putut încărca {type}: {error}",

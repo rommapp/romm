@@ -1,14 +1,17 @@
 <script setup lang="ts">
-// ArtworkMediaFolder: upload, replace or remove the file in the platform's
-// media folders that supplies each artwork slot. A folder file wins over
-// scraped art, and removing it lets the scraped art show again.
+// ArtworkMediaFolder: a drop tile for each artwork slot nothing fills yet, and
+// the replace and remove the Artwork shelf offers on a slot's art. Files land in
+// the platform's media folders and win over scraped art.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useConfirm } from "@/composables/useConfirm";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { RButton, RList, RListItem } from "@/lib";
-import romApi, { type MediaFolderType } from "@/services/api/rom";
+import { RDropzone } from "@/lib";
+import romApi, {
+  MEDIA_FOLDER_TYPES,
+  type MediaFolderType,
+} from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
 import { errorMessage } from "@/utils/errorMessage";
 import { artworkSlotLabel } from "@/utils/pinnedMedia";
@@ -20,61 +23,38 @@ const snackbar = useSnackbar();
 const confirm = useConfirm();
 const { syncCachedRom } = useRomSync();
 
-// Display order, as a record so a new media type can't be left out.
-const MEDIA_TYPES = Object.keys({
-  box2d: true,
-  box2d_back: true,
-  box2d_side: true,
-  box3d: true,
-  physical: true,
-  title_screen: true,
-  fanart: true,
-  logo: true,
-  marquee: true,
-  bezel: true,
-  miximage: true,
-  miximage_v2: true,
-  video: true,
-} satisfies Record<MediaFolderType, true>) as MediaFolderType[];
+const emptySlots = computed(() => {
+  const filled = new Set((props.rom.resolved_artwork ?? []).map((a) => a.slot));
+  return MEDIA_FOLDER_TYPES.filter((type) => !filled.has(type)).map((type) => ({
+    type,
+    label: artworkSlotLabel(type),
+  }));
+});
 
-const rows = computed(() =>
-  MEDIA_TYPES.map((type) => {
-    const entry = props.rom.resolved_artwork?.find((a) => a.slot === type);
-    const state = entry?.is_override ? "custom" : entry ? "scraped" : "none";
-    const label = artworkSlotLabel(type);
-    return {
-      type,
-      label,
-      state,
-      uploadLabel: t(
-        state === "custom" ? "rom.media-replace" : "rom.media-upload",
-        { type: label },
-      ),
-      removeLabel: t("rom.media-remove", { type: label }),
-    };
-  }),
-);
-
-const fileInput = ref<HTMLInputElement | null>(null);
-const pendingType = ref<MediaFolderType | null>(null);
 const busyType = ref<MediaFolderType | null>(null);
 
-const accept = computed(() =>
-  pendingType.value === "video" ? "video/*" : "image/*",
-);
+function acceptFor(type: MediaFolderType) {
+  return type === "video" ? "video/*" : "image/*";
+}
 
-function pick(type: MediaFolderType) {
-  pendingType.value = type;
+const fileInput = ref<HTMLInputElement | null>(null);
+const replacing = ref<MediaFolderType | null>(null);
+
+function replace(type: MediaFolderType) {
+  replacing.value = type;
   // Let `accept` follow the type before the picker opens.
   queueMicrotask(() => fileInput.value?.click());
 }
 
-async function onFileChosen(event: Event) {
+function onReplacePicked(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  const type = pendingType.value;
+  const type = replacing.value;
   input.value = "";
-  if (!file || !type) return;
+  if (file && type) void upload(type, file);
+}
+
+async function upload(type: MediaFolderType, file: File) {
   await runEdit(
     type,
     () => romApi.uploadRomMedia({ romId: props.rom.id, mediaType: type, file }),
@@ -122,70 +102,61 @@ async function runEdit(
     busyType.value = null;
   }
 }
+
+defineExpose({ replace, remove, busyType });
 </script>
 
 <template>
-  <section class="r-media-folder" :aria-labelledby="`media-folder-${rom.id}`">
-    <h3 :id="`media-folder-${rom.id}`" class="r-media-folder__title">
-      {{ t("rom.media-folder") }}
-    </h3>
-    <p class="r-media-folder__hint">{{ t("rom.media-folder-hint") }}</p>
+  <section
+    v-if="emptySlots.length > 0"
+    class="r-media-folder"
+    :aria-labelledby="`media-folder-${rom.id}`"
+  >
+    <header class="r-media-folder__head">
+      <h3 :id="`media-folder-${rom.id}`" class="r-media-folder__title">
+        {{ t("rom.media-folder") }}
+      </h3>
+      <p class="r-media-folder__hint">{{ t("rom.media-folder-hint") }}</p>
+    </header>
 
-    <RList density="compact">
-      <RListItem
-        v-for="row in rows"
-        :key="row.type"
-        :title="row.label"
-        :subtitle="t(`rom.media-source-${row.state}`)"
-      >
-        <template #append>
-          <div class="r-media-folder__actions">
-            <RButton
-              :icon="
-                row.state === 'custom' ? 'mdi-swap-horizontal' : 'mdi-upload'
-              "
-              variant="text"
-              density="compact"
-              :loading="busyType === row.type"
-              :disabled="busyType !== null"
-              :tooltip="row.uploadLabel"
-              :aria-label="row.uploadLabel"
-              @click="pick(row.type)"
-            />
-            <RButton
-              v-if="row.state === 'custom'"
-              icon="mdi-delete"
-              variant="text"
-              density="compact"
-              color="danger"
-              :disabled="busyType !== null"
-              :tooltip="row.removeLabel"
-              :aria-label="row.removeLabel"
-              @click="remove(row.type)"
-            />
-          </div>
-        </template>
-      </RListItem>
-    </RList>
-
-    <input
-      ref="fileInput"
-      type="file"
-      :accept="accept"
-      :aria-label="t('rom.media-folder')"
-      class="r-media-folder__file"
-      tabindex="-1"
-      @change="onFileChosen"
-    />
+    <div class="r-media-folder__slots">
+      <RDropzone
+        v-for="slot in emptySlots"
+        :key="slot.type"
+        compact
+        fill
+        :title="slot.label"
+        :accept="acceptFor(slot.type)"
+        :input-label="t('rom.media-upload', { type: slot.label })"
+        :disabled="busyType !== null"
+        @files="(files) => upload(slot.type, files[0]!)"
+      />
+    </div>
   </section>
+
+  <input
+    ref="fileInput"
+    type="file"
+    :accept="replacing ? acceptFor(replacing) : undefined"
+    :aria-label="t('rom.media-folder')"
+    class="r-media-folder__file"
+    tabindex="-1"
+    @change="onReplacePicked"
+  />
 </template>
 
 <style scoped>
 .r-media-folder {
   display: flex;
   flex-direction: column;
-  gap: var(--r-space-2);
+  gap: var(--r-space-3);
   margin-top: var(--r-space-6);
+}
+
+.r-media-folder__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .r-media-folder__title {
@@ -200,9 +171,10 @@ async function runEdit(
   font-size: var(--r-font-size-sm);
 }
 
-.r-media-folder__actions {
-  display: flex;
-  gap: var(--r-space-1);
+.r-media-folder__slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: var(--r-space-3);
 }
 
 .r-media-folder__file {

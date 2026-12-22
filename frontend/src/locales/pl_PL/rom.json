@@ -284,8 +284,6 @@
   "media-removed": "Usunięto: {type}",
   "media-replace": "Zastąp: {type}",
   "media-source-custom": "Twój plik",
-  "media-source-none": "Brak",
-  "media-source-scraped": "Pobrane",
   "media-title-screen": "Ekran tytułowy",
   "media-upload": "Prześlij: {type}",
   "media-upload-failed": "Nie udało się przesłać {type}: {error}",

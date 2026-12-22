@@ -867,6 +867,27 @@ export type MediaFolderType = Exclude<
   "screenshot" | "manual" | "video_normalized"
 >;
 
+// Display order, as a record so a new media type can't be left out.
+export const MEDIA_FOLDER_TYPES = Object.keys({
+  box2d: true,
+  box2d_back: true,
+  box2d_side: true,
+  box3d: true,
+  physical: true,
+  title_screen: true,
+  fanart: true,
+  logo: true,
+  marquee: true,
+  bezel: true,
+  miximage: true,
+  miximage_v2: true,
+  video: true,
+} satisfies Record<MediaFolderType, true>) as MediaFolderType[];
+
+export function isMediaFolderType(slot: string): slot is MediaFolderType {
+  return (MEDIA_FOLDER_TYPES as string[]).includes(slot);
+}
+
 /** Put a file in the ROM's platform media folder as its `mediaType` artwork. */
 async function uploadRomMedia({
   romId,

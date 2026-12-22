@@ -20,17 +20,17 @@ vi.mock("@/composables/useRomSync", () => ({
 vi.mock("@/composables/useSnackbar", () => ({
   useSnackbar: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock("@/services/api/rom", () => ({
+vi.mock("@/services/api/rom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/api/rom")>()),
   default: { uploadRomMedia, removeRomMedia },
 }));
 
 const stubs = {
-  RList: { template: `<ul><slot /></ul>` },
-  RListItem: {
-    props: { title: String, subtitle: String },
-    template: `<li :data-title="title"><span class="subtitle">{{ subtitle }}</span><slot name="append" /></li>`,
+  RDropzone: {
+    props: { title: String, accept: String },
+    emits: ["files"],
+    template: `<div class="tile" :data-title="title" :data-accept="accept" />`,
   },
-  RButton: { template: `<button><slot /></button>` },
 };
 
 const rom = detailedRomFixture({
@@ -45,60 +45,79 @@ function mountFolder() {
   return mount(ArtworkMediaFolder, { props: { rom }, global: { stubs } });
 }
 
-function row(wrapper: ReturnType<typeof mountFolder>, title: string) {
-  return wrapper.find(`li[data-title="${title}"]`);
-}
+const png = () => new File(["x"], "art.png", { type: "image/png" });
 
 describe("ArtworkMediaFolder", () => {
-  it("tells a folder file from scraped art and offers removal only for the file", () => {
-    const wrapper = mountFolder();
+  it("offers a drop tile only for the slots nothing fills", () => {
+    const titles = mountFolder()
+      .findAll(".tile")
+      .map((tile) => tile.attributes("data-title"));
 
-    expect(row(wrapper, "Bezel").find(".subtitle").text()).toBe(
-      "rom.media-source-custom",
-    );
-    expect(row(wrapper, "Logo").find(".subtitle").text()).toBe(
-      "rom.media-source-scraped",
-    );
-    expect(row(wrapper, "Marquee").find(".subtitle").text()).toBe(
-      "rom.media-source-none",
-    );
-    expect(row(wrapper, "Bezel").findAll("button")).toHaveLength(2);
-    expect(row(wrapper, "Logo").findAll("button")).toHaveLength(1);
+    expect(titles).toHaveLength(11);
+    expect(titles).toContain("Marquee");
+    expect(titles).not.toContain("Bezel");
+    expect(titles).not.toContain("Logo");
   });
 
-  it("uploads the chosen file for the row's type and syncs the returned rom", async () => {
+  it("takes videos only on the video tile", () => {
+    const wrapper = mountFolder();
+
+    expect(
+      wrapper.find('.tile[data-title="Video"]').attributes("data-accept"),
+    ).toBe("video/*");
+    expect(
+      wrapper.find('.tile[data-title="Marquee"]').attributes("data-accept"),
+    ).toBe("image/*");
+  });
+
+  it("uploads a file dropped on a tile as that slot and syncs the returned rom", async () => {
     const updated = detailedRomFixture({ id: 7 });
     uploadRomMedia.mockResolvedValue({ data: updated });
     const wrapper = mountFolder();
+    const file = png();
 
-    await row(wrapper, "Logo").find("button").trigger("click");
+    wrapper
+      .findComponent<typeof stubs.RDropzone>('.tile[data-title="Marquee"]')
+      .vm.$emit("files", [file]);
+    await flushPromises();
+
+    expect(uploadRomMedia).toHaveBeenCalledWith({
+      romId: 7,
+      mediaType: "marquee",
+      file,
+    });
+    expect(syncCachedRom).toHaveBeenCalledWith(updated);
+  });
+
+  it("replaces a filled slot with the file the user picks", async () => {
+    uploadRomMedia.mockResolvedValue({ data: rom });
+    const wrapper = mountFolder();
+    const file = png();
+
+    wrapper.vm.replace("bezel");
+    await flushPromises();
     const input = wrapper.find<HTMLInputElement>('input[type="file"]');
-    const file = new File(["x"], "logo.png", { type: "image/png" });
     Object.defineProperty(input.element, "files", { value: [file] });
     await input.trigger("change");
     await flushPromises();
 
     expect(uploadRomMedia).toHaveBeenCalledWith({
       romId: 7,
-      mediaType: "logo",
+      mediaType: "bezel",
       file,
     });
-    expect(syncCachedRom).toHaveBeenCalledWith(updated);
   });
 
-  it("removes the folder file only once the user confirms", async () => {
+  it("removes a folder file only once the user confirms", async () => {
     removeRomMedia.mockResolvedValue({ data: rom });
     const wrapper = mountFolder();
-    const removeButton = row(wrapper, "Bezel").findAll("button")[1]!;
 
     confirm.mockResolvedValueOnce(false);
-    await removeButton.trigger("click");
-    await flushPromises();
+    await wrapper.vm.remove("bezel");
     expect(removeRomMedia).not.toHaveBeenCalled();
 
     confirm.mockResolvedValueOnce(true);
-    await removeButton.trigger("click");
-    await flushPromises();
+    await wrapper.vm.remove("bezel");
     expect(removeRomMedia).toHaveBeenCalledWith({
       romId: 7,
       mediaType: "bezel",

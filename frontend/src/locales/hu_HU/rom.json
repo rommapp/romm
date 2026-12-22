@@ -284,8 +284,6 @@
   "media-removed": "Eltávolítva: {type}",
   "media-replace": "Csere: {type}",
   "media-source-custom": "Saját fájl",
-  "media-source-none": "Nincs",
-  "media-source-scraped": "Letöltött",
   "media-title-screen": "Címképernyő",
   "media-upload": "Feltöltés: {type}",
   "media-upload-failed": "Nem sikerült feltölteni ({type}): {error}",

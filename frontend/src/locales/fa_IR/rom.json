@@ -284,8 +284,6 @@
   "media-removed": "{type} حذف شد",
   "media-replace": "جایگزینی {type}",
   "media-source-custom": "فایل شما",
-  "media-source-none": "هیچ",
-  "media-source-scraped": "دریافت‌شده",
   "media-title-screen": "صفحه عنوان",
   "media-upload": "بارگذاری {type}",
   "media-upload-failed": "بارگذاری {type} ممکن نشد: {error}",

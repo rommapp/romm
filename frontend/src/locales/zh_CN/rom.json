@@ -284,8 +284,6 @@
   "media-removed": "已移除{type}",
   "media-replace": "替换{type}",
   "media-source-custom": "你的文件",
-  "media-source-none": "无",
-  "media-source-scraped": "已抓取",
   "media-title-screen": "标题画面",
   "media-upload": "上传{type}",
   "media-upload-failed": "无法上传{type}：{error}",
