@@ -11,6 +11,7 @@ from handler.media.overrides import (
     InvalidMediaFileException,
     media_folder,
     remove_override,
+    rename_overrides,
     store_override,
     sync_platform_overrides,
 )
@@ -274,3 +275,22 @@ async def test_removing_an_override_deletes_every_candidate_file(
     assert not png.exists()
     assert not jpg.exists()
     assert _overrides(rom) == {}
+
+
+async def test_a_renamed_rom_keeps_its_folder_files(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    folder = f"{_games_dir(platform)}/bezels"
+    await store_override(platform, rom, RomMediaType.BEZEL, io.BytesIO(b"a"), "a.png")
+    db_rom_handler.update_rom(
+        rom.id, {"fs_name": "Renamed.sfc", "fs_name_no_ext": "Renamed"}
+    )
+    renamed = db_rom_handler.get_rom(rom.id)
+    assert renamed is not None
+
+    await rename_overrides(renamed)
+
+    assert not (library / folder / "Game.png").exists()
+    assert (library / folder / "Renamed.png").read_bytes() == b"a"
+    assert _overrides(rom) == {RomMediaType.BEZEL: f"{folder}/Renamed.png"}

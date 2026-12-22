@@ -2,8 +2,9 @@
 
 import filecmp
 import os
+import posixpath
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import BinaryIO, Final
 
@@ -320,6 +321,37 @@ async def remove_override(
         await _remove_quietly(path)
     db_rom_media_override_handler.set_overrides({rom.id: {media_type: None}})
     log.info(f"Removed the {media_type.value} override for {hl(rom.fs_name)}")
+
+
+async def rename_overrides(rom: Rom) -> None:
+    """Give the rom's media folder files its current name, so a renamed rom keeps them."""
+    stem = _rom_stem(rom)
+    changes: dict[RomMediaType, RomMediaOverride | None] = {}
+    for override in rom.media_overrides:
+        folder, old_name = posixpath.split(override.file_path)
+        new_name = f"{stem}{os.path.splitext(old_name)[1]}"
+        if new_name == old_name:
+            continue
+        try:
+            await fs_rom_handler.rename_file(override.file_path, new_name)
+        except FileNotFoundError:
+            changes[override.media_type] = None
+            continue
+        except (OSError, ValueError) as exc:
+            log.warning(
+                f"Couldn't rename the {override.media_type.value} of {hl(rom.fs_name)}: {exc}"
+            )
+            continue
+        new_path = f"{folder}/{new_name}"
+        st = fs_rom_handler.validate_path(new_path).stat()
+        changes[override.media_type] = replace(
+            override,
+            file_path=new_path,
+            file_size_bytes=st.st_size,
+            last_modified=st.st_mtime,
+        )
+    if changes:
+        db_rom_media_override_handler.set_overrides({rom.id: changes})
 
 
 async def _remove_quietly(path: str) -> None:

@@ -100,7 +100,12 @@ from handler.database.roms_handler import (
 from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.resources_handler import LOCAL_FILE_SCHEMES
-from handler.media.overrides import accepts_upload, remove_override, store_override
+from handler.media.overrides import (
+    accepts_upload,
+    remove_override,
+    rename_overrides,
+    store_override,
+)
 from handler.metadata import (
     meta_arcadedb_handler,
     meta_csdb_handler,
@@ -2736,9 +2741,13 @@ async def update_rom(
     refreshed = db_rom_handler.get_rom(id)
     if not refreshed:
         raise RomNotFoundInDatabaseException(id)
+    moves_media = should_update_fs and bool(refreshed.media_overrides)
+    if moves_media:
+        await rename_overrides(refreshed)
     if edits_media:
         # After any rename, so the files take the rom's new name.
         await _apply_media_edit(refreshed, media_file, media_type, remove_media or [])
+    if moves_media or edits_media:
         refreshed = db_rom_handler.get_rom(id)
         if not refreshed:
             raise RomNotFoundInDatabaseException(id)

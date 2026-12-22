@@ -276,3 +276,26 @@ def test_the_metadata_editor_cannot_point_media_at_a_file(
 
     assert response.status_code == status.HTTP_200_OK
     assert "bezel" not in response.json()["media_urls"]
+
+
+def test_a_rename_carries_the_media_folder_files(
+    client: TestClient, access_token: str, game: Rom, real_library: Path
+) -> None:
+    (real_library / game.fs_path / game.fs_name).parent.mkdir(
+        parents=True, exist_ok=True
+    )
+    (real_library / game.fs_path / game.fs_name).write_bytes(b"rom")
+    _upload(client, access_token, game)
+
+    response = client.put(
+        f"/api/roms/{game.id}",
+        headers=bearer(access_token),
+        data={"fs_name": "Renamed.sfc"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    renamed = f"{game.fs_path}/bezels/Renamed.png"
+    assert (real_library / renamed).read_bytes() == b"png bytes"
+    assert not (real_library / _bezel_path(game)).exists()
+    override = db_rom_media_override_handler.get_override(game.id, RomMediaType.BEZEL)
+    assert override is not None and override.file_path == renamed
