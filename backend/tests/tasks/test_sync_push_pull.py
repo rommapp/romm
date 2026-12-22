@@ -25,7 +25,10 @@ class TestSyncPushPullTaskInit:
 
     def test_init(self, task: SyncPushPullTask):
         assert task.spec.title == "Push-Pull Sync"
-        assert task.spec.description == "Sync saves with devices via SSH/SFTP"
+        assert (
+            task.spec.description
+            == "Sync saves with devices over SSH, and with consoles over FTP"
+        )
         assert task.spec.task_type == TaskType.SYNC
 
     def test_is_periodic_task(self, task: SyncPushPullTask):
