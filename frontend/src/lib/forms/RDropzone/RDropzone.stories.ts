@@ -46,7 +46,7 @@ export const Compact: Story = {
 
 /** A compact tile with only a title, its icon and title centered on one line. */
 export const CompactTitleOnly: Story = {
-  args: { compact: true, hint: undefined, title: "Box (2D, front)" },
+  args: { compact: true, hint: undefined, title: "Box front" },
   render: (args) => ({
     components: { RDropzone },
     setup: () => ({ args }),
