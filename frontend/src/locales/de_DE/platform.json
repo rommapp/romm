@@ -50,6 +50,7 @@
   "length-from-hours": "Von (Stunden)",
   "length-hides-unknown": "Spiele ohne HowLongToBeat-Zeit werden ausgeblendet, solange ein Längenbereich gesetzt ist.",
   "length-to-hours": "Bis (Stunden)",
+  "lock-fields-hint": "Sperre oder entsperre Felder bei allen Spielen dieser Plattform, damit Scans sie nicht ändern.",
   "match-all-logic": "Entspricht ALLEN ausgewählten Werten (UND-Logik)",
   "match-any-logic": "Entspricht EINEM der ausgewählten Werte (ODER-Logik)",
   "match-none-logic": "Keiner der ausgewählten Werte stimmt überein (NOT-Logik)",

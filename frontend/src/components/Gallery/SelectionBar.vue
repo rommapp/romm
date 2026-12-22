@@ -29,6 +29,7 @@
 //     ROM in turn. (Phase-2 follow-up: the dialog will accept arrays
 //     so the user only sees the scan-type picker once for the whole
 //     batch instead of N dialogs.)
+//   * lock fields: emits `showLockFieldsDialog` with the selected ids.
 //   * delete: emits `showDeleteRomDialog` with the full selection;
 //     the dialog already paints a per-ROM "remove from disk"
 //     checklist for bulk deletes.
@@ -315,6 +316,11 @@ function bulkRefresh() {
   emitter?.emit("showRefreshMetadataDialogBulk", selection.roms);
 }
 
+function bulkLock() {
+  if (selection.count === 0) return;
+  emitter?.emit("showLockFieldsDialog", { romIds: selection.ids });
+}
+
 function bulkDelete() {
   if (selection.count === 0) return;
   emitter?.emit("showDeleteRomDialog", selection.roms);
@@ -554,6 +560,18 @@ function clear() {
             variant="text"
             :aria-label="t('gallery.selection-refresh-metadata')"
             @click="bulkRefresh"
+          />
+        </template>
+      </RTooltip>
+
+      <RTooltip v-if="canEditRom" :text="t('rom.lock-fields')">
+        <template #activator="{ props: tipProps }">
+          <RButton
+            v-bind="tipProps"
+            icon="mdi-lock-outline"
+            variant="text"
+            :aria-label="t('rom.lock-fields')"
+            @click="bulkLock"
           />
         </template>
       </RTooltip>

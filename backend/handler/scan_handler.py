@@ -57,6 +57,7 @@ from handler.scan.merge import (
     build_metadata_handlers,
     clear_rehash_misses,
     follow_demozoo_link,
+    hold_locked_fields,
     keep_base_fields,
     merge_tags,
     order_artwork_sources,
@@ -541,6 +542,7 @@ async def scan_rom(
         rom_attrs.get(column.key) for column in METADATA_SOURCE_COLUMNS.values()
     ):
         _log_unidentified(rom_attrs, lookups.inconclusive_sources)
+        hold_locked_fields(rom_attrs, rom)
         return Rom(**rom_attrs)
 
     # SteamGridDB searches on the names the other providers just produced, so it
@@ -571,6 +573,7 @@ async def scan_rom(
             newly_added and rom.name
         ) or fs_rom_handler.get_file_name_with_no_tags(rom_attrs["fs_name"])
 
+    hold_locked_fields(rom_attrs, rom)
     _log_identified(rom_attrs, fs_rom)
 
     rom_attrs["missing_from_fs"] = False

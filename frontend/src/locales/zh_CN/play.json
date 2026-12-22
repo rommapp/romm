@@ -92,7 +92,7 @@
   "memory-card-download-failed": "无法下载记忆卡",
   "memory-card-edit-failed": "无法更新记忆卡",
   "memory-card-edited": "已更新记忆卡",
-  "memory-card-erase-keyword": "ERASE",
+  "memory-card-erase-keyword": "清除",
   "memory-card-hint": "默认加载最新的记忆卡。退出时会同步进度。",
   "memory-card-import-adopt": "导入此记忆卡",
   "memory-card-import-body": "此容器上已有一张记忆卡，其中包含 {count} 个存档文件。要将它导入你的库，还是使用一张全新的记忆卡开始？",

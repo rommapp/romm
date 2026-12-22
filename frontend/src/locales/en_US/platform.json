@@ -50,6 +50,7 @@
   "length-from-hours": "From (hours)",
   "length-hides-unknown": "Games without a HowLongToBeat time are hidden while a length range is set.",
   "length-to-hours": "To (hours)",
+  "lock-fields-hint": "Lock or unlock fields on every game on this platform, so scans leave them unchanged.",
   "match-all-logic": "Match ALL of the selected values (AND logic)",
   "match-any-logic": "Match ANY of the selected values (OR logic)",
   "match-none-logic": "Match NONE of the selected values (NOT logic)",

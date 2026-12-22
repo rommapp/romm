@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { ChannelSchema } from './ChannelSchema';
+import type { LockableField } from './LockableField';
 import type { ManualMetadata } from './ManualMetadata';
 import type { ReleaseType } from './ReleaseType';
 import type { RomArcadeDBMetadata } from './RomArcadeDBMetadata';
@@ -392,5 +393,9 @@ export type DetailedRomSchema = {
      * The art and videos the details view shows, in display order: the cover, each provider slot's winning file, then library files.
      */
     resolved_artwork: Array<RomArtworkSchema>;
+    /**
+     * The fields the user locked, which scans and rematches leave unchanged.
+     */
+    locked_fields: Array<LockableField>;
 };
 

@@ -1,7 +1,7 @@
 """Store IGDB collections and the relations between them
 
-Revision ID: 0174_igdb_collections
-Revises: 0173_state_save_pairing
+Revision ID: 0175_igdb_collections
+Revises: 0174_save_appdata_hash
 Create Date: 2026-12-20 00:00:00.000000
 
 """
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "0174_igdb_collections"
-down_revision = "0173_state_save_pairing"
+revision = "0175_igdb_collections"
+down_revision = "0174_save_appdata_hash"
 branch_labels = None
 depends_on = None
 

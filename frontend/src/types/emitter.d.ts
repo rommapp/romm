@@ -50,6 +50,8 @@ export type Events = {
   /** Bulk refresh of multiple ROMs from the SelectionBar. The
    * RefreshMetadataDialog listens to both this and the single event. */
   showRefreshMetadataDialogBulk: SimpleRom[];
+  /** Lock or unlock fields on the listed ROMs, or on a platform's. */
+  showLockFieldsDialog: { romIds: number[] } | { platformId: number };
   showCopyDownloadLinkDialog: string;
   showDeleteRomDialog: SimpleRom[];
   showUploadRomDialog: Platform | null;

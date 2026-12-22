@@ -164,6 +164,7 @@ from models.collection import (
 )
 from models.limits import TITLE_ID_MAX_LENGTH
 from models.permission import PermAction, PermEntity
+from models.platform import Platform
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     HAS_FILE_ON_DISK_FILTERS,
@@ -172,6 +173,7 @@ from models.rom import (
     PINNED_MEDIA_KEY_PATTERN,
     PINNED_MEDIA_MAX_ITEMS,
     PROVIDER_METADATA_COLUMNS,
+    LockableField,
     Rom,
     RomFile,
     RomIdentity,
@@ -388,9 +390,23 @@ class RomUpdateForm(BaseModel):
     """The new name of the file or folder."""
     url_cover: str | None = None
     url_manual: str | None = None
+    lock_fields: str | None = None
+    """Fields to lock on this rom, as a JSON array. An edit also locks each field whose value it changes, unless `unlock_fields` names it."""
+    unlock_fields: str | None = None
+    """Fields to unlock on this rom, as a JSON array. Other locks stay as they are."""
 
 
 MANUAL_METADATA_ADAPTER: Final = TypeAdapter(ManualMetadata)
+LOCKED_FIELDS_ADAPTER: Final = TypeAdapter(list[LockableField])
+
+# The columns each lock keeps when a rom is unmatched. A locked manual keeps
+# its file through the unmatch's own path_manual rule.
+_LOCKED_COLUMNS: Final[dict[LockableField, tuple[str, ...]]] = {
+    LockableField.NAME: ("name", "name_sort_key", "name_sort_key_custom"),
+    LockableField.SUMMARY: ("summary",),
+    LockableField.COVER: ("url_cover", "path_cover_s", "path_cover_l"),
+    LockableField.SCREENSHOTS: ("url_screenshots", "path_screenshots"),
+}
 
 # The provider ids the edit form sets; changing one rematches the rom.
 MATCH_ID_FIELDS: Final = tuple(
@@ -408,6 +424,7 @@ _EDIT_AUDIT_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     "summary": ("summary",),
     "cover": ("url_cover", "path_cover_l"),
     "manual": ("url_manual",),
+    "locks": ("locked_fields",),
 }
 
 
@@ -480,6 +497,20 @@ async def parse_rom_update_form(
     # Only sent keys count as provided; FastAPI reads an empty value as unset.
     form_keys = (await request.form()).keys() & RomUpdateForm.model_fields.keys()
     return RomUpdateForm.model_validate({key: getattr(form, key) for key in form_keys})
+
+
+def parse_lock_change(form_data: RomUpdateForm, form_key: str) -> set[str]:
+    """The fields a `lock_fields` or `unlock_fields` form value names."""
+    raw = getattr(form_data, form_key)
+    if not raw:
+        return set()
+    try:
+        return set(LOCKED_FIELDS_ADAPTER.validate_json(raw))
+    except PydanticValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"The locked fields are not valid: {exc}",
+        ) from exc
 
 
 def parse_raw_metadata(
@@ -2274,6 +2305,13 @@ async def update_rom(
         bool,
         Query(description="Whether to remove the metadata matches for this game."),
     ] = False,
+    match_requested: Annotated[
+        bool,
+        Query(
+            alias="rematch",
+            description="Whether the edit is a match to a provider entry, even the current one. A match keeps the stored value of each locked field and locks nothing.",
+        ),
+    ] = False,
 ) -> DetailedRomSchema:
     """Update a rom."""
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
@@ -2305,6 +2343,12 @@ async def update_rom(
                 **{c: {} for c in PROVIDER_METADATA_COLUMNS},
                 "revision": None,
                 "version": None,
+            }
+            | {
+                column: getattr(rom, column)
+                for field in rom.locked_fields or []
+                if field in _LOCKED_COLUMNS
+                for column in _LOCKED_COLUMNS[LockableField(field)]
             },
         )
 
@@ -2335,6 +2379,8 @@ async def update_rom(
         ) from exc
     reject_local_file_url("url_cover", form_data.url_cover, rom.url_cover)
     reject_local_file_url("url_manual", form_data.url_manual, rom.url_manual)
+    to_lock = parse_lock_change(form_data, "lock_fields")
+    to_unlock = parse_lock_change(form_data, "unlock_fields")
 
     provided_fields = form_data.model_fields_set
     cleaned_data: dict[str, Any] = {
@@ -2345,6 +2391,13 @@ async def update_rom(
         )
         for field in MATCH_ID_FIELDS
     }
+    held = (set(rom.locked_fields or []) | to_lock) - to_unlock
+    # A match posts the provider's values, which locked fields reject as they
+    # do during a scan.
+    rematch = match_requested or any(
+        _match_changed(rom, cleaned_data, f) for f in MATCH_ID_FIELDS
+    )
+    form_fields = provided_fields - held if rematch else provided_fields
 
     for form_key in _RAW_METADATA_FORM_KEYS:
         raw_metadata = parse_raw_metadata(form_data, form_key)
@@ -2381,6 +2434,8 @@ async def update_rom(
 
     refetched = await _refetch_changed_matches(rom, cleaned_data)
 
+    if "url_screenshots" in held:
+        cleaned_data.pop("url_screenshots", None)
     url_screenshots = cleaned_data.get("url_screenshots", [])
     # Files are named by position, so a reorder is a change too.
     screenshots_changed = url_screenshots != (rom.url_screenshots or [])
@@ -2398,23 +2453,17 @@ async def update_rom(
             log.error(f"Invalid screenshot URL in update_rom: {str(e)}")
             raise HTTPException(status_code=400, detail=str(e)) from e
 
-    # A provider refetch above may have filled these in, so only fall back to
-    # the stored value when neither the form nor a provider supplied one.
-    name_value = (
-        form_data.name
-        if "name" in provided_fields
-        else cleaned_data.get("name") or rom.name
-    )
-    cleaned_data.update(
-        {
-            "name": name_value,
-            "summary": (
-                form_data.summary
-                if "summary" in provided_fields
-                else cleaned_data.get("summary") or rom.summary
-            ),
-        }
-    )
+    # The form's value wins, then a held lock, then a refetched value, then the
+    # stored one.
+    def edited_value(field: str) -> Any:
+        if field in form_fields:
+            return getattr(form_data, field)
+        if field in held:
+            return getattr(rom, field)
+        return cleaned_data.get(field) or getattr(rom, field)
+
+    name_value = edited_value("name")
+    cleaned_data.update({"name": name_value, "summary": edited_value("summary")})
 
     if "name_sort_key" in provided_fields:
         # The edit form always echoes the current key back, so only act when the
@@ -2446,14 +2495,12 @@ async def update_rom(
             }
         )
 
-    # Cover and manual both take and release locks, so they accumulate into one
-    # running set rather than each deriving from the same pre-update state.
-    locked_fields = set(rom.locked_fields or [])
+    # An edit locks each field it changes and any uploaded cover.
+    edited: set[str] = set()
 
     if remove_cover:
         cleaned_data.update(await fs_resource_handler.remove_cover(rom))
         cleaned_data.update({"url_cover": ""})
-        locked_fields.discard("url_cover")
     else:
         if artwork is not None and artwork.filename is not None:
             file_ext = validate_image_upload(
@@ -2465,8 +2512,6 @@ async def update_rom(
                 path_cover_s,
             ) = await fs_resource_handler.store_artwork(rom, artwork_content, file_ext)
 
-            # Supplying a file is the explicit act that locks the cover; the
-            # lock outlives the file, so losing it to a scan can't unlock it.
             cleaned_data.update(
                 {
                     "url_cover": "",
@@ -2474,19 +2519,9 @@ async def update_rom(
                     "path_cover_l": path_cover_l,
                 }
             )
-            locked_fields.add("url_cover")
+            edited.add(LockableField.COVER)
         else:
-            # A provider refetch may have brought artwork of its own: the form
-            # wins when it posts a cover, and a cover the user locked is never
-            # handed back to a provider.
-            fetched_cover = (
-                None if "url_cover" in locked_fields else cleaned_data.get("url_cover")
-            )
-            url_cover = (
-                form_data.url_cover
-                if "url_cover" in provided_fields
-                else fetched_cover or rom.url_cover
-            )
+            url_cover = edited_value("url_cover")
             try:
                 path_cover_s, path_cover_l = await fs_resource_handler.get_cover(
                     entity=rom,
@@ -2500,17 +2535,11 @@ async def update_rom(
                         "path_cover_l": path_cover_l,
                     }
                 )
-                # The client posts the stored url on every save, so only a url
-                # that actually changed counts as a handover back to providers.
-                if url_cover and url_cover != rom.url_cover:
-                    locked_fields.discard("url_cover")
             except ValidationError as e:
                 log.error(f"Invalid cover URL in update_rom: {str(e)}")
                 raise HTTPException(status_code=400, detail=str(e)) from e
 
-    url_manual = (
-        form_data.url_manual if "url_manual" in provided_fields else rom.url_manual
-    )
+    url_manual = form_data.url_manual if "url_manual" in form_fields else rom.url_manual
     try:
         path_manual = await fs_resource_handler.get_manual(
             rom=rom,
@@ -2523,14 +2552,30 @@ async def update_rom(
                 "path_manual": path_manual,
             }
         )
-        # Same handover rule as the cover.
-        if url_manual and url_manual != rom.url_manual:
-            locked_fields.discard("url_manual")
     except ValidationError as e:
         log.error(f"Invalid manual URL in update_rom: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    cleaned_data["locked_fields"] = sorted(locked_fields)
+    if not rematch:
+        edited |= {
+            field
+            for field in (LockableField.NAME, LockableField.SUMMARY)
+            if field in form_fields
+            and (cleaned_data[field] or "") != (getattr(rom, field) or "")
+        }
+        # The client posts the stored urls on every save, so only a changed one
+        # is the user's own.
+        edited |= {
+            field
+            for field in (LockableField.COVER, LockableField.MANUAL)
+            if field in form_fields
+            and cleaned_data[field]
+            and cleaned_data[field] != getattr(rom, field)
+        }
+    locks = held | (edited - to_unlock)
+    if remove_cover and LockableField.COVER not in to_lock:
+        locks.discard(LockableField.COVER)
+    cleaned_data["locked_fields"] = sorted(locks)
 
     if "ra_id" in refetched:
         await fs_resource_handler.store_ra_badges(
@@ -2776,6 +2821,103 @@ async def delete_roms(
         "successful_items": len(deleted_ids),
         "failed_ids": failed_ids,
         "errors": errors,
+    }
+
+
+class RomLocksScope(BaseModel):
+    rom_ids: list[int] | None = None
+    """The roms covered. With neither this nor `platform_id`, every rom in the library is covered."""
+    platform_id: int | None = None
+    """The platform whose roms are covered."""
+
+
+class RomLocksUpdate(RomLocksScope):
+    fields: list[LockableField] = Field(min_length=1)
+    """The fields to lock or unlock."""
+    locked: bool
+    """True locks the fields, false unlocks them."""
+
+
+class RomLocksSummary(BaseModel):
+    total: int
+    """The number of roms covered."""
+    locked: dict[LockableField, int]
+    """The number of covered roms that lock each field."""
+
+
+def _locks_platform(request: Request, platform_id: int | None) -> Platform | None:
+    """The platform a bulk lock request names, or a 404 when the caller cannot see it."""
+    if platform_id is None:
+        return None
+    return visible_platform_or_404(
+        request, db_platform_handler.get_platform(platform_id), platform_id
+    )
+
+
+_LOCKS_PLATFORM_NOT_FOUND: Final[dict[int | str, dict[str, Any]]] = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": "No platform the caller can see has `platform_id`."
+    },
+}
+
+
+@protected_route(
+    router.post,
+    "/locks/summary",
+    [Scope.ROMS_READ],
+    responses=_LOCKS_PLATFORM_NOT_FOUND,
+)
+async def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocksSummary:
+    """Count how many of the listed roms, a platform's roms, or the whole library lock each field."""
+    _locks_platform(request, body.platform_id)
+    total, counts = db_rom_handler.count_locked_fields(
+        visibility=get_rom_visibility_filter(request),
+        rom_ids=body.rom_ids,
+        platform_id=body.platform_id,
+    )
+    return RomLocksSummary(
+        total=total, locked={field: counts[field] for field in LockableField}
+    )
+
+
+@protected_route(
+    router.post,
+    "/locks",
+    [Scope.ROMS_WRITE],
+    responses=_LOCKS_PLATFORM_NOT_FOUND,
+)
+async def update_rom_locks(
+    request: Request, body: RomLocksUpdate
+) -> BulkOperationResponse:
+    """Lock or unlock fields on the listed roms, a platform's roms, or the whole library.
+
+    A locked field keeps its value through scans and rematches.
+    """
+    platform = _locks_platform(request, body.platform_id)
+    covered = db_rom_handler.set_locked_fields(
+        body.fields,
+        body.locked,
+        visibility=get_rom_visibility_filter(request),
+        rom_ids=body.rom_ids,
+        platform_id=body.platform_id,
+    )
+    if covered:
+        record(
+            AuditAction.ROM_LOCK,
+            request,
+            AuditTarget.of_platform(platform) if platform else None,
+            {
+                "count": len(covered),
+                "locked": body.locked,
+                "fields": sorted(set(body.fields)),
+            },
+        )
+    # A hidden rom is reported like a missing one.
+    failed_ids = sorted(set(body.rom_ids or []) - set(covered))
+    return {
+        "successful_items": len(covered),
+        "failed_ids": failed_ids,
+        "errors": [f"ROM with ID {id} not found" for id in failed_ids],
     }
 
 

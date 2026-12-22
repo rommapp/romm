@@ -926,7 +926,7 @@ def paired_save(
     if not container.supports_save_picker or container.resumes_from_archive:
         return None
     # Read again: the last exit's save pull may have paired it since the caller loaded it.
-    current = db_state_handler.get_state_by_id(state_id)
+    current = db_state_handler.get_state(user_id, state_id)
     if current is None:
         return None
     save = _own_archive(user_id, rom_id, container.emulator, current.save_id)

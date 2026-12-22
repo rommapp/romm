@@ -17,7 +17,7 @@
   "patch-file": "Fichier de patch",
   "powered-by": "Propulsé par patcherjs",
   "rom-file": "Fichier ROM",
-  "select-archive-member": "Select file inside archive",
+  "select-archive-member": "Sélectionner un fichier dans l'archive",
   "select-file": "Sélectionner un fichier",
   "select-patch-file": "Sélectionner un fichier de patch",
   "status-downloading": "Téléchargement de la ROM patchée...",
@@ -31,5 +31,5 @@
   "upload-errors": " (avec quelques erreurs)",
   "upload-success": "ROM patchée téléversée avec succès{errors}. Démarrage de l'analyse...",
   "upload-to-romm": "Téléverser vers RomM",
-  "validation-warning": "Patch source checksum did not match the ROM; the patched file may be incorrect."
+  "validation-warning": "La somme de contrôle source du patch ne correspond pas à la ROM ; le fichier patché est peut-être incorrect."
 }

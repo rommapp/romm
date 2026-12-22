@@ -139,5 +139,13 @@ export type RomUpdateForm = {
     fs_name?: (string | null);
     url_cover?: (string | null);
     url_manual?: (string | null);
+    /**
+     * Fields to lock on this rom, as a JSON array. An edit also locks each field whose value it changes, unless `unlock_fields` names it.
+     */
+    lock_fields?: (string | null);
+    /**
+     * Fields to unlock on this rom, as a JSON array. Other locks stay as they are.
+     */
+    unlock_fields?: (string | null);
 };
 

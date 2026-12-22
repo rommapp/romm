@@ -90,6 +90,37 @@ describe("describeAuditEvent", () => {
     });
   });
 
+  it("names the fields a bulk lock changed on a platform", () => {
+    const view = describeAuditEvent(
+      event("rom.lock", {
+        target_type: "platform",
+        target_id: "3",
+        target_name: "NES",
+        data: {
+          count: 4,
+          locked: true,
+          fields: ["url_cover", "url_screenshots"],
+        },
+      }),
+    );
+
+    expect(view.title).toBe("Locked fields on 4 games in NES");
+    expect(view.detail).toBe("cover and screenshots");
+  });
+
+  it("counts the games a bulk unlock changed in a selection", () => {
+    const view = describeAuditEvent(
+      event("rom.lock", {
+        target_type: null,
+        target_id: null,
+        target_name: null,
+        data: { count: 1, locked: false, fields: ["name"] },
+      }),
+    );
+
+    expect(view.title).toBe("Unlocked fields on 1 game");
+  });
+
   it("reports how a scan ended", () => {
     expect(
       describeAuditEvent(

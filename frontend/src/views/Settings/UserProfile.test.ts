@@ -35,6 +35,7 @@ function mountProfile() {
         RTextField: true,
         RSkeletonBlock: true,
         SettingsSection: { template: "<section><slot /></section>" },
+        AppDataSection: true,
         RetroAchievementsSection: true,
         ChangePasswordDialog: true,
       },

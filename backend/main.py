@@ -29,6 +29,7 @@ from config import (
     cors_allow_credentials,
 )
 from endpoints.activity import router as activity_router
+from endpoints.app_data import router as app_data_router
 from endpoints.audit_events import router as audit_events_router
 from endpoints.auth import router as auth_router
 from endpoints.client_tokens import router as client_tokens_router
@@ -61,6 +62,7 @@ from handler.auth.constants import SESSION_COOKIE_NAME
 from handler.auth.hybrid_auth import HybridAuthBackend
 from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
+from handler.filesystem.app_data_handler import APP_DATA_MAX_VALUE_BYTES
 from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints.playlists import router as music_playlists_router
@@ -124,7 +126,8 @@ before any route, so the routes don't list them:
   with a Bearer or Basic `Authorization` header and has no signed-in session is
   exempt, and so are the token routes such as `/api/token`.
 - **400** or **413**: an upload to `/api/saves`, `/api/states`, `/api/screenshots`,
-  `/api/snapshots`, `/api/sync/retroarch` or `/api/memory-cards` has a
+  `/api/snapshots`, `/api/sync/retroarch`, `/api/memory-cards` or
+  `/api/users/me/appdata` has a
   `Content-Length` header that is not a number (400), or a body larger than the
   server allows (413).
 """
@@ -144,6 +147,8 @@ app.add_middleware(
     allow_credentials=cors_allow_credentials(ROMM_CORS_ALLOWED_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
+    # App data clients read the ETag to send it back in If-Match.
+    expose_headers=["ETag"],
 )
 
 # Bounds asset upload requests before their multipart body is spooled to disk
@@ -166,6 +171,12 @@ app.add_middleware(
     UploadSizeLimitMiddleware,
     max_size=min(MEMORY_CARD_MAX_BYTES, MAX_ASSET_UPLOAD_SIZE_BYTES),
     paths=[re.compile(r"^/api/memory-cards")],
+)
+
+app.add_middleware(
+    UploadSizeLimitMiddleware,
+    max_size=APP_DATA_MAX_VALUE_BYTES,
+    paths=[re.compile(r"^/api/users/me/appdata/")],
 )
 
 if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
@@ -209,6 +220,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(activity_router, prefix="/api")
 app.include_router(audit_events_router, prefix="/api")
 app.include_router(user_router, prefix="/api")
+app.include_router(app_data_router, prefix="/api")
 app.include_router(client_tokens_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(notification_channels_router, prefix="/api")

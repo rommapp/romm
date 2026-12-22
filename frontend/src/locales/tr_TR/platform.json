@@ -50,6 +50,7 @@
   "length-from-hours": "En az (saat)",
   "length-hides-unknown": "Bir süre aralığı ayarlıyken HowLongToBeat süresi olmayan oyunlar gizlenir.",
   "length-to-hours": "En fazla (saat)",
+  "lock-fields-hint": "Taramaların değiştirmemesi için bu platformdaki tüm oyunlarda alanları kilitleyin veya kilidini açın.",
   "match-all-logic": "Seçili değerlerin TÜMÜYLE eşleş (VE mantığı)",
   "match-any-logic": "Seçili değerlerin HERHANGİ BİRİYLE eşleş (VEYA mantığı)",
   "match-none-logic": "Seçili değerlerin HİÇBİRİYLE eşleşme (DEĞİL mantığı)",

@@ -50,6 +50,7 @@
   "length-from-hours": "Od (hodin)",
   "length-hides-unknown": "Hry bez času HowLongToBeat jsou skryté, dokud je nastaven rozsah délky.",
   "length-to-hours": "Do (hodin)",
+  "lock-fields-hint": "Zamkněte nebo odemkněte pole u všech her této platformy, aby je skenování neměnilo.",
   "match-all-logic": "Odpovídá VŠEM vybraným hodnotám (logika A)",
   "match-any-logic": "Odpovídá KTERÉKOLI z vybraných hodnot (logika NEBO)",
   "match-none-logic": "Shoda ŽÁDNÁ z vybraných hodnot (logika NOT)",
