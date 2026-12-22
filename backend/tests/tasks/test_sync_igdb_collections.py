@@ -18,6 +18,7 @@ from tasks.scheduled.sync_igdb_collections import (
     SyncIGDBCollectionsTask,
     _quoted,
 )
+from tasks.tasks import TaskType
 
 MODULE = "tasks.scheduled.sync_igdb_collections"
 
@@ -74,6 +75,12 @@ def list_collections():
         new_callable=AsyncMock,
     ) as mock:
         yield mock
+
+
+def test_is_a_task_type_whose_status_reports_progress(
+    task: SyncIGDBCollectionsTask,
+):
+    assert task.spec.task_type == TaskType.UPDATE
 
 
 @begin_session

@@ -124,7 +124,7 @@ SYNC_IGDB_COLLECTIONS_SPEC: Final = TaskSpec(
     description=(
         "Fetches the parent and child series of the library's IGDB collections"
     ),
-    task_type=TaskType.SYNC,
+    task_type=TaskType.UPDATE,
     enabled=ENABLE_SCHEDULED_SYNC_IGDB_COLLECTIONS
     and bool(IGDB_CLIENT_ID and IGDB_CLIENT_SECRET),
     manual_run=True,
