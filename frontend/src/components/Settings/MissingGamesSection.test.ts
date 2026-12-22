@@ -108,6 +108,19 @@ describe("MissingGamesSection", () => {
     expect(params.withRomIdIndex).toBe(false);
   });
 
+  it("asks for the localized keyword before cleaning up", async () => {
+    const wrapper = mountSection();
+    await flushPromises();
+
+    wrapper.findComponent({ name: "RMenuItem" }).vm.$emit("click");
+    await flushPromises();
+
+    expect(confirm.mock.calls[0]![0]).toMatchObject({
+      requireTyped: "rom.delete-keyword",
+    });
+    expect(runTask).not.toHaveBeenCalled();
+  });
+
   it("tells why the server refused the cleanup", async () => {
     confirm.mockResolvedValue(true);
     runTask.mockRejectedValue(serverError("No task worker is listening"));

@@ -126,7 +126,7 @@
   "delete-files-confirm-title": "حذف {n} فایل | حذف {n} فایل",
   "delete-filesystem-warning": "در حال حذف {n} فایل ROM از فایل‌سیستم هستید. این عملیات قابل بازگشت نیست! | در حال حذف {n} فایل ROM از فایل‌سیستم هستید. این عملیات قابل بازگشت نیست!",
   "delete-from-disk-aria": "حذف {name} از دیسک",
-  "delete-keyword": "DELETE",
+  "delete-keyword": "حذف",
   "delete-manual-button": "حذف",
   "delete-manual-confirm-body": "فایل دفترچه راهنما برای همیشه از فایل‌سیستم حذف می‌شود.",
   "delete-manual-confirm-title": "از حذف دفترچه راهنما مطمئن هستید؟",

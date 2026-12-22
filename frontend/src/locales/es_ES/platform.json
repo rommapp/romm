@@ -6,7 +6,7 @@
   "change-view": "Cambiar vista",
   "collection": "Colección",
   "company": "Compañía",
-  "delete-platform": "Eliminar platforma",
+  "delete-platform": "Eliminar plataforma",
   "delete-platform-body": "Elimina «{name}» de RomM junto con sus entradas en la base de datos ({count} ROMs). Los archivos ROM en disco NO se eliminan.",
   "delete-platform-failed": "No se pudo eliminar la plataforma: {error}",
   "delete-platform-hint": "Elimina la plataforma y sus entradas de ROM. Los archivos en disco NO se eliminan.",

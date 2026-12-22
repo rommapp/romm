@@ -5,7 +5,7 @@
   "forgot-password": "パスワードをお忘れですか？",
   "login": "ログイン",
   "login-failed": "ログインに失敗しました",
-  "login-oidc": "Login with {oidc}",
+  "login-oidc": "{oidc}でログイン",
   "new-password": "新しいパスワード",
   "password": "パスワード",
   "passwords-do-not-match": "パスワードが一致しません",

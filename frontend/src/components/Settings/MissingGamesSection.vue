@@ -280,7 +280,7 @@ async function cleanupAll() {
     body: t("settings.cleanup-all-confirm", { platform: platformLabel }),
     confirmText: t("settings.missing-games-delete-all"),
     tone: "danger",
-    requireTyped: "DELETE",
+    requireTyped: t("rom.delete-keyword"),
   });
   if (!ok) return;
   cleaningUp.value = true;
