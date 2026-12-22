@@ -2,9 +2,17 @@ from typing import Any
 
 import pytest
 
-from handler.media.artwork import ARTWORK_SLOTS, ProviderMedia, pick_artwork
+from config import FRONTEND_RESOURCES_PATH
+from config.config_manager import MetadataMediaType
+from handler.media.artwork import (
+    ARTWORK_SLOTS,
+    ROMM_MEDIA_SOURCE,
+    ProviderMedia,
+    pick_artwork,
+    resolved_media_urls,
+)
 from handler.scan.sources import MetadataSource
-from models.rom import Rom
+from models.rom import MEDIA_OVERRIDES_KEY, Rom, RomMediaOverride
 
 COLUMNS = {
     MetadataSource.SS: "ss_metadata",
@@ -83,3 +91,50 @@ def test_extra_discs_follow_their_slot_from_listed_sources_only() -> None:
         ("physical", "ss/physical", 1),
         ("physical_disc2", "disc2.png", 2),
     ]
+
+
+def _override(media_type: MetadataMediaType, path: str) -> RomMediaOverride:
+    return RomMediaOverride(
+        rom_id=1,
+        media_type=media_type,
+        file_path=path,
+        file_size_bytes=3,
+        last_modified=1700000000.5,
+    )
+
+
+def _with_overrides(rom: Rom, *overrides: RomMediaOverride) -> Rom:
+    rom.manual_metadata = {
+        MEDIA_OVERRIDES_KEY: {o.media_type.value: o.to_json() for o in overrides}
+    }
+    return rom
+
+
+def test_a_media_folder_override_wins_its_slot() -> None:
+    rom = _rom([ProviderMedia(MetadataSource.SS, MetadataMediaType.BEZEL)])
+    override = _override(MetadataMediaType.BEZEL, "snes/bezels/Game.png")
+
+    picks = pick_artwork(_with_overrides(rom, override))
+
+    assert [(p.slot, p.path, p.source) for p in picks] == [
+        ("bezel", "snes/bezels/Game.png", ROMM_MEDIA_SOURCE)
+    ]
+    assert picks[0].url(rom) == "/api/roms/1/media/bezel?ts=1700000000500"
+
+
+def test_resolved_urls_key_each_slot_once() -> None:
+    rom = _rom(
+        [
+            ProviderMedia(MetadataSource.SS, MetadataMediaType.LOGO),
+            ProviderMedia(MetadataSource.LAUNCHBOX, MetadataMediaType.BOX2D_BACK),
+        ],
+        ss_metadata={"physical_extra_discs": [{"path": "ss/disc2", "disc": 2}]},
+    )
+
+    urls = resolved_media_urls(
+        _with_overrides(rom, _override(MetadataMediaType.MARQUEE, "m.png"))
+    )
+
+    assert set(urls) == {"logo", "box2d_back", "marquee"}
+    assert urls["logo"].startswith(f"{FRONTEND_RESOURCES_PATH}/ss/logo?ts=")
+    assert urls["marquee"] == "/api/roms/1/media/marquee?ts=1700000000500"

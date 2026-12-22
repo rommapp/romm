@@ -104,7 +104,7 @@ _ENTITY_PATH = re.compile(
     rf"^/api/({'|'.join(map(re.escape, _ROM_SEGMENTS + _PLATFORM_SEGMENTS))})"
     r"/\{(id|rom_id|file_id)\}"
 )
-_OTHER_PARAMS = {"note_id": "1", "file_name": "x", "path": "x"}
+_OTHER_PARAMS = {"note_id": "1", "file_name": "x", "path": "x", "media_type": "bezel"}
 # Answers that come before the entity lookup, so hidden and missing match vacuously.
 _NOT_REACHED = frozenset(
     {

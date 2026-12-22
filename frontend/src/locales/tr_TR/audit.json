@@ -80,6 +80,7 @@
   "detail-role": "Rol: {from} → {to}",
   "empty": "Henüz hiçbir şey kaydedilmedi",
   "events": "Olaylar",
+  "field-artwork": "görsel",
   "field-cover": "kapak",
   "field-custom-name": "ad",
   "field-description": "açıklama",

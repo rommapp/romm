@@ -57,6 +57,7 @@ from handler.jobs.scan import (
     get_scheduled_scan_jobs,
     scan_job_meta,
 )
+from handler.media.overrides import sync_platform_overrides
 from handler.metadata import (
     meta_gamelist_handler,
     meta_hltb_handler,
@@ -953,6 +954,8 @@ async def _scan_selected_roms(
     if redis_client.get(STOP_SCAN_FLAG):
         raise ScanStoppedException()
 
+    sync_platform_overrides(platform, [rom.id for rom in roms])
+
     if MetadataSource.SS in metadata_sources:
         log_ss_quota()
 
@@ -1183,6 +1186,10 @@ async def _identify_platform(
                 )
             else:
                 log.warning(f" - {r.fs_name}")
+
+    # Read every rom's media folder whatever the scan type: the folders are cheap to
+    # read, and a file dropped in by hand changes no rom the scan would revisit.
+    sync_platform_overrides(platform)
 
     missing_firmware = db_firmware_handler.mark_missing_firmware(
         platform.id, [fw for fw in fs_firmware]

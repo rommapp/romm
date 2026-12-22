@@ -80,6 +80,7 @@
   "detail-role": "Role: {from} → {to}",
   "empty": "Nothing has been recorded yet",
   "events": "Events",
+  "field-artwork": "artwork",
   "field-cover": "cover",
   "field-custom-name": "name",
   "field-description": "description",

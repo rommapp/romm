@@ -90,7 +90,6 @@ import { emulatorKey, isCoreCompatible, type AssetType } from "@/utils/assets";
 import { joinNames } from "@/utils/lists";
 import {
   resolveBezelHost,
-  resolveBezelUrl,
   resolveStoredBezelVisible,
 } from "@/utils/playerBezel";
 import {
@@ -282,11 +281,8 @@ const heroIsAlt = computed(
 );
 const coverRef = ref<InstanceType<typeof GameCover> | null>(null);
 
-// Scraped bezel drawn around the running game. `bezel_path` is stored relative
-// to the resources folder, so prefix it like every other resource URL (#3939).
-const bezelUrl = computed(() =>
-  resolveBezelUrl(rom.value?.ss_metadata?.bezel_path),
-);
+// Bezel drawn around the running game: a media folder file, or otherwise the scraped one.
+const bezelUrl = computed(() => rom.value?.media_urls.bezel ?? null);
 
 // Per-game bezel visibility. Bezels default on, but a bad / misaligned one can
 // obscure the game, so the user can hide it for this game (persisted). Keyed by

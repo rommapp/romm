@@ -1,29 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveBezelHost,
-  resolveBezelUrl,
-  resolveStoredBezelVisible,
-} from "./playerBezel";
-
-// Mirrors FRONTEND_RESOURCES_PATH; asserted literally like the box-faces test.
-const RES = "/assets/romm/resources";
-
-describe("resolveBezelUrl", () => {
-  it("prefixes a relative bezel path with the resources base", () => {
-    expect(resolveBezelUrl("roms/279/158934/bezel/bezel.png")).toBe(
-      `${RES}/roms/279/158934/bezel/bezel.png`,
-    );
-  });
-
-  it("returns null when no bezel path is set", () => {
-    expect(resolveBezelUrl(null)).toBeNull();
-    expect(resolveBezelUrl(undefined)).toBeNull();
-  });
-
-  it("returns null for an empty path rather than a bare resources root", () => {
-    expect(resolveBezelUrl("")).toBeNull();
-  });
-});
+import { resolveBezelHost, resolveStoredBezelVisible } from "./playerBezel";
 
 describe("resolveBezelHost", () => {
   it("adopts the fullscreen element when it is the #game container", () => {

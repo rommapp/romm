@@ -80,6 +80,7 @@
   "detail-role": "角色：{from} → {to}",
   "empty": "尚未記錄任何內容",
   "events": "事件",
+  "field-artwork": "圖片",
   "field-cover": "封面",
   "field-custom-name": "名稱",
   "field-description": "描述",

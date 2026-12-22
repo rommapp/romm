@@ -80,6 +80,7 @@
   "detail-role": "역할: {from} → {to}",
   "empty": "아직 기록된 항목이 없습니다",
   "events": "이벤트",
+  "field-artwork": "아트워크",
   "field-cover": "커버",
   "field-custom-name": "이름",
   "field-description": "설명",

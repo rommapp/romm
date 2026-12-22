@@ -24,5 +24,9 @@ export type RomArtworkSchema = {
      * The name of the rom file that a library entry comes from.
      */
     file_name?: (string | null);
+    /**
+     * Whether the file comes from the platform's media folders rather than a metadata provider.
+     */
+    is_override?: boolean;
 };
 

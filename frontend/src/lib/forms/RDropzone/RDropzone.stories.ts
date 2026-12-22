@@ -44,6 +44,22 @@ export const Compact: Story = {
   args: { compact: true },
 };
 
+/** A compact tile with only a title, its icon and title centered on one line. */
+export const CompactTitleOnly: Story = {
+  args: { compact: true, hint: undefined, title: "Box front" },
+  render: (args) => ({
+    components: { RDropzone },
+    setup: () => ({ args }),
+    template: `
+      <div style="display: grid; grid-template-columns: repeat(3, 12.5rem); gap: 12px">
+        <RDropzone v-bind="args" fill />
+        <RDropzone v-bind="args" fill title="Fan art" />
+        <RDropzone v-bind="args" fill title="Video" />
+      </div>
+    `,
+  }),
+};
+
 /** CTA stretched to a parent with a fixed height (e.g. a full-height panel). */
 export const Fill: Story = {
   args: { fill: true },

@@ -80,6 +80,7 @@
   "detail-role": "Роля: {from} → {to}",
   "empty": "Все още няма записани събития",
   "events": "Събития",
+  "field-artwork": "изображения",
   "field-cover": "корица",
   "field-custom-name": "име",
   "field-description": "описание",

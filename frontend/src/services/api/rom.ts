@@ -7,6 +7,7 @@ import type {
   DetailedRomSchema,
   LockableField,
   ManualMetadata,
+  MetadataMediaType,
   PhysicalRomCreateForm,
   RecommendedRomSchema,
   RomLocksScope,
@@ -860,6 +861,63 @@ async function removeManual({ romId }: { romId: number }) {
   return api.delete<DetailedRom>(`/roms/${romId}/manuals`);
 }
 
+/** The kinds of artwork a ROM's platform media folders hold; the edit endpoint refuses the rest. */
+export type MediaFolderType = Exclude<
+  MetadataMediaType,
+  "screenshot" | "manual" | "video_normalized"
+>;
+
+// Display order, as a record so a new media type can't be left out.
+export const MEDIA_FOLDER_TYPES = Object.keys({
+  box2d: true,
+  box2d_back: true,
+  box2d_side: true,
+  box3d: true,
+  physical: true,
+  title_screen: true,
+  fanart: true,
+  logo: true,
+  marquee: true,
+  bezel: true,
+  miximage: true,
+  miximage_v2: true,
+  video: true,
+} satisfies Record<MediaFolderType, true>) as MediaFolderType[];
+
+export function isMediaFolderType(slot: string): slot is MediaFolderType {
+  return (MEDIA_FOLDER_TYPES as string[]).includes(slot);
+}
+
+/** Put a file in the ROM's platform media folder as its `mediaType` artwork. */
+async function uploadRomMedia({
+  romId,
+  mediaType,
+  file,
+}: {
+  romId: number;
+  mediaType: MediaFolderType;
+  file: File;
+}) {
+  const formData = buildFormInput<UpdateRomInput>([["media_file", file]]);
+  return api.put<DetailedRom>(`/roms/${romId}`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+    params: { media_type: mediaType },
+  });
+}
+
+/** Delete the ROM's media folder file for `mediaType`, so scraped art shows again. */
+async function removeRomMedia({
+  romId,
+  mediaType,
+}: {
+  romId: number;
+  mediaType: MediaFolderType;
+}) {
+  return api.put<DetailedRom>(`/roms/${romId}`, new FormData(), {
+    params: { remove_media: [mediaType] },
+  });
+}
+
 async function redownloadManual({ romId }: { romId: number }) {
   return api.post(`/roms/${romId}/manuals/redownload`);
 }
@@ -1215,6 +1273,8 @@ export default {
   uploadManuals,
   removeManual,
   redownloadManual,
+  uploadRomMedia,
+  removeRomMedia,
   uploadManualFiles,
   deleteManualFile,
   deleteRomFile,

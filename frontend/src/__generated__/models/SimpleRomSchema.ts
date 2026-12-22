@@ -206,6 +206,10 @@ export type SimpleRomSchema = {
      */
     path_video: (string | null);
     /**
+     * The URL of the file each artwork slot shows, keyed by slot such as `bezel` or `box3d`: the platform's media folder file when there is one, or otherwise the first metadata provider's. A slot with no file is left out.
+     */
+    media_urls: Record<string, string>;
+    /**
      * True while a scan is looking up metadata for the rom.
      */
     is_identifying?: boolean;

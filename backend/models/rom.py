@@ -47,6 +47,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import ScalarSelect
 
 from config import FRONTEND_RESOURCES_PATH
+from config.config_manager import MEDIA_FOLDER_TYPES, MetadataMediaType
 from models.base import (
     FILE_EXTENSION_MAX_LENGTH,
     FILE_NAME_MAX_LENGTH,
@@ -285,6 +286,60 @@ class RomFileCategory(enum.StrEnum):
     CHEAT = "cheat"
     SOUNDTRACK = "soundtrack"
     SCREENSHOT = "screenshot"
+
+
+# The `manual_metadata` key holding the rom's media folder overrides, by media type.
+MEDIA_OVERRIDES_KEY: Final = "media"
+
+
+@dataclass(frozen=True)
+class RomMediaOverride:
+    """A file in the platform's media folders that a rom shows ahead of any provider's."""
+
+    rom_id: int
+    media_type: MetadataMediaType
+    # Relative to the library root, as `RomFile.full_path` is.
+    file_path: str
+    file_size_bytes: int
+    # The file's mtime, so a scan can tell a replaced file from the recorded one.
+    last_modified: float
+
+    @property
+    def url(self) -> str:
+        """Where the file is served from, versioned so a replaced file is refetched."""
+        version = int(self.last_modified * 1000)
+        return f"/api/roms/{self.rom_id}/media/{self.media_type.value}?ts={version}"
+
+    @classmethod
+    def from_json(
+        cls, rom_id: int, media_type: MetadataMediaType, entry: Mapping[str, Any]
+    ) -> RomMediaOverride:
+        return cls(
+            rom_id=rom_id,
+            media_type=media_type,
+            file_path=entry["file_path"],
+            file_size_bytes=entry["file_size_bytes"],
+            last_modified=entry["last_modified"],
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "file_path": self.file_path,
+            "file_size_bytes": self.file_size_bytes,
+            "last_modified": self.last_modified,
+        }
+
+
+def media_overrides_from(
+    rom_id: int, manual_metadata: Mapping[str, Any] | None
+) -> dict[MetadataMediaType, RomMediaOverride]:
+    """The media folder overrides a rom's `manual_metadata` records, by media type."""
+    stored = (manual_metadata or {}).get(MEDIA_OVERRIDES_KEY) or {}
+    return {
+        media_type: RomMediaOverride.from_json(rom_id, media_type, entry)
+        for media_type in MEDIA_FOLDER_TYPES
+        if (entry := stored.get(media_type.value))
+    }
 
 
 class SaveTargetLayout(enum.StrEnum):
@@ -1288,6 +1343,11 @@ class Rom(BaseModel):
         back_populates="rom",
         passive_deletes=True,
     )
+
+    @property
+    def media_overrides(self) -> list[RomMediaOverride]:
+        """The media folder files the rom shows ahead of any provider's."""
+        return list(media_overrides_from(self.id, self.manual_metadata).values())
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

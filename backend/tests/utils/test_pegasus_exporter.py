@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from tests.factories import make_platform, make_rom
 
-from config.config_manager import PLATFORM_MEDIA_DIRS
+from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
 from handler.database import db_rom_handler
 from handler.filesystem import (
     fs_platform_handler,
@@ -13,7 +13,7 @@ from handler.filesystem import (
     fs_rom_handler,
 )
 from models.platform import Platform
-from models.rom import Rom
+from models.rom import Rom, RomMediaOverride
 from models.user import User
 from utils.pegasus_exporter import (
     PEGASUS_MEDIA_KEYS,
@@ -380,8 +380,7 @@ class TestCollectAssets:
         rom = _mock_rom(
             path_cover_l="roms/1/1/cover/big.png",
             path_screenshots=["roms/1/1/screenshots/0.jpg"],
-            path_video="roms/1/1/video/video.mp4",
-            ss_metadata=None,
+            ss_metadata={"video_path": "roms/1/1/video/video.mp4"},
             gamelist_metadata=None,
         )
         assets = PegasusExporter(local_export=True)._collect_assets(rom)
@@ -389,6 +388,27 @@ class TestCollectAssets:
         assert assets["box_front"] == tmp_path / "roms/1/1/cover/big.png"
         assert assets["screenshot"] == tmp_path / "roms/1/1/screenshots/0.jpg"
         assert assets["video"] == tmp_path / "roms/1/1/video/video.mp4"
+
+    def test_an_uploaded_box_front_beats_the_cover(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path / "res")
+        monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path / "lib")
+        upload = tmp_path / "lib/snes/covers/Game.png"
+        upload.parent.mkdir(parents=True)
+        upload.write_bytes(b"x")
+        override = RomMediaOverride(
+            rom_id=1,
+            media_type=MetadataMediaType.BOX2D,
+            file_path="snes/covers/Game.png",
+            file_size_bytes=1,
+            last_modified=1700000000.0,
+        )
+
+        rom = _mock_rom(
+            path_cover_l="roms/1/1/cover/big.png", media_overrides=[override]
+        )
+        assets = PegasusExporter(local_export=True)._collect_assets(rom)
+
+        assert assets["box_front"] == upload
 
     @pytest.mark.parametrize(
         "ss_key, ss_value, expected_pegasus_key",

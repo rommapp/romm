@@ -1,18 +1,27 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query, Request, status
+from anyio import Path
+from fastapi import Depends, HTTPException
+from fastapi import Path as PathVar
+from fastapi import Query, Request, status
+from fastapi.responses import Response
 from pydantic import Field
+from starlette.responses import FileResponse
 
+from config import DEV_MODE, DISABLE_DOWNLOAD_ENDPOINT_AUTH
+from config.config_manager import MetadataMediaType
 from decorators.auth import protected_route
 from endpoints.responses.base import LimitOffsetPage, PageParams
 from endpoints.responses.rom import RomMediaSetSchema
 from handler.auth.constants import Scope
-from handler.auth.dependencies import get_permissions
-from handler.database import db_rom_handler
+from handler.auth.dependencies import get_permissions, visible_rom_or_404
+from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.database.base_handler import sync_session
-from handler.filesystem import fs_resource_handler
+from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.media.stored import describe_media, rom_media_candidates
-from utils.router import APIRouter, as_query_dependency
+from utils.media_types import guess_media_file_type
+from utils.nginx import FileRedirectResponse
+from utils.router import APIRouter, RomIdPath, as_query_dependency
 from utils.validation import MAX_ROM_IDS_PER_QUERY, RomIdScope
 
 router = APIRouter()
@@ -111,4 +120,51 @@ def get_roms_media(
         ],
         params,
         total=total,
+    )
+
+
+MediaTypePath = Annotated[
+    MetadataMediaType, PathVar(description="The kind of artwork, such as `bezel`.")
+]
+
+
+@protected_route(
+    router.get,
+    "/{id}/media/{media_type}",
+    [] if DISABLE_DOWNLOAD_ENDPOINT_AUTH else [Scope.ROMS_READ],
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No rom the caller can see has this ID, or its media folder holds no file of this kind."
+        },
+    },
+)
+async def get_rom_media_file(
+    request: Request, id: RomIdPath, media_type: MediaTypePath
+) -> Response:
+    """Serve the file a rom's platform media folder holds for one kind of artwork."""
+    visible_rom_or_404(request, db_rom_handler.get_rom_visibility(id), id)
+    override = db_rom_media_override_handler.get_override(id, media_type)
+    if override is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"The rom has no {media_type.value} in its media folder.",
+        )
+
+    # Served inline with a type taken from the stored name; nosniff stops browsers
+    # overriding it.
+    content_type = guess_media_file_type(override.file_path)
+    headers = {"X-Content-Type-Options": "nosniff"}
+    source = fs_rom_handler.validate_path(override.file_path)
+    if DEV_MODE:
+        return FileResponse(
+            path=source,
+            media_type=content_type,
+            content_disposition_type="inline",
+            headers=headers,
+        )
+    return FileRedirectResponse(
+        download_path=Path(f"/library/{override.file_path}"),
+        disposition="inline",
+        media_type=content_type,
+        headers=headers,
     )

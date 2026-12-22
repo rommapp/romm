@@ -20,7 +20,7 @@ from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware
 from models.platform import Platform
-from models.rom import Rom
+from models.rom import Rom, RomFile
 from models.steam_library import SteamLibraryEntry
 from models.user import User
 from utils.psn import PKG_CONTENT_ID_OFFSET, PKG_MAGIC
@@ -65,6 +65,16 @@ def make_rom(
         "fs_path": f"{platform.slug}/roms",
     }
     return db_rom_handler.add_rom(Rom(**(fields | overrides)))
+
+
+def make_rom_file(rom: Rom, file_name: str, /, **overrides: Any) -> RomFile:
+    """Persist a file of `rom` inside its folder, which makes it a folder rom."""
+    fields: dict[str, Any] = {
+        "rom_id": rom.id,
+        "file_name": file_name,
+        "file_path": f"{rom.fs_path}/{rom.fs_name}",
+    }
+    return db_rom_handler.add_rom_file(RomFile(**(fields | overrides)))
 
 
 def make_physical_rom(

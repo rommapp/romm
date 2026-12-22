@@ -113,3 +113,33 @@ def guess_media_file_type(file_name: str) -> str:
         return MEDIA_MIME_OVERRIDES[ext]
     guessed, _ = mimetypes.guess_type(file_name)
     return guessed or "application/octet-stream"
+
+
+# The order ES-DE probes extensions in when a ROM has media in several formats
+ESDE_MEDIA_EXTENSION_PRIORITY: Final = (
+    ".png",
+    ".jpg",
+    ".webp",
+    ".mp4",
+    ".mkv",
+    ".avi",
+    ".wmv",
+    ".mov",
+    ".webm",
+    ".m4v",
+    ".pdf",
+)
+
+
+_ESDE_MEDIA_EXTENSION_RANK: Final = {
+    extension: rank for rank, extension in enumerate(ESDE_MEDIA_EXTENSION_PRIORITY)
+}
+
+
+def esde_media_rank(file_name: str) -> tuple[int, str]:
+    """Sort key putting the file ES-DE would pick for a ROM first."""
+    extension = os.path.splitext(file_name)[1].lower()
+    return (
+        _ESDE_MEDIA_EXTENSION_RANK.get(extension, len(_ESDE_MEDIA_EXTENSION_RANK)),
+        file_name,
+    )
