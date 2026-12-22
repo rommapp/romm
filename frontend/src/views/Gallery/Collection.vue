@@ -146,9 +146,9 @@ const description = computed(
 );
 
 const kindLabel = computed(() => {
-  if (currentKind.value === "virtual") return "Virtual collection";
-  if (currentKind.value === "smart") return "Smart collection";
-  return "Collection";
+  if (currentKind.value === "virtual") return t("common.virtual-collection");
+  if (currentKind.value === "smart") return t("common.smart-collection");
+  return t("platform.collection");
 });
 
 // Leaving for anything that isn't another gallery keeps `currentCollection`

@@ -9,6 +9,7 @@
 // rating closes the popup; the slider commits on drag-end and keeps
 // the popup open.
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import MetricSection from "@/components/GameActions/MetricSection.vue";
 import { RIcon, RMenu, RTooltip } from "@/lib";
 
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   (e: "update:value", v: number): void;
 }>();
 
+const { t } = useI18n();
 const open = ref(false);
 
 const valueLabel = computed(() => {
@@ -65,7 +67,7 @@ const valueLabel = computed(() => {
         ]"
         :style="{ '--metric-accent': `var(--r-color-${accent})` }"
         :disabled="disabled"
-        :aria-label="`${label}: ${value > 0 ? valueLabel : 'unset'}`"
+        :aria-label="`${label}: ${value > 0 ? valueLabel : t('common.unset')}`"
       >
         <RIcon :icon="value > 0 ? iconFull : iconEmpty" />
         <span class="r-metric-btn__value">{{ valueLabel }}</span>

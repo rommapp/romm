@@ -175,6 +175,7 @@
   "resume-failed": "Không nạp được state đã chọn. Trò chơi đã khởi động mới.",
   "resume-from-save": "Tiếp tục từ bản lưu",
   "resume-from-state": "Tiếp tục từ state",
+  "rom-files-unreadable": "Không thể đọc các tệp của ROM.",
   "save-and-quit": "Lưu và thoát",
   "save-data": "Dữ liệu lưu",
   "save-data-none": "Chưa có dữ liệu lưu",

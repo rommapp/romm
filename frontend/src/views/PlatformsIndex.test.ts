@@ -472,8 +472,8 @@ describe("PlatformsIndex", () => {
         { value: "portable_console", label: "Portable Console", count: 0 },
       ]);
       expect(facet(wrapper, "generation")?.options).toEqual([
-        { value: "5", label: "5th generation", count: 1 },
-        { value: "6", label: "6th generation", count: 1 },
+        { value: "5", label: 'rom.generation-n:{"n":5}', count: 1 },
+        { value: "6", label: 'rom.generation-n:{"n":6}', count: 1 },
       ]);
       expect(facet(wrapper, "family")?.selected).toEqual(["nintendo"]);
     });

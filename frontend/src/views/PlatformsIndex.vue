@@ -32,7 +32,6 @@ import PlatformListHeader from "@/components/Platforms/PlatformListHeader.vue";
 import PlatformListRow from "@/components/Platforms/PlatformListRow.vue";
 import PlatformTile from "@/components/Platforms/PlatformTile.vue";
 import {
-  platformGenerationLabel,
   type PlatformSortKey,
   prettifyPlatformCategory,
 } from "@/components/Platforms/platformListColumns";
@@ -368,7 +367,7 @@ function facetLabel(key: PlatformFacetKey, value: string): string {
     case "category":
       return prettifyPlatformCategory(value);
     case "generation":
-      return platformGenerationLabel(Number(value));
+      return t("rom.generation-n", { n: Number(value) });
     case "family":
       return familyNames.value.get(value) ?? value;
     case "play":
@@ -579,7 +578,7 @@ const generationGroups = computed<Bucket[]>(() =>
         // Pad the key so string sort puts "9" before "10".
         return {
           key: g.toString().padStart(4, "0"),
-          label: platformGenerationLabel(g),
+          label: t("rom.generation-n", { n: g }),
         };
       }
       return { key: "__unknown", label: t("platform.generation-unknown") };

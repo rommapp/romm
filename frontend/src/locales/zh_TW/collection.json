@@ -4,6 +4,7 @@
   "create-collection": "建立收藏庫",
   "create-failed": "建立收藏庫失敗",
   "create-smart-collection": "建立智能收藏庫",
+  "created-success": "收藏集 {name} 建立成功！",
   "current-filters": "目前篩選條件",
   "delete-collection": "刪除收藏庫",
   "delete-collection-body": "將移除「{name}」（收藏庫中有 {count} 個 ROM）。ROM 檔案本身不會被刪除。",

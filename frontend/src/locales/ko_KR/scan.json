@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "롬: {n_scanned_roms}/{n_total_roms}개 스캔됨, 새로운 롬: {n_new_roms}개, 확인된 롬: {n_identified_roms}개",
   "scan": "스캔",
   "scan-complete": "스캔 완료",
+  "scan-failed-error": "스캔 실패: {error}",
   "scan-in-progress": "스캔이 이미 진행 중입니다",
   "scan-options": "스캔 옵션",
   "scan-types": "스캔 유형",

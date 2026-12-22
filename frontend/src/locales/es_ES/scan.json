@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROMs: {n_scanned_roms} escaneados de {n_total_roms}, con {n_new_roms} nuevos y {n_identified_roms} identificados",
   "scan": "Escanear",
   "scan-complete": "Escaneo completado",
+  "scan-failed-error": "Error en el escaneo: {error}",
   "scan-in-progress": "Ya hay un escaneo en curso",
   "scan-options": "Tipo de escaneo",
   "scan-types": "Tipos de escaneo",

@@ -120,7 +120,7 @@ function coverFor(rom: SimpleRom): string {
         <RTooltip
           v-for="(provider, i) in activeProviders(props.rom)"
           :key="provider.key"
-          :text="provider.title"
+          :text="t(provider.titleKey, { provider: provider.name })"
           location="top"
         >
           <template #activator="{ props: tip }">
@@ -134,7 +134,7 @@ function coverFor(rom: SimpleRom): string {
             >
               <img
                 :src="`/assets/scrappers/${provider.logo}`"
-                :alt="provider.title"
+                :alt="t(provider.titleKey, { provider: provider.name })"
                 width="16"
                 height="16"
               />

@@ -4,6 +4,7 @@
   "create-collection": "모음집 생성",
   "create-failed": "모음집을 생성하지 못했습니다",
   "create-smart-collection": "스마트 모음집 생성",
+  "created-success": "{name} 컬렉션을 만들었습니다!",
   "current-filters": "현재 필터",
   "delete-collection": "모음집 삭제",
   "delete-collection-body": "\"{name}\"을(를) 제거합니다(모음집의 ROM {count}개). ROM 파일 자체는 삭제되지 않습니다.",

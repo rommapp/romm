@@ -175,6 +175,7 @@
   "resume-failed": "Kunde inte läsa in det valda sparläget. Spelet startades på nytt.",
   "resume-from-save": "Återuppta från sparfil",
   "resume-from-state": "Återuppta från sparläge",
+  "rom-files-unreadable": "ROM-filerna kunde inte läsas.",
   "save-and-quit": "Spara och avsluta",
   "save-data": "Sparade data",
   "save-data-none": "Inga sparade data ännu",

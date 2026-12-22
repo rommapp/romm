@@ -519,7 +519,9 @@ const showList = computed(
            view. Stays out of the way when nothing curated matches. -->
         <section v-if="showCuratedSection" class="r-cidx__panel">
           <h3 class="r-cidx__panel-title">
-            <RIcon icon="mdi-bookmark" class="r-cidx__panel-icon" />Collections
+            <RIcon icon="mdi-bookmark" class="r-cidx__panel-icon" />{{
+              t("common.collections")
+            }}
           </h3>
           <template v-if="showLetterGroups">
             <template v-for="g in curatedLetterGroups" :key="`cur-${g.letter}`">
@@ -565,7 +567,9 @@ const showList = computed(
            virtual type ("all") is still being fetched. -->
         <section v-if="showVirtualLoading" class="r-cidx__virtual">
           <h3 class="r-cidx__section-title">
-            <RIcon icon="mdi-bookmark-box" class="r-cidx__panel-icon" />Virtual
+            <RIcon icon="mdi-bookmark-box" class="r-cidx__panel-icon" />{{
+              t("collection.kind-virtual")
+            }}
           </h3>
           <div class="r-cidx__grid">
             <RSkeletonBlock
@@ -583,7 +587,9 @@ const showList = computed(
            above. -->
         <section v-else-if="showVirtualSection" class="r-cidx__virtual">
           <h3 v-if="showCuratedSection" class="r-cidx__section-title">
-            <RIcon icon="mdi-bookmark-box" class="r-cidx__panel-icon" />Virtual
+            <RIcon icon="mdi-bookmark-box" class="r-cidx__panel-icon" />{{
+              t("collection.kind-virtual")
+            }}
           </h3>
           <template v-if="showLetterGroups">
             <template v-for="g in virtualLetterGroups" :key="`vir-${g.letter}`">

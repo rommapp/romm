@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROMy: {n_scanned_roms} naskenováno z {n_total_roms}, {n_new_roms} nových a {n_identified_roms} identifikovaných",
   "scan": "Skenovat",
   "scan-complete": "Skenování dokončeno",
+  "scan-failed-error": "Skenování selhalo: {error}",
   "scan-in-progress": "Skenování již probíhá",
   "scan-options": "Možnosti skenování",
   "scan-types": "Typy skenování",

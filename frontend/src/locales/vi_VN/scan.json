@@ -45,6 +45,7 @@
   "roms-scanned-with-details": "ROM: đã quét {n_scanned_roms} trên {n_total_roms}, có {n_new_roms} mới và {n_identified_roms} được nhận diện",
   "scan": "Quét",
   "scan-complete": "Đã quét xong",
+  "scan-failed-error": "Quét thất bại: {error}",
   "scan-in-progress": "Đang có một lần quét chạy",
   "scan-options": "Tuỳ chọn quét",
   "scan-types": "Kiểu quét",

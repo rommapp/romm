@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
+import i18n from "@/locales";
 import romApi from "@/services/api/rom";
 import {
   canLaunchFullscreen,
@@ -297,7 +298,7 @@ export const useNativeStore = defineStore("native", () => {
     // is nothing to name the download and the shell caches an unopenable name.
     if ((detailed.files ?? []).length === 0 && rom.has_nested_single_file) {
       starting.value.delete(rom.id);
-      return "The rom's files could not be read.";
+      return i18n.global.t("play.rom-files-unreadable");
     }
     // Passthrough needs one real file to point at, which a rom served as a
     // built-on-request archive does not have.
