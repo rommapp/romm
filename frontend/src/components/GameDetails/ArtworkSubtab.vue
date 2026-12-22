@@ -49,7 +49,7 @@ const artwork = computed(() =>
   romArtworkItems(props.rom).map((item) => {
     const type = folderType(item);
     return editsMediaFolder.value && type && yourSlots.value.has(type)
-      ? { ...item, badge: t("rom.media-source-custom") }
+      ? { ...item, mark: t("rom.media-source-custom") }
       : item;
   }),
 );
