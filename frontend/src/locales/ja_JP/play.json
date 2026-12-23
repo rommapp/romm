@@ -203,7 +203,6 @@
   "slot": "スロット",
   "slot-name": "スロット名",
   "slot-none": "スロットなし",
-  "slot-tooltip": "進行状況はこのスロットに新しいバージョンとして保存され、他のデバイスがそこから取得します。",
   "slot-versions": "{count}件のバージョン | {count}件のバージョン",
   "snapshot-different-emulator": "{emulator} で保存",
   "snapshot-missing": "セーブファイルがディスクに見つかりません。",

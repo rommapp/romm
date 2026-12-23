@@ -110,6 +110,7 @@ async function send() {
 <template>
   <SettingsSection
     :title="t('notifications.send-section')"
+    docs="send-notification"
     icon="mdi-bullhorn-outline"
   >
     <!-- Enter mustn't send: an unfinished title would go out to everyone. -->

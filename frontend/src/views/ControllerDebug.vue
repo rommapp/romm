@@ -16,6 +16,7 @@ import { useRouter } from "vue-router";
 import ControllerPad from "@/components/ControllerDebug/ControllerPad.vue";
 import type { GamepadSnapshot } from "@/components/ControllerDebug/types";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useInputModality } from "@/composables/useInputModality";
 import { RButton, RIcon } from "@/lib";
 import { ROUTES } from "@/plugins/routeNames";
@@ -158,6 +159,13 @@ function formatTime(t: number) {
 
     <!-- Status -->
     <SettingsSection :title="t('rom.status')" icon="mdi-pulse">
+      <template #header-actions>
+        <DocsLink
+          docs="controller-debug"
+          :topic="t('settings.controller-debug')"
+        />
+      </template>
+
       <div class="r-ctrl__status">
         <div class="r-ctrl__status-row">
           <span class="r-ctrl__status-label">

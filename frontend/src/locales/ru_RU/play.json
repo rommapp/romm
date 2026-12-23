@@ -203,7 +203,6 @@
   "slot": "Слот",
   "slot-name": "Название слота",
   "slot-none": "Без слота",
-  "slot-tooltip": "Прогресс сохраняется как новые версии в этом слоте, откуда его забирают другие устройства.",
   "slot-versions": "{count} версия | {count} версий",
   "snapshot-different-emulator": "Сохранено в {emulator}",
   "snapshot-missing": "Файл сохранения отсутствует на диске.",

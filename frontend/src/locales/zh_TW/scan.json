@@ -25,7 +25,6 @@
   "identifying": "識別中",
   "info-complete-rescan-desc": "重新掃描並重新匹配選定平台中的所有遊戲（最慢）。\n\n這將清除所有現有的元數據匹配，包括外部 ID，並嘗試重新匹配它們，就像全新掃描一樣。存檔、狀態和筆記將被保留。",
   "info-dialog-title": "掃描參考",
-  "info-full-docs": "完整文件",
   "info-hashes-desc": "為選定平台中的所有文件重新計算雜湊值。",
   "info-new-platforms-desc": "僅尋找尚未在 RomM 中的平台。",
   "info-quick-scan-desc": "掃描尚未在遊戲庫中的遊戲，識別已在遊戲庫中的遊戲資料夾內任意層級新增的檔案，並重新讀取遊戲庫中已有遊戲的標題 ID。",

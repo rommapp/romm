@@ -203,7 +203,6 @@
   "slot": "Yuva",
   "slot-name": "Yuva adı",
   "slot-none": "Yuva yok",
-  "slot-tooltip": "İlerleme bu yuvaya yeni sürümler olarak kaydedilir ve diğer cihazlar buradan alır.",
   "slot-versions": "{count} sürüm | {count} sürüm",
   "snapshot-different-emulator": "{emulator} ile kaydedildi",
   "snapshot-missing": "Kayıt dosyası diskte eksik.",

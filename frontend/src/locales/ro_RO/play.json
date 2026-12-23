@@ -203,7 +203,6 @@
   "slot": "Slot",
   "slot-name": "Numele slotului",
   "slot-none": "Fără slot",
-  "slot-tooltip": "Progresul se salvează ca versiuni noi în acest slot, de unde îl preiau celelalte dispozitive.",
   "slot-versions": "{count} versiune | {count} versiuni",
   "snapshot-different-emulator": "Salvat cu {emulator}",
   "snapshot-missing": "Fișierul de salvare lipsește de pe disc.",

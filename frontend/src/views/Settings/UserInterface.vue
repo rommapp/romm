@@ -18,6 +18,7 @@ import WidgetReorderList from "@/components/Home/Widgets/WidgetReorderList.vue";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import SettingsSubsection from "@/components/Settings/SettingsSubsection.vue";
 import SettingsToggleRow from "@/components/Settings/SettingsToggleRow.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import LanguageSelector from "@/components/shared/LanguageSelector.vue";
 import { isBoxartStyle } from "@/composables/useCoverArt";
 import { useCrtMode } from "@/composables/useCrtMode";
@@ -202,7 +203,11 @@ function onVirtualCollectionTypeChange(value: unknown) {
 
 <template>
   <div class="r-section-stack">
-    <SettingsSection :title="t('settings.language')" icon="mdi-translate">
+    <SettingsSection
+      :title="t('settings.language')"
+      docs="languages"
+      icon="mdi-translate"
+    >
       <div class="r-ui__field">
         <LanguageSelector prefix-label />
       </div>
@@ -291,6 +296,7 @@ function onVirtualCollectionTypeChange(value: unknown) {
 
       <SettingsSubsection
         :title="t('settings.home-widgets')"
+        docs="home-widgets"
         icon="mdi-view-dashboard-outline"
       >
         <div class="r-ui__toggle-grid">
@@ -397,18 +403,21 @@ function onVirtualCollectionTypeChange(value: unknown) {
         />
       </div>
       <div class="r-ui__field r-ui__field--bordered">
-        <RSelect
-          :model-value="boxartGallery"
-          :items="boxartStyleItems"
-          prefix-label="stacked"
-          hide-details
-          @update:model-value="onBoxartStyleChange"
-        >
-          <template #prefix-label>
-            <RIcon icon="mdi-image-frame" size="14" />
-            {{ t("settings.boxart-style") }}
-          </template>
-        </RSelect>
+        <div class="r-ui__field-row">
+          <RSelect
+            :model-value="boxartGallery"
+            :items="boxartStyleItems"
+            prefix-label="stacked"
+            hide-details
+            @update:model-value="onBoxartStyleChange"
+          >
+            <template #prefix-label>
+              <RIcon icon="mdi-image-frame" size="14" />
+              {{ t("settings.boxart-style") }}
+            </template>
+          </RSelect>
+          <DocsLink docs="boxart-style" :topic="t('settings.boxart-style')" />
+        </div>
         <RButton
           variant="text"
           size="small"
@@ -454,6 +463,7 @@ function onVirtualCollectionTypeChange(value: unknown) {
     <!-- Jukebox -->
     <SettingsSection
       :title="t('common.jukebox')"
+      docs="jukebox"
       icon="mdi-music-box-multiple-outline"
     >
       <div class="r-ui__toggle-grid r-ui__toggle-grid--single">
@@ -506,6 +516,7 @@ function onVirtualCollectionTypeChange(value: unknown) {
     <!-- Virtual collections -->
     <SettingsSection
       :title="t('common.virtual-collections')"
+      docs="virtual-collection-groups"
       icon="mdi-bookmark-box-multiple"
     >
       <div class="r-ui__field">
@@ -550,6 +561,18 @@ function onVirtualCollectionTypeChange(value: unknown) {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.r-ui__field-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.r-ui__field-row > .r-select {
+  flex: 1;
+  min-width: 0;
+}
+.r-ui__field-row > .docs-link {
+  margin-block: 8px;
 }
 .r-ui__field--bordered {
   border-top: 1px solid var(--r-color-border);

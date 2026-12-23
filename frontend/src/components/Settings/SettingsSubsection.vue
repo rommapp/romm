@@ -3,13 +3,17 @@
 // body when the section logically contains related groups (e.g. Home →
 // Widgets). Reads as a divider + small uppercase label so the visual
 // hierarchy stays clear without nesting another full section card.
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { RIcon } from "@/lib";
+import type { DocsTopic } from "@/utils/docsLinks";
 
 defineOptions({ inheritAttrs: false });
 
 defineProps<{
   title: string;
   icon?: string;
+  /** The docs topic the section's header links to. */
+  docs?: DocsTopic;
 }>();
 </script>
 
@@ -17,7 +21,10 @@ defineProps<{
   <div class="r-settings-sub">
     <div class="r-settings-sub__head">
       <RIcon v-if="icon" :icon="icon" size="12" />
-      <span class="r-settings-sub__title">{{ title }}</span>
+      <span class="r-settings-sub__title">
+        {{ title }}
+      </span>
+      <DocsLink v-if="docs" :docs="docs" :topic="title" />
       <slot name="header-actions" />
     </div>
     <div class="r-settings-sub__body">

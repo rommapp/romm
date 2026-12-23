@@ -9,6 +9,7 @@ import type {
   SaveSchema,
   SnapshotSchema,
 } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useCanPlay } from "@/composables/useCanPlay";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
@@ -554,7 +555,10 @@ async function deleteChannel(channel: ChannelSchema) {
 <template>
   <div class="r-channels" v-bind="$attrs">
     <header class="r-channels__head">
-      <h4 class="r-channels__title">{{ t("channels.section") }}</h4>
+      <div class="r-channels__heading">
+        <h4 class="r-channels__title">{{ t("channels.section") }}</h4>
+        <DocsLink docs="save-channels" :topic="t('channels.section')" />
+      </div>
       <div class="r-channels__tools">
         <RSegmentedControl
           v-model="view"
@@ -682,6 +686,11 @@ async function deleteChannel(channel: ChannelSchema) {
   align-items: center;
   justify-content: space-between;
   gap: var(--r-space-3);
+}
+.r-channels__heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .r-channels__title {
   margin: 0;

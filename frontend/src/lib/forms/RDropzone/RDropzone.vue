@@ -70,6 +70,8 @@ defineSlots<{
   default?: () => unknown;
   /** Extra controls rendered inside the CTA, below the hint. */
   actions?: () => unknown;
+  /** A small control at the CTA's top right, outside its click target. */
+  corner?: () => unknown;
 }>();
 
 const rootRef = ref<HTMLElement | null>(null);
@@ -166,6 +168,9 @@ defineExpose({ open, isOver: isOverDropZone });
       <span v-if="hint" class="r-dropzone__cta-hint">{{ hint }}</span>
       <slot name="actions" />
     </div>
+    <div v-if="!overlay && $slots.corner" class="r-dropzone__corner">
+      <slot name="corner" />
+    </div>
   </div>
 </template>
 
@@ -176,6 +181,12 @@ defineExpose({ open, isOver: isOverDropZone });
   flex-direction: column;
   position: relative;
   border-radius: var(--r-radius-md);
+}
+.r-dropzone__corner {
+  position: absolute;
+  top: var(--r-space-3);
+  right: var(--r-space-3);
+  display: flex;
 }
 .r-dropzone--fill {
   flex: 1 1 auto;

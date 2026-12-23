@@ -7,6 +7,7 @@ import ConsoleDialog, {
   type ConsoleDraft,
 } from "@/components/Settings/ConsoleDialog.vue";
 import RenameDeviceDialog from "@/components/Settings/RenameDeviceDialog.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -246,7 +247,10 @@ async function remove(device: DeviceSchema) {
 <template>
   <div class="r-section-stack">
     <div class="r-devices__header">
-      <p class="r-devices__intro">{{ t("settings.devices-description") }}</p>
+      <p class="r-devices__intro">
+        {{ t("settings.devices-description") }}
+        <DocsLink docs="devices" :topic="t('settings.devices')" />
+      </p>
       <RButton
         v-if="canWrite"
         variant="translucent"

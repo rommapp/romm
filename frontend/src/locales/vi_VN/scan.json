@@ -25,7 +25,6 @@
   "identifying": "Đang nhận diện",
   "info-complete-rescan-desc": "Quét lại và khớp lại mọi trò trong các nền tảng đã chọn (chậm nhất).\n\nThao tác này xoá mọi kết quả khớp metadata hiện có, kể cả ID bên ngoài, rồi thử khớp lại như lần quét đầu. Bản lưu, state và ghi chú được giữ nguyên.",
   "info-dialog-title": "Tham chiếu quét",
-  "info-full-docs": "Tài liệu đầy đủ",
   "info-hashes-desc": "Tính lại hash cho mọi tệp trong các nền tảng đã chọn.",
   "info-new-platforms-desc": "Chỉ tìm những nền tảng chưa có trong RomM.",
   "info-quick-scan-desc": "Tìm các trò chưa có trong thư viện, nhận tệp mới thêm vào thư mục của trò đã có ở mọi độ sâu, và đọc lại Title ID của các trò đã có.",

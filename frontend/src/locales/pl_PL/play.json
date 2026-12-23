@@ -203,7 +203,6 @@
   "slot": "Slot",
   "slot-name": "Nazwa slotu",
   "slot-none": "Bez slotu",
-  "slot-tooltip": "Postęp jest zapisywany jako nowe wersje w tym slocie, skąd pobierają go inne urządzenia.",
   "slot-versions": "{count} wersja | {count} wersje | {count} wersji",
   "snapshot-different-emulator": "Zapisano w {emulator}",
   "snapshot-missing": "Plik zapisu nie istnieje na dysku.",

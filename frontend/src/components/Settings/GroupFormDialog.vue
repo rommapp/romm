@@ -12,6 +12,7 @@ import type {
   PermEntity,
   PermissionGroupSchema,
 } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RIcon, RSwitch, RTextField } from "@/lib";
@@ -325,6 +326,10 @@ async function save() {
         <div class="r-group-dialog__matrix">
           <span class="r-group-dialog__matrix-label">
             {{ t("settings.parental-controls") }}
+            <DocsLink
+              docs="parental-controls"
+              :topic="t('settings.parental-controls')"
+            />
           </span>
           <AgeLimitFields
             v-model:age-limit="age.ageLimit"

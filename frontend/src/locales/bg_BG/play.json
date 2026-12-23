@@ -203,7 +203,6 @@
   "slot": "Слот",
   "slot-name": "Име на слота",
   "slot-none": "Без слот",
-  "slot-tooltip": "Напредъкът се записва като нови версии в този слот, откъдето го вземат другите устройства.",
   "slot-versions": "{count} версия | {count} версии",
   "snapshot-different-emulator": "Записано с {emulator}",
   "snapshot-missing": "Файлът със записа липсва на диска.",

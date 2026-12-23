@@ -203,7 +203,6 @@
   "slot": "Slot",
   "slot-name": "Název slotu",
   "slot-none": "Bez slotu",
-  "slot-tooltip": "Postup se ukládá jako nové verze do tohoto slotu, odkud si ho stáhnou ostatní zařízení.",
   "slot-versions": "{count} verzí | {count} verze | {count} verze | {count} verzí",
   "snapshot-different-emulator": "Uloženo v {emulator}",
   "snapshot-missing": "Soubor uložení chybí na disku.",

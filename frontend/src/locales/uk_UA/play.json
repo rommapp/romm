@@ -203,7 +203,6 @@
   "slot": "Слот",
   "slot-name": "Назва слоту",
   "slot-none": "Без слоту",
-  "slot-tooltip": "Прогрес зберігається як нові версії в цьому слоті, звідки його отримують інші пристрої.",
   "slot-versions": "{count} версія | {count} версії | {count} версій",
   "snapshot-different-emulator": "Збережено за допомогою {emulator}",
   "snapshot-missing": "Файл збереження відсутній на диску.",

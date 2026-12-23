@@ -203,7 +203,6 @@
   "slot": "Hely",
   "slot-name": "Hely neve",
   "slot-none": "Nincs hely",
-  "slot-tooltip": "A haladás új verziókként kerül ebbe a helyre, ahonnan a többi eszköz átveszi.",
   "slot-versions": "{count} verzió | {count} verzió",
   "snapshot-different-emulator": "Mentve ezzel: {emulator}",
   "snapshot-missing": "A mentési fájl hiányzik a lemezről.",

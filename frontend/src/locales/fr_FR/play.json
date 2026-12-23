@@ -203,7 +203,6 @@
   "slot": "Emplacement",
   "slot-name": "Nom de l'emplacement",
   "slot-none": "Sans emplacement",
-  "slot-tooltip": "La progression est enregistrée sous forme de nouvelles versions dans cet emplacement, où les autres appareils la récupèrent.",
   "slot-versions": "{count} version | {count} versions",
   "snapshot-different-emulator": "Enregistré avec {emulator}",
   "snapshot-missing": "Le fichier de sauvegarde est introuvable sur le disque.",

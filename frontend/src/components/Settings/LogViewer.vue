@@ -3,6 +3,7 @@
 // Socket.IO (`logs:entry`) into a capped in-memory buffer, newest line on top.
 import { computed, nextTick, onBeforeMount, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useClipboard } from "@/composables/useClipboard";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useSocketEvent } from "@/composables/useSocketEvent";
@@ -298,6 +299,7 @@ function downloadLogs() {
           />
           <div class="r-logs__spacer" />
           <div class="r-logs__actions">
+            <DocsLink docs="logs" :topic="t('common.logs')" />
             <RButton
               :icon="paused ? 'mdi-play' : 'mdi-pause'"
               variant="text"

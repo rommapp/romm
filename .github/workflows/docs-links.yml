@@ -1,0 +1,49 @@
+name: Docs Links
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "frontend/src/utils/docsLinks.ts"
+      - "frontend/scripts/checkDocsLinks.ts"
+      - ".github/workflows/docs-links.yml"
+  schedule:
+    # A page or heading renamed in the docs repo breaks a link without a PR here.
+    - cron: "0 9 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  docs-links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The main branch rather than the live site, which only updates on a release.
+      - name: Checkout the docs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rommapp/docs
+          ref: main
+          path: .docs-checkout
+          persist-credentials: false
+
+      - name: Set up the frontend
+        uses: ./.github/actions/setup-frontend
+
+      - name: Check that every linked page and heading exists
+        run: npx --no-install tsx scripts/checkDocsLinks.ts ../.docs-checkout
+        working-directory: frontend
+
+  report-failure:
+    needs: [docs-links]
+    if: failure() && github.event_name == 'schedule'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/report-scheduled-failure.yml
