@@ -8,8 +8,9 @@ const STORY_FILE =
 const HUGO_FILE = /\.hex$/i;
 // Often only the pictures or sounds of the story file beside it.
 const GENERIC_BLORB_FILE = /\.(blb|blorb)$/i;
-// Far above any real story, so a crafted zip can't exhaust the tab's memory.
-const MAX_STORY_BYTES = 256 * 1024 * 1024;
+// Shared by all the entries tried in one zip. Far above any real story, so a
+// crafted zip can't exhaust the tab's memory or freeze it.
+const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
 // Finding each one rescans the zip.
 const MAX_ZIP_CANDIDATES = 50;
 
@@ -95,11 +96,13 @@ export function readStory(
       return false;
     },
   });
-  const candidates = [...entries.entries()].filter(
-    ([, entry]) =>
-      STORY_FILE.test(entry.name) && entry.originalSize <= MAX_STORY_BYTES,
+  const candidates = [...entries.entries()].filter(([, entry]) =>
+    STORY_FILE.test(entry.name),
   );
+  let budget = MAX_UNPACKED_BYTES;
   for (const [position, entry] of candidates.slice(0, MAX_ZIP_CANDIDATES)) {
+    if (entry.originalSize > budget) continue;
+    budget -= entry.originalSize;
     const unpacked = unzipEntry(bytes, position);
     const story = unpacked ? toStory(entry.name, unpacked) : null;
     if (story) return story;
