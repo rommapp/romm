@@ -69,7 +69,6 @@
   "platform-deleted": "Платформата „{name}“ е изтрита",
   "play-mode": "Режим на игра",
   "play-mode-browser": "В браузъра",
-  "play-mode-native": "Локален емулатор",
   "play-mode-stream": "Стрийминг",
   "playable": "Може да се играе",
   "playable-both": "Може да се играе в браузъра и да се стриймва от {label}",

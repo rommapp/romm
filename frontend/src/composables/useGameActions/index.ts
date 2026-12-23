@@ -101,7 +101,6 @@ export function useGameActions(
     canPlayRuffle,
     canReachStream,
     canPlayStream,
-    canPlayNative,
   } = useCanPlay(getRom);
   const streamingStore = useStreamingStore();
 
@@ -115,13 +114,6 @@ export function useGameActions(
       canPlayEasyRpg.value ||
       canPlayParchment.value ||
       canPlayRuffle.value,
-  );
-
-  // Whether the Play button has a play page to open. The desktop shell's own
-  // emulator is offered from that page alongside the in-browser core, so a
-  // platform only the shell can run still needs the button.
-  const canPlayLocally = computed(
-    () => canPlayInBrowser.value || canPlayNative.value,
   );
 
   // Download, the copied link and the QR code all resolve to the download
@@ -404,9 +396,6 @@ export function useGameActions(
     else if (canPlayEasyRpg.value) slug = "easyrpg";
     else if (canPlayParchment.value) slug = "parchment";
     else if (canPlayRuffle.value) slug = "ruffle";
-    // Last, because the play page offers the native launch beside whichever
-    // in-browser core the branches above would have picked.
-    else if (canPlayNative.value) slug = "ejs";
     return slug ? playerPath(rom.id, slug) : null;
   }
 
@@ -660,7 +649,7 @@ export function useGameActions(
     downloadFormats,
     canPlay,
     canPlayStream,
-    canPlayLocally,
+    canPlayInBrowser,
     streamLabel,
     streamActionLabel,
     canJoinStream,

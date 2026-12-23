@@ -1,8 +1,8 @@
 // useCanPlay: reactive "can this ROM be played in the browser?" check.
 // Keeps the card overlay, the play menu and the details-header CTA in agreement.
 //
-// "Playable" means an in-browser engine can boot the ROM's file, a streaming
-// container serves its platform, or the desktop shell has a local emulator.
+// "Playable" means an in-browser engine can boot the ROM's file, or a streaming
+// container serves its platform.
 // The individual flags let the play action pick the right route.
 import { storeToRefs } from "pinia";
 import { computed, type ComputedRef } from "vue";
@@ -10,7 +10,6 @@ import { useCan } from "@/composables/useCan";
 import { useStreamingStore } from "@/islands/streaming/store";
 import storeConfig from "@/stores/config";
 import storeHeartbeat from "@/stores/heartbeat";
-import { useNativeStore } from "@/stores/native";
 import type { SimpleRom } from "@/stores/roms";
 import {
   hasJsDosBundle,
@@ -35,12 +34,10 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
   canPlayRuffle: ComputedRef<boolean>;
   canReachStream: ComputedRef<boolean>;
   canPlayStream: ComputedRef<boolean>;
-  canPlayNative: ComputedRef<boolean>;
 } {
   const heartbeatStore = storeHeartbeat();
   const configStore = storeConfig();
   const streamingStore = useStreamingStore();
-  const nativeStore = useNativeStore();
   const { value: heartbeat } = storeToRefs(heartbeatStore);
 
   // The emulation read grant covers every in-browser engine.
@@ -90,14 +87,6 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     () => canReachStream.value && canStartStream.value,
   );
 
-  // The shell either downloads the file or reads it off disk, so the same
-  // "something to boot" rule applies.
-  const canPlayNative = computed(() => {
-    const rom = getRom();
-    if (!rom?.has_file_on_disk) return false;
-    return nativeStore.isSupportedPlatform(rom.platform_slug);
-  });
-
   const canPlay = computed(
     () =>
       canPlayEJS.value ||
@@ -106,8 +95,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
       canPlayEasyRpg.value ||
       canPlayParchment.value ||
       canPlayRuffle.value ||
-      canPlayStream.value ||
-      canPlayNative.value,
+      canPlayStream.value,
   );
 
   return {
@@ -120,6 +108,5 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     canPlayRuffle,
     canReachStream,
     canPlayStream,
-    canPlayNative,
   };
 }

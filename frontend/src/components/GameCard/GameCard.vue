@@ -479,7 +479,7 @@ function onCardKeydown(e: KeyboardEvent) {
         <div class="r-gc__overlay">
           <div class="r-gc__overlay-center">
             <GameActionButton
-              v-if="actions?.canPlayLocally.value"
+              v-if="actions?.canPlayInBrowser.value"
               :rom="rom"
               action="play"
               variant="emphasized"

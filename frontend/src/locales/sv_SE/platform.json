@@ -69,7 +69,6 @@
   "platform-deleted": "Plattformen ”{name}” togs bort",
   "play-mode": "Spelläge",
   "play-mode-browser": "I webbläsaren",
-  "play-mode-native": "Lokal emulator",
   "play-mode-stream": "Strömning",
   "playable": "Spelbar",
   "playable-both": "Spelbar i webbläsaren och kan strömmas från {label}",

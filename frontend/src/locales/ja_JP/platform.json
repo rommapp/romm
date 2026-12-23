@@ -69,7 +69,6 @@
   "platform-deleted": "プラットフォーム「{name}」を削除しました",
   "play-mode": "プレイ方法",
   "play-mode-browser": "ブラウザ",
-  "play-mode-native": "ローカルエミュレーター",
   "play-mode-stream": "ストリーミング",
   "playable": "プレイ可能",
   "playable-both": "ブラウザでプレイ可能、{label} からストリーミング可能",

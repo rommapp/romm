@@ -25,7 +25,6 @@ const canPlayPico8 = { value: false };
 const canPlayEasyRpg = { value: false };
 const canPlayParchment = { value: false };
 const canPlayRuffle = { value: false };
-const canPlayNative = { value: false };
 const streamContainer = { value: null as object | null };
 const joinableSession = {
   value: null as { host_username: string | null; container?: string } | null,
@@ -120,7 +119,6 @@ vi.mock("@/composables/useCanPlay", () => ({
     canPlayEasyRpg,
     canPlayParchment,
     canPlayRuffle,
-    canPlayNative,
     canReachStream: {
       // `watch` only accepts a ref, so the mock says it is one.
       __v_isRef: true,
@@ -195,7 +193,6 @@ beforeEach(() => {
   canPlayEasyRpg.value = false;
   canPlayParchment.value = false;
   canPlayRuffle.value = false;
-  canPlayNative.value = false;
   streamContainer.value = null;
   joinableSession.value = null;
   grantedActions.value = null;
@@ -572,35 +569,13 @@ describe("useGameActions.play — launch confirmation", () => {
     expect(push).toHaveBeenCalledWith("/rom/1/jsdos");
   });
 
-  it("opens the play page for a platform only the desktop shell can run", async () => {
-    canPlayEJS.value = false;
-    canPlayNative.value = true;
-    const actions = useGameActions(() => romWithStatus());
-
-    await actions.play();
-
-    expect(push).toHaveBeenCalledWith("/rom/1/ejs");
-  });
-
-  // The shell's emulator is offered from the same page a core plays on, so
-  // where both can run the game there is still one route to open.
-  it("opens the same page when a core can run it too", async () => {
-    canPlayNative.value = true;
-    const actions = useGameActions(() => romWithStatus());
-
-    await actions.play();
-
-    expect(push).toHaveBeenCalledWith("/rom/1/ejs");
-  });
-
-  it("offers the Play button wherever either route can run the game", () => {
-    canPlayEJS.value = false;
-    expect(useGameActions(() => romWithStatus()).canPlayLocally.value).toBe(
-      false,
-    );
-    canPlayNative.value = true;
-    expect(useGameActions(() => romWithStatus()).canPlayLocally.value).toBe(
+  it("offers the Play button only where a browser core can run the game", () => {
+    expect(useGameActions(() => romWithStatus()).canPlayInBrowser.value).toBe(
       true,
+    );
+    canPlayEJS.value = false;
+    expect(useGameActions(() => romWithStatus()).canPlayInBrowser.value).toBe(
+      false,
     );
   });
 

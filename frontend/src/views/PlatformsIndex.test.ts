@@ -116,9 +116,8 @@ vi.mock("@/composables/useGalleryViewModeUrl", () => ({
 }));
 
 // Slugs the mocked composable treats as streaming-capable.
-const { streamableSlugs, nativeSlugs } = vi.hoisted(() => ({
+const { streamableSlugs } = vi.hoisted(() => ({
   streamableSlugs: new Set<string>(),
-  nativeSlugs: new Set<string>(),
 }));
 
 vi.mock("@/composables/usePlatformPlayable", () => ({
@@ -126,9 +125,6 @@ vi.mock("@/composables/usePlatformPlayable", () => ({
     isPlayable: ref(() => false),
     isStreamable: ref((slug: string | null | undefined) =>
       slug ? streamableSlugs.has(slug) : false,
-    ),
-    isNativeSupported: ref((slug: string | null | undefined) =>
-      slug ? nativeSlugs.has(slug) : false,
     ),
   }),
 }));
@@ -162,7 +158,6 @@ describe("PlatformsIndex", () => {
     galleryModeState.groupBy = "none";
     galleryModeState.layout = "grid";
     streamableSlugs.clear();
-    nativeSlugs.clear();
     searchState.term = "";
   });
 
@@ -197,23 +192,6 @@ describe("PlatformsIndex", () => {
 
     expect(wrapper.text()).toContain("platform.no-platforms-with-games");
     expect(wrapper.text()).toContain("platform.no-platforms-with-games-hint");
-  });
-
-  // Inside the desktop shell a platform with no in-browser core and no
-  // container is still playable, PS2 being the case the feature exists for.
-  it("counts a native-only platform as playable when grouping by playable", () => {
-    galleryModeState.groupBy = "playable";
-    nativeSlugs.add("ps2");
-    const platforms = storePlatforms();
-    platforms.set([platform(1, "PlayStation 2", 5, { slug: "ps2" })]);
-
-    const wrapper = mount(PlatformsIndex);
-
-    const headings = wrapper
-      .findAll(".r-pidx__group-heading")
-      .map((h) => h.text());
-    expect(headings).toContain("platform.playable");
-    expect(headings).not.toContain("platform.not-playable");
   });
 
   it("counts a streaming-only platform as playable when grouping by playable", () => {
