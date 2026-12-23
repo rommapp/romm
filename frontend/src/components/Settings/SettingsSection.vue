@@ -13,13 +13,17 @@
 //   • SettingsField rows (one per labeled control), or
 //   • a custom block (theme picker grid, provider grid, table).
 // The component takes no opinion: it just provides the chrome.
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { RIcon } from "@/lib";
+import type { DocsTopic } from "@/utils/docsLinks";
 
 defineOptions({ inheritAttrs: false });
 
 defineProps<{
   title: string;
   icon?: string;
+  /** The docs topic the section's header links to. */
+  docs?: DocsTopic;
 }>();
 </script>
 
@@ -27,7 +31,10 @@ defineProps<{
   <section class="r-settings-section">
     <header class="r-settings-section__header">
       <RIcon v-if="icon" :icon="icon" size="14" />
-      <span class="r-settings-section__title">{{ title }}</span>
+      <span class="r-settings-section__title">
+        {{ title }}
+      </span>
+      <DocsLink v-if="docs" :docs="docs" :topic="title" />
       <slot name="header-actions" />
     </header>
     <div class="r-settings-section__body">

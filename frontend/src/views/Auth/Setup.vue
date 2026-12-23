@@ -13,8 +13,10 @@ import SetupStepAdmin from "@/components/Auth/SetupStepAdmin.vue";
 import type { AdminUserDraft } from "@/components/Auth/SetupStepAdmin.vue";
 import SetupStepMetadata from "@/components/Auth/SetupStepMetadata.vue";
 import SetupStepPlatforms from "@/components/Auth/SetupStepPlatforms.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
+import RommLogo from "@/components/shared/RommLogo.vue";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { RButton, RIcon, RImage, RSpinner, RSteps } from "@/lib";
+import { RButton, RIcon, RSpinner, RSteps } from "@/lib";
 import { refetchCSRFToken } from "@/services/api";
 import identityApi from "@/services/api/identity";
 import setupApi from "@/services/api/setup";
@@ -205,18 +207,20 @@ onMounted(loadLibraryInfo);
 <template>
   <div class="r-setup">
     <header class="r-setup__header">
-      <RImage
-        src="/assets/isotipo.svg"
-        :width="56"
-        class="r-setup__logo"
-        alt="RomM"
-      />
+      <RommLogo :width="56" class="r-setup__logo" />
       <RSteps :current="step" :total="TOTAL_STEPS" :direction="stepDirection" />
       <div class="r-setup__title">
         <span class="r-setup__step-of">
           {{ t("setup.step-of", { current: step, total: TOTAL_STEPS }) }}
         </span>
-        <h2>{{ stepTitle }}</h2>
+        <div class="r-setup__heading">
+          <h2>{{ stepTitle }}</h2>
+          <DocsLink
+            v-if="step === 3"
+            docs="metadata-providers"
+            :topic="t('scan.metadata-sources')"
+          />
+        </div>
       </div>
     </header>
 
@@ -340,6 +344,13 @@ onMounted(loadLibraryInfo);
   grid-column: 1 / -1;
   text-align: center;
   margin-top: var(--r-space-3);
+}
+
+.r-setup__heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 
 .r-setup__title h2 {

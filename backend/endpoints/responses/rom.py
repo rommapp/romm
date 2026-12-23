@@ -35,6 +35,7 @@ from handler.metadata.gamelist_handler import GamelistMetadata
 from handler.metadata.gog_handler import GogMetadata
 from handler.metadata.hasheous_handler import HasheousMetadata
 from handler.metadata.hltb_handler import HLTBMetadata
+from handler.metadata.ifdb_handler import IfdbMetadata
 from handler.metadata.igdb_handler import IGDBMetadata
 from handler.metadata.launchbox_handler.types import LaunchboxMetadata
 from handler.metadata.moby_handler import MobyMetadata
@@ -172,6 +173,11 @@ RomArcadeDBMetadata = TypedDict(  # type: ignore[misc]
     {k: NotRequired[v] for k, v in get_type_hints(ArcadeDBMetadata).items()},
     total=False,
 )
+RomIfdbMetadata = TypedDict(  # type: ignore[misc]
+    "RomIfdbMetadata",
+    {k: NotRequired[v] for k, v in get_type_hints(IfdbMetadata).items()},
+    total=False,
+)
 RomGamelistMetadata = TypedDict(  # type: ignore[misc]
     "RomGamelistMetadata",
     {k: NotRequired[v] for k, v in get_type_hints(GamelistMetadata).items()},
@@ -218,6 +224,7 @@ _METADATA_NAME_LIST_KEYS: Final = {
     "steam_metadata": _name_list_keys(RomSteamMetadata),
     "gog_metadata": _name_list_keys(RomGogMetadata),
     "arcadedb_metadata": _name_list_keys(RomArcadeDBMetadata),
+    "ifdb_metadata": _name_list_keys(RomIfdbMetadata),
     "gamelist_metadata": _name_list_keys(RomGamelistMetadata),
     "manual_metadata": _name_list_keys(ManualMetadata),
     "merged_ra_metadata": _name_list_keys(RomRAMetadata),
@@ -449,6 +456,8 @@ class RomSchema(BaseModel):
     """The GOG product ID, for games sold on GOG."""
     arcadedb_id: str | None
     """The Arcade Database ID, a MAME romset's short name."""
+    ifdb_id: str | None
+    """The Interactive Fiction Database (IFDB) ID, which IFDB calls a TUID."""
     gamelist_id: str | None
     """A random ID generated for the ES-DE `gamelist.xml` entry when it was read."""
     libretro_id: str | None
@@ -516,6 +525,8 @@ class RomSchema(BaseModel):
     """The raw GOG metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     arcadedb_metadata: RomArcadeDBMetadata | None
     """The raw Arcade Database metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    ifdb_metadata: RomIfdbMetadata | None
+    """The raw IFDB metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     gamelist_metadata: RomGamelistMetadata | None
     """The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false."""
     manual_metadata: ManualMetadata | None

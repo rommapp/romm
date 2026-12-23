@@ -121,7 +121,8 @@
 #       - steam # Steam (PC platforms only)
 #       - gog # GOG (PC platforms only)
 #       - hltb # HowLongToBeat
-#       - arcadedb # Arcade Database (arcade platforms only, lowest priority)
+#       - arcadedb # Arcade Database (arcade platforms only)
+#       - ifdb # IFDB (interactive fiction platforms only, lowest priority)
 #     artwork: # Cover art and screenshots
 #       - sgdb # SteamGridDB (highest priority)
 #       - igdb # IGDB
@@ -137,6 +138,7 @@
 #       - gog # GOG (PC platforms only)
 #       - hltb # HowLongToBeat
 #       - arcadedb # Arcade Database (arcade platforms only)
+#       - ifdb # IFDB (interactive fiction platforms only)
 #     # Optional per-field overrides, each falls back to "artwork" when omitted
 #     cover: # Cover art only
 #       - igdb

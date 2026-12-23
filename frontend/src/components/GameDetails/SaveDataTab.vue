@@ -36,6 +36,7 @@ import UploadAssetDialog, {
 import AssetActions from "@/components/shared/AssetActions.vue";
 import AssetList from "@/components/shared/AssetList.vue";
 import AssetStrip from "@/components/shared/AssetStrip.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useIdSelection } from "@/composables/useIdSelection";
@@ -626,9 +627,12 @@ const labelSuggestions = computed(() =>
       <section v-show="subTab === 'saves'" class="r-saves__panel">
         <!-- Mine -->
         <div class="r-saves__section">
-          <h3 class="r-saves__section-title">
-            {{ t("rom.saves-section-mine") }}
-          </h3>
+          <header class="r-saves__section-head">
+            <h3 class="r-saves__section-title">
+              {{ t("rom.saves-section-mine") }}
+            </h3>
+            <DocsLink docs="save-data" :topic="t('rom.save-data')" />
+          </header>
           <ChannelsPanel
             :rom="rom"
             :channels="myChannels"
@@ -767,6 +771,11 @@ const labelSuggestions = computed(() =>
                 {{ t("rom.states-section-mine") }}
               </h3>
             </div>
+            <DocsLink
+              class="r-saves__docs"
+              docs="save-data"
+              :topic="t('rom.save-data')"
+            />
             <RButton
               v-if="myBackupStates.length > 0 && !smAndDown"
               variant="outlined"
@@ -944,6 +953,9 @@ const labelSuggestions = computed(() =>
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+}
+.r-saves__docs {
+  margin-inline-start: auto;
 }
 .r-saves__section-title {
   margin: 0;

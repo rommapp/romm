@@ -25,7 +25,6 @@
   "identifying": "Identifierar",
   "info-complete-rescan-desc": "Genomsöker och matchar om alla spel på de valda plattformarna, långsammast.\n\nDetta tar bort alla befintliga metadatamatchningar, inklusive externa ID:n och försöker matcha dem igen som vid en ny genomsökning. Sparfiler, sparlägen och anteckningar bevaras.",
   "info-dialog-title": "Referens för genomsökning",
-  "info-full-docs": "Fullständig dokumentation",
   "info-hashes-desc": "Beräknar om hashvärden för alla filer på de valda plattformarna.",
   "info-new-platforms-desc": "Söker bara efter plattformar som inte redan finns i RomM.",
   "info-quick-scan-desc": "Söker efter spel som ännu inte finns i biblioteket, hittar filer som har lagts till i mappar för befintliga spel på alla nivåer och läser om titel-ID:n för befintliga spel.",

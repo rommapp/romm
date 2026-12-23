@@ -68,6 +68,10 @@ export type RomUpdateForm = {
      */
     arcadedb_id?: (string | null);
     /**
+     * Interactive Fiction Database (IFDB) ID.
+     */
+    ifdb_id?: (string | null);
+    /**
      * Libretro thumbnail ID.
      */
     libretro_id?: (string | null);
@@ -123,6 +127,10 @@ export type RomUpdateForm = {
      * Raw Arcade Database metadata, as a JSON string.
      */
     raw_arcadedb_metadata?: (string | null);
+    /**
+     * Raw IFDB metadata, as a JSON string.
+     */
+    raw_ifdb_metadata?: (string | null);
     /**
      * Raw manual metadata, as a JSON string.
      */

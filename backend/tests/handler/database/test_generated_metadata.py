@@ -155,6 +155,44 @@ class TestGeneratedMetadata:
         assert meta.genres == ["Action"]
         assert meta.player_count == "1-4"
 
+    def test_ifdb_derivations(self, rom: Rom):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "ifdb_metadata": {
+                    "genres": ["Cave crawl"],
+                    "companies": ["Marc Blank"],
+                    "developers": ["Marc Blank"],
+                    "franchises": ["Zork"],
+                    "first_release_date": 315532800,
+                    "average_rating": 3.83,
+                },
+            },
+        )
+
+        meta = _reload(rom).metadatum
+        assert meta.genres == ["Cave crawl"]
+        assert meta.companies == ["Marc Blank"]
+        assert meta.developers == ["Marc Blank"]
+        assert meta.franchises == ["Zork"]
+        assert meta.first_release_date == 315532800000
+        assert meta.average_rating == pytest.approx(76.6)
+
+    def test_ifdb_yields_to_every_other_provider(self, rom: Rom):
+        db_rom_handler.update_rom(
+            rom.id,
+            {
+                "moby_metadata": {"moby_score": "8.0"},
+                "arcadedb_metadata": {"genres": ["Fighter / Versus"]},
+                "ifdb_metadata": {"genres": ["Cave crawl"], "average_rating": 3},
+            },
+        )
+
+        meta = _reload(rom).metadatum
+        assert meta.genres == ["Fighter / Versus"]
+        # Ratings are averaged rather than ranked, so IFDB's still counts.
+        assert meta.average_rating == 70.0
+
     def test_rating_average_across_providers(self, rom: Rom):
         db_rom_handler.update_rom(
             rom.id,

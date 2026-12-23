@@ -12,6 +12,7 @@ import type {
   NotificationChannelUpdatePayload,
   NotificationTopic,
 } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useCan } from "@/composables/useCan";
 import notificationChannelApi, {
   type NotificationChannelCreatePayload,
@@ -424,6 +425,13 @@ async function save() {
             : t("notifications.channel-new")
         }}
       </span>
+    </template>
+    <template #header-actions>
+      <DocsLink
+        dialog
+        :docs="`notification-${type}`"
+        :topic="t('notifications.channels')"
+      />
     </template>
 
     <template #content>

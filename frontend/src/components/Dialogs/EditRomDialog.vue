@@ -199,6 +199,13 @@ const PROVIDERS: readonly ProviderConfig[] = [
     label: "GOG",
     iconSrc: "/assets/scrappers/gog.png",
   },
+  {
+    tabId: "ifdb",
+    idField: "ifdb_id",
+    metadataField: "ifdb_metadata",
+    label: "IFDB",
+    iconSrc: "/assets/scrappers/ifdb.png",
+  },
 ];
 
 const activeTab = ref<string>("details");
@@ -392,7 +399,8 @@ function handleRomUpdateFromMetadata(updatedRom: UpdateRom) {
               :disabled="
                 !heartbeat.value.METADATA_SOURCES?.STEAMGRIDDB_API_ENABLED &&
                 !heartbeat.value.METADATA_SOURCES?.STEAM_API_ENABLED &&
-                !heartbeat.value.METADATA_SOURCES?.GOG_API_ENABLED
+                !heartbeat.value.METADATA_SOURCES?.GOG_API_ENABLED &&
+                !heartbeat.value.METADATA_SOURCES?.IFDB_API_ENABLED
               "
               @click="
                 emitter?.emit('showSearchCoverDialog', {

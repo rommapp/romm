@@ -742,6 +742,7 @@ export type UpdateRom = SimpleRom & {
     steam_metadata?: string;
     gog_metadata?: string;
     arcadedb_metadata?: string;
+    ifdb_metadata?: string;
   };
 };
 
@@ -787,6 +788,7 @@ async function updateRom({
     ["steam_id", toFormIdValue(rom.steam_id)],
     ["gog_id", toFormIdValue(rom.gog_id)],
     ["arcadedb_id", toFormIdValue(rom.arcadedb_id)],
+    ["ifdb_id", toFormIdValue(rom.ifdb_id)],
     ["libretro_id", toFormIdValue(rom.libretro_id)],
   ];
 

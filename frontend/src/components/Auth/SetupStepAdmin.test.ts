@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultAvatarPath } from "@/utils";
+import { themedArt } from "@/utils/themedArt";
 import SetupStepAdmin, { type AdminUserDraft } from "./SetupStepAdmin.vue";
 
 vi.mock("vue-i18n");
@@ -37,7 +37,7 @@ describe("SetupStepAdmin avatar preview", () => {
   it("shows the default avatar until a file is picked", () => {
     const wrapper = mountStep();
 
-    expect(wrapper.get("img").attributes("src")).toBe(defaultAvatarPath);
+    expect(wrapper.get("img").attributes("src")).toBe(themedArt.value.avatar);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 

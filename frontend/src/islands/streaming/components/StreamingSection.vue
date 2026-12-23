@@ -132,6 +132,7 @@ function sessionState(container: AdminStreamingContainer): string {
 <template>
   <SettingsSection
     :title="t('settings.streaming')"
+    docs="streaming"
     icon="mdi-monitor-dashboard"
   >
     <template #header-actions>

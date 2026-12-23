@@ -130,7 +130,11 @@ function statusInfo(task: TaskStatusResponse) {
 </script>
 
 <template>
-  <SettingsSection :title="t('settings.tasks')" icon="mdi-pulse">
+  <SettingsSection
+    :title="t('settings.tasks')"
+    docs="scheduled-tasks"
+    icon="mdi-pulse"
+  >
     <!-- Watcher -->
     <template v-if="watcherTasksUI.length > 0">
       <div class="r-tasks__sub-heading">{{ t("settings.watcher") }}</div>

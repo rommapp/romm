@@ -135,7 +135,11 @@ async function sync() {
 </script>
 
 <template>
-  <SettingsSection :title="t('settings.retroachievements')" icon="mdi-trophy">
+  <SettingsSection
+    :title="t('settings.retroachievements')"
+    docs="link-retroachievements"
+    icon="mdi-trophy"
+  >
     <template #header-actions>
       <RTag
         :prepend-icon="isLinked ? 'mdi-link-variant' : 'mdi-link-variant-off'"

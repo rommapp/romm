@@ -6,9 +6,12 @@ import {
   onUnmounted,
   ref,
   watch,
+  watchEffect,
 } from "vue";
 import { useBrowserLocale } from "@/composables/useBrowserLocale";
 import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { applyThemeAccent } from "@/utils/themePalette";
+import { themedArt } from "@/utils/themedArt";
 
 // Lazy-loaded: RomM.vue is the first module main.ts evaluates, and the banner
 // transitively imports the API layer (stores → services/api → router). A
@@ -63,6 +66,16 @@ watch(
   },
   { immediate: true },
 );
+
+const themeAccent = useUserLocalStorage("settings.themeAccent", "");
+watch(themeAccent, applyThemeAccent, { immediate: true });
+
+watchEffect(() => {
+  const { backdrop, backdropStatic } = themedArt.value;
+  const { style } = document.documentElement;
+  style.setProperty("--r-backdrop-art", `url("${backdrop}")`);
+  style.setProperty("--r-backdrop-art-static", `url("${backdropStatic}")`);
+});
 </script>
 
 <template>

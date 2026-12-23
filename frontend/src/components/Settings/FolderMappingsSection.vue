@@ -16,6 +16,8 @@ import { useI18n } from "vue-i18n";
 import FolderMappingPlatformCell from "@/components/Settings/FolderMappingPlatformCell.vue";
 import FolderMappingTypeCell from "@/components/Settings/FolderMappingTypeCell.vue";
 import type { Row, RowType } from "@/components/Settings/folderMappingRow";
+import DocsLink from "@/components/shared/DocsLink.vue";
+import { useBreakpoint } from "@/composables/useBreakpoint";
 import { prefetchPlatformIcons } from "@/composables/usePlatformIconCache";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
@@ -37,6 +39,7 @@ import type { Platform } from "@/stores/platforms";
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const { xs } = useBreakpoint();
 const authStore = storeAuth();
 const configStore = storeConfig();
 const { config } = storeToRefs(configStore);
@@ -334,6 +337,12 @@ onMounted(async () => {
           <RIcon icon="mdi-magnify" size="14" />
         </template>
       </RTextField>
+      <!-- The table hides its header on phones. -->
+      <DocsLink
+        v-if="xs"
+        docs="folder-mappings"
+        :topic="t('settings.folder-mappings')"
+      />
     </div>
 
     <RTable
@@ -348,6 +357,12 @@ onMounted(async () => {
       row-height="44px"
       @update:sort="onSort"
     >
+      <template v-if="!xs" #header.actions>
+        <DocsLink
+          docs="folder-mappings"
+          :topic="t('settings.folder-mappings')"
+        />
+      </template>
       <!-- Next to the "Type" label, where alias / variant raise the question;
            same info button as the Scan view. -->
       <template #header.type>

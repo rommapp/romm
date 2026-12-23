@@ -13,6 +13,7 @@ export type SourceName =
   | "Libretro"
   | "Steam"
   | "GOG"
+  | "IFDB"
   | "SteamGridDB";
 
 export interface MatchedSource {
@@ -73,6 +74,11 @@ const SOURCE_DEFS: readonly SourceDef[] = [
     name: "GOG",
     logo: "/assets/scrappers/gog.png",
   },
+  {
+    urlKey: "ifdb_url_cover",
+    name: "IFDB",
+    logo: "/assets/scrappers/ifdb.png",
+  },
 ];
 
 export function sourceLogo(name: SourceName): string {
@@ -113,6 +119,7 @@ export function firstAvailableCover(r: SearchRom): string | null {
     r.libretro_url_cover,
     r.steam_url_cover,
     r.gog_url_cover,
+    r.ifdb_url_cover,
   ];
   return candidates.find((c): c is string => Boolean(c)) ?? null;
 }

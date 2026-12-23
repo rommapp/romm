@@ -7,6 +7,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 import type { NotificationActorSchema } from "@/__generated__";
 import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useGridNav } from "@/composables/useGridNav";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
@@ -111,6 +112,10 @@ async function dismissAll() {
 <template>
   <div class="r-notifications">
     <div v-if="notifications.length > 0" class="r-notifications__head">
+      <DocsLink
+        docs="notification-events"
+        :topic="t('notifications.notifications')"
+      />
       <RButton
         variant="outlined"
         size="small"
@@ -137,7 +142,14 @@ async function dismissAll() {
       icon="mdi-bell-check-outline"
       :title="t('notifications.empty')"
       :hint="t('notifications.empty-hint')"
-    />
+    >
+      <template #corner>
+        <DocsLink
+          docs="notification-events"
+          :topic="t('notifications.notifications')"
+        />
+      </template>
+    </REmptyState>
 
     <ul
       v-else-if="phase === 'content'"
@@ -202,6 +214,8 @@ async function dismissAll() {
 
 .r-notifications__head {
   display: flex;
+  align-items: center;
+  gap: var(--r-space-2);
   justify-content: flex-end;
 }
 

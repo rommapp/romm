@@ -25,7 +25,6 @@
   "identifying": "Se identifică",
   "info-complete-rescan-desc": "Rescanează și recorelează toate jocurile din platformele selectate (cel mai lent).\n\nAceasta va șterge toate corelările de metadate existente, inclusiv ID-urile externe, și va încerca să le coreleze din nou, ca la o scanare proaspătă. Salvările, stările și notețele vor fi păstrate.",
   "info-dialog-title": "Referință scanare",
-  "info-full-docs": "Documentație completă",
   "info-hashes-desc": "Recalculează hash-urile pentru toate fișierele din platformele selectate.",
   "info-new-platforms-desc": "Va căuta doar platformele care nu sunt încă în RomM.",
   "info-quick-scan-desc": "Scanează jocurile care nu sunt încă în bibliotecă, detectează fișierele adăugate în folderele jocurilor deja existente, la orice nivel, și recitește ID-urile de titlu ale jocurilor deja existente.",

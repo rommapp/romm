@@ -35,6 +35,7 @@ import ScanLiveCounters from "@/components/Scan/ScanLiveCounters.vue";
 import ScanPlatform from "@/components/Scan/ScanPlatform.vue";
 import ScanProviderSelect from "@/components/Scan/ScanProviderSelect.vue";
 import ScanTypeSelect from "@/components/Scan/ScanTypeSelect.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import { useScanProviders } from "@/composables/useScanProviders";
 import { useScanTrigger } from "@/composables/useScanTrigger";
@@ -203,30 +204,29 @@ function stopScan() {
 
     <!-- Config card. Locked (visually dimmed via .r-scan-card--locked)
          while a scan runs so the user can read the running config without
-         being tempted to edit it. The info button is anchored top-right;
-         the form fields stack vertically; the CTA + library management
+         being tempted to edit it. The form fields stack vertically; the CTA + library management
          buttons sit in the footer below the form. -->
     <section
       class="r-scan-card"
       :class="{ 'r-scan-card--locked': scanning }"
       :aria-label="t('scan.title')"
     >
-      <div class="r-scan-card__head">
-        <RButton
-          icon="mdi-information-outline"
-          variant="text"
-          size="small"
-          :aria-label="t('scan.info-dialog-title')"
-          @click="infoDialogOpen = true"
-        />
-      </div>
-
       <div class="r-scan-card__fields">
         <!-- 1. Platform controls -->
         <section class="r-scan-card__section">
-          <h3 class="r-scan-card__section-title">
-            {{ t("scan.section-platforms") }}
-          </h3>
+          <div class="r-scan-card__section-head">
+            <h3 class="r-scan-card__section-title">
+              {{ t("scan.section-platforms") }}
+            </h3>
+            <RButton
+              class="r-scan-card__info"
+              icon="mdi-information-outline"
+              variant="text"
+              size="small"
+              :aria-label="t('scan.info-dialog-title')"
+              @click="infoDialogOpen = true"
+            />
+          </div>
           <PlatformSelect
             v-model="platformsToScan"
             :items="sortedPlatforms"
@@ -298,9 +298,12 @@ function stopScan() {
 
         <!-- 3. Scan type controls -->
         <section class="r-scan-card__section">
-          <h3 class="r-scan-card__section-title">
-            {{ t("scan.section-scan-type") }}
-          </h3>
+          <div class="r-scan-card__section-head">
+            <h3 class="r-scan-card__section-title">
+              {{ t("scan.section-scan-type") }}
+            </h3>
+            <DocsLink docs="scan-modes" :topic="t('scan.section-scan-type')" />
+          </div>
           <ScanTypeSelect v-model="scanType" :items="scanOptions" />
         </section>
       </div>
@@ -481,15 +484,6 @@ function stopScan() {
   opacity: 0.78;
 }
 
-/* Top row: info button anchored top-right above the platform select. */
-.r-scan-card__head {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  min-height: 0;
-  margin-bottom: -8px;
-}
-
 .r-scan-card__fields {
   display: flex;
   flex-direction: column;
@@ -501,8 +495,8 @@ function stopScan() {
 
 /* Each numbered section in the config card: small uppercase label
    above its content, divided from the next section by a hairline
-   border-top. The first section inside `__fields` drops the border
-   so the head row doesn't sit under a stray line; the `__cta` footer
+   border-top. The first section inside `__fields` drops the border;
+   the `__cta` footer
    keeps its border because it sits below `__fields` and the divider
    separates "configuration" from "actions". */
 .r-scan-card__section {
@@ -515,6 +509,16 @@ function stopScan() {
 .r-scan-card__section:first-child {
   padding-top: 0;
   border-top: 0;
+}
+.r-scan-card__section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* The button is taller than the title, so its margin keeps the row's height. */
+.r-scan-card__info {
+  margin-block: -8px;
+  margin-inline-start: auto;
 }
 .r-scan-card__section-title {
   margin: 0;

@@ -25,7 +25,6 @@
   "identifying": "Identifikace",
   "info-complete-rescan-desc": "Opět naskenuje a přepáruje všechny hry na vybraných platformách (nejpomalejší).\n\nToto vymaže všechna stávající párování metadat včetně externích ID a pokusí se je spárovat znovu, jako při novém skenování. Uložené hry, stavy a poznámky budou zachovány.",
   "info-dialog-title": "Reference skenování",
-  "info-full-docs": "Úplná dokumentace",
   "info-hashes-desc": "Přepočítá hashe pro všechny soubory na vybraných platformách.",
   "info-new-platforms-desc": "Bude hledat pouze platformy, které ještě nejsou v RomM.",
   "info-quick-scan-desc": "Skenuje hry, které ještě nejsou v knihovně, zachytí soubory přidané do složek her, které v ní už jsou, v jakékoli úrovni zanoření, a znovu načte ID titulů her, které v ní už jsou.",

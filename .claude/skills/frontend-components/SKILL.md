@@ -1,6 +1,6 @@
 ---
 name: frontend-components
-description: Building or modifying components in the RomM v2 frontend (frontend/src/). Use when creating/editing v2 primitives (R* components in src/lib/), shared composites, or feature composites. Covers the three-tier model, file/folder conventions, SFC structure, import order, barrels, Storybook requirements, and v2 anti-patterns. Trigger on any work under frontend/src/.
+description: Building or modifying components in the RomM v2 frontend (frontend/src/). Use when creating/editing v2 primitives (R* components in src/lib/), shared composites, or feature composites. Covers the three-tier model, file/folder conventions, SFC structure, import order, barrels, Storybook requirements, (?) links to the docs site, and v2 anti-patterns. Trigger on any work under frontend/src/.
 ---
 
 # RomM Frontend v2: Component Constitution
@@ -109,6 +109,29 @@ import storeAuth from "@/stores/auth";
 - Modified primitive: existing story must still render and its interactions still pass.
 - `npm run test` runs Vitest **and** story `play()` functions via `composeStories`. Don't duplicate coverage between Vitest (pure logic) and Storybook `play()` (components).
 - **Responsive QA:** `.storybook/rommViewports.ts` + viewport globals in `preview.ts`; see `frontend-input` for `data-bp` vs iframe width.
+
+---
+
+## Docs links
+
+A (?) icon opens the matching page of docs.romm.app in a new tab. Add one to any screen, section, setting group or dialog that has its own page or heading in the docs. An (i) icon is different: it explains something in place.
+
+**Adding one:** add the page or heading to `utils/docsLinks.ts`, then use its key.
+
+- In a `SettingsSection` or `SettingsSubsection`, set the `docs` prop.
+- In an `RDialog`, use `<DocsLink dialog>` in the `header-actions` slot.
+- Anywhere else, use `<DocsLink docs="..." :topic="..." />`, where `topic` is the translated name of what it documents.
+
+**Placing it:**
+
+- In a heading row, at the far right, before any status tag or button.
+- In a toolbar, before the action buttons.
+- On a table, in the `header.actions` slot. `RTable` hides its header on `xs`, so show the link beside the search field there.
+- In an empty state or dropzone, in the `corner` slot.
+- For a tab, inside its panel. Never put it in the tab strip.
+- Never inside a button or another link, including the field of an `RSelect`.
+
+Check every state of the panel (empty, filled and phone width), since each one can need its own spot. If the docs don't cover the feature yet, open the docs PR first.
 
 ---
 

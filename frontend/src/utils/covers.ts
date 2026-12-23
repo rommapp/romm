@@ -7,10 +7,13 @@
 // or a question mark for unidentified ones ("unmatched").
 //
 // Differences from v1:
-//   * Colours come from the `colorCoverArt` token (no hex literals here).
+//   * Colours come from the `colorCoverArt` token (no hex literals here), with
+//     the purples moved to the active accent.
 //   * Returns a `data:` URI instead of a Blob object URL: cacheable and
 //     leak-free (v1's `URL.createObjectURL` was never revoked).
 import { colorCoverArt } from "@/tokens";
+import { themeColor } from "@/utils/themePalette";
+import { svgToDataUri } from "@/utils/themedArt";
 
 function hashString(str: string): number {
   let h = 0;
@@ -32,16 +35,14 @@ function bgRotation(str: string): number {
   return hashString(str) % 60;
 }
 
-function svgToDataUri(svg: string): string {
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
 // Shared backdrop + two hashed blobs. `inner` is the centred foreground
 // markup (icon) layered on top.
 function buildArt(name: string, inner: string): string {
   const t = translatedBGs(name);
   const r = bgRotation(name);
-  const { base, shade, warm } = colorCoverArt;
+  const base = themeColor(colorCoverArt.base);
+  const shade = themeColor(colorCoverArt.shade);
+  const { warm } = colorCoverArt;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800"><g fill="none" mask="url(#a)"><path fill="${base}" d="M0 0h600v800H0z"/><path fill="${shade}" d="M0 580c120 10 180-130 270-190s220-70 290-150c80-90 140-210 120-320S520-250 420-310C340 30 250 0 160-20S-10-50-90-20s-150 70-200 140-60 150-85 230c-30 100-130 200-90 290s190 70 270 130c45-340 85-200 195-190" style="transform-origin:center;transform:translate(${t.left.x}px,${t.left.y}px) rotate(${r}deg);"/><path fill="${warm}" d="M600 1060c100 30 230 40 310-40s30-210 70-310c35-90 130-150 140-240 10-100-10-220-90-290s-200-40-300-60c-90-20-180-60-270-30S310 200 240 260C170 330 50 380 40 480s110 160 170 240c50 70 90 130 150 180 70 60 140 140 230 160" style="transform-origin:center;transform:translate(${t.right.x}px,${t.right.y}px) rotate(${r}deg);"/>${inner}</g><defs><mask id="a"><path fill="white" d="M0 0h600v800H0z"/></mask></defs></svg>`;
   return svgToDataUri(svg);
 }

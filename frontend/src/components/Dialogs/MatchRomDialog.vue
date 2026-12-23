@@ -11,7 +11,11 @@ import { useI18n } from "vue-i18n";
 import MatchRomBodyGrid from "@/components/MatchRom/MatchRomBodyGrid.vue";
 import MatchRomBodyList from "@/components/MatchRom/MatchRomBodyList.vue";
 import MatchRomProviderFilter from "@/components/MatchRom/MatchRomProviderFilter.vue";
-import type { ConfirmPayload, MatchVariant } from "@/components/MatchRom/types";
+import type {
+  ConfirmPayload,
+  MatchVariant,
+  SourceName,
+} from "@/components/MatchRom/types";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -32,18 +36,10 @@ import type { SimpleRom, SearchRom } from "@/stores/roms";
 
 defineOptions({ inheritAttrs: false });
 
-type SourceName =
-  | "IGDB"
-  | "Mobygames"
-  | "Screenscraper"
-  | "Flashpoint"
-  | "Launchbox"
-  | "Libretro"
-  | "Steam"
-  | "GOG";
+type MatchSourceName = Exclude<SourceName, "SteamGridDB">;
 
 type SourceFilter = {
-  name: SourceName;
+  name: MatchSourceName;
   label: string;
   logo: string;
   enabled: boolean;
@@ -108,6 +104,7 @@ const isLaunchboxFiltered = ref(true);
 const isLibretroFiltered = ref(true);
 const isSteamFiltered = ref(true);
 const isGogFiltered = ref(true);
+const isIfdbFiltered = ref(true);
 
 const sourceFilters = computed<SourceFilter[]>(() => [
   {
@@ -166,9 +163,16 @@ const sourceFilters = computed<SourceFilter[]>(() => [
     enabled: !!heartbeat.value.METADATA_SOURCES.GOG_API_ENABLED,
     active: isGogFiltered.value,
   },
+  {
+    name: "IFDB",
+    label: "IFDB",
+    logo: "/assets/scrappers/ifdb.png",
+    enabled: !!heartbeat.value.METADATA_SOURCES.IFDB_API_ENABLED,
+    active: isIfdbFiltered.value,
+  },
 ]);
 
-function toggleSourceFilter(name: SourceName) {
+function toggleSourceFilter(name: MatchSourceName) {
   const source = sourceFilters.value.find((s) => s.name === name);
   if (!source || !source.enabled) return;
   if (name === "IGDB") isIGDBFiltered.value = !isIGDBFiltered.value;
@@ -182,6 +186,7 @@ function toggleSourceFilter(name: SourceName) {
     isLibretroFiltered.value = !isLibretroFiltered.value;
   else if (name === "Steam") isSteamFiltered.value = !isSteamFiltered.value;
   else if (name === "GOG") isGogFiltered.value = !isGogFiltered.value;
+  else if (name === "IFDB") isIfdbFiltered.value = !isIfdbFiltered.value;
 }
 
 const filteredMatchedRoms = computed(() =>
@@ -194,7 +199,8 @@ const filteredMatchedRoms = computed(() =>
       (r.launchbox_id && isLaunchboxFiltered.value) ||
       (r.libretro_id && isLibretroFiltered.value) ||
       (r.steam_id && isSteamFiltered.value) ||
-      (r.gog_id && isGogFiltered.value),
+      (r.gog_id && isGogFiltered.value) ||
+      (r.ifdb_id && isIfdbFiltered.value),
   ),
 );
 
@@ -262,6 +268,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
     libretro_id: matchedRom.libretro_id || null,
     steam_id: matchedRom.steam_id || null,
     gog_id: matchedRom.gog_id || null,
+    ifdb_id: matchedRom.ifdb_id || null,
     name: matchedRom.name || null,
     slug: matchedRom.slug || null,
     summary: matchedRom.summary || null,
@@ -275,6 +282,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
       matchedRom.libretro_url_cover ||
       matchedRom.steam_url_cover ||
       matchedRom.gog_url_cover ||
+      matchedRom.ifdb_url_cover ||
       null,
   };
 

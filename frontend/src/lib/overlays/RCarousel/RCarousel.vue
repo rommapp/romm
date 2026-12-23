@@ -200,7 +200,7 @@ function onBackdropClick(event: MouseEvent) {
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events,vuejs-accessibility/no-static-element-interactions -->
     <div
       v-bind="$attrs"
-      class="r-carousel r-carousel--fullscreen r-app"
+      class="r-carousel r-carousel--fullscreen"
       role="dialog"
       aria-modal="true"
       :aria-label="ariaLabel"
@@ -306,7 +306,7 @@ function onBackdropClick(event: MouseEvent) {
   <div
     v-else
     v-bind="$attrs"
-    class="r-carousel r-carousel--inline r-app"
+    class="r-carousel r-carousel--inline"
     :aria-label="ariaLabel"
     role="region"
     @keydown="onKeydown"
@@ -382,6 +382,11 @@ function onBackdropClick(event: MouseEvent) {
   display: flex;
   flex-direction: column;
   color: var(--r-color-fg);
+}
+
+.r-carousel--inline {
+  min-height: 100%;
+  background-color: var(--r-color-bg);
 }
 
 .r-carousel--inline .r-carousel__stage {

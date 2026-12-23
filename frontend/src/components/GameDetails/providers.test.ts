@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
-import { PROVIDERS } from "./providers";
+import { PROVIDERS, providerRating } from "./providers";
 
 const gog = PROVIDERS.find((provider) => provider.key === "gog_id")!;
 
@@ -44,4 +44,22 @@ describe("GOG provider link", () => {
       );
     },
   );
+});
+
+describe("IFDB provider", () => {
+  const ifdb = PROVIDERS.find((provider) => provider.key === "ifdb_id")!;
+  const rom = detailedRomFixture({
+    ifdb_id: "0dbnusxunq7fw5ro",
+    ifdb_metadata: { average_rating: 3.83 },
+  });
+
+  it("links the game's listing", () => {
+    expect(ifdb.url?.("0dbnusxunq7fw5ro", rom)).toBe(
+      "https://ifdb.org/viewgame?id=0dbnusxunq7fw5ro",
+    );
+  });
+
+  it("shows the five-star rating as a percentage", () => {
+    expect(providerRating(rom, ifdb)).toBe("77%");
+  });
 });
