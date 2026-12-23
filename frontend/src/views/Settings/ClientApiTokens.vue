@@ -6,6 +6,7 @@ import type { DeviceSchema } from "@/__generated__/models/DeviceSchema";
 import CreateClientTokenDialog from "@/components/Settings/CreateClientTokenDialog.vue";
 import ScopeCell from "@/components/Settings/ScopeCell.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
+import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -25,6 +26,7 @@ import deviceApi from "@/services/api/device";
 import type { Events } from "@/types/emitter";
 import { formatTimestamp } from "@/utils";
 
+const { xs } = useBreakpoint();
 const { t, locale } = useI18n();
 const emitter = inject<Emitter<Events>>("emitter");
 const snackbar = useSnackbar();
@@ -182,6 +184,7 @@ async function deleteToken(token: ClientTokenSchema) {
         </template>
       </RTextField>
       <DocsLink
+        v-if="xs"
         docs="client-api-tokens"
         :topic="t('settings.client-api-tokens')"
       />
@@ -199,6 +202,12 @@ async function deleteToken(token: ClientTokenSchema) {
       class="r-tok__table"
       @update:sort="onSort"
     >
+      <template v-if="!xs" #header.actions>
+        <DocsLink
+          docs="client-api-tokens"
+          :topic="t('settings.client-api-tokens')"
+        />
+      </template>
       <template #cell.name="{ row }">
         <div class="r-tok__name-cell">
           <span class="r-tok__name">{{ (row as ClientTokenSchema).name }}</span>
