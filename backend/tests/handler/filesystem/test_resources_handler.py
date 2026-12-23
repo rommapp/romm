@@ -3164,3 +3164,42 @@ class TestNonCoverWebpSiblings:
 
         assert (tmp_path / badge_path).is_file()
         assert (tmp_path / badge_path).with_suffix(".webp").is_file()
+
+    @pytest.mark.asyncio
+    async def test_webp_only_assets_skip_redownload_and_resolve_existing_path(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+
+        shot_webp = tmp_path / "roms/1/1/screenshots/0.webp"
+        shot_webp.parent.mkdir(parents=True)
+        shot_webp.write_bytes(b"webp")
+
+        box_webp = tmp_path / "roms/1/1/box2d/box2d.webp"
+        box_webp.parent.mkdir(parents=True)
+        box_webp.write_bytes(b"webp")
+
+        badge_webp = tmp_path / "roms/1/1/retroachievements/badges/123.webp"
+        badge_webp.parent.mkdir(parents=True)
+        badge_webp.write_bytes(b"webp")
+
+        client = Mock()
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            assert handler._stored_screenshot_indexes(rom) == {"0"}
+            assert await handler.store_media_file(
+                "http://x/box2d.png", "roms/1/1/box2d/box2d.png"
+            )
+            await handler.store_achievement_image(
+                "http://x/123.png", "roms/1/1/retroachievements/badges/123.png"
+            )
+            assert handler.resolve_existing_path("roms/1/1/box2d/box2d.png") == box_webp
+
+        client.stream.assert_not_called()

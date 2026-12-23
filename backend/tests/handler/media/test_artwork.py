@@ -8,7 +8,9 @@ from handler.media.artwork import (
     ARTWORK_SLOTS,
     ROMM_MEDIA_SOURCE,
     ProviderMedia,
+    box_front_file,
     pick_artwork,
+    resolved_media_files,
     resolved_media_urls,
 )
 from handler.scan.sources import MetadataSource
@@ -138,3 +140,30 @@ def test_resolved_urls_key_each_slot_once() -> None:
     assert set(urls) == {"logo", "box2d_back", "marquee"}
     assert urls["logo"].startswith(f"{FRONTEND_RESOURCES_PATH}/ss/logo?ts=")
     assert urls["marquee"] == "/api/roms/1/media/marquee?ts=1700000000500"
+
+
+def test_resolved_files_and_box_front_fall_back_to_webp_when_original_removed(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import handler.filesystem.resources_handler as rh_module
+    from handler.filesystem import fs_resource_handler
+
+    monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
+    monkeypatch.setattr(rh_module, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
+
+    cover_webp = tmp_path / "roms/1/1/cover/big.webp"
+    cover_webp.parent.mkdir(parents=True)
+    cover_webp.write_bytes(b"webp")
+
+    box_webp = tmp_path / "roms/1/1/box2d_back/box2d_back.webp"
+    box_webp.parent.mkdir(parents=True)
+    box_webp.write_bytes(b"webp")
+
+    rom = _rom(
+        [],
+        ss_metadata={"box2d_back_path": "roms/1/1/box2d_back/box2d_back.png"},
+    )
+    rom.path_cover_l = "roms/1/1/cover/big.png"
+
+    assert box_front_file(rom) == cover_webp
+    assert resolved_media_files(rom)["box2d_back"] == box_webp

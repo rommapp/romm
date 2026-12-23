@@ -68,10 +68,19 @@ class MissingFirmwareCleanupStats(TypedDict):
     errors: int
 
 
+class WebpOriginalsCleanupStats(TypedDict):
+    deleted: int
+    skipped: int
+    errors: int
+    total: int
+    bytes_freed: int
+
+
 CleanupStats = Union[
     OrphanedResourcesCleanupStats,
     MissingRomsCleanupStats,
     MissingFirmwareCleanupStats,
+    WebpOriginalsCleanupStats,
 ]
 
 

@@ -362,7 +362,10 @@ def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_w
     locations, maps = config
     loc = _resolve(locations, url.split("?", 1)[0])
     assert loc is not None
-    assert re.search(r"try_files\s+\$resources_webp_uri\s+\$uri\b", loc.body)
+    assert re.search(
+        r"try_files\s+\$resources_webp_uri\s+\$uri\s+\$resources_webp_fallback\b",
+        loc.body,
+    )
     assert re.search(r"add_header\s+Vary\s+\$resources_vary\s*;", loc.body)
 
     webp_in, webp_entries = maps["resources_webp_uri"]
@@ -378,6 +381,9 @@ def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_w
         _eval_map(webp_in, webp_entries, url, maps, accept="image/webp;q=0, */*;q=0.8")
         == url.split("?", 1)[0]
     )
+
+    fallback_in, fallback_entries = maps["resources_webp_fallback"]
+    assert _eval_map(fallback_in, fallback_entries, url, maps) == expected_webp
 
     vary_in, vary_entries = maps["resources_vary"]
     assert _eval_map(vary_in, vary_entries, url, maps) == "Accept"

@@ -217,6 +217,30 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
             "single_instance",
             True,
         ),
+        (
+            {"ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP": "true"},
+            "cleanup_webp_originals",
+            "can_run_manually",
+            True,
+        ),
+        (
+            {"ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP": "false"},
+            "cleanup_webp_originals",
+            "can_run_manually",
+            False,
+        ),
+        (
+            {},
+            "cleanup_webp_originals",
+            "destructive",
+            True,
+        ),
+        (
+            {},
+            "cleanup_webp_originals",
+            "single_instance",
+            True,
+        ),
         ({"ROM_CONVERTO_ENABLED": "true"}, "convert_library", "can_run_manually", True),
         (
             {"ROM_CONVERTO_ENABLED": "false"},

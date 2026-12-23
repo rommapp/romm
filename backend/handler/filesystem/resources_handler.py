@@ -285,6 +285,29 @@ class FSResourcesHandler(FSHandler):
                 if is_convertible_image_path(path):
                     path.with_suffix(".webp").unlink(missing_ok=True)
 
+    def resolve_existing_path(self, relative_path: str) -> Path:
+        """Validate `relative_path`, falling back to a `.webp` sibling if the original was removed."""
+        path = self.validate_path(relative_path)
+        if (
+            not path.is_file()
+            and ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
+            and is_convertible_image_path(path)
+        ):
+            webp_path = path.with_suffix(".webp")
+            if webp_path.is_file():
+                return webp_path
+        return path
+
+    async def _image_or_webp_exists(self, relative_path: str) -> bool:
+        """Whether `relative_path`, or its `.webp` sibling when WebP is enabled, exists."""
+        if await self.file_exists(relative_path):
+            return True
+        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(
+            relative_path
+        ):
+            return await self.file_exists(str(Path(relative_path).with_suffix(".webp")))
+        return False
+
     async def _maybe_convert_to_webp(
         self, relative_path: str, *, force: bool = False
     ) -> None:
@@ -704,7 +727,10 @@ class FSResourcesHandler(FSHandler):
     def _stored_screenshot_indexes(self, rom: Rom) -> set[str]:
         """Screenshot indexes this rom already has on disk."""
         full_path = self.validate_path(f"{rom.fs_resources_path}/screenshots")
-        return {path.stem for path in full_path.glob("*.jpg")}
+        indexes = {path.stem for path in full_path.glob("*.jpg")}
+        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
+            indexes |= {path.stem for path in full_path.glob("*.webp")}
+        return indexes
 
     def _get_screenshot_path(self, rom: Rom, idx: str) -> str:
         """Returns rom cover filesystem path adapted to frontend folder structure
@@ -866,7 +892,7 @@ class FSResourcesHandler(FSHandler):
         httpx_client = ctx_httpx_client.get()
         directory, filename = os.path.split(path)
 
-        if await self.file_exists(path):
+        if await self._image_or_webp_exists(path):
             log.debug(f"Achievement image {path} already exists, skipping download")
             return
 
@@ -957,7 +983,7 @@ class FSResourcesHandler(FSHandler):
         """
         directory, filename = os.path.split(dest_path)
 
-        if await self.file_exists(dest_path):
+        if await self._image_or_webp_exists(dest_path):
             log.debug(f"Media file {dest_path} already exists, skipping download")
         else:
             # Ensure destination directory exists
@@ -1011,7 +1037,7 @@ class FSResourcesHandler(FSHandler):
 
         # A non-200 response, or a local URI that resolved to nothing, leaves no
         # file behind without raising.
-        return await self.file_exists(dest_path)
+        return await self._image_or_webp_exists(dest_path)
 
     async def _trim_logo(self, relative_path: str) -> bool:
         """Crop a stored logo to its visible pixels; return whether it changed."""
@@ -1163,7 +1189,7 @@ class FSResourcesHandler(FSHandler):
         async def store(
             media_type: MetadataMediaType, media_path: str, media_url: str | None
         ) -> bool:
-            existed = await self.file_exists(media_path)
+            existed = await self._image_or_webp_exists(media_path)
             if media_url:
                 stored = await self.store_media_file(
                     url_transform(media_url) if url_transform else media_url,

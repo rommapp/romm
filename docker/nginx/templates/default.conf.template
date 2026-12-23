@@ -67,6 +67,12 @@ map "$http_accept|$resources_webp_target" $resources_webp_uri {
     "~*image/webp(?!\s*;\s*q=0(?:\.0+)?(?:\s*[,|]|$))[^|]*\|(?<webp>/.+)$" $webp;
 }
 
+# Fall back to the .webp sibling when the original raster image was removed.
+map $resources_webp_target $resources_webp_fallback {
+    default $resources_webp_target;
+    ""      $uri;
+}
+
 # Only responses eligible for WebP negotiation carry Vary: Accept.
 map $resources_webp_target $resources_vary {
     default "Accept";
@@ -114,7 +120,7 @@ server {
         add_header X-Content-Type-Options nosniff;
         add_header Content-Security-Policy $resources_csp;
         add_header Vary $resources_vary;
-        try_files $resources_webp_uri $uri $uri/ =404;
+        try_files $resources_webp_uri $uri $resources_webp_fallback $uri/ =404;
     }
 
     # Metadata dumps the backend reads in place; they are not library resources.

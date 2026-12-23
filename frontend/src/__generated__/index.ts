@@ -383,6 +383,7 @@ export type { VolumeResponse } from './models/VolumeResponse';
 export type { WatcherTaskMeta } from './models/WatcherTaskMeta';
 export type { WatcherTaskStatusResponse } from './models/WatcherTaskStatusResponse';
 export type { WebhookChannelCreatePayload } from './models/WebhookChannelCreatePayload';
+export type { WebpOriginalsCleanupStats } from './models/WebpOriginalsCleanupStats';
 export type { WebrcadeFeedCategorySchema } from './models/WebrcadeFeedCategorySchema';
 export type { WebrcadeFeedItemPropsSchema } from './models/WebrcadeFeedItemPropsSchema';
 export type { WebrcadeFeedItemSchema } from './models/WebrcadeFeedItemSchema';

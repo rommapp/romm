@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
 
-from config import FRONTEND_RESOURCES_PATH
+from config import (
+    ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
+    FRONTEND_RESOURCES_PATH,
+)
 from config.config_manager import MetadataMediaType
 from endpoints.responses.rom import RomMediaSchema
 from handler.filesystem import fs_resource_handler
@@ -19,6 +22,7 @@ from handler.media.artwork import (
     rom_file_content_path,
 )
 from models.rom import Rom, RomFile
+from tasks.scheduled.convert_images_to_webp import is_convertible_image_path
 
 # The source of media files next to the rom in the library.
 LIBRARY_MEDIA_SOURCE: Final = "library"
@@ -156,12 +160,28 @@ def rom_media_candidates(rom: Rom, files: Iterable[RomFile]) -> list[MediaCandid
     ]
 
 
-def _stat(relative_path: str, resolve: Callable[[str], Path]) -> os.stat_result | None:
+def _stat_file(
+    relative_path: str, resolve: Callable[[str], Path]
+) -> os.stat_result | None:
     try:
         st = os.stat(resolve(relative_path))
     except (OSError, ValueError):
         return None
     return st if stat.S_ISREG(st.st_mode) else None
+
+
+def _stat(
+    relative_path: str, resolve: Callable[[str], Path]
+) -> tuple[str, os.stat_result] | None:
+    if (st := _stat_file(relative_path, resolve)) is not None:
+        return relative_path, st
+    if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(
+        relative_path
+    ):
+        webp_path = str(Path(relative_path).with_suffix(".webp"))
+        if (st := _stat_file(webp_path, resolve)) is not None:
+            return webp_path, st
+    return None
 
 
 def _to_schema(candidate: MediaCandidate) -> RomMediaSchema:
@@ -221,11 +241,13 @@ def describe_media(
         media: list[RomMediaSchema] = []
         for candidate in candidates:
             if candidate.is_resource:
-                st = stats[candidate.path]
-                if st is None:
+                resolved = stats[candidate.path]
+                if resolved is None:
                     continue
+                actual_path, st = resolved
                 candidate = replace(
                     candidate,
+                    path=actual_path,
                     size_bytes=st.st_size,
                     modified_at=datetime.fromtimestamp(st.st_mtime, tz=timezone.utc),
                 )
