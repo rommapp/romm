@@ -36,6 +36,7 @@ from exceptions.fs_exceptions import (
     RomAlreadyExistsException,
     RomsNotFoundException,
 )
+from handler.redis_handler import redis_lock
 from logger.logger import log
 from models.base import (
     PICO8_CARTRIDGE_EXTENSION,
@@ -515,6 +516,13 @@ def _rom_level_identity(
     ):
         return stored
     return identity
+
+
+RENAME_LOCK_TIMEOUT_SECONDS: Final = 30
+
+
+def rename_lock_key(new_path: str) -> str:
+    return f"rom_rename:{new_path}"
 
 
 class FSRomsHandler(FSHandler):
@@ -1495,11 +1503,16 @@ class FSRomsHandler(FSHandler):
         if new_name == old_name:
             return
 
-        # shutil.move would nest the rom inside an existing folder.
-        if self.is_name_taken(old_name, new_name, fs_path):
-            raise RomAlreadyExistsException(new_name)
+        new_path = f"{fs_path}/{new_name}"
+        # Two gunicorn workers could otherwise both find the name free.
+        async with redis_lock(
+            rename_lock_key(new_path), timeout_seconds=RENAME_LOCK_TIMEOUT_SECONDS
+        ):
+            # shutil.move would nest the rom inside an existing folder.
+            if self.is_name_taken(old_name, new_name, fs_path):
+                raise RomAlreadyExistsException(new_name)
 
-        await self.move_file_or_folder(f"{fs_path}/{old_name}", f"{fs_path}/{new_name}")
+            await self.move_file_or_folder(f"{fs_path}/{old_name}", new_path)
 
     @staticmethod
     def moved_file_location(

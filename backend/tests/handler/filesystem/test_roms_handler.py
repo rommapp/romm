@@ -1,3 +1,4 @@
+import asyncio
 import binascii
 import gzip
 import hashlib
@@ -39,7 +40,9 @@ from handler.filesystem.roms_handler import (
     category_for_path_parts,
     category_matches,
     mtime_matches,
+    rename_lock_key,
 )
+from handler.redis_handler import redis_lock
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
 from utils.archives import (
@@ -1406,6 +1409,27 @@ class TestFSRomsHandler:
             await handler.rename_fs_rom("zelda.gba", "Zelda.gba", "gba")
 
         assert (roms / "Zelda.gba").read_text() == "rom"
+
+    async def test_rename_fs_rom_waits_for_another_worker(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """A folder another worker moves in while this one waits is a conflict."""
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        (roms / "Mine").mkdir(parents=True)
+
+        async with redis_lock(rename_lock_key("gba/Taken"), timeout_seconds=5):
+            rename = asyncio.create_task(handler.rename_fs_rom("Mine", "Taken", "gba"))
+            await asyncio.sleep(0.05)
+            assert not rename.done()
+            (roms / "Taken").mkdir()
+
+        with pytest.raises(RomAlreadyExistsException):
+            await rename
+        assert sorted(os.listdir(roms)) == ["Mine", "Taken"]
 
     async def test_rename_fs_rom_successful_rename(self, handler: FSRomsHandler):
         """Test successful ROM file rename"""
