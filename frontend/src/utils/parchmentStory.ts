@@ -13,7 +13,7 @@ const MAX_STORY_BYTES = 256 * 1024 * 1024;
 // Finding each one rescans the zip.
 const MAX_ZIP_CANDIDATES = 50;
 
-/** A story as Parchment takes it: the extension picks the interpreter. */
+/** A story to hand to Parchment, which chooses the interpreter from the extension. */
 export interface ParchmentStory {
   /** Always `story`, so a renamed ROM keeps the folder its saves are in. */
   fileName: string;
@@ -54,8 +54,8 @@ function blorbHasStory(bytes: Uint8Array): boolean {
   return false;
 }
 
-// Read from the content, since `.dat`, `.z1` and `.z6` are extensions
-// Parchment does not map to an interpreter that can run them.
+// The format is read from the content, since Parchment does not map `.dat`, `.z1`
+// and `.z6` to an interpreter that can run them.
 function storyExtension(name: string, bytes: Uint8Array): string | null {
   // A Hugo file has no signature, and its first byte can pass for a Z-code version.
   if (HUGO_FILE.test(name)) return "hex";
@@ -73,7 +73,7 @@ function toStory(name: string, bytes: Uint8Array): ParchmentStory | null {
   return extension ? { fileName: `story.${extension}`, bytes } : null;
 }
 
-/** Unpack one entry, by position since a zip can repeat a name. */
+/** Unpack the entry at `position`, since a zip can repeat a name. */
 function unzipEntry(zip: Uint8Array, position: number): Uint8Array | undefined {
   let index = 0;
   return Object.values(
@@ -81,7 +81,7 @@ function unzipEntry(zip: Uint8Array, position: number): Uint8Array | undefined {
   )[0];
 }
 
-/** The story in a downloaded file or zip, or null when it has none Parchment runs. */
+/** The story in a downloaded file or zip, or null when it has none that Parchment can run. */
 export function readStory(
   name: string,
   bytes: Uint8Array,

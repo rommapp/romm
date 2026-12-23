@@ -1,5 +1,5 @@
 // Drives Parchment, the interactive fiction player, inside a same-origin frame.
-// It keeps files in localStorage, under paths prefixed with an ID we choose.
+// Parchment keeps its files in localStorage, under keys prefixed with an ID we choose.
 import type { ParchmentStory } from "@/utils/parchmentStory";
 import type { PlayerSaveFile } from "@/utils/saveSync";
 import { bytesEqual } from "@/utils/saveSync/hash";
@@ -23,7 +23,7 @@ interface ParchmentLauncher {
   load_uploaded_file(file: File): Promise<void>;
 }
 
-/** What the player uses of the frame's window. */
+/** The parts of the frame's window that the player uses. */
 export interface ParchmentWindow {
   File: typeof File;
   localStorage: Pick<Storage, "getItem">;
@@ -43,7 +43,7 @@ export interface ParchmentPlayer {
   play(story: ParchmentStory): Promise<void>;
 }
 
-/** The prefix of a game's files, kept apart for each user of this browser. */
+/** The prefix of a game's files, different for each RomM user of this browser. */
 export function parchmentStorageId(romId: number, userId: number): string {
   return `romm-parchment-${romId}-${userId}`;
 }
@@ -95,7 +95,7 @@ function slotOf(path: string): string {
   return path.startsWith(STORY_DIR) ? path.slice(STORY_DIR.length) : path;
 }
 
-// A file the player put in another folder keeps its full path as its slot.
+// A file saved in another folder keeps its full path as its slot.
 function pathOf(slot: string): string {
   return slot.startsWith("/") ? slot : `${STORY_DIR}${slot}`;
 }
@@ -106,7 +106,7 @@ export async function openParchment(
   storageId: string,
 ): Promise<ParchmentPlayer> {
   // Parchment starts in a jQuery ready callback, which can run after the frame's
-  // load event; one queued here runs behind it.
+  // load event. A callback queued here runs after it.
   await new Promise<void>((resolve) =>
     frame.jQuery ? frame.jQuery(resolve) : resolve(),
   );
@@ -115,7 +115,7 @@ export async function openParchment(
   const dialog = launcher.options.Dialog;
   await dialog.init(launcher.options);
 
-  // Reading a file unpacks it, so an unchanged one is served from here.
+  // Reading a save unpacks it, so each one is cached until its modified time changes.
   const unpackedSaves = new Map<string, PlayerSaveFile>();
 
   function modifiedTimes(): Record<string, { mtime: number }> {
@@ -134,7 +134,7 @@ export async function openParchment(
         save = {
           slot: slotOf(path),
           fileName: path.slice(path.lastIndexOf("/") + 1),
-          // Copied, since bytes from the frame die with it.
+          // Copied, since memory from the frame is lost when the frame is removed.
           bytes: new Uint8Array(bytes),
           updatedAt: mtime,
         };

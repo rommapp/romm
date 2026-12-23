@@ -256,7 +256,7 @@ onBeforeUnmount(teardown);
   height: 100%;
   background: var(--r-color-bg);
 }
-/* The text column reaches the Quit button here, so the game starts below it. */
+/* At this width the text would reach the Quit button, so the game starts below it. */
 html[data-bp~="md-and-down"] .r-parchment__stage {
   padding-top: 72px;
 }

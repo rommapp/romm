@@ -425,8 +425,8 @@ IDENTITY_PROVIDER_ID_LENGTH: Final = 100
 EASYRPG_GAME_DATABASE: Final = "rpg_rt.ldb"
 
 JSDOS_BUNDLE_EXTENSION: Final = ".jsdos"
-# The lowercase name of a Z-machine, Glulx, Hugo or TADS story file. Every
-# database's regex dialect reads it as Python does.
+# Matches the lowercase name of a Z-machine, Glulx, Hugo or TADS story file. The
+# pattern means the same in Python and in every supported database.
 IF_STORY_NAME_PATTERN: Final = (
     "[.](z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$"
 )
