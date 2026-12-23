@@ -52,6 +52,15 @@ const modelCastRule = {
     "Build users, collections, saves, states and audit events with their fixtures (userFixture, collectionFixture, saveFixture, stateFixture, makeAuditEvent) instead of casting an object literal.",
 };
 
+// Every other API type. The excluded ones have a rule above that names their fixture.
+const apiType =
+  "/^(SearchRom|(?!(SimpleRom|DetailedRom|RomFile|RomUser|RomMetadata|Platform|User|Collection|Save|State|AuditEvent)Schema$)\\w+Schema)$/";
+const schemaCastRule = {
+  selector: `:matches(TSAsExpression[expression.type='ObjectExpression'], TSAsExpression[expression.expression.type='ObjectExpression']):matches([typeAnnotation.typeName.name=${apiType}], [typeAnnotation.objectType.typeName.name=${apiType}])`,
+  message:
+    "Build API objects with a fixture, a typed variable or `satisfies` instead of casting an object literal, so a missing field fails the typecheck.",
+};
+
 export default withVueTs(
   eslint.configs.recommended,
   vueTsConfigs.recommendedTypeChecked,
@@ -337,6 +346,7 @@ export default withVueTs(
         romCastRule,
         platformCastRule,
         modelCastRule,
+        schemaCastRule,
       ],
     },
   },
@@ -348,6 +358,7 @@ export default withVueTs(
         romCastRule,
         platformCastRule,
         modelCastRule,
+        schemaCastRule,
       ],
     },
   },

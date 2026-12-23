@@ -5,17 +5,18 @@ import {
   FREE_RADIO_DURATION_SECONDS,
   trackDurationSeconds,
 } from "./freeRadio";
+import { musicTrackFixture } from "./musicTrack.fixtures";
 
 function track(
   romId: number,
   fileId: number,
   durationSeconds: number | null,
 ): MusicTrackSchema {
-  return {
+  return musicTrackFixture({
     rom_file_id: fileId,
     rom_id: romId,
     duration_seconds: durationSeconds,
-  } as MusicTrackSchema;
+  });
 }
 
 // Deterministic stand-in for Math.random so ordering assertions are stable.

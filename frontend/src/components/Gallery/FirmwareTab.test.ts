@@ -57,7 +57,7 @@ function firmware(overrides: Partial<FirmwareSchema> = {}): FirmwareSchema {
     created_at: "",
     updated_at: "",
     ...overrides,
-  } as FirmwareSchema;
+  };
 }
 
 function platform(firmwareList: FirmwareSchema[]): Platform {

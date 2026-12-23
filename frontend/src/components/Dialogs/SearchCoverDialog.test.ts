@@ -237,7 +237,7 @@ describe("SearchCoverDialog", () => {
           platform_id: 2,
           is_identified: true,
           is_unidentified: false,
-        } as SearchRomSchema,
+        } satisfies SearchRomSchema,
       ],
     });
     const { wrapper } = await openDialog(true);
