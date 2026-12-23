@@ -10,6 +10,7 @@ from models.play_session import PlaySession
 from models.rom import Rom
 
 from .base_handler import DBBaseHandler, affected_rows
+from .roms_handler import queue_user_cache_bumps
 
 
 class DBPlaySessionsHandler(DBBaseHandler):
@@ -21,6 +22,10 @@ class DBPlaySessionsHandler(DBBaseHandler):
     ) -> list[PlaySession]:
         session.add_all(play_sessions)
         session.flush()
+        # New sessions move the playtime sort even when they are too old to
+        # touch the `rom_user` row.
+        for user_id in {play_session.user_id for play_session in play_sessions}:
+            queue_user_cache_bumps(session, user_id, sort_keys=True)
         return play_sessions
 
     @begin_session
@@ -135,4 +140,7 @@ class DBPlaySessionsHandler(DBBaseHandler):
                 or_(PlaySession.rom_id.is_(None), PlaySession.rom_id.in_(visible_roms))
             )
         result = session.execute(stmt.execution_options(synchronize_session=False))
-        return affected_rows(result) > 0
+        deleted = affected_rows(result) > 0
+        if deleted:
+            queue_user_cache_bumps(session, user_id, sort_keys=True)
+        return deleted

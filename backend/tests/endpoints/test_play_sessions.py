@@ -106,6 +106,30 @@ class TestPlaySessionIngest:
         assert data["results"][0]["status"] == "created"
         assert data["results"][0]["id"] is not None
 
+    def test_play_time_reaches_every_rom_response(
+        self, client, access_token: str, device: Device, rom: Rom
+    ):
+        headers = {"Authorization": f"Bearer {access_token}"}
+        for device_id, start in ((device.id, -3), (None, -1)):
+            client.post(
+                "/api/play-sessions",
+                json=_ingest(
+                    device_id, [_session(rom_id=rom.id, start_offset_hours=start)]
+                ),
+                headers=headers,
+            )
+
+        listed = client.get("/api/roms", headers=headers).json()["items"][0]
+        detail = client.get(f"/api/roms/{rom.id}", headers=headers).json()
+        props = client.put(
+            f"/api/roms/{rom.id}/props", json={"rating": 5}, headers=headers
+        ).json()
+
+        expected = 2 * 30 * 60 * 1000
+        assert listed["rom_user"]["play_time_ms"] == expected
+        assert detail["rom_user"]["play_time_ms"] == expected
+        assert props["play_time_ms"] == expected
+
     @pytest.mark.parametrize("ra_id", [1234, None], ids=["ra_matched", "unmatched"])
     def test_playing_an_ra_game_queues_a_progress_sync(
         self, client, access_token: str, admin_user: User, rom: Rom, mocker, ra_id
