@@ -36,6 +36,7 @@ from exceptions.fs_exceptions import (
     RomAlreadyExistsException,
     RomsNotFoundException,
 )
+from handler.redis_handler import redis_lock
 from logger.logger import log
 from models.base import (
     PICO8_CARTRIDGE_EXTENSION,
@@ -515,6 +516,13 @@ def _rom_level_identity(
     ):
         return stored
     return identity
+
+
+RENAME_LOCK_TIMEOUT_SECONDS: Final = 30
+
+
+def rename_lock_key(new_path: str) -> str:
+    return f"rom_rename:{new_path}"
 
 
 class FSRomsHandler(FSHandler):
@@ -1472,15 +1480,39 @@ class FSRomsHandler(FSHandler):
 
         return fs_roms
 
+    def is_name_taken(self, old_name: str, new_name: str, fs_path: str) -> bool:
+        """Whether renaming `old_name` to `new_name` would hit another file or folder."""
+        new_path = f"{fs_path}/{new_name}"
+        if not self.validate_path(new_path).exists(follow_symlinks=False):
+            return False
+        if new_name.casefold() != old_name.casefold() or not self.is_same_file(
+            f"{fs_path}/{old_name}", new_path
+        ):
+            return True
+        # A case-insensitive filesystem lists one entry for both spellings. If both
+        # are listed, one links to the other and the move would destroy the target.
+        entries = os.listdir(self.validate_path(fs_path))
+        return old_name in entries and new_name in entries
+
     async def rename_fs_rom(self, old_name: str, new_name: str, fs_path: str) -> None:
-        if new_name != old_name:
-            file_path = f"{fs_path}/{new_name}"
-            if await self.file_exists(file_path=file_path):
+        """Rename a rom's file or folder.
+
+        Raises:
+            RomAlreadyExistsException: A file or folder already has the new name.
+        """
+        if new_name == old_name:
+            return
+
+        new_path = f"{fs_path}/{new_name}"
+        # Two gunicorn workers could otherwise both find the name free.
+        async with redis_lock(
+            rename_lock_key(new_path), timeout_seconds=RENAME_LOCK_TIMEOUT_SECONDS
+        ):
+            # shutil.move would nest the rom inside an existing folder.
+            if self.is_name_taken(old_name, new_name, fs_path):
                 raise RomAlreadyExistsException(new_name)
 
-            await self.move_file_or_folder(
-                f"{fs_path}/{old_name}", f"{fs_path}/{new_name}"
-            )
+            await self.move_file_or_folder(f"{fs_path}/{old_name}", new_path)
 
     @staticmethod
     def moved_file_location(

@@ -1,3 +1,4 @@
+import asyncio
 import binascii
 import gzip
 import hashlib
@@ -25,6 +26,7 @@ from config.config_manager import (
     Config,
     ConvertoConfig,
 )
+from exceptions.fs_exceptions import RomAlreadyExistsException
 from handler.filesystem.base_handler import (
     LANGUAGES_BY_SHORTCODE,
     REGIONS_BY_SHORTCODE,
@@ -38,7 +40,9 @@ from handler.filesystem.roms_handler import (
     category_for_path_parts,
     category_matches,
     mtime_matches,
+    rename_lock_key,
 )
+from handler.redis_handler import redis_lock
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
 from utils.archives import (
@@ -1338,10 +1342,94 @@ class TestFSRomsHandler:
         new_name = "test_game.n64"  # This file exists
         fs_path = "n64/roms"
 
-        from exceptions.fs_exceptions import RomAlreadyExistsException
-
         with pytest.raises(RomAlreadyExistsException):
             await handler.rename_fs_rom(old_name, new_name, fs_path)
+
+    @pytest.mark.parametrize("source", ["Mine", "solo.gba"])
+    async def test_rename_fs_rom_target_folder_exists(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        source: str,
+    ):
+        """An existing folder is a conflict, and neither rom moves."""
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        (roms / "Mine").mkdir(parents=True)
+        (roms / "Taken").mkdir()
+        (roms / "Mine" / "a.gba").write_text("a")
+        (roms / "Taken" / "b.gba").write_text("b")
+        (roms / "solo.gba").write_text("solo")
+        before = sorted(roms.rglob("*"))
+
+        with pytest.raises(RomAlreadyExistsException):
+            await handler.rename_fs_rom(source, "Taken", "gba")
+
+        assert sorted(roms.rglob("*")) == before
+
+    @pytest.mark.parametrize("is_folder", [True, False], ids=["folder", "file"])
+    async def test_rename_fs_rom_changes_only_the_case(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        is_folder: bool,
+    ):
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        roms.mkdir()
+        if is_folder:
+            (roms / "zelda").mkdir()
+        else:
+            (roms / "zelda").write_text("rom")
+        # Both spellings resolve to one entry, as on a case-insensitive filesystem.
+        monkeypatch.setattr(handler, "is_same_file", lambda *_: True)
+        monkeypatch.setattr(Path, "exists", lambda *_, **__: True)
+
+        await handler.rename_fs_rom("zelda", "Zelda", "gba")
+
+        assert os.listdir(roms) == ["Zelda"]
+
+    async def test_rename_fs_rom_keeps_a_link_target_differing_in_case(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        roms.mkdir()
+        (roms / "Zelda.gba").write_text("rom")
+        if (roms / "zelda.gba").exists():
+            pytest.skip("needs a case-sensitive filesystem")
+        (roms / "zelda.gba").symlink_to("Zelda.gba")
+
+        with pytest.raises(RomAlreadyExistsException):
+            await handler.rename_fs_rom("zelda.gba", "Zelda.gba", "gba")
+
+        assert (roms / "Zelda.gba").read_text() == "rom"
+
+    async def test_rename_fs_rom_waits_for_another_worker(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """A folder another worker moves in while this one waits is a conflict."""
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        (roms / "Mine").mkdir(parents=True)
+
+        async with redis_lock(rename_lock_key("gba/Taken"), timeout_seconds=5):
+            rename = asyncio.create_task(handler.rename_fs_rom("Mine", "Taken", "gba"))
+            await asyncio.sleep(0.05)
+            assert not rename.done()
+            (roms / "Taken").mkdir()
+
+        with pytest.raises(RomAlreadyExistsException):
+            await rename
+        assert sorted(os.listdir(roms)) == ["Mine", "Taken"]
 
     async def test_rename_fs_rom_successful_rename(self, handler: FSRomsHandler):
         """Test successful ROM file rename"""

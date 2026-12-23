@@ -5,6 +5,7 @@ from sqlalchemy import inspect as sa_inspect
 
 from config.config_manager import Config
 from config.config_manager import config_manager as cm
+from exceptions.fs_exceptions import RomAlreadyExistsException
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import RomFileKey, rom_file_key
@@ -55,6 +56,21 @@ def _extracted_state(rom_file: RomFile) -> tuple[Any, ...]:
         rom_file.n64_md5_n64,
         rom_file.playlist_title_ids,
     )
+
+
+def assert_name_free(rom: Rom, new_name: str) -> None:
+    """Refuse a rename to a name another rom, file or folder has.
+
+    Raises:
+        RomAlreadyExistsException: The new name is taken, in the database or on disk.
+    """
+    # Another rom can have this name in the database while its file is missing
+    # from disk.
+    same_name_roms = db_rom_handler.get_roms_by_fs_name(rom.platform_id, [new_name])
+    if f"{rom.fs_path}/{new_name}" in same_name_roms or fs_rom_handler.is_name_taken(
+        rom.fs_name, new_name, rom.fs_path
+    ):
+        raise RomAlreadyExistsException(new_name)
 
 
 def loaded_rom_files(rom: Rom) -> list[RomFile]:

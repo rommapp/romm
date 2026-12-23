@@ -135,6 +135,7 @@ from handler.metadata.ss_handler import (
 )
 from handler.recommendation import similar_roms
 from handler.roms.conversion import promote_single_file_to_folder
+from handler.roms.files import assert_name_free
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -2295,6 +2296,13 @@ async def _refetch_changed_matches(
     return frozenset(refetched)
 
 
+def _rename_conflict(new_name: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"Can't rename: {new_name} already exists",
+    )
+
+
 def _check_media_edit(
     rom: Rom,
     media_file: UploadFile | None,
@@ -2355,7 +2363,7 @@ async def _apply_media_edit(
             "description": "No rom the caller can see has this ID."
         },
         status.HTTP_409_CONFLICT: {
-            "description": "A file with the new file name already exists."
+            "description": "A file or folder with the new file name already exists."
         },
         status.HTTP_413_CONTENT_TOO_LARGE: {
             "description": "The media file is larger than the server allows."
@@ -2474,6 +2482,11 @@ async def update_rom(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid file name: {exc}",
         ) from exc
+    if new_fs_name != rom.fs_name:
+        try:
+            assert_name_free(rom, new_fs_name)
+        except RomAlreadyExistsException as exc:
+            raise _rename_conflict(new_fs_name) from exc
     reject_local_file_url("url_cover", form_data.url_cover, rom.url_cover)
     reject_local_file_url("url_manual", form_data.url_manual, rom.url_manual)
     to_lock = parse_lock_change(form_data, "lock_fields")
@@ -2719,10 +2732,7 @@ async def update_rom(
             )
         except RomAlreadyExistsException as exc:
             log.error(exc)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Can't rename: {new_fs_name} already exists",
-            ) from exc
+            raise _rename_conflict(new_fs_name) from exc
         except (OSError, ValueError) as exc:
             log.error(f"Failed to rename ROM {id} on disk: {exc}")
             raise HTTPException(
