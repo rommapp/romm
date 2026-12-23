@@ -37,7 +37,7 @@ import Pair from "@/views/Pair.vue";
 .r-pair-shell__bg {
   position: absolute;
   inset: 0;
-  background-image: url("/assets/auth_background.svg");
+  background-image: var(--r-backdrop-art);
   background-size: cover;
   background-position: center;
   z-index: 0;
@@ -48,7 +48,7 @@ import Pair from "@/views/Pair.vue";
    hack matches all Firefox pages and stays enabled by default). */
 @-moz-document url-prefix() {
   .r-pair-shell__bg {
-    background-image: url("/assets/auth_background_static.svg");
+    background-image: var(--r-backdrop-art-static);
   }
 }
 

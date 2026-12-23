@@ -200,6 +200,7 @@ defineSlots<{
 
 .r-provider-card__actions {
   display: flex;
+  align-items: center;
   gap: var(--r-space-2);
   padding: 12px 14px;
   border-top: 1px solid var(--r-color-border);

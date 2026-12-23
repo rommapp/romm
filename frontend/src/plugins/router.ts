@@ -188,6 +188,11 @@ const routes = [
         component: routeComponent(ROUTES.EASYRPG),
       },
       {
+        path: "rom/:rom/parchment",
+        name: ROUTES.PARCHMENT,
+        component: routeComponent(ROUTES.PARCHMENT),
+      },
+      {
         path: "rom/:rom/ruffle",
         name: ROUTES.RUFFLE,
         component: routeComponent(ROUTES.RUFFLE),

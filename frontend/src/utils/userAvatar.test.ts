@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultAvatarPath } from "@/utils";
+import { themedArt } from "@/utils/themedArt";
 import { userAvatarUrl } from "./userAvatar";
 
 describe("userAvatarUrl", () => {
@@ -26,20 +26,20 @@ describe("userAvatarUrl", () => {
   it("falls back to the default avatar when no path or id is set", () => {
     expect(
       userAvatarUrl({ userId: 42, avatarPath: "", updatedAt: "2026-06-17" }),
-    ).toBe(defaultAvatarPath);
+    ).toBe(themedArt.value.avatar);
     expect(
       userAvatarUrl({
         userId: null,
         avatarPath: "users/abc/profile/avatar.png",
         updatedAt: "ts",
       }),
-    ).toBe(defaultAvatarPath);
+    ).toBe(themedArt.value.avatar);
     expect(
       userAvatarUrl({
         userId: undefined,
         avatarPath: undefined,
         updatedAt: undefined,
       }),
-    ).toBe(defaultAvatarPath);
+    ).toBe(themedArt.value.avatar);
   });
 });

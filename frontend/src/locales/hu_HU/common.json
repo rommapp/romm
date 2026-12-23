@@ -100,6 +100,7 @@
   "not-linked": "Nincs összekötve",
   "offline": "Offline",
   "online": "Online",
+  "open-docs-for": "Dokumentáció megnyitása: {topic}",
   "open-item": "{name} megnyitása",
   "or": "vagy",
   "overwrite": "Felülírás",

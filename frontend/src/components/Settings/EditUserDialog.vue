@@ -9,6 +9,7 @@ import type { Emitter } from "mitt";
 import { computed, inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { OverrideSchemaIO, PermAction, PermEntity } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RIcon, RSelect, RSpinner, RSwitch, RTextField } from "@/lib";
@@ -540,6 +541,10 @@ function close() {
             <div class="r-user-dialog__field">
               <span class="r-user-dialog__field-label">
                 {{ t("settings.permission-overrides") }}
+                <DocsLink
+                  docs="permission-overrides"
+                  :topic="t('settings.permission-overrides')"
+                />
               </span>
               <span class="r-user-dialog__hint">
                 {{ t("settings.permission-overrides-hint") }}

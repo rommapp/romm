@@ -1,4 +1,4 @@
-import { defaultAvatarPath } from "@/utils";
+import { themedArt } from "@/utils/themedArt";
 
 /**
  * Build the URL for a user's avatar.
@@ -22,6 +22,6 @@ export function userAvatarUrl({
   avatarPath: string | null | undefined;
   updatedAt: string | null | undefined;
 }): string {
-  if (!avatarPath || userId == null) return defaultAvatarPath;
+  if (!avatarPath || userId == null) return themedArt.value.avatar;
   return `/api/users/${userId}/avatar?ts=${updatedAt}`;
 }

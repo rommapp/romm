@@ -77,6 +77,7 @@
   "playable-browser-easyrpg": "Giocabile nel browser tramite EasyRPG",
   "playable-browser-emulatorjs": "Giocabile nel browser tramite EmulatorJS",
   "playable-browser-jsdos": "Giocabile nel browser tramite js-dos",
+  "playable-browser-parchment": "Giocabile nel browser tramite Parchment",
   "playable-browser-pico8": "Giocabile nel browser tramite PICO-8",
   "playable-browser-ruffle": "Giocabile nel browser tramite Ruffle",
   "playable-none": "Non giocabile nel browser né in streaming",

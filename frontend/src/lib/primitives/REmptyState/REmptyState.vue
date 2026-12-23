@@ -2,7 +2,8 @@
 // REmptyState: generic "nothing here yet" placeholder.
 // Used wherever a list / panel can have zero items: media subtabs,
 // save data subtabs, empty filters. Icon + title + optional hint +
-// optional `actions` slot for CTAs (primitive contract: text via
+// optional `actions` slot for CTAs and `corner` slot for a small control
+// at the top right (primitive contract: text via
 // props/slots, no i18n inside).
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 
@@ -47,11 +48,15 @@ withDefaults(defineProps<Props>(), {
     <div v-if="$slots.actions" class="r-empty-state__actions">
       <slot name="actions" />
     </div>
+    <div v-if="$slots.corner" class="r-empty-state__corner">
+      <slot name="corner" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .r-empty-state {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -133,5 +138,12 @@ withDefaults(defineProps<Props>(), {
   flex-wrap: wrap;
   justify-content: center;
   margin-top: var(--r-space-2);
+}
+
+.r-empty-state__corner {
+  position: absolute;
+  top: var(--r-space-3);
+  right: var(--r-space-3);
+  display: flex;
 }
 </style>

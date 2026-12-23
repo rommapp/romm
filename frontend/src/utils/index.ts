@@ -79,11 +79,6 @@ export function getRoleIcon(role: string) {
 }
 
 /**
- * Default path for user avatars.
- */
-export const defaultAvatarPath = "/assets/default/user.svg";
-
-/**
  * Convert a cron expression to a human-readable string.
  *
  * @param expression The cron expression to convert.
@@ -650,6 +645,39 @@ export function isEasyRpgEmulationSupported(
  */
 export function isEasyRpgGame(rom: SimpleRom | null | undefined) {
   return rom?.is_easyrpg_game === true;
+}
+
+const PARCHMENT_PLATFORMS = ["z-machine", "glulx", "hugo", "tads"];
+
+/**
+ * Check if Parchment can run a given platform's interactive fiction.
+ *
+ * @param platformSlug The platform slug.
+ * @param heartbeat The heartbeat object.
+ * @param config Optional configuration object.
+ * @returns True if supported, false otherwise.
+ */
+export function isParchmentEmulationSupported(
+  platformSlug: string,
+  heartbeat: Heartbeat,
+  config?: Config,
+) {
+  if (heartbeat.EMULATION.DISABLE_PARCHMENT) return false;
+
+  const slug = resolvePlatformSlug(platformSlug, config);
+  return PARCHMENT_PLATFORMS.includes(slug.toLowerCase());
+}
+
+/**
+ * Check if a ROM has a story file for Parchment, or is a zip that may hold one.
+ *
+ * @param rom The ROM to check.
+ * @returns True if there is a file to try, false otherwise.
+ */
+export function hasParchmentStory(rom: SimpleRom | null | undefined) {
+  if (!rom) return false;
+  // The extension of `game.gblorb.zip` is `gblorb.zip`.
+  return rom.has_if_story || /(^|\.)zip$/i.test(rom.fs_extension);
 }
 
 export type PlayingStatus =

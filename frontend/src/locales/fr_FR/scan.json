@@ -25,7 +25,6 @@
   "identifying": "Identification en cours",
   "info-complete-rescan-desc": "Rescanne et réassocie tous les jeux dans les plateformes sélectionnées (le plus lent).\n\nCela effacera toutes les associations de métadonnées existantes, y compris les IDs externes, et tentera de les associer à nouveau, comme lors d'un scan frais. Les sauvegardes, états et notes seront préservés.",
   "info-dialog-title": "Référence d'analyse",
-  "info-full-docs": "Documentation complète",
   "info-hashes-desc": "Recalcule les hachages pour tous les fichiers dans les plateformes sélectionnées.",
   "info-new-platforms-desc": "Ne cherchera que les plateformes qui ne sont pas déjà dans RomM.",
   "info-quick-scan-desc": "Scanne les jeux qui ne sont pas encore dans la bibliothèque, récupère les fichiers ajoutés dans les dossiers des jeux qui y sont déjà, à n'importe quel niveau, et relit les identifiants de titre des jeux qui y sont déjà.",

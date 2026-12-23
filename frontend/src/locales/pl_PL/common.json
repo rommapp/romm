@@ -100,6 +100,7 @@
   "not-linked": "Niepowiązane",
   "offline": "Offline",
   "online": "Online",
+  "open-docs-for": "Otwórz dokumentację: {topic}",
   "open-item": "Otwórz {name}",
   "or": "lub",
   "overwrite": "Nadpisz",

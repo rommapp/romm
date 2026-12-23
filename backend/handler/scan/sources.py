@@ -14,6 +14,7 @@ from handler.metadata import (
     meta_gog_handler,
     meta_hasheous_handler,
     meta_hltb_handler,
+    meta_ifdb_handler,
     meta_igdb_handler,
     meta_launchbox_handler,
     meta_libretro_handler,
@@ -30,6 +31,7 @@ from handler.metadata.arcadedb_handler import ARCADEDB_PLATFORMS
 from handler.metadata.flashpoint_handler import FLASHPOINT_PLATFORM_LIST
 from handler.metadata.hasheous_handler import HASHEOUS_PLATFORM_LIST
 from handler.metadata.hltb_handler import HLTB_PLATFORM_LIST
+from handler.metadata.ifdb_handler import IFDB_PLATFORMS
 from handler.metadata.launchbox_handler.platforms import LAUNCHBOX_PLATFORM_LIST
 from handler.metadata.libretro_handler import LIBRETRO_PLATFORM_LIST
 from handler.metadata.moby_handler import MOBYGAMES_PLATFORM_LIST
@@ -70,6 +72,7 @@ class MetadataSource(enum.StrEnum):
     STEAM = "steam"  # Steam storefront
     GOG = "gog"  # GOG storefront
     ARCADEDB = "arcadedb"  # Arcade Database (MAME romsets)
+    IFDB = "ifdb"  # Interactive Fiction Database
     GAMELIST = "gamelist"  # ES-DE gamelist.xml
     LIBRETRO = "libretro"  # Libretro thumbnails
     PLAYMATCH = "playmatch"  # Playmatch
@@ -237,6 +240,11 @@ RESCAN_RULES: Final[Mapping[MetadataSource, RescanRule]] = {
         "arcadedb_metadata",
         platform_supported=lambda p: p.slug in ARCADEDB_PLATFORMS,
     ),
+    MetadataSource.IFDB: RescanRule(
+        "ifdb_id",
+        "ifdb_metadata",
+        platform_supported=lambda p: p.slug in IFDB_PLATFORMS,
+    ),
     MetadataSource.GAMELIST: RescanRule("gamelist_id", "gamelist_metadata"),
     MetadataSource.LIBRETRO: RescanRule(
         "libretro_id",
@@ -355,6 +363,7 @@ def get_enabled_metadata_sources() -> list[str]:
         MetadataSource.STEAM: meta_steam_handler,
         MetadataSource.GOG: meta_gog_handler,
         MetadataSource.ARCADEDB: meta_arcadedb_handler,
+        MetadataSource.IFDB: meta_ifdb_handler,
         MetadataSource.TGDB: meta_tgdb_handler,
         MetadataSource.LIBRETRO: meta_libretro_handler,
     }

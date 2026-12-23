@@ -79,6 +79,8 @@ ROM_RANGE_COLUMNS = (
 AUDIO_TAG_MAX_LENGTH = 512
 # Max length of an Arcade Database id, a MAME romset's short name.
 ARCADEDB_ID_MAX_LENGTH = 32
+# Max length of an IFDB id; the ones issued so far have at most 16 characters.
+IFDB_ID_MAX_LENGTH = 32
 
 # Every provider's metadata column; `manual_metadata` holds the user's own overrides.
 PROVIDER_METADATA_COLUMNS: Final = (
@@ -96,6 +98,7 @@ PROVIDER_METADATA_COLUMNS: Final = (
     "steam_metadata",
     "gog_metadata",
     "arcadedb_metadata",
+    "ifdb_metadata",
     "gamelist_metadata",
 )
 
@@ -425,6 +428,11 @@ IDENTITY_PROVIDER_ID_LENGTH: Final = 100
 EASYRPG_GAME_DATABASE: Final = "rpg_rt.ldb"
 
 JSDOS_BUNDLE_EXTENSION: Final = ".jsdos"
+# Matches the lowercase name of a Z-machine, Glulx, Hugo or TADS story file. The
+# pattern means the same in Python and in every supported database.
+IF_STORY_NAME_PATTERN: Final = (
+    "[.](z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$"
+)
 
 
 class RomIdentityKey(BaseModel):
@@ -852,6 +860,9 @@ class RomFacets(BaseModel):
     arcadedb_id: Mapped[str | None] = mapped_column(
         String(length=ARCADEDB_ID_MAX_LENGTH), default=None
     )
+    ifdb_id: Mapped[str | None] = mapped_column(
+        String(length=IFDB_ID_MAX_LENGTH), default=None
+    )
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
     min_age: Mapped[int | None] = mapped_column(Integer(), default=None)
@@ -986,6 +997,9 @@ class Rom(BaseModel):
     arcadedb_id: Mapped[str | None] = mapped_column(
         String(length=ARCADEDB_ID_MAX_LENGTH), default=None
     )
+    ifdb_id: Mapped[str | None] = mapped_column(
+        String(length=IFDB_ID_MAX_LENGTH), default=None
+    )
     gamelist_id: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_id: Mapped[str | None] = mapped_column(String(length=64), default=None)
 
@@ -1107,6 +1121,7 @@ class Rom(BaseModel):
         Index("idx_roms_steam_id", "steam_id"),
         Index("idx_roms_gog_id", "gog_id"),
         Index("idx_roms_arcadedb_id", "arcadedb_id"),
+        Index("idx_roms_ifdb_id", "ifdb_id"),
         Index("idx_roms_gamelist_id", "gamelist_id"),
         Index("idx_roms_libretro_id", "libretro_id"),
         Index("idx_roms_title_id", "title_id"),
@@ -1176,6 +1191,9 @@ class Rom(BaseModel):
         CustomJSON(), default=dict
     )
     arcadedb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
+    ifdb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
     gamelist_metadata: Mapped[dict[str, Any] | None] = mapped_column(
@@ -1446,6 +1464,7 @@ class Rom(BaseModel):
         top_level_file_count: Mapped[int]
         is_easyrpg_game: Mapped[bool]
         has_jsdos_bundle: Mapped[bool]
+        has_if_story: Mapped[bool]
 
     @property
     def has_simple_single_file(self) -> bool:
@@ -1676,6 +1695,14 @@ Rom.has_jsdos_bundle = column_property(
     deferred=True,
 )
 
+Rom.has_if_story = column_property(
+    _rom_has_present_file(
+        TOP_LEVEL_FILE_CLAUSE,
+        func.lower(RomFile.file_name).regexp_match(IF_STORY_NAME_PATTERN),
+    ),
+    deferred=True,
+)
+
 
 def rom_without_file() -> ColumnElement[bool]:
     """Matches rows that never had a file: physical games and metadata-only ones."""
@@ -1714,6 +1741,15 @@ def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
         "has_jsdos_bundle",
         any(
             f.file_name.lower().endswith(JSDOS_BUNDLE_EXTENSION)
+            and not f.missing_from_fs
+            for f in top_level
+        ),
+    )
+    set_committed_value(
+        rom,
+        "has_if_story",
+        any(
+            re.search(IF_STORY_NAME_PATTERN, f.file_name.lower())
             and not f.missing_from_fs
             for f in top_level
         ),
@@ -1849,6 +1885,7 @@ METADATA_SOURCE_COLUMNS: dict[str, InstrumentedAttribute[Any]] = {
     "steam": Rom.steam_id,
     "gog": Rom.gog_id,
     "arcadedb": Rom.arcadedb_id,
+    "ifdb": Rom.ifdb_id,
     "gamelist": Rom.gamelist_id,
     "libretro": Rom.libretro_id,
 }
@@ -1878,6 +1915,7 @@ METADATA_SOURCE_FACET_COLUMNS: dict[str, InstrumentedAttribute[Any]] = {
     "steam": RomFacets.steam_id,
     "gog": RomFacets.gog_id,
     "arcadedb": RomFacets.arcadedb_id,
+    "ifdb": RomFacets.ifdb_id,
     "gamelist": RomFacets.gamelist_id,
     "libretro": RomFacets.libretro_id,
 }

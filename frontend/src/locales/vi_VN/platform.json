@@ -77,6 +77,7 @@
   "playable-browser-easyrpg": "Chơi trên trình duyệt qua EasyRPG",
   "playable-browser-emulatorjs": "Chơi trên trình duyệt qua EmulatorJS",
   "playable-browser-jsdos": "Chơi trên trình duyệt qua js-dos",
+  "playable-browser-parchment": "Chơi trên trình duyệt qua Parchment",
   "playable-browser-pico8": "Chơi trên trình duyệt qua PICO-8",
   "playable-browser-ruffle": "Chơi trên trình duyệt qua Ruffle",
   "playable-none": "Không chơi được trên trình duyệt hay qua streaming",

@@ -42,7 +42,7 @@ import DevicePair from "@/views/DevicePair.vue";
 .r-devpair-shell__bg {
   position: absolute;
   inset: 0;
-  background-image: url("/assets/auth_background.svg");
+  background-image: var(--r-backdrop-art);
   background-size: cover;
   background-position: center;
   z-index: 0;
@@ -53,7 +53,7 @@ import DevicePair from "@/views/DevicePair.vue";
    hack matches all Firefox pages and stays enabled by default). */
 @-moz-document url-prefix() {
   .r-devpair-shell__bg {
-    background-image: url("/assets/auth_background_static.svg");
+    background-image: var(--r-backdrop-art-static);
   }
 }
 

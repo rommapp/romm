@@ -23,6 +23,7 @@ export type ProviderIdKey =
   | "steam_id"
   | "gog_id"
   | "arcadedb_id"
+  | "ifdb_id"
   | "gamelist_id"
   | "libretro_id";
 
@@ -125,6 +126,12 @@ export const METADATA_PROVIDERS: readonly MetadataProvider[] = [
     name: "Arcade Database",
     titleKey: "rom.provider-match",
     logo: "arcadedb.png",
+  },
+  {
+    key: "ifdb_id",
+    name: "IFDB",
+    titleKey: "rom.provider-match",
+    logo: "ifdb.png",
   },
   {
     key: "gamelist_id",

@@ -154,6 +154,14 @@ export const PROVIDERS: Provider[] = [
       `https://adb.arcadeitalia.net/?mame=${encodeURIComponent(String(id))}`,
   },
   {
+    key: "ifdb_id",
+    name: "IFDB",
+    color: "var(--r-color-provider-ifdb)",
+    logo: "/assets/scrappers/ifdb.png",
+    url: (id) =>
+      `https://ifdb.org/viewgame?id=${encodeURIComponent(String(id))}`,
+  },
+  {
     key: "gamelist_id",
     name: "ES-DE",
     color: "var(--r-color-provider-hltb)",
@@ -198,6 +206,8 @@ const RATING_SCORES: Partial<
   // GOG carries the gamesdb critic score, also on a 0-100 scale.
   gog_id: (rom) => rom.gog_metadata?.total_rating ?? Number.NaN,
   arcadedb_id: (rom) => rom.arcadedb_metadata?.rating ?? Number.NaN,
+  // IFDB members rate out of five stars.
+  ifdb_id: (rom) => (rom.ifdb_metadata?.average_rating ?? Number.NaN) * 20,
 };
 
 /**

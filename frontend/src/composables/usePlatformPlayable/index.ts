@@ -32,13 +32,21 @@ import {
   isEasyRpgEmulationSupported,
   isEJSEmulationSupported,
   isJsDosEmulationSupported,
+  isParchmentEmulationSupported,
   isPico8EmulationSupported,
   isRuffleEmulationSupported,
   resolvePlatformSlug,
 } from "@/utils";
 
 export type PlatformEmulator =
-  "emulatorjs" | "ruffle" | "jsdos" | "pico8" | "easyrpg" | "dosbox" | null;
+  | "emulatorjs"
+  | "ruffle"
+  | "jsdos"
+  | "pico8"
+  | "easyrpg"
+  | "parchment"
+  | "dosbox"
+  | null;
 
 export type PlatformPlayMode = "browser" | "stream" | "both" | null;
 
@@ -62,6 +70,8 @@ function resolveEmulator(
   if (isJsDosEmulationSupported(slug, heartbeat, config)) return "jsdos";
   if (isPico8EmulationSupported(slug, heartbeat, config)) return "pico8";
   if (isEasyRpgEmulationSupported(slug, heartbeat, config)) return "easyrpg";
+  if (isParchmentEmulationSupported(slug, heartbeat, config))
+    return "parchment";
   if (!isEJSEmulationSupported(slug, heartbeat, config)) return null;
   const cores = getSupportedEJSCores(
     resolvePlatformSlug(slug, config),
@@ -184,6 +194,8 @@ export function playTooltip(
           return t("platform.playable-browser-pico8");
         case "easyrpg":
           return t("platform.playable-browser-easyrpg");
+        case "parchment":
+          return t("platform.playable-browser-parchment");
         case "dosbox":
           return t("platform.playable-browser-dosbox");
         default:

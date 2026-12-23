@@ -358,6 +358,7 @@
   "provider-gog-id": "ID do produto GOG",
   "provider-hasheous-id": "ID do Hasheous",
   "provider-howlongtobeat-id": "ID do HowLongToBeat",
+  "provider-ifdb-id": "ID do IFDB",
   "provider-igdb-id": "ID do IGDB",
   "provider-launchbox-id": "ID do LaunchBox",
   "provider-match": "Correspondência no {provider}",

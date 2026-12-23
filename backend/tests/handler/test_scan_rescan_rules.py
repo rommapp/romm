@@ -6,6 +6,7 @@ import pytest
 from handler.metadata.arcadedb_handler import ARCADEDB_PLATFORMS
 from handler.metadata.flashpoint_handler import FLASHPOINT_PLATFORM_LIST
 from handler.metadata.hltb_handler import HLTB_PLATFORM_LIST
+from handler.metadata.ifdb_handler import IFDB_PLATFORMS
 from handler.metadata.libretro_handler import LIBRETRO_PLATFORM_LIST
 from handler.scan.sources import (
     RESCAN_RULES,
@@ -23,6 +24,7 @@ COVERED_SLUG = {
     MetadataSource.ARCADEDB: next(iter(ARCADEDB_PLATFORMS)),
     MetadataSource.FLASHPOINT: next(iter(FLASHPOINT_PLATFORM_LIST)),
     MetadataSource.HLTB: next(iter(HLTB_PLATFORM_LIST)),
+    MetadataSource.IFDB: next(iter(IFDB_PLATFORMS)),
     MetadataSource.LIBRETRO: next(iter(LIBRETRO_PLATFORM_LIST)),
     MetadataSource.STEAM: next(iter(PC_PLATFORMS)),
     MetadataSource.GOG: next(iter(PC_PLATFORMS)),
@@ -94,6 +96,7 @@ EXPECTED_COLUMNS: dict[MetadataSource, tuple[str, str | None]] = {
     MetadataSource.STEAM: ("steam_id", "steam_metadata"),
     MetadataSource.GOG: ("gog_id", "gog_metadata"),
     MetadataSource.ARCADEDB: ("arcadedb_id", "arcadedb_metadata"),
+    MetadataSource.IFDB: ("ifdb_id", "ifdb_metadata"),
     MetadataSource.GAMELIST: ("gamelist_id", "gamelist_metadata"),
     MetadataSource.LIBRETRO: ("libretro_id", None),
 }

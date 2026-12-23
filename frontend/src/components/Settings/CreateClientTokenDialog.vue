@@ -31,6 +31,7 @@ import clientTokenApi, {
 } from "@/services/api/client-token";
 import storeAuth from "@/stores/auth";
 import { colorOverlay } from "@/tokens";
+import { themedArt } from "@/utils/themedArt";
 
 defineOptions({ inheritAttrs: false });
 
@@ -500,11 +501,7 @@ watch(show, (val) => {
                 :alt="t('settings.pair-device')"
                 class="r-tok-dialog__qr-code"
               />
-              <img
-                src="/assets/logos/romm_logo_xbox_one_circle.svg"
-                alt=""
-                class="r-tok-dialog__qr-logo"
-              />
+              <img :src="themedArt.logo" alt="" class="r-tok-dialog__qr-logo" />
             </template>
           </div>
           <div class="r-tok-dialog__pair-code">{{ formattedPairCode }}</div>

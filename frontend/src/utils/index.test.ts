@@ -6,10 +6,12 @@ import {
   formatBytes,
   getSupportedEJSCores,
   hasJsDosBundle,
+  hasParchmentStory,
   isArcadeSystem,
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
   isJsDosEmulationSupported,
+  isParchmentEmulationSupported,
   isPico8EmulationSupported,
   isPico8Rom,
   jsDosBundleFileIds,
@@ -28,6 +30,7 @@ function makeHeartbeat(
       DISABLE_JSDOS: false,
       DISABLE_PICO8: false,
       DISABLE_EASYRPG: false,
+      DISABLE_PARCHMENT: false,
       ...ejsCoresFixture(),
       ...emulation,
     },
@@ -164,6 +167,42 @@ describe("PICO-8 support", () => {
       isPico8Rom(romFixture({ fs_name: "game.zip", fs_extension: "zip" })),
     ).toBe(false);
     expect(isPico8Rom(null)).toBe(false);
+  });
+});
+
+describe("Parchment support", () => {
+  it.each(["z-machine", "glulx", "hugo", "tads"])("supports %s", (slug) => {
+    expect(isParchmentEmulationSupported(slug, makeHeartbeat())).toBe(true);
+  });
+
+  it("follows configured remaps and refuses other platforms", () => {
+    expect(
+      isParchmentEmulationSupported(
+        "infocom",
+        makeHeartbeat(),
+        makeConfig({ infocom: "z-machine" }),
+      ),
+    ).toBe(true);
+    expect(isParchmentEmulationSupported("snes", makeHeartbeat())).toBe(false);
+  });
+
+  it("respects the DISABLE_PARCHMENT admin toggle", () => {
+    expect(
+      isParchmentEmulationSupported(
+        "z-machine",
+        makeHeartbeat({ DISABLE_PARCHMENT: true }),
+      ),
+    ).toBe(false);
+  });
+
+  it("needs a story file, or a zip that may hold one", () => {
+    expect(hasParchmentStory(romFixture({ has_if_story: true }))).toBe(true);
+    expect(hasParchmentStory(romFixture({ fs_extension: "ZIP" }))).toBe(true);
+    expect(hasParchmentStory(romFixture({ fs_extension: "gblorb.zip" }))).toBe(
+      true,
+    );
+    expect(hasParchmentStory(romFixture({ fs_extension: "pdf" }))).toBe(false);
+    expect(hasParchmentStory(null)).toBe(false);
   });
 });
 

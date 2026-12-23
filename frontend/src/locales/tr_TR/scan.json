@@ -25,7 +25,6 @@
   "identifying": "Tanımlanıyor",
   "info-complete-rescan-desc": "Seçili platformlardaki tüm oyunları yeniden tarar ve eşleştirir (en yavaş).\n\nTüm mevcut meta veri eşleşmelerini silerek yeni bir tarama gibi yeniden eşleştirmeye çalışır. Kayıtlar, durum kayıtları ve notlar korunur.",
   "info-dialog-title": "Tarama referansı",
-  "info-full-docs": "Tam dokümantasyon",
   "info-hashes-desc": "Seçili platformlardaki tüm dosyalar için hash değerlerini yeniden hesaplar.",
   "info-new-platforms-desc": "Yalnızca RomM'de henüz bulunmayan platformları arar.",
   "info-quick-scan-desc": "Kütüphanede henüz olmayan oyunları tarar, kütüphanede bulunan oyunların klasörlerine eklenen dosyaları herhangi bir derinlikte algılar ve kütüphanede bulunan oyunların başlık kimliklerini yeniden okur.",

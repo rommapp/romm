@@ -187,7 +187,7 @@ html[data-input="pad"] .r-app * {
   inset: 0;
   /* Fallback art when no cover is set (settings, admin, etc.). Kept in CSS
      rather than inline so Firefox can swap it for the static variant below. */
-  background-image: url("/assets/auth_background.svg");
+  background-image: var(--r-backdrop-art);
   background-size: cover;
   background-position: center 20%;
   background-repeat: no-repeat;
@@ -204,7 +204,7 @@ html[data-input="pad"] .r-app * {
    default). Cover art is raster, so it's unaffected. */
 @-moz-document url-prefix() {
   .r-bg__layer {
-    background-image: url("/assets/auth_background_static.svg");
+    background-image: var(--r-backdrop-art-static);
   }
 }
 

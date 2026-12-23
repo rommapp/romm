@@ -358,6 +358,7 @@
   "provider-gog-id": "GOG 제품 ID",
   "provider-hasheous-id": "Hasheous ID",
   "provider-howlongtobeat-id": "HowLongToBeat ID",
+  "provider-ifdb-id": "IFDB ID",
   "provider-igdb-id": "IGDB ID",
   "provider-launchbox-id": "LaunchBox ID",
   "provider-match": "{provider} 일치",

@@ -17,6 +17,7 @@ from config import (
     DISABLE_EMULATOR_JS,
     DISABLE_JSDOS,
     DISABLE_LOGS_VIEWER,
+    DISABLE_PARCHMENT,
     DISABLE_PICO8,
     DISABLE_RUFFLE_RS,
     DISABLE_SETUP_WIZARD,
@@ -64,6 +65,7 @@ from handler.metadata import (
     meta_gog_handler,
     meta_hasheous_handler,
     meta_hltb_handler,
+    meta_ifdb_handler,
     meta_igdb_handler,
     meta_launchbox_handler,
     meta_libretro_handler,
@@ -133,6 +135,7 @@ async def heartbeat() -> HeartbeatResponse:
     # The store API needs no key; only libraries and achievements do.
     steam_library_enabled = bool(STEAM_API_KEY)
     arcadedb_enabled = meta_arcadedb_handler.is_enabled()
+    ifdb_enabled = meta_ifdb_handler.is_enabled()
     tgdb_enabled = meta_tgdb_handler.is_enabled()
     libretro_enabled = meta_libretro_handler.is_enabled()
 
@@ -161,6 +164,7 @@ async def heartbeat() -> HeartbeatResponse:
                 or steam_enabled
                 or gog_enabled
                 or arcadedb_enabled
+                or ifdb_enabled
                 or libretro_enabled
             ),
             "IGDB_API_ENABLED": igdb_enabled,
@@ -182,6 +186,7 @@ async def heartbeat() -> HeartbeatResponse:
             "GOG_API_ENABLED": gog_enabled,
             "STEAM_LIBRARY_ENABLED": steam_library_enabled,
             "ARCADEDB_API_ENABLED": arcadedb_enabled,
+            "IFDB_API_ENABLED": ifdb_enabled,
             "LIBRETRO_API_ENABLED": libretro_enabled,
         },
         "FILESYSTEM": {
@@ -199,6 +204,7 @@ async def heartbeat() -> HeartbeatResponse:
             "DISABLE_JSDOS": DISABLE_JSDOS,
             "DISABLE_PICO8": DISABLE_PICO8,
             "DISABLE_EASYRPG": DISABLE_EASYRPG,
+            "DISABLE_PARCHMENT": DISABLE_PARCHMENT,
             "EJS_CORES": EJS_CORES_BY_PLATFORM,
             "EJS_NIGHTLY_CORES": EJS_NIGHTLY_CORES_BY_PLATFORM,
         },
@@ -338,6 +344,8 @@ async def _probe_metadata_source(metadata_source: MetadataSource) -> bool:
             return await meta_gog_handler.heartbeat()
         case MetadataSource.ARCADEDB:
             return await meta_arcadedb_handler.heartbeat()
+        case MetadataSource.IFDB:
+            return await meta_ifdb_handler.heartbeat()
         case MetadataSource.GAMELIST:
             return await meta_gamelist_handler.heartbeat()
         case MetadataSource.LIBRETRO:

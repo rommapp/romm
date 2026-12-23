@@ -12,6 +12,7 @@ import type { UserNoteSchema } from "@/__generated__";
 import SubtabNav, {
   type SubtabNavItem,
 } from "@/components/GameDetails/SubtabNav.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
 import VisibilitySwitch from "@/components/shared/VisibilitySwitch.vue";
 import {
@@ -309,6 +310,9 @@ function fmtDate(iso: string): string {
           {{ t("rom.notes-add-first") }}
         </RButton>
       </template>
+      <template #corner>
+        <DocsLink docs="notes" :topic="t('rom.tab-notes')" />
+      </template>
     </REmptyState>
 
     <div v-else class="r-notes__body">
@@ -327,6 +331,7 @@ function fmtDate(iso: string): string {
           <PublicBadge v-else-if="item.note.is_public" inline />
         </template>
         <template #actions>
+          <DocsLink docs="notes" :topic="t('rom.tab-notes')" />
           <RButton
             :disabled="!canCreate"
             variant="outlined"
@@ -342,7 +347,10 @@ function fmtDate(iso: string): string {
 
       <aside v-if="!smAndDown" class="r-notes__index">
         <template v-if="myNotes.length > 0">
-          <div class="r-notes__group-label">{{ t("rom.my-notes") }}</div>
+          <div class="r-notes__group-label">
+            {{ t("rom.my-notes") }}
+            <DocsLink docs="notes" :topic="t('rom.tab-notes')" />
+          </div>
           <ul class="r-notes__group">
             <li v-for="n in myNotes" :key="n.id">
               <button
@@ -375,6 +383,11 @@ function fmtDate(iso: string): string {
           <RDivider />
           <div class="r-notes__group-label">
             {{ t("rom.notes-community") }}
+            <DocsLink
+              v-if="myNotes.length === 0"
+              docs="notes"
+              :topic="t('rom.tab-notes')"
+            />
           </div>
           <ul class="r-notes__group">
             <li v-for="n in communityNotes" :key="n.id">
@@ -565,6 +578,9 @@ function fmtDate(iso: string): string {
   margin-bottom: var(--r-space-1);
 }
 .r-notes__group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: var(--r-font-size-xs);
   font-weight: var(--r-font-weight-bold);
   letter-spacing: 0.08em;

@@ -38,6 +38,17 @@ export const colorBrand = {
   rommGold: "#FFD700",
 } as const;
 
+// Preset accents offered in Settings. `utils/themePalette` derives the light and
+// dark palettes from each one and adjusts them for contrast.
+export const themeAccents = {
+  blue: "#3B82F6",
+  teal: "#14B8A6",
+  green: "#22A55B",
+  amber: "#E59A0C",
+  rose: "#EC4899",
+  slate: "#7C8799",
+} as const;
+
 // Light-theme brand overrides. The brand palette above is tuned for dark
 // surfaces and cover-art overlays, where the lighter purples pop. On the
 // off-white light page those same hues wash out (primary lands near 3:1,
@@ -123,6 +134,7 @@ export const colorProvider = {
   steam: "#66C0F4",
   gog: "#7E41BC",
   arcadedb: "#EAB308",
+  ifdb: "#0F766E",
 } as const;
 
 // Dark (default) palette: the mockup is dark-only, so light uses an
@@ -206,7 +218,7 @@ export const colorLight = {
   // under a loading card reads as out-of-place on the light page, so light
   // mode uses a soft lavender-grey, a hair darker than the bg so the card
   // still reads as a filled surface. The procedural "no cover" SVG art
-  // (colorCoverArt) is separate and keeps its own purple/peach regardless.
+  // (colorCoverArt) is separate and is the same in dark and light.
   coverPlaceholder: "#e4e2ef",
   coverPlaceholderBright: "#efeef7",
   authGlass: "rgba(245, 245, 250, 0.85)",
@@ -268,8 +280,8 @@ export const colorCrt = {
 // Procedural cover-art palette: the fixed colours of the generated
 // "no cover" artwork (missing / unmatched placeholders). Baked into an
 // SVG string by `utils/covers`, so they live here as the single home for
-// these literals (zero-hex policy) and never theme-flip: the art is the
-// same purple/peach in dark and light. Consumed via the JS export, not as
+// these literals (zero-hex policy). The art is the same in dark and light;
+// `utils/covers` moves `base` and `shade` to the active accent. Consumed via the JS export, not as
 // CSS vars.
 export const colorCoverArt = {
   base: "#553E98", // backdrop

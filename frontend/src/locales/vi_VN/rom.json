@@ -358,6 +358,7 @@
   "provider-gog-id": "Mã sản phẩm GOG",
   "provider-hasheous-id": "Mã Hasheous",
   "provider-howlongtobeat-id": "Mã HowLongToBeat",
+  "provider-ifdb-id": "Mã IFDB",
   "provider-igdb-id": "Mã IGDB",
   "provider-launchbox-id": "Mã LaunchBox",
   "provider-match": "Khớp với {provider}",

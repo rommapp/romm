@@ -358,6 +358,7 @@
   "provider-gog-id": "شناسه محصول GOG",
   "provider-hasheous-id": "شناسه Hasheous",
   "provider-howlongtobeat-id": "شناسه HowLongToBeat",
+  "provider-ifdb-id": "شناسه IFDB",
   "provider-igdb-id": "شناسه IGDB",
   "provider-launchbox-id": "شناسه LaunchBox",
   "provider-match": "تطبیق {provider}",

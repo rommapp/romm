@@ -204,6 +204,7 @@ const COVER_HOSTS: Record<string, string> = {
   "howlongtobeat.com": "HowLongToBeat",
   "thumbnails.libretro.com": "Libretro",
   "adb.arcadeitalia.net": "Arcade Database",
+  "ifdb.org": "IFDB",
 };
 
 const coverSource = computed(() => {

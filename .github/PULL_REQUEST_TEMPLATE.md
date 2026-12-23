@@ -13,5 +13,6 @@
 - [ ] I've updated relevant comments
 - [ ] I've assigned reviewers for this PR
 - [ ] I've added unit tests that cover the changes
+- [ ] I've opened a [docs](https://github.com/rommapp/docs) PR for UI changes if needed
 
 #### Screenshots (if applicable)

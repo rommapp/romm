@@ -50,6 +50,7 @@ const PROVIDER_LABELS = {
   steam: "Steam",
   gog: "GOG",
   arcadedb: "Arcade Database",
+  ifdb: "IFDB",
   gamelist: "ES-DE gamelist",
   libretro: "Libretro",
   playmatch: "Playmatch",
@@ -73,6 +74,7 @@ const METADATA_SOURCES = toSources([
   "pouet",
   "csdb",
   "arcadedb",
+  "ifdb",
   "sgdb",
   "libretro",
   "playmatch",
@@ -96,6 +98,7 @@ const ARTWORK_SOURCES = toSources([
   "pouet",
   "csdb",
   "arcadedb",
+  "ifdb",
   "playmatch",
 ]);
 
@@ -357,6 +360,7 @@ useUnloadGuard(hasPendingEdits);
     <!-- Metadata priority -->
     <SettingsSection
       :title="t('settings.scan-metadata-priority')"
+      docs="metadata-priority"
       icon="mdi-database-cog-outline"
     >
       <p class="r-scan-settings__desc">
@@ -372,6 +376,7 @@ useUnloadGuard(hasPendingEdits);
     <!-- Artwork priority + per-field overrides -->
     <SettingsSection
       :title="t('settings.scan-artwork-priority')"
+      docs="artwork-priority"
       icon="mdi-image-multiple-outline"
     >
       <p class="r-scan-settings__desc">
@@ -385,6 +390,7 @@ useUnloadGuard(hasPendingEdits);
 
       <SettingsSubsection
         :title="t('settings.scan-artwork-overrides')"
+        docs="artwork-overrides"
         icon="mdi-tune-variant"
       >
         <p class="r-scan-settings__desc r-scan-settings__desc--spaced">
@@ -429,6 +435,7 @@ useUnloadGuard(hasPendingEdits);
     <!-- Region priority -->
     <SettingsSection
       :title="t('settings.scan-region-priority')"
+      docs="region-priority"
       icon="mdi-earth"
     >
       <p class="r-scan-settings__desc">
@@ -446,6 +453,7 @@ useUnloadGuard(hasPendingEdits);
     <!-- Language priority -->
     <SettingsSection
       :title="t('settings.scan-language-priority')"
+      docs="language-priority"
       icon="mdi-translate"
     >
       <p class="r-scan-settings__desc">
@@ -461,7 +469,11 @@ useUnloadGuard(hasPendingEdits);
     </SettingsSection>
 
     <!-- Media types -->
-    <SettingsSection :title="t('settings.scan-media')" icon="mdi-multimedia">
+    <SettingsSection
+      :title="t('settings.scan-media')"
+      docs="scan-media"
+      icon="mdi-multimedia"
+    >
       <div class="r-scan-settings__field">
         <p class="r-scan-settings__desc">
           {{ t("settings.scan-media-desc") }}
@@ -483,6 +495,7 @@ useUnloadGuard(hasPendingEdits);
     <!-- Gamelist export -->
     <SettingsSection
       :title="t('settings.scan-gamelist')"
+      docs="gamelist-export"
       icon="mdi-file-export-outline"
     >
       <div
@@ -524,6 +537,7 @@ useUnloadGuard(hasPendingEdits);
     <!-- Pegasus export -->
     <SettingsSection
       :title="t('settings.scan-pegasus')"
+      docs="pegasus-export"
       icon="mdi-file-export-outline"
     >
       <div

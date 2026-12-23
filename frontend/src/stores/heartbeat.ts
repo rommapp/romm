@@ -39,6 +39,7 @@ const defaultHeartbeat: Heartbeat = {
     GOG_API_ENABLED: false,
     STEAM_LIBRARY_ENABLED: false,
     ARCADEDB_API_ENABLED: false,
+    IFDB_API_ENABLED: false,
     LIBRETRO_API_ENABLED: false,
   },
   FILESYSTEM: {
@@ -52,6 +53,7 @@ const defaultHeartbeat: Heartbeat = {
     DISABLE_JSDOS: false,
     DISABLE_PICO8: false,
     DISABLE_EASYRPG: false,
+    DISABLE_PARCHMENT: false,
     EJS_CORES: {},
     EJS_NIGHTLY_CORES: {},
   },
@@ -272,6 +274,14 @@ export default defineStore("heartbeat", {
           value: "arcadedb",
           logo_path: "/assets/scrappers/arcadedb.png",
           disabled: !this.value.METADATA_SOURCES?.ARCADEDB_API_ENABLED
+            ? i18n.global.t("scan.disabled-by-admin")
+            : "",
+        },
+        {
+          name: "IFDB",
+          value: "ifdb",
+          logo_path: "/assets/scrappers/ifdb.png",
+          disabled: !this.value.METADATA_SOURCES?.IFDB_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
         },

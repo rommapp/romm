@@ -209,6 +209,8 @@ EJS_SUPPORTED_PLATFORMS = [
     UPS.WONDERSWAN_COLOR,
 ]
 
+PARCHMENT_SUPPORTED_PLATFORMS = [UPS.Z_MACHINE, UPS.GLULX, UPS.HUGO, UPS.TADS]
+
 RUFFLE_SUPPORTED_PLATFORMS = [
     UPS.BROWSER,
 ]
@@ -787,6 +789,7 @@ def _rom_card_loaders(
             undefer(Rom.has_soundtrack),
             undefer(Rom.is_easyrpg_game),
             undefer(Rom.has_jsdos_bundle),
+            undefer(Rom.has_if_story),
         ]
     if siblings:
         options.append(
@@ -1617,6 +1620,7 @@ class DBRomsHandler(DBBaseHandler):
         predicate = or_(
             Platform.slug.in_(EJS_SUPPORTED_PLATFORMS),
             Platform.slug.in_(RUFFLE_SUPPORTED_PLATFORMS),
+            Platform.slug.in_(PARCHMENT_SUPPORTED_PLATFORMS),
         )
         if not value:
             predicate = not_(predicate)

@@ -358,6 +358,7 @@
   "provider-gog-id": "ІД продукту GOG",
   "provider-hasheous-id": "ІД Hasheous",
   "provider-howlongtobeat-id": "ІД HowLongToBeat",
+  "provider-ifdb-id": "ІД IFDB",
   "provider-igdb-id": "ІД IGDB",
   "provider-launchbox-id": "ІД LaunchBox",
   "provider-match": "Збіг {provider}",

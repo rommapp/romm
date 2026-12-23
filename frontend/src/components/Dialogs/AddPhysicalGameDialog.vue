@@ -6,6 +6,7 @@
 import { storeToRefs } from "pinia";
 import { computed, defineAsyncComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
@@ -119,6 +120,13 @@ async function submit() {
   >
     <template #header>
       <span>{{ t("rom.add-physical-game") }}</span>
+    </template>
+    <template #header-actions>
+      <DocsLink
+        dialog
+        docs="physical-games"
+        :topic="t('rom.add-physical-game')"
+      />
     </template>
 
     <template #content>

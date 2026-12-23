@@ -69,3 +69,18 @@ export const WithActions: Story = {
     `,
   }),
 };
+
+export const WithCorner: Story = {
+  args: { icon: "mdi-bell-check-outline", title: "No notifications" },
+  render: (args) => ({
+    components: { REmptyState, RButton },
+    setup: () => ({ args }),
+    template: `
+      <REmptyState v-bind="args">
+        <template #corner>
+          <RButton variant="text" size="x-small" icon="mdi-help-circle-outline" aria-label="Help" />
+        </template>
+      </REmptyState>
+    `,
+  }),
+};

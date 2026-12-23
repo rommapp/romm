@@ -100,6 +100,7 @@ With `uiVersion = "v2"`:
 - **Responsive sweep:** 320px → 4K across the `useBreakpoint` tiers; overlays full-bleed on `xs`.
 - **Accessibility:** contrast, keyboard reachability with no traps, aria-labels on icon-only controls.
 - **Performance:** lists/grids of 1000+ items stay smooth; every `v-for` has a stable `:key`.
+- **Docs:** a user-facing feature has a docs PR, and its UI links there. See "Docs links" in `frontend-components`.
 - **Screenshots:** capture the change while you're in there, at least one and enough to
   convey what's different. Shoot the component or view in its real surroundings, not a
   full-page dump, and save to a temp dir outside the repo.

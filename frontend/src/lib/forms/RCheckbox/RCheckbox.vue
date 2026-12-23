@@ -28,7 +28,7 @@
 // box; a state with an `icon` shows that mdi glyph (otherwise the check
 // tick), all with the same draw-in / pop flourish the check uses.
 import { computed, onMounted, ref, useSlots, watch } from "vue";
-import { TONE_MAP } from "@/lib/style/tokenMaps";
+import { TONE_MAP, solidFill } from "@/lib/style/tokenMaps";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import type { RCheckboxState } from "./types";
 
@@ -192,7 +192,7 @@ const hasLabel = computed(
     ]"
     :style="{
       '--r-cb-color': resolvedColor,
-      '--r-cb-fill': fillColor,
+      '--r-cb-fill': solidFill(fillColor),
     }"
   >
     <component

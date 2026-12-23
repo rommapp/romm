@@ -30,6 +30,7 @@ class MetadataSourcesDict(TypedDict):
     GOG_API_ENABLED: bool
     STEAM_LIBRARY_ENABLED: bool
     ARCADEDB_API_ENABLED: bool
+    IFDB_API_ENABLED: bool
     LIBRETRO_API_ENABLED: bool
 
 
@@ -45,6 +46,7 @@ class EmulationDict(TypedDict):
     DISABLE_JSDOS: bool
     DISABLE_PICO8: bool
     DISABLE_EASYRPG: bool
+    DISABLE_PARCHMENT: bool
     EJS_CORES: dict[str, list[str]]
     EJS_NIGHTLY_CORES: dict[str, list[str]]
 

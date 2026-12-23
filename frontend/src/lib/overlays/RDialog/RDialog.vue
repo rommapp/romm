@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // RDialog: teleports to <body>, paints a scrim + glass panel, and
-// locks page scroll while open. Slot layout: header / toolbar /
-// content / append / footer-start + footer. `cancelable` adds a Cancel
+// locks page scroll while open. Slot layout: header / header-actions /
+// toolbar / content / append / footer-start + footer. `cancelable` adds a Cancel
 // button at the footer's start that closes like Escape.
 //
 // Behaviour:
@@ -97,6 +97,7 @@ const headerId = useId();
 const labels = useChromeLabels();
 
 const panelRef = ref<HTMLElement | null>(null);
+const headerActionsRef = ref<HTMLElement | null>(null);
 // Element that had focus before the dialog opened: focus returns here
 // when the dialog closes so keyboard users don't lose their place.
 let previouslyFocused: HTMLElement | null = null;
@@ -152,16 +153,16 @@ watch(
       stackDepth.value = overlayCount();
       lockBodyScroll();
       pushEscapable(stackEntry);
-      // Defer to the next tick so the panel is mounted before we
-      // try to move focus into it. An explicit [autofocus] wins over
-      // DOM order; a combined selector list would resolve in document
-      // order and always land on the header close button.
+      // Wait for the panel to mount. [autofocus] needs its own query to win
+      // over DOM order, and the header's extra actions never take focus.
       void nextTick(() => {
         const focusTarget =
           panelRef.value?.querySelector<HTMLElement>("[autofocus]") ??
-          panelRef.value?.querySelector<HTMLElement>(
-            "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-          );
+          [
+            ...(panelRef.value?.querySelectorAll<HTMLElement>(
+              "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+            ) ?? []),
+          ].find((el) => !headerActionsRef.value?.contains(el));
         focusFromInput(focusTarget);
       });
     } else {
@@ -260,6 +261,13 @@ const panelStyle = computed(() => {
             />
             <div :id="headerId" class="r-dialog__header-slot">
               <slot name="header" />
+            </div>
+            <div
+              v-if="slots['header-actions']"
+              ref="headerActionsRef"
+              class="r-dialog__header-actions"
+            >
+              <slot name="header-actions" />
             </div>
             <button
               type="button"
@@ -415,6 +423,11 @@ html[data-bp~="sm-and-down"]
   font-size: var(--r-font-size-md);
   font-weight: var(--r-font-weight-semibold);
   color: var(--r-color-fg);
+}
+.r-dialog__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .r-dialog__close {
   appearance: none;

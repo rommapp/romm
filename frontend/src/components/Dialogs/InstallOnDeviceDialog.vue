@@ -6,6 +6,7 @@ import type {
   InstallRequestSchema,
   InstallStatus,
 } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -284,6 +285,13 @@ function closeDialog() {
           {{ rom.name ?? rom.fs_name }}
         </span>
       </div>
+    </template>
+    <template #header-actions>
+      <DocsLink
+        dialog
+        docs="install-on-device"
+        :topic="t('rom.install-on-device')"
+      />
     </template>
 
     <template #content>

@@ -15,6 +15,8 @@ const support = vi.hoisted(() => ({
   pico8Rom: vi.fn(() => false),
   easyRpg: vi.fn(() => false),
   easyRpgGame: vi.fn(() => false),
+  parchment: vi.fn(() => false),
+  parchmentStory: vi.fn(() => false),
   ruffle: vi.fn(() => false),
   // js-dos also demands its own bundle format; on by default so the engine
   // stubs stay the only variable.
@@ -57,6 +59,8 @@ vi.mock("@/utils", () => ({
   isPico8Rom: support.pico8Rom,
   isEasyRpgEmulationSupported: support.easyRpg,
   isEasyRpgGame: support.easyRpgGame,
+  isParchmentEmulationSupported: support.parchment,
+  hasParchmentStory: support.parchmentStory,
   isRuffleEmulationSupported: support.ruffle,
   hasJsDosBundle: support.jsDosBundle,
 }));
@@ -77,6 +81,8 @@ beforeEach(() => {
   support.pico8Rom.mockReturnValue(false);
   support.easyRpg.mockReturnValue(false);
   support.easyRpgGame.mockReturnValue(false);
+  support.parchment.mockReturnValue(false);
+  support.parchmentStory.mockReturnValue(false);
   support.ruffle.mockReturnValue(false);
   support.jsDosBundle.mockReturnValue(true);
   streamContainer.value = null;
@@ -92,6 +98,7 @@ describe("useCanPlay", () => {
     ["js-dos", "jsDos", "canPlayJsDos", []],
     ["PICO-8", "pico8", "canPlayPico8", ["pico8Rom"]],
     ["EasyRPG", "easyRpg", "canPlayEasyRpg", ["easyRpgGame"]],
+    ["Parchment", "parchment", "canPlayParchment", ["parchmentStory"]],
     ["Ruffle", "ruffle", "canPlayRuffle", []],
   ] as const)(
     "reports %s support on its own flag",
@@ -107,7 +114,7 @@ describe("useCanPlay", () => {
 
   // A physical game, or one whose file vanished from the library, has nothing
   // to hand the emulator: every route boots from the download endpoint.
-  it.each(["ejs", "jsDos", "pico8", "easyRpg", "ruffle"] as const)(
+  it.each(["ejs", "jsDos", "pico8", "easyRpg", "parchment", "ruffle"] as const)(
     "refuses %s for a rom with no file on disk",
     (stub) => {
       support[stub].mockReturnValue(true);
@@ -178,6 +185,7 @@ describe("useCanPlay", () => {
     ["js-dos", "jsDos", "canPlayJsDos", []],
     ["PICO-8", "pico8", "canPlayPico8", ["pico8Rom"]],
     ["EasyRPG", "easyRpg", "canPlayEasyRpg", ["easyRpgGame"]],
+    ["Parchment", "parchment", "canPlayParchment", ["parchmentStory"]],
     ["Ruffle", "ruffle", "canPlayRuffle", []],
   ] as const)(
     "withholds %s without the in-browser play grant",
@@ -259,6 +267,14 @@ describe("useCanPlay", () => {
     const { canPlay, canPlayEasyRpg } = useCanPlay(() => playableRom());
 
     expect(canPlayEasyRpg.value).toBe(false);
+    expect(canPlay.value).toBe(false);
+  });
+
+  it("refuses Parchment for a rom without a story file", () => {
+    support.parchment.mockReturnValue(true);
+    const { canPlay, canPlayParchment } = useCanPlay(() => playableRom());
+
+    expect(canPlayParchment.value).toBe(false);
     expect(canPlay.value).toBe(false);
   });
 
