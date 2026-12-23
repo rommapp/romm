@@ -24,7 +24,6 @@ import { isBoxartStyle } from "@/composables/useCoverArt";
 import { useCrtMode } from "@/composables/useCrtMode";
 import { useDebugMode } from "@/composables/useDebugMode";
 import { useReducedMotion } from "@/composables/useReducedMotion";
-import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
 import { RButton, RIcon, RSelect, RSegmentedControl } from "@/lib";
 import storeCollections from "@/stores/collections";
@@ -32,7 +31,6 @@ import storeCollections from "@/stores/collections";
 const { t } = useI18n();
 const { enabled: debugEnabled } = useDebugMode();
 const collectionsStore = storeCollections();
-const snackbar = useSnackbar();
 
 const {
   theme: selectedTheme,
