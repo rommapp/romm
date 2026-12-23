@@ -13,6 +13,7 @@ from handler.metadata.gamelist_handler import (
     ESDE_MEDIA_MAP,
     GamelistHandler,
     GamelistMetadataMedia,
+    MediaUrlKey,
     build_media_file_index,
     extract_media_from_gamelist_rom,
     extract_metadata_from_gamelist_rom,
@@ -914,3 +915,26 @@ def test_gamelist_path_helpers_decode_content_urls(
 ) -> None:
     assert gamelist_path_to_rel_path(raw_path) == rel_path
     assert gamelist_path_to_filename(raw_path) == filename
+
+
+@pytest.mark.parametrize(
+    ("tag", "key", "media", "accepted"),
+    [
+        ("manual", "manual_url", "./docs/zelda.PDF", True),
+        ("manual", "manual_url", "./Other/other.gba", False),
+        ("screenshot", "screenshot_url", "./shots/zelda.png", True),
+        ("screenshot", "screenshot_url", "./Other/other.gba", False),
+        ("video", "video_url", "./clips/zelda.mkv", True),
+        ("video", "video_url", "./Other/other.iso", False),
+    ],
+)
+def test_extract_media_only_takes_files_of_the_tags_kind(
+    platform: Platform, tag: str, key: MediaUrlKey, media: str, accepted: bool
+):
+    game = ET.fromstring(f"<game><{tag}>{media}</{tag}></game>")
+
+    extracted = extract_media_from_gamelist_rom(
+        game, platform, {media_key: {} for media_key in ESDE_MEDIA_MAP}
+    )
+
+    assert bool(extracted[key]) is accepted
