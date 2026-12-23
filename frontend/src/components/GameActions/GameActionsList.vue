@@ -68,7 +68,7 @@ function run(fn: () => void | Promise<void>) {
   />
   <RMenuItem
     v-if="actions.canPlayInApp.value"
-    :label="t('play.play-native')"
+    :label="t('rom.open-in-app')"
     icon="mdi-laptop"
     @click="run(actions.playInApp)"
   />

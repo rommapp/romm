@@ -1015,7 +1015,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           :href="appPlayLink(romId, resume.save?.id)"
           @click="onOpenInApp"
         >
-          {{ t("play.play-native") }}
+          {{ t("rom.open-in-app") }}
         </RButton>
         <div class="r-ejs__hero-links">
           <RButton

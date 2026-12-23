@@ -8,7 +8,7 @@
 //   play        → launch the in-browser player; an `<a href>` to it with
 //                 `link`, so it opens in a new tab like any link
 //   stream      → launch the streaming player; same `link` treatment
-//   app         → play in the RomM app installed on this machine
+//   app         → open in the RomM app installed on this machine
 //   download    → direct download link click
 //   copy-link   → copy the API download URL to clipboard; falls back to
 //                 a dialog that shows the link when clipboard is denied
@@ -202,7 +202,7 @@ const preset = computed<Preset>(() => {
   if (props.action === "app") {
     return {
       icon: "mdi-laptop",
-      label: t("play.play-native"),
+      label: t("rom.open-in-app"),
       activeIcon: null,
       onClick: () => void actions.playInApp(),
       active: false,

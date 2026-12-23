@@ -208,10 +208,10 @@ describe("GameActionsList: installing on a device", () => {
 describe("GameActionsList: playing in an installed app", () => {
   it("follows the composable's gate", () => {
     expect(labels(mountList({ canPlayInApp: true }))).toContain(
-      "play.play-native",
+      "rom.open-in-app",
     );
     expect(labels(mountList({ canPlayInApp: false }))).not.toContain(
-      "play.play-native",
+      "rom.open-in-app",
     );
   });
 });

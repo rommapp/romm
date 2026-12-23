@@ -314,7 +314,7 @@ describe("EmulatorJS launch screen: installed app", () => {
   function appButton(wrapper: VueWrapper) {
     return wrapper
       .findAllComponents(RButton)
-      .find((btn) => btn.text() === "play.play-native");
+      .find((btn) => btn.text() === "rom.open-in-app");
   }
 
   function appHref(wrapper: VueWrapper): unknown {
