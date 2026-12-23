@@ -15,6 +15,7 @@ import {
   EVENT_ROW_VARS,
   phoneEventRowHeight,
 } from "@/components/Settings/eventLogLayout";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useAuditLog } from "@/composables/useAuditLog";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useDebouncedSearch } from "@/composables/useDebouncedSearch";
@@ -490,6 +491,7 @@ useEventListener(document.fonts, "loadingdone", (event) => {
             @update:model-value="setSearch"
             @keyup.enter="searchNow"
           />
+          <DocsLink docs="audit-log" :topic="t('audit.events')" />
         </div>
 
         <div v-if="phase === 'skeleton'" class="r-audit__skeleton">

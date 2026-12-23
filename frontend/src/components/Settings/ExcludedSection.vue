@@ -11,6 +11,8 @@
 import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import DocsLink from "@/components/shared/DocsLink.vue";
+import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useCan } from "@/composables/useCan";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
@@ -29,6 +31,7 @@ import storeConfig from "@/stores/config";
 defineOptions({ inheritAttrs: false });
 
 const { t } = useI18n();
+const { xs } = useBreakpoint();
 const configStore = storeConfig();
 const { config } = storeToRefs(configStore);
 const snackbar = useSnackbar();
@@ -293,6 +296,12 @@ function onSort({ key, dir }: RTableSortPayload) {
           <RIcon icon="mdi-magnify" size="14" />
         </template>
       </RTextField>
+      <!-- For when no table header is there to hold it. -->
+      <DocsLink
+        v-if="xs || exclusions.length === 0"
+        docs="excluded-files"
+        :topic="t('settings.excluded')"
+      />
     </div>
 
     <!-- Active exclusions table or empty state -->
@@ -313,6 +322,9 @@ function onSort({ key, dir }: RTableSortPayload) {
       row-height="44px"
       @update:sort="onSort"
     >
+      <template v-if="!xs" #header.actions>
+        <DocsLink docs="excluded-files" :topic="t('settings.excluded')" />
+      </template>
       <template #cell.value="{ row }">
         <span class="r-excluded__value">{{ (row as Row).value }}</span>
       </template>

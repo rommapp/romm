@@ -198,7 +198,11 @@ onMounted(() => {
             >
               {{ t("settings.metadata-website") }}
             </RButton>
-            <DocsLink :docs="`provider-${source.key}`" :topic="source.name" />
+            <DocsLink
+              class="r-meta__docs"
+              :docs="`provider-${source.key}`"
+              :topic="source.name"
+            />
           </template>
         </MetadataProviderCard>
       </div>
@@ -220,5 +224,8 @@ html[data-bp~="sm-and-down"] .r-meta__grid {
 }
 html[data-bp~="xs"] .r-meta__grid {
   grid-template-columns: minmax(0, 1fr);
+}
+.r-meta__docs {
+  margin-inline-start: auto;
 }
 </style>

@@ -5,6 +5,7 @@ import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import CachedPlatformIcon from "@/components/shared/CachedPlatformIcon.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
@@ -151,6 +152,10 @@ async function cleanupAll() {
         </template>
       </PlatformSelect>
       <div class="r-missing-fw__actions">
+        <DocsLink
+          docs="firmware-missing"
+          :topic="t('settings.missing-firmware-tab')"
+        />
         <RTag
           v-if="!loading"
           prepend-icon="mdi-memory"
