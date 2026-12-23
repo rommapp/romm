@@ -57,6 +57,19 @@ describe("ThemeAccentPicker", () => {
     expect(wrapper.emitted("update:modelValue")).toEqual([["#123456"]]);
   });
 
+  it("follows the picked color before it is saved", async () => {
+    const wrapper = render("");
+    const dot = () => wrapper.get("label .theme-accent__dot");
+    for (const color of ["#123456", "#654321"]) {
+      await pick(wrapper, color, "input");
+      expect(dot().attributes("style")).toContain(color);
+      expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false);
+      expect(
+        wrapper.get<HTMLInputElement>('input[type="color"]').element.value,
+      ).toBe(color);
+    }
+  });
+
   it("saves once when every drag step commits", async () => {
     const wrapper = render("");
     await pick(wrapper, "#123456", "input", "change");

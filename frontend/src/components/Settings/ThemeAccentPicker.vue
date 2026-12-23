@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useTimeoutFn } from "@vueuse/core";
-import { computed, onBeforeUnmount, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
+import { RTooltip } from "@/lib";
 import { colorBrand, themeAccents } from "@/tokens";
 import { applyThemeAccent, isAccentColor } from "@/utils/themePalette";
 
@@ -25,24 +26,27 @@ const presets = computed(() => [
   })),
 ]);
 
-const selected = computed(() =>
-  isAccentColor(model.value) ? model.value.toLowerCase() : "",
-);
+const normalize = (accent: string) =>
+  isAccentColor(accent) ? accent.toLowerCase() : "";
+const toPickerColor = (accent: string) =>
+  normalize(accent) || colorBrand.primary.toLowerCase();
+
+// Set while a color is being picked but not saved yet.
+const previewed = ref<string | null>(null);
+const selected = computed(() => normalize(previewed.value ?? model.value));
 const isCustom = computed(
   () => !presets.value.some(({ value }) => value === selected.value),
-);
-const pickerColor = computed(
-  () => selected.value || colorBrand.primary.toLowerCase(),
 );
 
 // A picker closed on its starting color leaves the setting as it was.
 function pickedColor(event: Event): string {
   const { value } = event.target as HTMLInputElement;
-  return value === pickerColor.value ? model.value : value;
+  return value === toPickerColor(model.value) ? model.value : value;
 }
 
 function select(value: string) {
   cancelCommit();
+  previewed.value = null;
   model.value = value;
   // Also clears a preview when the setting itself doesn't change.
   applyThemeAccent(value);
@@ -50,7 +54,8 @@ function select(value: string) {
 
 // Every model write is saved to the server, so dragging only previews.
 function onPreview(event: Event) {
-  applyThemeAccent(pickedColor(event));
+  previewed.value = pickedColor(event);
+  applyThemeAccent(previewed.value);
 }
 
 // Safari fires "change" on every drag step, so wait for the color to settle.
@@ -79,21 +84,30 @@ onBeforeUnmount(() => select(commitPending.value ? pendingColor : model.value));
   >
     <span class="theme-accent__title">{{ t("settings.theme-accent") }}</span>
     <div class="theme-accent__options">
-      <button
+      <RTooltip
         v-for="preset in presets"
         :key="preset.value"
-        type="button"
-        class="theme-accent__option"
-        :class="{ 'theme-accent__option--active': selected === preset.value }"
-        :aria-pressed="selected === preset.value"
-        @click="select(preset.value)"
+        :text="preset.label"
       >
-        <span
-          class="theme-accent__dot"
-          :style="{ backgroundColor: preset.color }"
-        />
-        {{ preset.label }}
-      </button>
+        <template #activator="{ props: tipProps }">
+          <button
+            v-bind="tipProps"
+            type="button"
+            class="theme-accent__option theme-accent__option--preset"
+            :class="{
+              'theme-accent__option--active': selected === preset.value,
+            }"
+            :aria-label="preset.label"
+            :aria-pressed="selected === preset.value"
+            @click="select(preset.value)"
+          >
+            <span
+              class="theme-accent__dot"
+              :style="{ backgroundColor: preset.color }"
+            />
+          </button>
+        </template>
+      </RTooltip>
       <label
         :for="inputId"
         class="theme-accent__option"
@@ -109,7 +123,7 @@ onBeforeUnmount(() => select(commitPending.value ? pendingColor : model.value));
           :id="inputId"
           type="color"
           class="theme-accent__input"
-          :value="pickerColor"
+          :value="toPickerColor(selected)"
           @input="onPreview"
           @change="onCommit"
         />
@@ -139,8 +153,10 @@ onBeforeUnmount(() => select(commitPending.value ? pendingColor : model.value));
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--r-space-2);
-  padding: var(--r-space-2) var(--r-space-3);
+  height: 36px;
+  padding: 0 var(--r-space-3);
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-pill);
   background: var(--r-color-surface);
@@ -152,6 +168,10 @@ onBeforeUnmount(() => select(commitPending.value ? pendingColor : model.value));
     background var(--r-motion-fast) var(--r-motion-ease-out),
     border-color var(--r-motion-fast) var(--r-motion-ease-out),
     color var(--r-motion-fast) var(--r-motion-ease-out);
+}
+.theme-accent__option--preset {
+  width: 36px;
+  padding: 0;
 }
 .theme-accent__option:hover {
   background: var(--r-color-surface-hover);
@@ -167,8 +187,9 @@ onBeforeUnmount(() => select(commitPending.value ? pendingColor : model.value));
   color: var(--r-color-brand-primary);
 }
 .theme-accent__dot {
-  width: 14px;
-  height: 14px;
+  flex: none;
+  width: 18px;
+  height: 18px;
   border-radius: var(--r-radius-full);
 }
 .theme-accent__dot--empty {
@@ -189,6 +210,9 @@ html[data-input="pad"] .theme-accent__option:has(:focus-visible) {
   outline-offset: var(--r-focus-ring-offset);
 }
 html[data-bp~="sm-and-down"] .theme-accent__option {
-  min-height: var(--r-touch-target);
+  height: var(--r-touch-target);
+}
+html[data-bp~="sm-and-down"] .theme-accent__option--preset {
+  width: var(--r-touch-target);
 }
 </style>
