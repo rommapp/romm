@@ -3,18 +3,21 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from tests.utils.test_ifid import zcode
+from tests.utils.test_ifid import blorb, chunk, zcode
 
 from adapters.services.ifdb_types import IfdbGame
 from handler.filesystem import fs_rom_handler
+from handler.metadata import ifdb_handler
 from handler.metadata.ifdb_handler import (
     IFDB_MAX_IFID_LOOKUPS,
     IFDB_SEARCH_RESULT_LIMIT,
+    MAX_STORIES_READ,
     IfdbHandler,
     build_ifdb_rom,
     find_ifids,
 )
 from models.rom import RomFile
+from utils.ifid import MAX_STORY_BYTES
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 ROM_DIR = "z-machine"
@@ -198,13 +201,51 @@ async def test_manual_matches_are_capped(handler):
     }
 
 
-def test_find_ifids_reads_a_story_inside_a_zip(library):
+@pytest.mark.parametrize("name", ["zork1.z3", "ZORK1.DAT"])
+def test_find_ifids_reads_a_story_inside_a_zip(library, name):
     with zipfile.ZipFile(library / "zork.zip", "w") as archive:
         archive.writestr("readme.txt", "hello")
+        archive.writestr(name, zcode())
+
+    files = [RomFile(file_name="zork.zip", file_path=ROM_DIR)]
+    assert find_ifids(files) == ["ZCODE-88-840726"]
+
+
+def test_find_ifids_reads_a_zipped_blorb_with_large_pictures(library):
+    story = blorb(chunk(b"Pict", bytes(MAX_STORY_BYTES + 1)), chunk(b"ZCOD", zcode()))
+    with zipfile.ZipFile(library / "zork.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("zork1.zblorb", story)
+
+    files = [RomFile(file_name="zork.zip", file_path=ROM_DIR)]
+    assert find_ifids(files) == ["ZCODE-88-840726"]
+
+
+def test_find_ifids_skips_an_unreadable_archive_member(library, monkeypatch):
+    monkeypatch.setattr(ifdb_handler, "MAX_ARCHIVED_STORY_BYTES", len(zcode()))
+    with zipfile.ZipFile(library / "zork.zip", "w") as archive:
+        archive.writestr("a-oversized.z3", zcode(1, body=b"x"))
         archive.writestr("zork1.z3", zcode())
 
     files = [RomFile(file_name="zork.zip", file_path=ROM_DIR)]
     assert find_ifids(files) == ["ZCODE-88-840726"]
+
+
+def test_find_ifids_reads_dat_and_zipped_stories_in_a_folder(library):
+    with zipfile.ZipFile(library / "a.zip", "w") as archive:
+        archive.writestr("zork1.z3", zcode(2))
+    files = [
+        RomFile(file_name="a.zip", file_path=ROM_DIR),
+        _story(library, "README.TXT", b"hello"),
+        _story(library, "ZORK1.DAT", zcode(1)),
+        _story(library, "zork1.z3", zcode(3)),
+    ]
+
+    # The file named as a story comes first.
+    assert find_ifids(files) == [
+        "ZCODE-3-840726",
+        "ZCODE-1-840726",
+        "ZCODE-2-840726",
+    ]
 
 
 def test_find_ifids_is_distinct_and_capped_in_a_folder(library):
@@ -224,3 +265,28 @@ def test_find_ifids_skips_unreadable_files(library):
 
     assert find_ifids([RomFile(file_name="broken.zip", file_path=ROM_DIR)]) == []
     assert find_ifids([RomFile(file_name="missing.z3", file_path=ROM_DIR)]) == []
+
+
+def test_find_ifids_reads_a_capped_number_of_archive_members(library, monkeypatch):
+    with zipfile.ZipFile(library / "many.zip", "w") as archive:
+        for index in range(MAX_STORIES_READ + 5):
+            archive.writestr(f"{index}.z5", b"")
+    read: list[str] = []
+
+    def read_member(_path: Path, member: str, _limit: int) -> bytes:
+        read.append(member)
+        return b""
+
+    monkeypatch.setattr(ifdb_handler, "read_archive_member", read_member)
+
+    assert find_ifids([RomFile(file_name="many.zip", file_path=ROM_DIR)]) == []
+    assert len(read) == MAX_STORIES_READ
+
+
+def test_build_ifdb_rom_drops_an_id_or_cover_it_cannot_trust():
+    local_cover: IfdbGame = {
+        "ifdb": {"tuid": ZORK_ID, "coverart": {"url": "file:///romm/library/a.png"}}
+    }
+
+    assert "url_cover" not in build_ifdb_rom(local_cover)
+    assert build_ifdb_rom({"ifdb": {"tuid": "x" * 40}}) == {"ifdb_id": None}

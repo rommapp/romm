@@ -19,11 +19,13 @@ from utils.archives import (
     read_archive_member,
 )
 from utils.datetime import parse_utc_timestamp
+from utils.filesystem import COMPRESSED_FILE_SUFFIXES
 from utils.html_text import html_to_text
-from utils.ifid import MAX_STORY_BYTES, read_ifid
+from utils.ifid import read_ifid
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 from .base_handler import BaseRom, MetadataHandler
+from .demozoo_handler import http_url
 
 IFDB_PLATFORMS: Final = frozenset({UPS.Z_MACHINE, UPS.GLULX, UPS.HUGO, UPS.TADS})
 
@@ -39,10 +41,17 @@ IFDB_HEARTBEAT_ID: Final = "0dbnusxunq7fw5ro"
 IFDB_SEARCH_RESULT_LIMIT: Final[int] = 15
 # A folder can hold several releases of a game; each distinct IFID costs a request.
 IFDB_MAX_IFID_LOOKUPS: Final[int] = 3
+# Bounds the files read from a ROM, and the members read from each archive.
+MAX_STORIES_READ: Final[int] = 10
+# An archived Blorb is read whole, pictures and sounds included.
+MAX_ARCHIVED_STORY_BYTES: Final[int] = 128 * 1024 * 1024
 
 _STORY_EXTENSIONS: Final = re.compile(
     r"\.(?:z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb)$", re.IGNORECASE
 )
+# Infocom's own releases name the story like ZORK1.DAT.
+_GENERIC_STORY_SUFFIX: Final = ".dat"
+_POSSIBLE_STORY_SUFFIXES: Final = (_GENERIC_STORY_SUFFIX, *COMPRESSED_FILE_SUFFIXES)
 # IFDB lists genres as "Fantasy/Humor", and authors as "A, B, and C".
 _GENRE_SEPARATOR: Final = re.compile(r"\s*[/,;]\s*")
 _AUTHOR_SEPARATOR: Final = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+")
@@ -66,9 +75,9 @@ class IfdbRom(BaseRom):
     ifdb_metadata: NotRequired[IfdbMetadata]
 
 
-def ifdb_id_or_none(value: str) -> str | None:
+def ifdb_id_or_none(value: str | None) -> str | None:
     """The value as an IFDB ID, or None when it can't be one."""
-    ifdb_id = value.strip().lower()
+    ifdb_id = (value or "").strip().lower()
     return ifdb_id if IFDB_ID_REGEX.match(ifdb_id) else None
 
 
@@ -105,7 +114,7 @@ def extract_ifdb_metadata(game: IfdbGame) -> IfdbMetadata:
 
 def build_ifdb_rom(game: IfdbGame) -> IfdbRom:
     listing = game.get("ifdb") or {}
-    ifdb_id = listing.get("tuid")
+    ifdb_id = ifdb_id_or_none(listing.get("tuid"))
     if not ifdb_id:
         return IfdbRom(ifdb_id=None)
 
@@ -115,20 +124,23 @@ def build_ifdb_rom(game: IfdbGame) -> IfdbRom:
         rom["name"] = title
     if summary := html_to_text(book.get("description")):
         rom["summary"] = summary
-    if cover := (listing.get("coverart") or {}).get("url"):
+    if cover := http_url((listing.get("coverart") or {}).get("url")):
         rom["url_cover"] = cover
     return rom
 
 
 def _story_files(files: Sequence[RomFile]) -> list[RomFile]:
-    """The files that may hold a story, shallowest first."""
+    """The files that may hold a story, those named as one first, then the shallowest."""
     if len(files) == 1:
         # Old releases use extensions such as .dat, so the content decides.
         return list(files)
-    stories = [f for f in files if _STORY_EXTENSIONS.search(f.file_name)]
-    return sorted(
-        stories, key=lambda f: (len(PurePosixPath(f.file_path).parts), f.file_name)
-    )
+    ranked = [
+        (not named, len(PurePosixPath(f.file_path).parts), f.file_name, f)
+        for f in files
+        if (named := bool(_STORY_EXTENSIONS.search(f.file_name)))
+        or f.file_name.lower().endswith(_POSSIBLE_STORY_SUFFIXES)
+    ]
+    return [entry[-1] for entry in sorted(ranked, key=lambda entry: entry[:-1])]
 
 
 def _ifids_at(path: Path) -> Iterator[str]:
@@ -139,11 +151,20 @@ def _ifids_at(path: Path) -> Iterator[str]:
             return
     if detect_archive_format(path) is None:
         return
-    for member in list_archive_members(path):
-        if _STORY_EXTENSIONS.search(member):
-            data = read_archive_member(path, member, MAX_STORY_BYTES)
-            if ifid := read_ifid(io.BytesIO(data)):
-                yield ifid
+    stories = [
+        member
+        for member in list_archive_members(path)
+        if _STORY_EXTENSIONS.search(member)
+        or member.lower().endswith(_GENERIC_STORY_SUFFIX)
+    ]
+    for member in stories[:MAX_STORIES_READ]:
+        try:
+            data = read_archive_member(path, member, MAX_ARCHIVED_STORY_BYTES)
+        except ArchiveReadError as exc:
+            log.debug("Could not read an IFID from %s: %s", member, exc)
+            continue
+        if ifid := read_ifid(io.BytesIO(data)):
+            yield ifid
 
 
 def find_ifids(files: Sequence[RomFile]) -> list[str]:
@@ -151,7 +172,7 @@ def find_ifids(files: Sequence[RomFile]) -> list[str]:
     from handler.filesystem import fs_rom_handler
 
     found: dict[str, None] = {}
-    for rom_file in _story_files(files):
+    for rom_file in _story_files(files)[:MAX_STORIES_READ]:
         try:
             for ifid in _ifids_at(fs_rom_handler.validate_path(rom_file.full_path)):
                 found[ifid] = None
@@ -241,10 +262,10 @@ class IfdbHandler(MetadataHandler):
         games = await self.service.search_games(search_term)
         return [
             IfdbRom(
-                ifdb_id=game["tuid"],
+                ifdb_id=ifdb_id,
                 name=game["title"],
-                url_cover=game.get("coverArtLink") or "",
+                url_cover=http_url(game.get("coverArtLink")) or "",
             )
             for game in games
-            if game.get("tuid") and game.get("title")
+            if (ifdb_id := ifdb_id_or_none(game.get("tuid"))) and game.get("title")
         ][:IFDB_SEARCH_RESULT_LIMIT]
