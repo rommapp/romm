@@ -15,6 +15,7 @@ import { computed, inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PermissionGroupSchema } from "@/__generated__";
 import DocsLink from "@/components/shared/DocsLink.vue";
+import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -41,6 +42,7 @@ import { userAvatarUrl } from "@/utils/userAvatar";
 defineOptions({ inheritAttrs: false });
 
 const { t, locale } = useI18n();
+const { xs } = useBreakpoint();
 const usersStore = storeUsers();
 const { allUsers } = storeToRefs(usersStore);
 const auth = storeAuth();
@@ -280,7 +282,8 @@ const { isLoading: loading } = useFetchState(
           <RIcon icon="mdi-magnify" size="15" />
         </template>
       </RTextField>
-      <DocsLink docs="users" :topic="t('settings.users')" />
+      <!-- The table hides its header on phones. -->
+      <DocsLink v-if="xs" docs="users" :topic="t('settings.users')" />
     </div>
 
     <RTable
@@ -294,6 +297,9 @@ const { isLoading: loading } = useFetchState(
       :empty-message="t('settings.users-empty')"
       @update:sort="onSort"
     >
+      <template v-if="!xs" #header.actions>
+        <DocsLink docs="users" :topic="t('settings.users')" />
+      </template>
       <template #cell.username="{ row }">
         <div class="r-users__name">
           <img
