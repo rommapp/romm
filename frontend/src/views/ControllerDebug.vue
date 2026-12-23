@@ -155,14 +155,17 @@ function formatTime(t: number) {
       />
       <RIcon icon="mdi-information-outline" size="15" />
       <span>{{ t("settings.controller-debug-test-hint") }}</span>
-      <DocsLink
-        docs="controller-debug"
-        :topic="t('settings.controller-debug')"
-      />
     </div>
 
     <!-- Status -->
     <SettingsSection :title="t('rom.status')" icon="mdi-pulse">
+      <template #header-actions>
+        <DocsLink
+          docs="controller-debug"
+          :topic="t('settings.controller-debug')"
+        />
+      </template>
+
       <div class="r-ctrl__status">
         <div class="r-ctrl__status-row">
           <span class="r-ctrl__status-label">

@@ -7,6 +7,7 @@ import type { Emitter } from "mitt";
 import { computed, inject, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PermissionGroupSchema } from "@/__generated__";
+import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
@@ -140,110 +141,118 @@ onMounted(fetchGroups);
 
 <template>
   <div class="r-groups">
-    <RTextField
-      v-model="search"
-      prefix-label="inline"
-      :placeholder="t('common.search')"
-      hide-details
-      density="compact"
-      :aria-label="t('settings.search-groups')"
+    <SettingsSection
+      :title="t('settings.permission-groups')"
+      docs="permission-groups"
+      icon="mdi-shield-lock-outline"
     >
-      <template #prefix-label>
-        <RIcon icon="mdi-magnify" size="15" />
-      </template>
-    </RTextField>
+      <div class="r-groups__toolbar">
+        <RTextField
+          v-model="search"
+          prefix-label="inline"
+          :placeholder="t('common.search')"
+          hide-details
+          density="compact"
+          :aria-label="t('settings.search-groups')"
+        >
+          <template #prefix-label>
+            <RIcon icon="mdi-magnify" size="15" />
+          </template>
+        </RTextField>
+      </div>
 
-    <RTable
-      :columns="columns"
-      :items="filtered"
-      :item-key="(r) => (r as PermissionGroupSchema).id"
-      :sort-key="sortKey"
-      :sort-dir="sortDir"
-      :loading="groupsStore.loading"
-      empty-icon="mdi-shield-off-outline"
-      :empty-message="t('settings.groups-empty')"
-      @update:sort="onSort"
-    >
-      <template #cell.name="{ row }">
-        <div class="r-groups__name">
-          <span
-            class="r-groups__dot"
-            :style="{
-              background: groupColor((row as PermissionGroupSchema).color),
-            }"
-          />
-          <span>{{ (row as PermissionGroupSchema).name }}</span>
-          <RTag
-            v-if="(row as PermissionGroupSchema).is_default"
-            tone="brand"
-            :text="t('settings.group-default-tag')"
-            size="x-small"
-          />
-          <RTag
-            v-if="(row as PermissionGroupSchema).age_limit != null"
-            tone="warning"
-            prepend-icon="mdi-account-child-outline"
-            :text="
-              t('settings.age-limit-option', {
-                age: (row as PermissionGroupSchema).age_limit,
-              })
-            "
-            size="x-small"
-          />
-          <RTag
-            v-if="(row as PermissionGroupSchema).system_key"
-            tone="info"
-            :text="t('settings.group-system-tag')"
-            size="x-small"
-          />
-        </div>
-      </template>
-      <template #cell.description="{ row }">
-        <span class="r-groups__desc">
-          {{ (row as PermissionGroupSchema).description || "—" }}
-        </span>
-      </template>
-      <template #cell.member_count="{ row }">
-        {{ (row as PermissionGroupSchema).member_count }}
-      </template>
-      <template #cell.actions="{ row }">
-        <div class="r-groups__actions">
-          <RTooltip>
-            <template #activator="{ props: tipProps }">
-              <RButton
-                v-bind="tipProps"
-                variant="text"
-                size="small"
-                icon="mdi-pencil"
-                :aria-label="t('settings.edit-group')"
-                @click="
-                  emitter?.emit(
-                    'showGroupFormDialog',
-                    row as PermissionGroupSchema,
-                  )
-                "
-              />
-            </template>
-            <span>{{ t("settings.edit-group") }}</span>
-          </RTooltip>
-          <RTooltip>
-            <template #activator="{ props: tipProps }">
-              <RButton
-                v-bind="tipProps"
-                variant="text"
-                size="small"
-                color="danger"
-                icon="mdi-trash-can-outline"
-                :disabled="(row as PermissionGroupSchema).is_default"
-                :aria-label="t('common.delete')"
-                @click="deleteGroup(row as PermissionGroupSchema)"
-              />
-            </template>
-            <span>{{ t("common.delete") }}</span>
-          </RTooltip>
-        </div>
-      </template>
-    </RTable>
+      <RTable
+        :columns="columns"
+        :items="filtered"
+        :item-key="(r) => (r as PermissionGroupSchema).id"
+        :sort-key="sortKey"
+        :sort-dir="sortDir"
+        :loading="groupsStore.loading"
+        empty-icon="mdi-shield-off-outline"
+        :empty-message="t('settings.groups-empty')"
+        @update:sort="onSort"
+      >
+        <template #cell.name="{ row }">
+          <div class="r-groups__name">
+            <span
+              class="r-groups__dot"
+              :style="{
+                background: groupColor((row as PermissionGroupSchema).color),
+              }"
+            />
+            <span>{{ (row as PermissionGroupSchema).name }}</span>
+            <RTag
+              v-if="(row as PermissionGroupSchema).is_default"
+              tone="brand"
+              :text="t('settings.group-default-tag')"
+              size="x-small"
+            />
+            <RTag
+              v-if="(row as PermissionGroupSchema).age_limit != null"
+              tone="warning"
+              prepend-icon="mdi-account-child-outline"
+              :text="
+                t('settings.age-limit-option', {
+                  age: (row as PermissionGroupSchema).age_limit,
+                })
+              "
+              size="x-small"
+            />
+            <RTag
+              v-if="(row as PermissionGroupSchema).system_key"
+              tone="info"
+              :text="t('settings.group-system-tag')"
+              size="x-small"
+            />
+          </div>
+        </template>
+        <template #cell.description="{ row }">
+          <span class="r-groups__desc">
+            {{ (row as PermissionGroupSchema).description || "—" }}
+          </span>
+        </template>
+        <template #cell.member_count="{ row }">
+          {{ (row as PermissionGroupSchema).member_count }}
+        </template>
+        <template #cell.actions="{ row }">
+          <div class="r-groups__actions">
+            <RTooltip>
+              <template #activator="{ props: tipProps }">
+                <RButton
+                  v-bind="tipProps"
+                  variant="text"
+                  size="small"
+                  icon="mdi-pencil"
+                  :aria-label="t('settings.edit-group')"
+                  @click="
+                    emitter?.emit(
+                      'showGroupFormDialog',
+                      row as PermissionGroupSchema,
+                    )
+                  "
+                />
+              </template>
+              <span>{{ t("settings.edit-group") }}</span>
+            </RTooltip>
+            <RTooltip>
+              <template #activator="{ props: tipProps }">
+                <RButton
+                  v-bind="tipProps"
+                  variant="text"
+                  size="small"
+                  color="danger"
+                  icon="mdi-trash-can-outline"
+                  :disabled="(row as PermissionGroupSchema).is_default"
+                  :aria-label="t('common.delete')"
+                  @click="deleteGroup(row as PermissionGroupSchema)"
+                />
+              </template>
+              <span>{{ t("common.delete") }}</span>
+            </RTooltip>
+          </div>
+        </template>
+      </RTable>
+    </SettingsSection>
 
     <div class="r-groups__footer">
       <RButton
@@ -263,6 +272,14 @@ onMounted(fetchGroups);
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.r-groups__toolbar {
+  padding: 12px 16px;
+}
+/* The section already draws the card around the table. */
+.r-groups :deep(.r-table) {
+  border-width: 1px 0 0;
+  border-radius: 0;
 }
 /* A touch more breathing room before the colour dot (and matching header). */
 .r-groups :deep(.r-table__header-cell:first-child),

@@ -14,6 +14,7 @@ import { storeToRefs } from "pinia";
 import { computed, inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PermissionGroupSchema } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -265,19 +266,22 @@ const { isLoading: loading } = useFetchState(
 
 <template>
   <div class="r-users">
-    <RTextField
-      v-model="search"
-      prefix-label="inline"
-      :placeholder="t('common.search')"
-      hide-details
-      density="compact"
-      :aria-label="t('settings.search-users')"
-      class="r-users__search"
-    >
-      <template #prefix-label>
-        <RIcon icon="mdi-magnify" size="15" />
-      </template>
-    </RTextField>
+    <div class="r-users__toolbar">
+      <RTextField
+        v-model="search"
+        prefix-label="inline"
+        :placeholder="t('common.search')"
+        hide-details
+        density="compact"
+        :aria-label="t('settings.search-users')"
+        class="r-users__search"
+      >
+        <template #prefix-label>
+          <RIcon icon="mdi-magnify" size="15" />
+        </template>
+      </RTextField>
+      <DocsLink docs="users" :topic="t('settings.users')" />
+    </div>
 
     <RTable
       :columns="columns"
@@ -398,6 +402,12 @@ const { isLoading: loading } = useFetchState(
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.r-users__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .r-users__name {

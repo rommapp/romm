@@ -17,11 +17,10 @@ import InviteLinkDialog from "@/components/Settings/InviteLinkDialog.vue";
 import PermissionGroupsSection from "@/components/Settings/PermissionGroupsSection.vue";
 import TasksSection from "@/components/Settings/TasksSection.vue";
 import UsersSection from "@/components/Settings/UsersSection.vue";
-import DocsTabNav from "@/components/shared/DocsTabNav.vue";
 import { useCan } from "@/composables/useCan";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import StreamingSection from "@/islands/streaming/components/StreamingSection.vue";
-import type { RTabNavItem } from "@/lib";
+import { RTabNav, type RTabNavItem } from "@/lib";
 import storeAuth from "@/stores/auth";
 import storePermissions from "@/stores/permissions";
 
@@ -90,16 +89,7 @@ const tabModel = computed<string>({
 
 <template>
   <div class="r-section-stack">
-    <DocsTabNav
-      v-model="tabModel"
-      :items="tabs"
-      :docs="{
-        users: 'users',
-        groups: 'permission-groups',
-        tasks: 'scheduled-tasks',
-        streaming: 'streaming',
-      }"
-    />
+    <RTabNav v-model="tabModel" :items="tabs" />
 
     <UsersSection v-if="tab === 'users'" />
     <PermissionGroupsSection v-else-if="tab === 'groups'" />

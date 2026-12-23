@@ -12,7 +12,7 @@ defineOptions({ inheritAttrs: false });
 defineProps<{
   title: string;
   icon?: string;
-  /** The docs topic the section's title links to. */
+  /** The docs topic the section's header links to. */
   docs?: DocsTopic;
 }>();
 </script>
@@ -23,9 +23,9 @@ defineProps<{
       <RIcon v-if="icon" :icon="icon" size="12" />
       <span class="r-settings-sub__title">
         {{ title }}
-        <DocsLink v-if="docs" :docs="docs" :topic="title" />
       </span>
       <slot name="header-actions" />
+      <DocsLink v-if="docs" :docs="docs" :topic="title" />
     </div>
     <div class="r-settings-sub__body">
       <slot />
