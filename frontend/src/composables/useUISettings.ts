@@ -12,7 +12,7 @@ export const UI_SETTINGS_KEYS = {
 
   // Theme
   theme: { key: "settings.theme", default: "auto" },
-  // "#rrggbb", or empty for the default palette.
+  // "#rrggbb", or an empty string for the default palette.
   themeAccent: { key: "settings.themeAccent", default: "" },
 
   // Home section

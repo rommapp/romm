@@ -10,7 +10,7 @@ interface Hsl {
 const HEX = /^#[0-9a-f]{6}$/i;
 
 const MIN_CONTRAST = 4.5;
-// Accent text also sits on accent-tinted washes, which cost some contrast.
+// Accent text also sits on accent-tinted backgrounds, which lower its contrast.
 const TEXT_CONTRAST = 6;
 
 // Surfaces that carry a faint brand tint and so follow the accent's hue.
@@ -90,7 +90,7 @@ function shiftLightness(color: Hsl, by: number): Hsl {
   return { ...color, l: Math.min(1, Math.max(0, color.l + by)) };
 }
 
-/** Moves lightness by `step` until `color` reaches `target` against `against`. */
+/** Moves lightness by `step` until `color` has `target` contrast with `against`. */
 function reachContrast(
   color: Hsl,
   against: Rgb,
@@ -113,7 +113,7 @@ export function buildBrandPalette(accent: string) {
   const lighten = (c: Hsl) => reachContrast(c, darkPanel, TEXT_CONTRAST, 0.01);
   const darken = (c: Hsl) => reachContrast(c, lightPanel, TEXT_CONTRAST, -0.01);
 
-  // Keep near-black and near-white seeds off the ends so hover still differs.
+  // Clamp near-black and near-white accents so hover still differs from primary.
   const base = { ...seed, l: Math.min(0.85, Math.max(0.2, seed.l)) };
   const dark = lighten(base);
   const light = darken(base);
@@ -177,7 +177,7 @@ export function buildThemeVariables(accent: string): Record<string, string> {
 
 const THEME_VARIABLES = Object.keys(buildThemeVariables(colorBrand.primary));
 
-/** Overrides the tokens on `<html>`, or restores them if `accent` is invalid. */
+/** Overrides the tokens on `<html>`, or clears them if `accent` isn't `#rrggbb`. */
 export function applyThemeAccent(accent: unknown): void {
   const { style } = document.documentElement;
   if (!isAccentColor(accent)) {

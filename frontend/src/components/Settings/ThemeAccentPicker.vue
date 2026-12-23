@@ -7,7 +7,7 @@ import { applyThemeAccent, isAccentColor } from "@/utils/themePalette";
 
 defineOptions({ inheritAttrs: false });
 
-/** "#rrggbb", or empty for the default palette. */
+/** "#rrggbb", or an empty string for the default palette. */
 const model = defineModel<string>({ required: true });
 const { t } = useI18n();
 const inputId = useId();

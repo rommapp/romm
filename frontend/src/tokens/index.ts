@@ -38,8 +38,8 @@ export const colorBrand = {
   rommGold: "#FFD700",
 } as const;
 
-// Preset accents offered in Settings. Each is only a seed: `utils/themePalette`
-// derives the light and dark palettes from it and fixes up contrast.
+// Preset accents offered in Settings. `utils/themePalette` derives the light and
+// dark palettes from each one and adjusts them for contrast.
 export const themeAccents = {
   blue: "#3B82F6",
   teal: "#14B8A6",

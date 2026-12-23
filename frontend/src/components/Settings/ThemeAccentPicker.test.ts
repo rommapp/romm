@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("ThemeAccentPicker", () => {
-  it("marks the stored preset whatever its case", () => {
+  it("marks the stored preset regardless of letter case", () => {
     const wrapper = render(themeAccents.blue.toUpperCase());
     expect(wrapper.findAll('[aria-pressed="true"]')).toHaveLength(1);
   });
