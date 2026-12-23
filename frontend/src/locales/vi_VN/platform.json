@@ -69,7 +69,6 @@
   "platform-deleted": "Đã xoá nền tảng \"{name}\"",
   "play-mode": "Cách chơi",
   "play-mode-browser": "Trên trình duyệt",
-  "play-mode-native": "Giả lập trên máy",
   "play-mode-stream": "Streaming",
   "playable": "Chơi được",
   "playable-both": "Chơi được trên trình duyệt và stream từ {label}",

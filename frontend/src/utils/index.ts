@@ -6,7 +6,6 @@ import type { Heartbeat } from "@/stores/heartbeat";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
 
 export {
-  getDownloadFileName,
   getDownloadLink,
   getDownloadPath,
   getSoleRomFile,

@@ -56,7 +56,7 @@ useGridNav(rootEl, {
 <template>
   <div ref="rootEl" class="game-actions">
     <GameActionButton
-      v-if="actions.canPlayLocally.value"
+      v-if="actions.canPlayInBrowser.value"
       :rom="rom"
       action="play"
       :size="btnSize"

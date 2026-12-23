@@ -23,7 +23,7 @@ const favLabel = computed(() =>
 
 const hasPrimaryActions = computed(
   () =>
-    actions.canPlayLocally.value ||
+    actions.canPlayInBrowser.value ||
     actions.canPlayStream.value ||
     actions.canJoinStream.value ||
     actions.canDownload.value ||
@@ -48,7 +48,7 @@ function run(fn: () => void | Promise<void>) {
 <template>
   <!-- Primary actions -->
   <RMenuItem
-    v-if="actions.canPlayLocally.value"
+    v-if="actions.canPlayInBrowser.value"
     :label="t('rom.play')"
     icon="mdi-play"
     @click="run(() => actions.play('local'))"

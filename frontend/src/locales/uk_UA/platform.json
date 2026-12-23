@@ -69,7 +69,6 @@
   "platform-deleted": "Платформу «{name}» видалено",
   "play-mode": "Спосіб гри",
   "play-mode-browser": "У браузері",
-  "play-mode-native": "У локальному емуляторі",
   "play-mode-stream": "Трансляція",
   "playable": "Можна грати",
   "playable-both": "Можна грати в браузері й транслювати з {label}",

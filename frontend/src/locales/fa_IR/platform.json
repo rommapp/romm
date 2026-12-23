@@ -69,7 +69,6 @@
   "platform-deleted": "پلتفرم «{name}» حذف شد",
   "play-mode": "روش اجرا",
   "play-mode-browser": "در مرورگر",
-  "play-mode-native": "شبیه‌ساز محلی",
   "play-mode-stream": "پخش جریانی",
   "playable": "قابل اجرا",
   "playable-both": "قابل اجرا در مرورگر و پخش جریانی از {label}",

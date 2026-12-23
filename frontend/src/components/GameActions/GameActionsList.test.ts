@@ -6,7 +6,7 @@ import GameActionsList from "./GameActionsList.vue";
 vi.mock("vue-i18n");
 
 type Flags = {
-  canPlayLocally: boolean;
+  canPlayInBrowser: boolean;
   canPlayStream: boolean;
   canShareQR: boolean;
   canOpenInFlashpoint: boolean;
@@ -29,7 +29,7 @@ let joinActionLabel = "";
 let streamActionLabel = "";
 
 const flags: Flags = {
-  canPlayLocally: true,
+  canPlayInBrowser: true,
   canPlayStream: false,
   canDownload: true,
   canShareQR: false,
@@ -151,20 +151,20 @@ describe("GameActionsList: permission gating", () => {
 
   it("starts with no divider when there are no primary actions", () => {
     const wrapper = mountList({
-      canPlayLocally: false,
+      canPlayInBrowser: false,
       canDownload: false,
       canEdit: true,
       canDelete: false,
     });
     expect(wrapper.find(".item, .divider").classes()).toContain("item");
     expect(wrapper.findAll(".divider")).toHaveLength(1);
-    mountList({ canPlayLocally: true, canDownload: true });
+    mountList({ canPlayInBrowser: true, canDownload: true });
   });
 });
 
 describe("GameActionsList: playing", () => {
   it("offers each way to play the caller is allowed", () => {
-    const wrapper = mountList({ canPlayLocally: true, canPlayStream: true });
+    const wrapper = mountList({ canPlayInBrowser: true, canPlayStream: true });
     const shown = labels(wrapper);
     expect(shown).toContain("rom.play");
     expect(shown).toContain("rom.stream");
@@ -172,7 +172,7 @@ describe("GameActionsList: playing", () => {
 
   it("renders the stream label the composable resolved", () => {
     const wrapper = mountList(
-      { canPlayLocally: false, canPlayStream: true },
+      { canPlayInBrowser: false, canPlayStream: true },
       "rom.join-session",
       "rom.stream-on",
     );
@@ -183,7 +183,7 @@ describe("GameActionsList: playing", () => {
 
   it("offers neither when the ROM cannot be played", () => {
     const shown = labels(
-      mountList({ canPlayLocally: false, canPlayStream: false }),
+      mountList({ canPlayInBrowser: false, canPlayStream: false }),
     );
     expect(shown).not.toContain("rom.play");
     expect(shown).not.toContain("rom.stream");
@@ -216,7 +216,7 @@ describe("GameActionsList: opening in Steam", () => {
 
   it("closes the primary group with a divider when it is the only launch", () => {
     const wrapper = mountList({
-      canPlayLocally: false,
+      canPlayInBrowser: false,
       canPlayStream: false,
       canDownload: false,
       canOpenInSteam: true,
@@ -226,7 +226,7 @@ describe("GameActionsList: opening in Steam", () => {
     expect(steamAt).toBe(0);
     expect(nodes[steamAt + 1]?.classes()).toContain("divider");
     mountList({
-      canPlayLocally: true,
+      canPlayInBrowser: true,
       canDownload: true,
       canOpenInSteam: false,
     });

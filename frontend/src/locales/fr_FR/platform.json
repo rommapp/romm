@@ -69,7 +69,6 @@
   "platform-deleted": "Plateforme « {name} » supprimée",
   "play-mode": "Mode de jeu",
   "play-mode-browser": "Dans le navigateur",
-  "play-mode-native": "Émulateur local",
   "play-mode-stream": "Streaming",
   "playable": "Jouable",
   "playable-both": "Jouable dans le navigateur et diffusable depuis {label}",

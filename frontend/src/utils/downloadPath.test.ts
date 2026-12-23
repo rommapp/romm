@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  getDownloadFileName,
   getDownloadLink,
   getDownloadPath,
   getSoleRomFile,
@@ -146,47 +145,6 @@ describe("download URL encoding", () => {
     expect(getDownloadLink({ rom })).toBe(
       `${window.location.origin}${getDownloadPath({ rom })}`,
     );
-  });
-});
-
-describe("getDownloadFileName", () => {
-  it("names a flat single-file rom by its file", () => {
-    const rom = romFixture({
-      fs_name: "Maniac Mansion (1989).adf",
-      files: [
-        romFileFixture({ id: 19, file_name: "Maniac Mansion (1989).adf" }),
-      ],
-    });
-    expect(getDownloadFileName(rom)).toBe("Maniac Mansion (1989).adf");
-  });
-
-  // The endpoint serves the sole file under its own name, so the folder's
-  // name would save the payload as something the emulator cannot open.
-  it("names a nested single-file rom by the file inside it", () => {
-    const rom = romFixture({
-      fs_name: "Art Of Fighting",
-      has_nested_single_file: true,
-      files: [romFileFixture({ id: 21, file_name: "aof.zip" })],
-    });
-    expect(getDownloadFileName(rom)).toBe("aof.zip");
-  });
-
-  // Several files come back as an archive the endpoint builds, named for the
-  // rom, so the extension has to be there or nothing will open it.
-  it("names a multi-file rom as the archive it is served as", () => {
-    const rom = romFixture({
-      fs_name: "Final Fantasy VII",
-      has_multiple_files: true,
-      files: [
-        romFileFixture({ id: 1, file_name: "disc1.chd" }),
-        romFileFixture({ id: 2, file_name: "disc2.chd" }),
-      ],
-    });
-    expect(getDownloadFileName(rom)).toBe("Final Fantasy VII.zip");
-  });
-
-  it("falls back to the rom name when nothing is on disk", () => {
-    expect(getDownloadFileName(romFixture({ fs_name: "Ghost" }))).toBe("Ghost");
   });
 });
 

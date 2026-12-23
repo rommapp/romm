@@ -69,7 +69,6 @@
   "platform-deleted": "A(z) „{name}” platform törölve",
   "play-mode": "Játékmód",
   "play-mode-browser": "Böngészőben",
-  "play-mode-native": "Helyi emulátor",
   "play-mode-stream": "Streamelés",
   "playable": "Játszható",
   "playable-both": "Böngészőben játszható és streamelhető innen: {label}",
