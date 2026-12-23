@@ -2467,11 +2467,11 @@ async def update_rom(
         ) from exc
     if new_fs_name != rom.fs_name:
         # A row can hold the name while its file is missing from disk.
-        holder = db_rom_handler.get_roms_by_fs_name(rom.platform_id, [new_fs_name]).get(
-            f"{rom.fs_path}/{new_fs_name}"
+        same_name_roms = db_rom_handler.get_roms_by_fs_name(
+            rom.platform_id, [new_fs_name]
         )
-        if (holder is not None and holder.id != rom.id) or fs_rom_handler.is_name_taken(
-            rom.fs_name, new_fs_name, rom.fs_path
+        if f"{rom.fs_path}/{new_fs_name}" in same_name_roms or (
+            fs_rom_handler.is_name_taken(rom.fs_name, new_fs_name, rom.fs_path)
         ):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
