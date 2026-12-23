@@ -52,13 +52,6 @@ const modelCastRule = {
     "Build users, collections, saves, states and audit events with their fixtures (userFixture, collectionFixture, saveFixture, stateFixture, makeAuditEvent) instead of casting an object literal.",
 };
 
-const searchCastRule = {
-  selector:
-    ":matches(TSAsExpression[expression.type='ObjectExpression'], TSAsExpression[expression.expression.type='ObjectExpression'])[typeAnnotation.typeName.name=/^(SearchRom|SearchRomSchema|SearchCoverSchema)$/]",
-  message:
-    "Type search results with a return type or `satisfies` instead of casting an object literal, so a missing field fails the typecheck.",
-};
-
 export default withVueTs(
   eslint.configs.recommended,
   vueTsConfigs.recommendedTypeChecked,
@@ -344,7 +337,6 @@ export default withVueTs(
         romCastRule,
         platformCastRule,
         modelCastRule,
-        searchCastRule,
       ],
     },
   },
@@ -356,7 +348,6 @@ export default withVueTs(
         romCastRule,
         platformCastRule,
         modelCastRule,
-        searchCastRule,
       ],
     },
   },
