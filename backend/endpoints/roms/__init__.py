@@ -2466,7 +2466,8 @@ async def update_rom(
             detail=f"Invalid file name: {exc}",
         ) from exc
     if new_fs_name != rom.fs_name:
-        # A row can hold the name while its file is missing from disk.
+        # Another rom can have this name in the database while its file is missing
+        # from disk.
         same_name_roms = db_rom_handler.get_roms_by_fs_name(
             rom.platform_id, [new_fs_name]
         )

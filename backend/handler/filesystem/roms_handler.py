@@ -1481,8 +1481,8 @@ class FSRomsHandler(FSHandler):
             f"{fs_path}/{old_name}", new_path
         ):
             return True
-        # On a case-insensitive filesystem, a case-only rename finds itself. Two
-        # entries are a link and its target, and the move would destroy one.
+        # A case-insensitive filesystem lists one entry for both spellings. If both
+        # are listed, one links to the other and the move would destroy the target.
         entries = os.listdir(self.validate_path(fs_path))
         return old_name in entries and new_name in entries
 
