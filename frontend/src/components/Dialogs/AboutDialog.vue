@@ -5,9 +5,10 @@
 import { useResizeObserver } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import RommLogo from "@/components/shared/RommLogo.vue";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useVersionDisplay } from "@/composables/useVersionDisplay";
-import { RDialog, RIcon, RImage, RTooltip } from "@/lib";
+import { RDialog, RIcon, RTooltip } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
 
@@ -96,14 +97,7 @@ watch(() => links.value.map((link) => link.value), measure, { flush: "post" });
           class="r-about__tile"
         >
           <div class="r-about__icon">
-            <RImage
-              v-if="link.isotipo"
-              src="/assets/isotipo.svg"
-              alt="RomM"
-              :width="18"
-              :height="18"
-              contain
-            />
+            <RommLogo v-if="link.isotipo" :width="18" />
             <RIcon v-else-if="link.icon" :icon="link.icon" size="18" />
           </div>
           <div class="r-about__meta">

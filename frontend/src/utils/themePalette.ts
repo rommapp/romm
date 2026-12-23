@@ -1,3 +1,4 @@
+import { shallowRef } from "vue";
 import { colorBrand, colorDark, colorLight } from "@/tokens";
 
 type Rgb = [r: number, g: number, b: number];
@@ -175,11 +176,27 @@ export function buildThemeVariables(accent: string): Record<string, string> {
   };
 }
 
+/** The accent on screen, a preview included. Empty for the default palette. */
+export const activeAccent = shallowRef("");
+
+/** Moves a brand color to the active accent's hue; as is for the default. */
+export function themeColor(color: string): string {
+  if (!activeAccent.value) return color;
+  return tint(color, toHsl(parseColor(activeAccent.value).rgb));
+}
+
+/** Tells the art's purples from the peach details, which every accent keeps. */
+export function isBrandPurple(color: string): boolean {
+  const { h, s } = toHsl(parseColor(color).rgb);
+  return s > 0 && h >= 240 && h <= 290;
+}
+
 const THEME_VARIABLES = Object.keys(buildThemeVariables(colorBrand.primary));
 
 /** Overrides the tokens on `<html>`, or clears them if `accent` isn't `#rrggbb`. */
 export function applyThemeAccent(accent: unknown): void {
   const { style } = document.documentElement;
+  activeAccent.value = isAccentColor(accent) ? accent : "";
   if (!isAccentColor(accent)) {
     THEME_VARIABLES.forEach((name) => style.removeProperty(name));
     return;

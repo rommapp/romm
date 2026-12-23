@@ -15,13 +15,14 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import ScanningIndicator from "@/components/AppShell/ScanningIndicator.vue";
 import UserMenu from "@/components/AppShell/UserMenu.vue";
+import RommLogo from "@/components/shared/RommLogo.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useNavDestinations } from "@/composables/useNavDestinations";
 import { useNavGlass } from "@/composables/useNavGlass";
 import { useNavTitle } from "@/composables/useNavTitle";
 import ConvertingIndicator from "@/islands/conversion/components/ConvertingIndicator.vue";
 import NowPlayingPill from "@/islands/music/components/NowPlayingPill.vue";
-import { RSegmentedControl, RImage } from "@/lib";
+import { RSegmentedControl } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
 
@@ -57,17 +58,10 @@ const scrolled = computed(
   >
     <nav class="r-nav">
       <router-link to="/" class="r-nav__logo" :aria-label="t('common.home')">
-        <RImage
-          src="/assets/isotipo.svg"
-          alt="RomM isotipo"
-          aria-hidden="true"
-          class="r-nav__logo-mark"
-          :width="32"
-        />
-        <RImage
-          src="/assets/logotipo.svg"
-          alt="RomM logotipo"
-          aria-hidden="true"
+        <RommLogo alt="" :width="32" />
+        <RommLogo
+          variant="wordmark"
+          alt=""
           class="r-nav__logo-word"
           :width="70"
         />
@@ -188,16 +182,10 @@ const scrolled = computed(
   outline: none;
 }
 
-.r-nav__logo-mark {
-  width: 32px;
-  height: 32px;
-  display: block;
-}
-
 .r-nav__logo-word {
   height: 22px;
-  width: auto;
-  display: block;
+  object-fit: contain;
+  object-position: top;
 }
 
 .r-nav__center {

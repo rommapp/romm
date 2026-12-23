@@ -217,7 +217,7 @@ export const colorLight = {
   // under a loading card reads as out-of-place on the light page, so light
   // mode uses a soft lavender-grey, a hair darker than the bg so the card
   // still reads as a filled surface. The procedural "no cover" SVG art
-  // (colorCoverArt) is separate and keeps its own purple/peach regardless.
+  // (colorCoverArt) is separate and is the same in dark and light.
   coverPlaceholder: "#e4e2ef",
   coverPlaceholderBright: "#efeef7",
   authGlass: "rgba(245, 245, 250, 0.85)",
@@ -279,8 +279,8 @@ export const colorCrt = {
 // Procedural cover-art palette: the fixed colours of the generated
 // "no cover" artwork (missing / unmatched placeholders). Baked into an
 // SVG string by `utils/covers`, so they live here as the single home for
-// these literals (zero-hex policy) and never theme-flip: the art is the
-// same purple/peach in dark and light. Consumed via the JS export, not as
+// these literals (zero-hex policy). The art is the same in dark and light;
+// `utils/covers` moves `base` and `shade` to the active accent. Consumed via the JS export, not as
 // CSS vars.
 export const colorCoverArt = {
   base: "#553E98", // backdrop

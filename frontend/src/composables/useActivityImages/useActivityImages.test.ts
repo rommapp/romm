@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEntry } from "@/services/api/activity";
 import storeHeartbeat from "@/stores/heartbeat";
-import { defaultAvatarPath, FRONTEND_RESOURCES_PATH } from "@/utils";
+import { FRONTEND_RESOURCES_PATH } from "@/utils";
+import { themedArt } from "@/utils/themedArt";
 import { useActivityImages } from ".";
 
 function entry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
@@ -62,6 +63,6 @@ describe("useActivityImages", () => {
   it("falls back to the default avatar when the user has none", () => {
     const { avatarSrc } = useActivityImages();
 
-    expect(avatarSrc(entry({ avatar_path: "" }))).toBe(defaultAvatarPath);
+    expect(avatarSrc(entry({ avatar_path: "" }))).toBe(themedArt.value.avatar);
   });
 });

@@ -79,11 +79,6 @@ export function getRoleIcon(role: string) {
 }
 
 /**
- * Default path for user avatars.
- */
-export const defaultAvatarPath = "/assets/default/user.svg";
-
-/**
  * Convert a cron expression to a human-readable string.
  *
  * @param expression The cron expression to convert.

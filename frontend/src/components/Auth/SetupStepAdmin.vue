@@ -17,7 +17,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import PasswordField from "@/components/shared/PasswordField.vue";
 import { RButton, RForm, RIcon, RTextField, RTooltip } from "@/lib";
-import { defaultAvatarPath } from "@/utils";
+import { themedArt } from "@/utils/themedArt";
 import {
   asciiOnly,
   email as emailRule,
@@ -60,7 +60,7 @@ const repeatPasswordRules = computed(() => [
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const previewUrl = useObjectUrl(() => draft.value.avatar);
 
-const avatarSrc = computed(() => previewUrl.value || defaultAvatarPath);
+const avatarSrc = computed(() => previewUrl.value || themedArt.value.avatar);
 
 function triggerFilePick() {
   fileInputRef.value?.click();

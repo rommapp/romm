@@ -3,7 +3,8 @@
 // (Login / Register / ResetPassword / Setup). Wraps RCard, the logo,
 // and the padded inner column. Views drop their form content into the
 // default slot.
-import { RCard, RImage } from "@/lib";
+import RommLogo from "@/components/shared/RommLogo.vue";
+import { RCard } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
 </script>
@@ -11,12 +12,7 @@ defineOptions({ inheritAttrs: false });
 <template>
   <RCard v-bind="$attrs" class="auth-card" variant="elevated" elevation="4">
     <div class="auth-card__inner">
-      <RImage
-        src="/assets/isotipo.svg"
-        :width="80"
-        class="auth-card__logo"
-        alt="RomM"
-      />
+      <RommLogo :width="80" class="auth-card__logo" />
       <slot />
     </div>
   </RCard>
