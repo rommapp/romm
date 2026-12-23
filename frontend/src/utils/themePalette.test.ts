@@ -9,14 +9,9 @@ import {
   contrast,
 } from "@/utils/themePalette";
 
-const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
-// Steps every channel through 0x00..0xff in 0x33 increments.
-const SWEEP = Array.from({ length: 216 }, (_, i) =>
-  hex(
-    ((Math.floor(i / 36) * 0x33) << 16) |
-      (((Math.floor(i / 6) % 6) * 0x33) << 8) |
-      ((i % 6) * 0x33),
-  ),
+const STEPS = ["00", "33", "66", "99", "cc", "ff"];
+const SWEEP = STEPS.flatMap((r) =>
+  STEPS.flatMap((g) => STEPS.map((b) => `#${r}${g}${b}`)),
 );
 
 function mix(fg: string, bg: string, amount: number): string {

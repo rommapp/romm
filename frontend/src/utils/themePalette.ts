@@ -40,17 +40,17 @@ function parseColor(value: string): { rgb: Rgb; alpha: number } {
   return { rgb: [r, g, b], alpha };
 }
 
-function toHsl([r, g, b]: Rgb): Hsl {
-  const max = Math.max(r, g, b) / 255;
-  const min = Math.min(r, g, b) / 255;
+function toHsl(rgb: Rgb): Hsl {
+  const [r, g, b] = rgb.map((c) => c / 255) as Rgb;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
   const d = max - min;
   const l = (max + min) / 2;
   if (d === 0) return { h: 0, s: 0, l };
-  const [rn, gn, bn] = [r / 255, g / 255, b / 255];
   let h: number;
-  if (max === rn) h = ((gn - bn) / d + 6) % 6;
-  else if (max === gn) h = (bn - rn) / d + 2;
-  else h = (rn - gn) / d + 4;
+  if (max === r) h = ((g - b) / d + 6) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
   return { h: h * 60, s: d / (1 - Math.abs(2 * l - 1)), l };
 }
 
@@ -134,14 +134,15 @@ export function buildBrandPalette(accent: string) {
   };
 }
 
+const BRAND_SATURATION = toHsl(parseColor(colorBrand.primary).rgb).s;
+
 function tint(token: string, accent: Hsl): string {
   const { rgb, alpha } = parseColor(token);
   const surface = toHsl(rgb);
-  const brandSaturation = toHsl(parseColor(colorBrand.primary).rgb).s;
   const [r, g, b] = toRgb({
     ...surface,
     h: accent.h,
-    s: surface.s * Math.min(1, accent.s / brandSaturation),
+    s: surface.s * Math.min(1, accent.s / BRAND_SATURATION),
   });
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
