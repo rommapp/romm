@@ -14,6 +14,7 @@ export const METADATA_PROVIDER_GROUPS = {
   steam: "catalog",
   gog: "catalog",
   arcadedb: "catalog",
+  ifdb: "catalog",
   gamelist: "catalog",
   libretro: "catalog",
   demozoo: "catalog",

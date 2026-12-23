@@ -16,6 +16,7 @@ import type { RomGamelistMetadata } from './RomGamelistMetadata';
 import type { RomGogMetadata } from './RomGogMetadata';
 import type { RomHasheousMetadata } from './RomHasheousMetadata';
 import type { RomHLTBMetadata } from './RomHLTBMetadata';
+import type { RomIfdbMetadata } from './RomIfdbMetadata';
 import type { RomIGDBMetadata } from './RomIGDBMetadata';
 import type { RomLaunchboxMetadata } from './RomLaunchboxMetadata';
 import type { RomMetadataSchema } from './RomMetadataSchema';
@@ -71,6 +72,10 @@ export type DetailedRomSchema = {
      * The Arcade Database ID, a MAME romset's short name.
      */
     arcadedb_id: (string | null);
+    /**
+     * The Interactive Fiction Database (IFDB) ID, which IFDB calls a TUID.
+     */
+    ifdb_id: (string | null);
     /**
      * A random ID generated for the ES-DE `gamelist.xml` entry when it was read.
      */
@@ -185,6 +190,10 @@ export type DetailedRomSchema = {
      * The raw Arcade Database metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     arcadedb_metadata: (RomArcadeDBMetadata | null);
+    /**
+     * The raw IFDB metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
+     */
+    ifdb_metadata: (RomIfdbMetadata | null);
     /**
      * The raw ES-DE `gamelist.xml` metadata. An empty object when there is no entry, and null when `with_provider_metadata` is false.
      */

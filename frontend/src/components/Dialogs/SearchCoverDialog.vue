@@ -188,6 +188,7 @@ function scoreAgainstSourceRom(
     score += 1;
   if (source.launchbox_id && result.launchbox_id === source.launchbox_id)
     score += 1;
+  if (source.ifdb_id && result.ifdb_id === source.ifdb_id) score += 1;
   return score;
 }
 
@@ -203,13 +204,17 @@ async function doSearch() {
   providerCovers.value = [];
   const term = searchText.value.trim();
   const source = sourceRom.value;
+  // The cover endpoint rejects a search when no grid provider is enabled.
+  const searchesGrid = !source || gridProviders.value.some((p) => p.enabled);
   try {
     // Fire the grid search + (optional) provider lookup in parallel:
     // neither depends on the other and they both populate independent
     // sections of the same dialog. `allSettled` so a provider-side
     // failure doesn't take down the grid and vice versa.
     const [gridResult, providersResult] = await Promise.allSettled([
-      sgdbApi.searchCover({ searchTerm: term }),
+      searchesGrid
+        ? sgdbApi.searchCover({ searchTerm: term })
+        : Promise.resolve({ data: [] }),
       source
         ? romApi.searchRom({
             romId: source.id,

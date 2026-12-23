@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import mitt, { type Emitter } from "mitt";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   CoverResource,
   SearchCoverSchema,
@@ -18,7 +18,7 @@ const { searchCover, searchRom, heartbeat } = vi.hoisted(() => ({
       METADATA_SOURCES: {
         STEAMGRIDDB_API_ENABLED: true,
         STEAM_API_ENABLED: true,
-      },
+      } as Record<string, boolean>,
     },
   },
 }));
@@ -246,5 +246,43 @@ describe("SearchCoverDialog", () => {
       .findAll("button[title]")
       .map((b) => b.attributes("title"));
     expect(rowTitles).toEqual(["IGDB", "Steam"]);
+  });
+
+  describe("with IFDB as the only cover source", () => {
+    const sources = heartbeat.value.METADATA_SOURCES;
+
+    beforeEach(() => {
+      heartbeat.value.METADATA_SOURCES = { IFDB_API_ENABLED: true };
+      searchCover.mockClear();
+    });
+    afterEach(() => {
+      heartbeat.value.METADATA_SOURCES = sources;
+    });
+
+    it("skips the grid search and offers the matched game's cover", async () => {
+      const match = (ifdb_id: string): SearchRomSchema => ({
+        ifdb_id,
+        ifdb_url_cover: `https://ifdb.org/coverart?id=${ifdb_id}`,
+        name: ifdb_id,
+        platform_id: 2,
+        is_identified: true,
+        is_unidentified: false,
+      });
+      searchRom.mockResolvedValue({ data: [match("zork2"), match("zork1")] });
+      const { wrapper, picked, emitter } = await openDialog();
+      searchCover.mockClear();
+
+      emitter.emit("showSearchCoverDialog", {
+        term: "Zork",
+        rom: romFixture({ id: 6, platform_id: 2, ifdb_id: "zork1" }),
+      });
+      await flushPromises();
+
+      expect(searchCover).not.toHaveBeenCalled();
+      await wrapper.find('button[title="IFDB"]').trigger("click");
+      expect(picked).toHaveBeenLastCalledWith(
+        "https://ifdb.org/coverart?id=zork1",
+      );
+    });
   });
 });

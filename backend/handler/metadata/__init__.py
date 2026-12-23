@@ -10,6 +10,7 @@ from .gamelist_handler import GamelistHandler
 from .gog_handler import GogHandler
 from .hasheous_handler import HasheousHandler
 from .hltb_handler import HLTBHandler
+from .ifdb_handler import IfdbHandler
 from .igdb_handler import IGDBHandler
 from .launchbox_handler import LaunchboxHandler
 from .libretro_handler import LibretroHandler
@@ -42,6 +43,7 @@ meta_csdb_handler = CsdbHandler()
 meta_steam_handler = SteamHandler()
 meta_gog_handler = GogHandler()
 meta_arcadedb_handler = ArcadeDBHandler()
+meta_ifdb_handler = IfdbHandler()
 meta_upc_handler = UPCHandler()
 
 _SCENE_ID_PARSERS: Final[dict[str, Callable[[str], int | None]]] = {

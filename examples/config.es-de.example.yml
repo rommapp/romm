@@ -43,7 +43,8 @@ scan:
       - "steam" # Steam (PC platforms only)
       - "gog" # GOG (PC platforms only)
       - "hltb" # HowLongToBeat
-      - "arcadedb" # Arcade Database (arcade platforms only, lowest priority)
+      - "arcadedb" # Arcade Database (arcade platforms only)
+      - "ifdb" # IFDB (interactive fiction platforms only, lowest priority)
     artwork: # Cover art and screenshots
       - "gamelist" # ES-DE gamelist.xml
       - "igdb" # IGDB
@@ -57,6 +58,7 @@ scan:
       - "gog" # GOG (PC platforms only)
       - "hltb" # HowLongToBeat
       - "arcadedb" # Arcade Database (arcade platforms only)
+      - "ifdb" # IFDB (interactive fiction platforms only)
   # Media assets to download
   media:
     # Used as alternative cover art

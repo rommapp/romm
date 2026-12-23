@@ -124,6 +124,27 @@ def test_gog_matches_a_pc_rom(client, access_token):
     assert gog_match["gog_url_cover"] == "https://gog/5.jpg"
 
 
+def test_ifdb_matches_carry_their_id_and_cover(client, access_token):
+    story = make_rom(make_platform("z-machine"), "Zork I")
+    games = [{"tuid": "0dbn", "title": "Zork I", "coverArtLink": "https://ifdb/c"}]
+    with (
+        patch("endpoints.search.meta_ifdb_handler.is_enabled", return_value=True),
+        patch(
+            "endpoints.search.meta_ifdb_handler.service.search_games",
+            AsyncMock(return_value=games),
+        ),
+    ):
+        response = client.get(
+            f"/api/search/roms?rom_id={story.id}&search_term=Zork&search_by=name",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    assert response.status_code == status.HTTP_200_OK
+    match = next(m for m in response.json() if m["name"] == "Zork I")
+    assert match["ifdb_id"] == "0dbn"
+    assert match["ifdb_url_cover"] == "https://ifdb/c"
+
+
 def test_gog_skips_a_rom_on_another_platform(client, access_token, rom):
     """GOG sells PC games only, so the picker leaves it out as a scan does."""
     gog_search, matches = _search_gog(client, access_token, rom.id)
