@@ -96,11 +96,8 @@ const visiblePlatforms = computed<Platform[]>(() =>
 const gridRoot = ref<HTMLElement | null>(null);
 useGridNav(gridRoot, { cellSelector: ".plat-tile" });
 
-// Pre-compute the play flag per platform: sort comparator and every row
-// read this map so the column, the badge on the tile, and the playable
-// bucket all agree on a single source of truth. "Playable" here means by
-// any means: in this tab through EmulatorJS or Ruffle, or on a configured
-// streaming container.
+// How each platform can be played: in this tab, or on a streaming container.
+// Sorting, facets and the playable bucket all read this map, so they agree.
 const PLAY_MODES = ["browser", "stream"] as const;
 type PlayMode = (typeof PLAY_MODES)[number];
 
