@@ -765,9 +765,7 @@ def _rom_card_loaders(
     options: list[ORMOption] = [
         selectinload(Rom.platform),
         selectinload(Rom.rom_users).options(
-            raiseload(RomUser.rom),
-            raiseload(RomUser.user),
-            undefer(RomUser.play_time_ms),
+            raiseload(RomUser.rom), raiseload(RomUser.user)
         ),
         selectinload(Rom.metadatum).options(raiseload(RomMetadata.rom)),
     ]

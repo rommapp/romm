@@ -121,7 +121,24 @@ class DBPlaySessionsHandler(DBBaseHandler):
                 PlaySession.rom_id == rom_id,
             )
         )
-        return result or 0
+        return int(result or 0)
+
+    @begin_session
+    def get_total_play_times(
+        self,
+        user_id: int,
+        rom_ids: Sequence[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Get how long one user has played each ROM, leaving out unplayed ones."""
+        if not rom_ids:
+            return {}
+        rows = session.execute(
+            select(PlaySession.rom_id, func.sum(PlaySession.duration_ms))
+            .where(PlaySession.user_id == user_id, PlaySession.rom_id.in_(rom_ids))
+            .group_by(PlaySession.rom_id)
+        ).all()
+        return {rom_id: int(total) for rom_id, total in rows if rom_id is not None}
 
     @begin_session
     def delete_session(

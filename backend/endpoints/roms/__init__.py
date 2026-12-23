@@ -87,6 +87,7 @@ from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
     db_platform_handler,
+    db_play_session_handler,
     db_rom_handler,
     db_save_handler,
 )
@@ -885,6 +886,9 @@ def get_roms(
         rom_ids_with_notes = db_rom_handler.get_rom_ids_with_notes(
             item_ids, user_id=request.user.id, session=session
         )
+        play_times = db_play_session_handler.get_total_play_times(
+            request.user.id, item_ids, session=session
+        )
         if with_files:
             for item in items:
                 apply_file_stats(item, files_by_rom.get(item.id, []))
@@ -908,6 +912,7 @@ def get_roms(
                 siblings=siblings_by_rom.get(item.id, []),
                 screenshot_path=screenshot_by_rom.get(item.id),
                 has_notes=item.id in rom_ids_with_notes,
+                play_time_ms=play_times.get(item.id, 0),
                 with_provider_metadata=with_provider_metadata,
             )
             for item in items
@@ -1594,13 +1599,19 @@ def get_similar_roms(
 
     visible_rom_or_404(request, db_rom_handler.get_rom_simple(id), id)
 
+    similar = similar_roms(id, limit=limit, permissions=get_permissions(request))
+    play_times = db_play_session_handler.get_total_play_times(
+        request.user.id, [item.rom.id for item in similar]
+    )
     return [
         SimilarRomSchema(
-            rom=SimpleRomSchema.from_orm_with_request(item.rom, request),
+            rom=SimpleRomSchema.from_orm_with_request(
+                item.rom, request, play_time_ms=play_times.get(item.rom.id, 0)
+            ),
             score=item.score,
             reasons=item.reasons,  # type: ignore[arg-type]
         )
-        for item in similar_roms(id, limit=limit, permissions=get_permissions(request))
+        for item in similar
     ]
 
 
