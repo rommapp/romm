@@ -14,7 +14,7 @@ from adapters.services.sigil import SigilGame, sigil_binding
 from handler.filesystem.assets_handler import UnsafeArchive, unpack_save_unit
 from utils.memory_cards import MEMORY_CARD_MAX_BYTES
 
-# Saves on these carry no game id, so a merge claims the unit's save names.
+# Saves on these carry no game id, so a merge claims only the unit's save names.
 VOLUME_PLATFORMS: Final = frozenset({"saturn", "segacd", "dreamcast"})
 
 
@@ -325,6 +325,11 @@ def _selecting_options(
     return options
 
 
+def _without_title_ids(game: SigilGame) -> SigilGame:
+    """`game` with no ids, so sigil claims no save by its built-in name table."""
+    return SigilGame(result=replace(game.result, title_id=""), game_ids=())
+
+
 def _merge(
     unit: bytes,
     game: SigilGame,
@@ -342,6 +347,7 @@ def _merge(
     try:
         located = _locate(binding, game, target, root)
         if game.result.platform in VOLUME_PLATFORMS:
+            game = _without_title_ids(game)
             seen = binding.collect(
                 **_sync_kwargs(game, target, root),
                 claimed=_unit_save_names(unit, scratch),

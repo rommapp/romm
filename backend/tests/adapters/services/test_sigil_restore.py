@@ -3,6 +3,7 @@
 import io
 import struct
 import zipfile
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
@@ -16,6 +17,7 @@ from tests.sigil_cards import (
     SATURN_CART_BLOCK,
     SATURN_DATA,
     SATURN_DATA_OFFSET,
+    card_entries,
     ps1_card,
     saturn_volume,
     xbox_drive,
@@ -634,6 +636,58 @@ async def test_a_shared_saturn_volume_merge_keeps_a_companions_save(
         "THREE_DIRTY": bytes([0x44]) * SATURN_DATA,
         "PANDRA_ZWEI": bytes([0x55]) * SATURN_DATA,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("slug", "title_id", "core", "options", "container_path", "volume", "names"),
+    [
+        pytest.param(
+            UPS.SATURN,
+            "MK-81302",
+            "mednafen_saturn",
+            {
+                "beetle_saturn_save_method": "mednafen",
+                "beetle_saturn_shared_int": "enabled",
+            },
+            "mednafen_saturn_libretro_shared.bkr",
+            lambda names: saturn_volume([(name, 0x11) for name in names]),
+            ("OASIS2_SVD0", "OASIS2__SYS"),
+            id="saturn",
+        ),
+        pytest.param(
+            UPS.SEGACD,
+            "G-6032",
+            "genesis_plus_gx",
+            {},
+            "scd_U.brm",
+            lambda names: segacd_volume([(name, 1, 0x11) for name in names]),
+            ("KAN_FLICKY_", "KAN_PYRAMID"),
+            id="segacd",
+        ),
+    ],
+)
+async def test_a_volume_merge_keeps_the_games_saves_the_unit_lacks(
+    binding,
+    tmp_path: Path,
+    slug: str,
+    title_id: str,
+    core: str,
+    options: dict[str, str],
+    container_path: str,
+    volume: Callable[[tuple[str, ...]], bytes],
+    names: tuple[str, str],
+):
+    game = rom_game(binding, slug, title_id, title_id)
+    restore_target = replace(
+        target(core, "Game (USA).cue", **options), unit_name=container_path
+    )
+
+    restored = await merge_into_container(
+        volume(names[:1]), game, restore_target, container_path, volume(names)
+    )
+
+    assert set(card_entries(binding, restored[container_path])) == set(names)
 
 
 @pytest.mark.asyncio
