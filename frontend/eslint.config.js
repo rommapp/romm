@@ -30,26 +30,65 @@ const heavyImports = [
   },
 ];
 
+const romTypes = [
+  "SimpleRom",
+  "DetailedRom",
+  "SimpleRomSchema",
+  "DetailedRomSchema",
+];
+const romCastTypes = [
+  ...romTypes,
+  "RomFileSchema",
+  "RomUserSchema",
+  "RomMetadataSchema",
+];
+const platformCastTypes = ["Platform", "PlatformSchema"];
+const modelCastTypes = [
+  "User",
+  "UserSchema",
+  "Collection",
+  "CollectionSchema",
+  "SaveSchema",
+  "StateSchema",
+  "AuditEventSchema",
+];
+
+/** @param {string[]} names */
+const anyOf = (names) => `/^(${names.join("|")})$/`;
+
 const romCastRule = {
-  selector:
-    "TSAsExpression:matches([typeAnnotation.typeName.name=/^(SimpleRom|DetailedRom|SimpleRomSchema|DetailedRomSchema|RomFileSchema|RomUserSchema|RomMetadataSchema)$/], [typeAnnotation.elementType.typeName.name=/^(SimpleRom|DetailedRom|SimpleRomSchema|DetailedRomSchema|RomFileSchema)$/], [typeAnnotation.objectType.typeName.name=/^(SimpleRom|DetailedRom|SimpleRomSchema|DetailedRomSchema)$/])",
+  selector: `TSAsExpression:matches([typeAnnotation.typeName.name=${anyOf(romCastTypes)}], [typeAnnotation.elementType.typeName.name=${anyOf([...romTypes, "RomFileSchema"])}], [typeAnnotation.objectType.typeName.name=${anyOf(romTypes)}])`,
   message:
     "Build ROM fixtures with romFixture or detailedRomFixture from @/utils/rom.fixtures instead of a cast.",
 };
 
 const platformCastRule = {
-  selector:
-    "TSAsExpression[typeAnnotation.typeName.name=/^(Platform|PlatformSchema)$/]",
+  selector: `TSAsExpression[typeAnnotation.typeName.name=${anyOf(platformCastTypes)}]`,
   message:
     "Build platform fixtures with platformFixture from @/utils/platform.fixtures instead of a cast.",
 };
 
 // Only object literals: reading a value back as one of these types is fine.
+const objectLiteralCast =
+  ":matches(TSAsExpression[expression.type='ObjectExpression'], TSAsExpression[expression.expression.type='ObjectExpression'])";
+
 const modelCastRule = {
-  selector:
-    ":matches(TSAsExpression[expression.type='ObjectExpression'], TSAsExpression[expression.expression.type='ObjectExpression'])[typeAnnotation.typeName.name=/^(User|UserSchema|Collection|CollectionSchema|SaveSchema|StateSchema|AuditEventSchema)$/]",
+  selector: `${objectLiteralCast}[typeAnnotation.typeName.name=${anyOf(modelCastTypes)}]`,
   message:
     "Build users, collections, saves, states and audit events with their fixtures (userFixture, collectionFixture, saveFixture, stateFixture, makeAuditEvent) instead of casting an object literal.",
+};
+
+// Every API type without a rule above that names its fixture.
+const typesWithFixtureRule = [
+  ...romCastTypes,
+  ...platformCastTypes,
+  ...modelCastTypes,
+];
+const otherApiType = `/^(SearchRom|(?!(${typesWithFixtureRule.join("|")})$)\\w+Schema)$/`;
+const schemaCastRule = {
+  selector: `${objectLiteralCast}:matches([typeAnnotation.typeName.name=${otherApiType}], [typeAnnotation.objectType.typeName.name=${otherApiType}])`,
+  message:
+    "Build API objects with a fixture, a typed variable or `satisfies` instead of casting an object literal, so a missing field fails the typecheck.",
 };
 
 export default withVueTs(
@@ -337,6 +376,7 @@ export default withVueTs(
         romCastRule,
         platformCastRule,
         modelCastRule,
+        schemaCastRule,
       ],
     },
   },
@@ -348,6 +388,7 @@ export default withVueTs(
         romCastRule,
         platformCastRule,
         modelCastRule,
+        schemaCastRule,
       ],
     },
   },
