@@ -18,7 +18,7 @@ from tasks.scheduled.convert_images_to_webp import (
     ImageConverter,
 )
 from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
-from utils.images import WEBP_QUALITY, frame_durations
+from utils.images import WEBP_JPEG_QUALITY, WEBP_QUALITY, frame_durations
 
 
 class TestImageConverter:
@@ -64,6 +64,23 @@ class TestImageConverter:
         assert converter.convert_to_webp(source)
 
         assert save.call_args.kwargs["quality"] == WEBP_QUALITY
+
+    # Providers also save JPEGs under cover/big.png, so format detection keys on bytes.
+    @pytest.mark.parametrize("name", ["0.jpg", "big.png"])
+    def test_encodes_jpeg_sources_at_the_jpeg_webp_quality(
+        self,
+        converter: ImageConverter,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        name: str,
+    ):
+        source = tmp_path / name
+        Image.new("RGB", (8, 8), "red").save(source, format="JPEG")
+        save = mocker.spy(Image.Image, "save")
+
+        assert converter.convert_to_webp(source)
+
+        assert save.call_args.kwargs["quality"] == WEBP_JPEG_QUALITY
 
     def test_play_once_gif_stays_play_once(
         self, converter: ImageConverter, tmp_path: Path

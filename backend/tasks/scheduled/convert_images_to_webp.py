@@ -18,7 +18,7 @@ from logger.logger import log
 from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
 from tasks.tasks import JobMetaStats, PeriodicTask
 from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
-from utils.images import WEBP_QUALITY, frame_durations, webp_loop
+from utils.images import WEBP_JPEG_QUALITY, WEBP_QUALITY, frame_durations, webp_loop
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
 
 CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
@@ -56,8 +56,14 @@ class ImageConverter:
         "YCbCr": "RGB",  # YCbCr to RGB
     }
 
-    def __init__(self, quality: int = WEBP_QUALITY) -> None:
+    def __init__(
+        self, quality: int = WEBP_QUALITY, jpeg_quality: int = WEBP_JPEG_QUALITY
+    ) -> None:
         self.quality = quality
+        self.jpeg_quality = jpeg_quality
+
+    def _quality_for(self, img: Image.Image) -> int:
+        return self.jpeg_quality if img.format == "JPEG" else self.quality
 
     def _convert_image_mode(self, img: Image.Image) -> Image.Image:
         """Convert image to appropriate mode for WebP conversion.
@@ -116,7 +122,7 @@ class ImageConverter:
                     )
                 else:
                     self._convert_image_mode(img).save(
-                        tmp_path, "WEBP", quality=self.quality
+                        tmp_path, "WEBP", quality=self._quality_for(img)
                     )
 
             os.chmod(tmp_path, SERVED_FILE_MODE)
