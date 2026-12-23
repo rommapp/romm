@@ -12,7 +12,7 @@
 // platform: "ruffle" for Flash, "jsdos" for Windows 3.x/9x, "dosbox" when
 // the EJS catalogue picks the dosbox_pure core (DOS is wrapped by EJS but
 // distinctive enough to surface by name in the UI), "emulatorjs" for
-// everything else playable, and `null` when nothing on the server can run it
+// everything else playable, and `null` when no in-browser engine can run it
 // or the user lacks the in-browser play grant.
 //
 // `mode` folds the in-browser answer together with streaming: a platform

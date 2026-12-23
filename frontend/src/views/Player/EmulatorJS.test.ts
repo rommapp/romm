@@ -20,7 +20,6 @@ import EmulatorJS from "./EmulatorJS.vue";
 
 const mocks = vi.hoisted(() => ({
   getRom: vi.fn(),
-  getFirmware: vi.fn(),
   /** What the platform's core map offers, which is what the setup panel lists
    *  and what the first core resolves from. */
   cores: [] as string[],
@@ -49,7 +48,7 @@ vi.mock("vue-i18n", () => ({
 vi.mock("@/services/api/rom", () => ({ default: { getRom: mocks.getRom } }));
 
 vi.mock("@/services/api/firmware", () => ({
-  default: { getFirmware: mocks.getFirmware },
+  default: { getFirmware: async () => ({ data: [] }) },
 }));
 
 vi.mock("@/services/api/save", () => ({
@@ -182,13 +181,8 @@ async function launchScreen(): Promise<VueWrapper> {
   return wrapper;
 }
 
-function playLabels(wrapper: VueWrapper): string[] {
-  return wrapper.findAll(".r-ejs__play").map((btn) => btn.text());
-}
-
 beforeEach(() => {
   mocks.getRom.mockResolvedValue({ data: ROM });
-  mocks.getFirmware.mockResolvedValue({ data: [] });
   mocks.cores = [];
   mocks.route.query = {};
   mocks.getSnapshot.mockReset();
@@ -201,7 +195,10 @@ function slotSelect(wrapper: VueWrapper) {
 
 describe("EmulatorJS launch screen", () => {
   it("offers a single Play button", async () => {
-    expect(playLabels(await launchScreen())).toEqual(["play.play"]);
+    const wrapper = await launchScreen();
+    const buttons = wrapper.findAll(".r-ejs__play");
+
+    expect(buttons.map((btn) => btn.text())).toEqual(["play.play"]);
   });
 });
 
