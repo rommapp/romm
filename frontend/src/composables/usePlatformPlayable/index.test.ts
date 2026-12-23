@@ -13,6 +13,7 @@ const dosboxSlugs = new Set<string>();
 const jsDosSlugs = new Set<string>();
 const pico8Slugs = new Set<string>();
 const easyRpgSlugs = new Set<string>();
+const parchmentSlugs = new Set<string>();
 const streamContainers = new Map<string, { label: string; emulator: string }>();
 const streamingEnabled = { value: true };
 const canPlayInBrowser = { value: true };
@@ -22,6 +23,7 @@ vi.mock("@/utils", () => ({
   isJsDosEmulationSupported: (slug: string) => jsDosSlugs.has(slug),
   isPico8EmulationSupported: (slug: string) => pico8Slugs.has(slug),
   isEasyRpgEmulationSupported: (slug: string) => easyRpgSlugs.has(slug),
+  isParchmentEmulationSupported: (slug: string) => parchmentSlugs.has(slug),
   isRuffleEmulationSupported: (slug: string) => ruffleSlugs.has(slug),
   getSupportedEJSCores: (slug: string) =>
     dosboxSlugs.has(slug) ? ["dosbox_pure"] : ["snes9x"],
@@ -90,12 +92,20 @@ beforeEach(() => {
   jsDosSlugs.clear();
   pico8Slugs.clear();
   easyRpgSlugs.clear();
+  parchmentSlugs.clear();
   streamContainers.clear();
   streamingEnabled.value = true;
   canPlayInBrowser.value = true;
 });
 
 describe("usePlatformPlayable", () => {
+  it("names Parchment for the platforms it runs", () => {
+    parchmentSlugs.add("glulx");
+    const { emulator, mode } = usePlatformPlayable(() => "glulx");
+    expect(emulator.value).toBe("parchment");
+    expect(mode.value).toBe("browser");
+  });
+
   it("resolves browser-only as browser", () => {
     ejsSlugs.add("snes");
     const { mode, playable } = usePlatformPlayable(() => "snes");

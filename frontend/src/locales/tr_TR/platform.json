@@ -77,6 +77,7 @@
   "playable-browser-easyrpg": "EasyRPG ile tarayıcıda oynanabilir",
   "playable-browser-emulatorjs": "EmulatorJS ile tarayıcıda oynanabilir",
   "playable-browser-jsdos": "js-dos ile tarayıcıda oynanabilir",
+  "playable-browser-parchment": "Parchment ile tarayıcıda oynanabilir",
   "playable-browser-pico8": "PICO-8 ile tarayıcıda oynanabilir",
   "playable-browser-ruffle": "Ruffle ile tarayıcıda oynanabilir",
   "playable-none": "Tarayıcıda oynanamaz ve yayınlanamaz",

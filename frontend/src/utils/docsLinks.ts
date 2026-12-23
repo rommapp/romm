@@ -73,6 +73,7 @@ export const DOCS_PATHS = {
   "notification-email": "using/notifications/#email",
   "notification-events": "using/notifications/#what-sends-a-notification",
   "notification-webhook": "using/notifications/#webhook",
+  parchment: "using/in-browser-play/parchment/",
   "parental-controls": "administration/parental-controls/",
   "pegasus-export": "reference/exports/#pegasus",
   "permission-groups": "administration/users-and-roles/#permission-groups",

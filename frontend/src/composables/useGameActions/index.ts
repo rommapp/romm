@@ -97,6 +97,7 @@ export function useGameActions(
     canPlayJsDos,
     canPlayPico8,
     canPlayEasyRpg,
+    canPlayParchment,
     canPlayRuffle,
     canReachStream,
     canPlayStream,
@@ -112,6 +113,7 @@ export function useGameActions(
       canPlayJsDos.value ||
       canPlayPico8.value ||
       canPlayEasyRpg.value ||
+      canPlayParchment.value ||
       canPlayRuffle.value,
   );
 
@@ -400,6 +402,7 @@ export function useGameActions(
     else if (canPlayEJS.value) slug = "ejs";
     else if (canPlayPico8.value) slug = "pico8";
     else if (canPlayEasyRpg.value) slug = "easyrpg";
+    else if (canPlayParchment.value) slug = "parchment";
     else if (canPlayRuffle.value) slug = "ruffle";
     // Last, because the play page offers the native launch beside whichever
     // in-browser core the branches above would have picked.

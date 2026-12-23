@@ -77,6 +77,7 @@
   "playable-browser-easyrpg": "قابل اجرا در مرورگر با EasyRPG",
   "playable-browser-emulatorjs": "قابل اجرا در مرورگر با EmulatorJS",
   "playable-browser-jsdos": "قابل اجرا در مرورگر با js-dos",
+  "playable-browser-parchment": "قابل اجرا در مرورگر با Parchment",
   "playable-browser-pico8": "قابل اجرا در مرورگر با PICO-8",
   "playable-browser-ruffle": "قابل اجرا در مرورگر با Ruffle",
   "playable-none": "غیرقابل اجرا در مرورگر یا از طریق پخش جریانی",

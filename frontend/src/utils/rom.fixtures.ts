@@ -162,6 +162,7 @@ export function romFixture(overrides: Partial<SimpleRom> = {}): SimpleRom {
     has_multiple_files: false,
     is_easyrpg_game: false,
     has_jsdos_bundle: false,
+    has_if_story: false,
     full_path: "",
     created_at: WRITTEN_AT,
     updated_at: WRITTEN_AT,

@@ -77,6 +77,7 @@
   "playable-browser-easyrpg": "Може да се играе в браузъра чрез EasyRPG",
   "playable-browser-emulatorjs": "Може да се играе в браузъра чрез EmulatorJS",
   "playable-browser-jsdos": "Може да се играе в браузъра чрез js-dos",
+  "playable-browser-parchment": "Може да се играе в браузъра чрез Parchment",
   "playable-browser-pico8": "Може да се играе в браузъра чрез PICO-8",
   "playable-browser-ruffle": "Може да се играе в браузъра чрез Ruffle",
   "playable-none": "Не може да се играе в браузъра или чрез стрийминг",

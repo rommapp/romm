@@ -77,6 +77,7 @@
   "playable-browser-easyrpg": "EasyRPG によりブラウザでプレイ可能",
   "playable-browser-emulatorjs": "EmulatorJS によりブラウザでプレイ可能",
   "playable-browser-jsdos": "js-dos によりブラウザでプレイ可能",
+  "playable-browser-parchment": "Parchment によりブラウザでプレイ可能",
   "playable-browser-pico8": "PICO-8 によりブラウザでプレイ可能",
   "playable-browser-ruffle": "Ruffle によりブラウザでプレイ可能",
   "playable-none": "ブラウザでもストリーミングでもプレイできません",

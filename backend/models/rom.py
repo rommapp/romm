@@ -428,6 +428,11 @@ IDENTITY_PROVIDER_ID_LENGTH: Final = 100
 EASYRPG_GAME_DATABASE: Final = "rpg_rt.ldb"
 
 JSDOS_BUNDLE_EXTENSION: Final = ".jsdos"
+# Matches the lowercase name of a Z-machine, Glulx, Hugo or TADS story file. The
+# pattern means the same in Python and in every supported database.
+IF_STORY_NAME_PATTERN: Final = (
+    "[.](z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$"
+)
 
 
 class RomIdentityKey(BaseModel):
@@ -1459,6 +1464,7 @@ class Rom(BaseModel):
         top_level_file_count: Mapped[int]
         is_easyrpg_game: Mapped[bool]
         has_jsdos_bundle: Mapped[bool]
+        has_if_story: Mapped[bool]
 
     @property
     def has_simple_single_file(self) -> bool:
@@ -1689,6 +1695,14 @@ Rom.has_jsdos_bundle = column_property(
     deferred=True,
 )
 
+Rom.has_if_story = column_property(
+    _rom_has_present_file(
+        TOP_LEVEL_FILE_CLAUSE,
+        func.lower(RomFile.file_name).regexp_match(IF_STORY_NAME_PATTERN),
+    ),
+    deferred=True,
+)
+
 
 def rom_without_file() -> ColumnElement[bool]:
     """Matches rows that never had a file: physical games and metadata-only ones."""
@@ -1727,6 +1741,15 @@ def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
         "has_jsdos_bundle",
         any(
             f.file_name.lower().endswith(JSDOS_BUNDLE_EXTENSION)
+            and not f.missing_from_fs
+            for f in top_level
+        ),
+    )
+    set_committed_value(
+        rom,
+        "has_if_story",
+        any(
+            re.search(IF_STORY_NAME_PATTERN, f.file_name.lower())
             and not f.missing_from_fs
             for f in top_level
         ),

@@ -294,6 +294,10 @@ export type SimpleRomSchema = {
      */
     has_jsdos_bundle: boolean;
     /**
+     * True when the ROM is an interactive fiction story file by its extension, or a folder with one at its top level.
+     */
+    has_if_story: boolean;
+    /**
      * The path of the file or folder relative to the library root: `fs_path` joined with `fs_name`.
      */
     full_path: string;
