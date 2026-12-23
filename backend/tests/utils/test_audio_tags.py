@@ -467,6 +467,18 @@ class TestPersistedCover:
         assert rel_path == "roms/4/7/soundtracks/12.png"
         assert not stale_webp.exists()
 
+    def test_overwrite_survives_unremovable_stale_webp_when_disabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
+        stale_dir = resources / "roms/4/7/soundtracks/12.webp"
+        stale_dir.mkdir(parents=True)
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        assert persist_embedded_cover(str(audio), 4, 7, 12) == (
+            "roms/4/7/soundtracks/12.png"
+        )
+
     @pytest.mark.parametrize("cover_path", [None, "", "roms/4/7/soundtracks/9.png"])
     def test_nothing_to_remove_counts_as_removed(
         self, resources: Path, cover_path: str | None

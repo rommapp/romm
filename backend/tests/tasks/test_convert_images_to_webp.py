@@ -226,6 +226,22 @@ class TestImageConverter:
         assert not stale_webp.exists()
         assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
 
+    def test_cleanup_unlink_error_does_not_mask_result_or_timeout(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        mocker.patch.object(Image.Image, "save", side_effect=OSError("disk full"))
+        mocker.patch.object(Path, "unlink", side_effect=PermissionError("read-only"))
+
+        assert converter.convert_to_webp(source, force=True) is False
+
+        mocker.patch.object(
+            Image.Image, "save", side_effect=JobTimeoutException("timed out")
+        )
+        with pytest.raises(JobTimeoutException):
+            converter.convert_to_webp(source, force=True)
+
     def test_reraises_job_timeout_and_cleans_up_temp_file(
         self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
     ):

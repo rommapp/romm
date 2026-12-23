@@ -308,11 +308,13 @@ class FSResourcesHandler(FSHandler):
         if not is_convertible_image_path(relative_path):
             return
         webp_path = str(Path(relative_path).with_suffix(".webp"))
-        try:
-            if await self.file_exists(webp_path):
-                await self.remove_file(webp_path)
-        except OSError as exc:
-            log.error(f"Unable to remove WebP sibling {webp_path}: {str(exc)}")
+        full_path = self.validate_path(webp_path)
+        lock = await self._get_file_lock(str(full_path))
+        async with lock:
+            try:
+                full_path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.error(f"Unable to remove WebP sibling {webp_path}: {str(exc)}")
 
     async def _discard_if_chroma_key(self, relative_path: str) -> bool:
         """Remove a just-downloaded image if it's a chroma-key placeholder.
@@ -669,6 +671,7 @@ class FSResourcesHandler(FSHandler):
         else:
             # Handle HTTP URLs
             httpx_client = ctx_httpx_client.get()
+            downloaded = False
             try:
                 async with (
                     media_download_slot(url_screenhot) as slot,
@@ -684,14 +687,17 @@ class FSResourcesHandler(FSHandler):
                         await self._write_response(
                             response, screenshot_path, f"{idx}.jpg", decode_gzip=True
                         )
-                        await self._maybe_convert_to_webp(dest_path, force=True)
-                        return True
+                        downloaded = True
             except httpx2.TransportError as exc:
                 log.error(f"Unable to fetch screenshot at {url_screenhot}: {str(exc)}")
                 return False
             except OSError as exc:
                 log.error(f"Unable to write screenshot for {url_screenhot}: {str(exc)}")
                 return False
+
+            if downloaded:
+                await self._maybe_convert_to_webp(dest_path, force=True)
+                return True
 
         return False
 
@@ -864,6 +870,7 @@ class FSResourcesHandler(FSHandler):
             log.debug(f"Achievement image {path} already exists, skipping download")
             return
 
+        downloaded = False
         try:
             async with (
                 _achievement_image_limiter,
@@ -876,11 +883,14 @@ class FSResourcesHandler(FSHandler):
                         return
 
                     await self._write_response(response, directory, filename)
-                    await self._maybe_convert_to_webp(path, force=True)
+                    downloaded = True
         except httpx2.TransportError as exc:
             log.error(f"Unable to fetch achievement image at {url}: {str(exc)}")
         except OSError as exc:
             log.error(f"Unable to write achievement image for {url}: {str(exc)}")
+
+        if downloaded:
+            await self._maybe_convert_to_webp(path, force=True)
 
     async def store_ra_badges(self, achievements: Iterable[dict[str, Any]]) -> None:
         """Fetch the normal and locked badge of every achievement."""

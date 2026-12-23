@@ -142,10 +142,16 @@ class ImageConverter:
             return False
         finally:
             if tmp_path is not None:
-                tmp_path.unlink(missing_ok=True)
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    log.warning(f"Failed to remove temp file {tmp_path}: {exc}")
             # On overwrite, drop any stale sibling so nginx falls back to the fresh source.
             if not replaced and force and webp_path != image_path:
-                webp_path.unlink(missing_ok=True)
+                try:
+                    webp_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    log.warning(f"Failed to remove stale WebP {webp_path}: {exc}")
 
 
 @dataclass
@@ -198,8 +204,8 @@ class ConvertImagesToWebPTask(PeriodicTask):
             for p in root.rglob("*")
             if not p.name.startswith(TEMP_FILE_PREFIX)
             and is_convertible_image_path(p)
-            and p.is_file()
             and not p.is_symlink()
+            and p.is_file()
             and not p.with_suffix(".webp").exists()
         ]
 

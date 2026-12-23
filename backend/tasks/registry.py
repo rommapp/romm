@@ -121,6 +121,7 @@ CONVERT_IMAGES_TO_WEBP_SPEC: Final = TaskSpec(
     task_type=TaskType.CONVERSION,
     enabled=ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
     manual_run=True,
+    single_instance=True,
     cron_string=SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
     # Backfilling every ROM and collection artwork asset takes far longer than
     # the default five-minute task timeout.

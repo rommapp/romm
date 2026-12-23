@@ -375,7 +375,13 @@ def persist_embedded_cover(
         if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
             ImageConverter().convert_to_webp(Path(abs_path), force=True)
         else:
-            Path(abs_path).with_suffix(".webp").unlink(missing_ok=True)
+            webp_path = Path(abs_path).with_suffix(".webp")
+            try:
+                webp_path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning(
+                    f"[audio_tags] stale webp cover delete failed for {webp_path}: {exc}"
+                )
 
     return rel_path
 

@@ -211,6 +211,12 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
             "timeout",
             20000,
         ),
+        (
+            {},
+            "convert_images_to_webp",
+            "single_instance",
+            True,
+        ),
         ({"ROM_CONVERTO_ENABLED": "true"}, "convert_library", "can_run_manually", True),
         (
             {"ROM_CONVERTO_ENABLED": "false"},
