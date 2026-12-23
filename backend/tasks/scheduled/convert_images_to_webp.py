@@ -1,6 +1,7 @@
 """Background task to convert existing images to WebP format."""
 
 import asyncio
+import errno
 import os
 import shutil
 import tempfile
@@ -18,7 +19,13 @@ from logger.logger import log
 from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
 from tasks.tasks import JobMetaStats, PeriodicTask
 from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
-from utils.images import WEBP_JPEG_QUALITY, WEBP_QUALITY, frame_durations, webp_loop
+from utils.images import (
+    WEBP_JPEG_QUALITY,
+    WEBP_QUALITY,
+    frame_durations,
+    is_oversized_cover,
+    webp_loop,
+)
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
 
 CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
@@ -32,6 +39,15 @@ CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
 def is_convertible_image_path(path: Path | str) -> bool:
     """Whether `path` has a raster image extension that converts to WebP."""
     return Path(path).suffix.lower() in CONVERTIBLE_IMAGE_EXTENSIONS
+
+
+def _file_identity(path: Path) -> tuple[int, int, int, int] | None:
+    """Stable identity of the file currently at `path`, or None if gone."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
 
 
 @dataclass
@@ -94,13 +110,25 @@ class ImageConverter:
             return True
 
         tmp_path: Path | None = None
-        replaced = False
+        keep_existing_webp = False
         try:
+            source_id = _file_identity(image_path)
+            if source_id is None:
+                log.warning(f"Source image disappeared before conversion: {image_path}")
+                return False
+
             with Image.open(image_path) as img:
+                if is_oversized_cover(img):
+                    log.warning(
+                        f"Skipping oversized image for WebP conversion: {image_path} "
+                        f"({img.width}x{img.height})"
+                    )
+                    return False
+
                 if img.format == "WEBP" and webp_path == image_path:
                     # Re-encoding would only lose quality, and writing over the
                     # source in place would truncate it mid-read.
-                    replaced = True
+                    keep_existing_webp = True
                     log.info(f"Created WebP version: {webp_path}")
                     return True
 
@@ -129,9 +157,37 @@ class ImageConverter:
                     )
 
             os.chmod(tmp_path, SERVED_FILE_MODE)
-            os.replace(tmp_path, webp_path)
-            tmp_path = None
-            replaced = True
+
+            # Another worker may have replaced or deleted the source while we encoded;
+            # never publish stale bytes over a newer sibling.
+            if _file_identity(image_path) != source_id:
+                log.debug(
+                    f"Source changed during WebP conversion, discarding stale output: {image_path}"
+                )
+                keep_existing_webp = True
+                return True
+
+            if force:
+                os.replace(tmp_path, webp_path)
+                tmp_path = None
+            else:
+                try:
+                    os.link(tmp_path, webp_path)
+                except FileExistsError:
+                    log.debug(f"WebP already exists for {image_path}")
+                    keep_existing_webp = True
+                    return True
+                except OSError as exc:
+                    if exc.errno not in (errno.EPERM, errno.EXDEV, errno.EOPNOTSUPP):
+                        raise
+                    if webp_path.exists():
+                        log.debug(f"WebP already exists for {image_path}")
+                        keep_existing_webp = True
+                        return True
+                    os.replace(tmp_path, webp_path)
+                    tmp_path = None
+
+            keep_existing_webp = True
             log.info(f"Created WebP version: {webp_path}")
             return True
 
@@ -147,7 +203,7 @@ class ImageConverter:
                 except OSError as exc:
                     log.warning(f"Failed to remove temp file {tmp_path}: {exc}")
             # On overwrite, drop any stale sibling so nginx falls back to the fresh source.
-            if not replaced and force and webp_path != image_path:
+            if not keep_existing_webp and force and webp_path != image_path:
                 try:
                     webp_path.unlink(missing_ok=True)
                 except OSError as exc:

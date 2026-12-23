@@ -54,18 +54,23 @@ map $uri $resources_csp {
     "~*\.pdf$" "";
 }
 
-# Serve a .webp sibling when the client accepts WebP and one exists on disk,
-# falling back transparently to the original raster image.
-map "$http_accept|$uri" $resources_webp_uri {
-    default $uri;
-    "~*image/webp(?!\s*;\s*q=0(?:\.0+)?(?:\s*[,|]|$))[^|]*\|(?<stem>/assets/romm/resources/(?:roms|collections)/.+)\.(?:png|jpe?g|gif|tiff?|bmp|jxl)$" $stem.webp;
+# Eligible resource raster path mapped to its .webp sibling (empty otherwise).
+map $uri $resources_webp_target {
+    default "";
+    "~*^(?<stem>/assets/romm/resources/(?:roms|collections)/.+)\.(?:png|jpe?g|gif|tiff?|bmp|jxl)$" $stem.webp;
 }
 
-# Only responses that can vary between original and WebP carry Vary: Accept;
-# keyed on $request_uri so try_files rewriting $uri to .webp keeps the header.
-map $request_uri $resources_vary {
-    default "";
-    "~*^/assets/romm/resources/(?:roms|collections)/.+\.(?:png|jpe?g|gif|tiff?|bmp|jxl)(?:\?|$)" "Accept";
+# Serve the .webp sibling when the client accepts WebP and one exists on disk,
+# falling back transparently to the original raster image.
+map "$http_accept|$resources_webp_target" $resources_webp_uri {
+    default $uri;
+    "~*image/webp(?!\s*;\s*q=0(?:\.0+)?(?:\s*[,|]|$))[^|]*\|(?<webp>/.+)$" $webp;
+}
+
+# Only responses eligible for WebP negotiation carry Vary: Accept.
+map $resources_webp_target $resources_vary {
+    default "Accept";
+    ""      "";
 }
 
 server {

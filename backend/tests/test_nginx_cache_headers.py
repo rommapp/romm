@@ -114,40 +114,51 @@ def _parse_maps(text: str) -> dict[str, tuple[str, dict[str, str]]]:
     return maps
 
 
-def _input_value(input_var: str, url: str, accept: str = "") -> str:
-    """The nginx source a map keys on."""
+def _expand_vars(
+    expr: str,
+    url: str,
+    maps: dict[str, tuple[str, dict[str, str]]],
+    accept: str = "",
+    captures: dict[str, str | None] | None = None,
+) -> str:
+    """Resolve nginx variables referenced inside a map's input or output expression."""
     path, _, query = url.partition("?")
-    if input_var == "$args":
-        return query
-    if input_var == "$is_args":
-        return "?" if query else ""
-    if input_var == "$uri":
-        return path
-    if input_var == "$request_uri":
-        return url
-    if input_var == "$http_accept|$uri":
-        return f"{accept}|{path}"
-    raise NotImplementedError(f"map input {input_var} not modelled")
+    builtins = {
+        "args": query,
+        "is_args": "?" if query else "",
+        "uri": path,
+        "request_uri": url,
+        "http_accept": accept,
+    }
+
+    def repl(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if captures and captures.get(name) is not None:
+            return captures[name] or ""
+        if name in builtins:
+            return builtins[name]
+        if name in maps:
+            sub_in, sub_entries = maps[name]
+            return _eval_map(sub_in, sub_entries, url, maps, accept) or ""
+        raise NotImplementedError(f"nginx variable ${name} not modelled")
+
+    return re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", repl, expr)
 
 
 def _eval_map(
-    input_var: str, entries: dict[str, str], url: str, accept: str = ""
+    input_var: str,
+    entries: dict[str, str],
+    url: str,
+    maps: dict[str, tuple[str, dict[str, str]]],
+    accept: str = "",
 ) -> str | None:
     """Resolve an nginx ``map`` for ``url``, mirroring nginx precedence: exact
     keys first, then regex keys (``~``/``~*``) in order, else ``default``."""
-    value = _input_value(input_var, url, accept)
-    path = url.split("?", 1)[0]
-
-    def expand(out: str, match: re.Match[str] | None = None) -> str:
-        if match is not None:
-            for name, captured in match.groupdict().items():
-                if captured is not None:
-                    out = out.replace(f"${name}", captured)
-        return out.replace("$uri", path)
+    value = _expand_vars(input_var, url, maps, accept)
 
     for key, out in entries.items():
         if key != "default" and not key.startswith("~") and key == value:
-            return expand(out)
+            return _expand_vars(out, url, maps, accept)
     for key, out in entries.items():
         if key.startswith("~"):
             pattern = key[1:]
@@ -157,9 +168,9 @@ def _eval_map(
                 r"\(\?<([A-Za-z_]\w*)>", r"(?P<\1>", pattern.lstrip("*")
             )
             if m := re.search(py_pattern, value, flags):
-                return expand(out, m)
+                return _expand_vars(out, url, maps, accept, m.groupdict())
     default = entries.get("default")
-    return expand(default) if default is not None else None
+    return _expand_vars(default, url, maps, accept) if default is not None else None
 
 
 def _resolve(locations: list[Location], path: str) -> Location | None:
@@ -200,7 +211,7 @@ def _cache_control_for(config, url: str) -> str | None:
     cc = loc.cache_control
     if cc is not None and cc.startswith("$"):
         input_var, entries = maps[cc[1:]]
-        cc = _eval_map(input_var, entries, url)
+        cc = _eval_map(input_var, entries, url, maps)
     return cc
 
 
@@ -356,20 +367,20 @@ def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_w
 
     webp_in, webp_entries = maps["resources_webp_uri"]
     assert (
-        _eval_map(webp_in, webp_entries, url, accept="image/avif,image/webp,*/*")
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/avif,image/webp,*/*")
         == expected_webp
     )
     assert (
-        _eval_map(webp_in, webp_entries, url, accept="image/png,*/*")
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/png,*/*")
         == url.split("?", 1)[0]
     )
     assert (
-        _eval_map(webp_in, webp_entries, url, accept="image/webp;q=0, */*;q=0.8")
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/webp;q=0, */*;q=0.8")
         == url.split("?", 1)[0]
     )
 
     vary_in, vary_entries = maps["resources_vary"]
-    assert _eval_map(vary_in, vary_entries, url) == "Accept"
+    assert _eval_map(vary_in, vary_entries, url, maps) == "Accept"
 
 
 @pytest.mark.parametrize(
@@ -387,9 +398,9 @@ def test_non_convertible_resources_skip_webp_negotiation(config, url):
     _, maps = config
     webp_in, webp_entries = maps["resources_webp_uri"]
     assert (
-        _eval_map(webp_in, webp_entries, url, accept="image/webp")
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/webp")
         == url.split("?", 1)[0]
     )
 
     vary_in, vary_entries = maps["resources_vary"]
-    assert _eval_map(vary_in, vary_entries, url) == ""
+    assert _eval_map(vary_in, vary_entries, url, maps) == ""

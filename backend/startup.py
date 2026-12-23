@@ -121,11 +121,7 @@ def _enqueue_recompute_name_sort_keys_if_needed() -> None:
 
 
 def _enqueue_convert_images_to_webp() -> None:
-    """Backfill .webp resource images when WebP conversion is enabled.
-
-    Freeing a finished bootstrap job lets a restart after an upgrade backfill
-    newly supported media while still skipping when a pass is already running.
-    """
+    """Backfill .webp resource images when WebP conversion is enabled."""
     try:
         _free_finished_job_id(CONVERT_IMAGES_TO_WEBP_JOB_ID)
     except Exception:

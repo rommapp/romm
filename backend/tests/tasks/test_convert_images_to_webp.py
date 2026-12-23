@@ -9,6 +9,7 @@ from rq.timeouts import JobTimeoutException
 from tests.utils.test_images import (
     DURATIONS,
     animated_image_bytes,
+    png_header_bytes,
     truncated_animation_bytes,
 )
 
@@ -241,6 +242,59 @@ class TestImageConverter:
         )
         with pytest.raises(JobTimeoutException):
             converter.convert_to_webp(source, force=True)
+
+    def test_skips_oversized_image_before_decoding(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        source = tmp_path / "bomb.png"
+        source.write_bytes(png_header_bytes(10000, 8000))
+
+        assert converter.convert_to_webp(source) is False
+        assert not (tmp_path / "bomb.webp").exists()
+
+    def test_does_not_overwrite_fresh_webp_when_source_changes_mid_encode(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        replacement = tmp_path / "fresh.png"
+        Image.new("RGB", (8, 8), "blue").save(replacement)
+        webp = tmp_path / "big.webp"
+        real_save = Image.Image.save
+
+        def replace_mid_encode(self_img, fp, *args, **kwargs):
+            real_save(self_img, fp, *args, **kwargs)
+            # Simulate a concurrent scan writing a newer source and WebP sibling.
+            replacement.replace(source)
+            webp.write_bytes(b"fresh-webp-from-scan")
+
+        mocker.patch.object(
+            Image.Image, "save", autospec=True, side_effect=replace_mid_encode
+        )
+
+        assert converter.convert_to_webp(source, force=False)
+        assert webp.read_bytes() == b"fresh-webp-from-scan"
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_does_not_overwrite_concurrent_webp_when_not_forced(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        webp = tmp_path / "big.webp"
+        real_save = Image.Image.save
+
+        def publish_sibling_mid_encode(self_img, fp, *args, **kwargs):
+            real_save(self_img, fp, *args, **kwargs)
+            webp.write_bytes(b"concurrent-webp")
+
+        mocker.patch.object(
+            Image.Image, "save", autospec=True, side_effect=publish_sibling_mid_encode
+        )
+
+        assert converter.convert_to_webp(source, force=False)
+        assert webp.read_bytes() == b"concurrent-webp"
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
 
     def test_reraises_job_timeout_and_cleans_up_temp_file(
         self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
