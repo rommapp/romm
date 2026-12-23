@@ -26,10 +26,14 @@ SIGIL_EXTRACT_PLATFORM_SLUGS: Final[dict[str, str]] = {
     UPS.SWITCH: "switch",
     UPS.SWITCH_2: "switch",
     UPS.N3DS: "3ds",
+    UPS.NEW_NINTENDON3DS: "3ds",
     UPS.WII: "wii",
     UPS.WIIU: "wiiu",
     UPS.NGC: "gamecube",
     UPS.DC: "dreamcast",
+    UPS.SATURN: "saturn",
+    UPS.SEGACD: "segacd",
+    UPS.SEGACD32: "segacd",
     UPS.PS3: "ps3",
     UPS.XBOX: "xbox",
     UPS.XBOX360: "xbox360",
@@ -43,12 +47,10 @@ SIGIL_EXTRACT_PLATFORM_SLUGS: Final[dict[str, str]] = {
 # rom-converto read (no sigil save target) still places the saves.
 _TITLE_ID_IS_SAVE_ID_PLATFORM_SLUGS: Final = frozenset({UPS.XBOX360})
 
-# The platforms sigil collects and restores saves for. Saturn, Sega CD, DS and
-# the Sega cartridge saves carry no title id, so sigil restores them without one.
+# The platforms sigil collects and restores saves for. DS and the Sega cartridge
+# saves carry no title id, so sigil restores them without one.
 SIGIL_RESTORE_PLATFORM_SLUGS: Final[dict[str, str]] = {
     **SIGIL_EXTRACT_PLATFORM_SLUGS,
-    UPS.SATURN: "saturn",
-    UPS.SEGACD: "segacd",
     UPS.NDS: "nds",
     UPS.GENESIS: "genesis",
     UPS.SEGA32: "32x",

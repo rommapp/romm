@@ -109,6 +109,26 @@ class TestSigilService:
         extract.assert_not_called()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("slug", "sigil_slug"),
+        [
+            (UPS.SATURN, "saturn"),
+            (UPS.SEGACD, "segacd"),
+            (UPS.SEGACD32, "segacd"),
+            (UPS.NEW_NINTENDON3DS, "3ds"),
+        ],
+    )
+    async def test_names_the_platform_as_sigil_does(
+        self, service: SigilService, monkeypatch, slug: str, sigil_slug: str
+    ):
+        extract = Mock(return_value=make_result())
+        monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
+
+        assert await service.extract_title_id(slug, "/roms/game.chd") is not None
+
+        assert extract.call_args.kwargs["platform"] == sigil_slug
+
+    @pytest.mark.asyncio
     async def test_maps_the_n64_identity(self, service: SigilService, monkeypatch):
         extract = Mock(
             return_value=make_result(
@@ -546,7 +566,7 @@ class TestStoredGame:
             (UPS.GAMEGEAR, "gamegear"),
         ],
     )
-    def test_a_platform_without_title_ids_still_restores(
+    def test_a_game_without_a_title_id_still_restores(
         self, fake_sigil, slug: str, sigil_slug: str
     ):
         files = [make_disc("Game.gbc", None, features=1)]
@@ -557,6 +577,26 @@ class TestStoredGame:
         assert game.result["platform"] == sigil_slug
         assert (game.result["title_id"], game.result["features"]) == ("", 1)
         assert game.game_ids == ()
+
+    @pytest.mark.parametrize(
+        ("slug", "sigil_slug", "title_id"),
+        [
+            (UPS.SATURN, "saturn", "T-17701G"),
+            (UPS.SEGACD, "segacd", "G-6005-00"),
+            (UPS.SEGACD32, "segacd", "T-16202F-00"),
+        ],
+    )
+    def test_a_sega_disc_restores_by_its_product_number(
+        self, fake_sigil, slug: str, sigil_slug: str, title_id: str
+    ):
+        files = [make_disc("Game.chd", title_id, features=0)]
+
+        game = SigilService.stored_game(make_rom(slug, title_id, title_id), files)
+
+        assert game is not None
+        assert game.result["platform"] == sigil_slug
+        assert game.result["title_id"] == title_id
+        assert game.game_ids == (title_id,)
 
     @pytest.mark.parametrize(
         ("save_target", "title_id"),
@@ -688,6 +728,62 @@ class TestStoredGameAgainstTheBinding:
         assert result.playlist_title_ids == ("T-9701N", "T-9702N")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("field", "title_id"),
+        [
+            pytest.param("T-17701G  V1.000", "T-17701G", id="padded"),
+            pytest.param("MK-81029V1.000", "MK-81029", id="version-follows-directly"),
+        ],
+    )
+    async def test_a_saturn_disc_reads_its_product_number(
+        self, tmp_path: Path, field: str, title_id: str
+    ):
+        pytest.importorskip("sigil")
+        disc = write_saturn_disc(tmp_path / "Game.iso", field)
+
+        result = await SigilService().extract_title_id(UPS.SATURN, str(disc))
+
+        assert result is not None
+        assert (result.title_id, result.save_target, result.raw_serial) == (
+            title_id,
+            title_id,
+            title_id,
+        )
+        assert result.usage == "file-prefix"
+
+    @pytest.mark.asyncio
+    async def test_a_saturn_playlist_lists_every_discs_id(self, tmp_path: Path):
+        pytest.importorskip("sigil")
+        write_saturn_disc(tmp_path / "Game (Disc 1).iso", "MK-81307  V1.000")
+        write_saturn_disc(tmp_path / "Game (Disc 2).iso", "MK-81308  V1.000")
+        playlist = tmp_path / "Game.m3u"
+        playlist.write_text("Game (Disc 1).iso\nGame (Disc 2).iso\n")
+
+        result = await SigilService().extract_title_id(UPS.SATURN, str(playlist))
+
+        assert result is not None
+        assert result.title_id == "MK-81307"
+        assert result.playlist_title_ids == ("MK-81307", "MK-81308")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("slug", [UPS.SEGACD, UPS.SEGACD32])
+    async def test_a_sega_cd_disc_reads_its_product_number(
+        self, tmp_path: Path, slug: str
+    ):
+        pytest.importorskip("sigil")
+        disc = write_sega_cd_disc(tmp_path / "Game.iso", "GM G-6005  -00")
+
+        result = await SigilService().extract_title_id(slug, str(disc))
+
+        assert result is not None
+        assert (result.title_id, result.save_target, result.raw_serial) == (
+            "G-6005-00",
+            "G-6005-00",
+            "GM G-6005  -00",
+        )
+        assert result.usage == "file-prefix"
+
+    @pytest.mark.asyncio
     async def test_a_vita_zip_is_read_by_its_param_sfo(self, tmp_path: Path):
         pytest.importorskip("sigil")
         # No serial in the name, so the id can only come from the dump.
@@ -777,6 +873,24 @@ def n64_cart(game_code: str) -> bytes:
     rom[0x20:0x34] = b"ZIP TEST".ljust(20)
     rom[0x3B:0x3F] = game_code.encode()
     return bytes(rom)
+
+
+def write_saturn_disc(path: Path, product: str) -> Path:
+    """A Saturn disc whose IP.BIN product field, version included, is `product`."""
+    data = bytearray(20 * 2048)
+    data[0:16] = b"SEGA SEGASATURN "
+    data[0x20:0x30] = product.ljust(16).encode()
+    path.write_bytes(bytes(data))
+    return path
+
+
+def write_sega_cd_disc(path: Path, serial: str) -> Path:
+    """A Sega CD disc whose header type and product field is `serial`."""
+    data = bytearray(20 * 2048)
+    data[0:16] = b"SEGADISCSYSTEM  "
+    data[0x180:0x18E] = serial.ljust(14).encode()
+    path.write_bytes(bytes(data))
+    return path
 
 
 def write_dc_track(path: Path, product: str | None) -> None:
