@@ -12,6 +12,7 @@ floor the front-loading and `drop_roms_columns` are anchored to.
 """
 
 from dataclasses import dataclass
+from itertools import compress
 from typing import Any
 
 import sqlalchemy as sa
@@ -131,7 +132,7 @@ TAG_COLUMNS = [
 ]
 
 # (source, multiplier to milliseconds) for the integer release-date branches.
-# The gamelist string branch follows them; Steam, in epoch seconds, comes last.
+# The gamelist string branch follows them, then the late providers.
 _DATE_SOURCES = [
     ("manual_metadata", 1),
     ("igdb_metadata", 1000),
@@ -140,11 +141,8 @@ _DATE_SOURCES = [
     ("launchbox_metadata", 1000),
     ("flashpoint_metadata", 1000),
 ]
-_STEAM_DATE = (STEAM_METADATA_COLUMN, 1000)
-_GOG_DATE = (GOG_METADATA_COLUMN, 1000)
-_ARCADEDB_DATE = (ARCADEDB_METADATA_COLUMN, 1000)
-_IFDB_DATE = (IFDB_METADATA_COLUMN, 1000)
-# The providers that revisions after 0112 appended to the chains.
+# The providers that revisions after 0112 appended to the chains, in precedence
+# order. Their release dates are all in epoch seconds.
 _LATE_SOURCES = (
     STEAM_METADATA_COLUMN,
     GOG_METADATA_COLUMN,
@@ -166,6 +164,12 @@ _IFDB_FED_ARRAYS = (
     "generated_developers",
     "generated_franchises",
 )
+
+# The arrays a late provider feeds, for those that don't feed every store-fed one.
+_LATE_SOURCE_ARRAYS = {
+    ARCADEDB_METADATA_COLUMN: _ARCADEDB_FED_ARRAYS,
+    IFDB_METADATA_COLUMN: _IFDB_FED_ARRAYS,
+}
 
 # 0098's franchise precedence, which 0169 extends with GOG, 0171 with Arcade
 # Database and 0175 with IFDB. Steam has no series.
@@ -381,19 +385,10 @@ def _maria_gamelist_date_branch() -> str:
     )
 
 
-def _maria_first_release_date(
-    with_steam: bool, with_gog: bool, with_arcadedb: bool, with_ifdb: bool
-) -> str:
+def _maria_first_release_date(late_sources: list[str]) -> str:
     branches = [_maria_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     branches.append(_maria_gamelist_date_branch())
-    if with_steam:
-        branches.append(_maria_int_date_branch(*_STEAM_DATE))
-    if with_gog:
-        branches.append(_maria_int_date_branch(*_GOG_DATE))
-    if with_arcadedb:
-        branches.append(_maria_int_date_branch(*_ARCADEDB_DATE))
-    if with_ifdb:
-        branches.append(_maria_int_date_branch(*_IFDB_DATE))
+    branches += [_maria_int_date_branch(src, 1000) for src in late_sources]
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -493,9 +488,7 @@ def _postgres_int_date_branch(src: str, mult: int) -> str:
     )
 
 
-def _postgres_first_release_date(
-    with_steam: bool, with_gog: bool, with_arcadedb: bool, with_ifdb: bool
-) -> str:
+def _postgres_first_release_date(late_sources: list[str]) -> str:
     branches = [_postgres_int_date_branch(src, mult) for src, mult in _DATE_SOURCES]
     gl = "gamelist_metadata ->> 'first_release_date'"
     # romm_gamelist_epoch_ms is the IMMUTABLE parser 0098 installed.
@@ -505,14 +498,7 @@ def _postgres_first_release_date(
         f"AND {gl} ~ '^[0-9]{{8}}T[0-9]{{6}}$' "
         f"THEN romm_gamelist_epoch_ms({gl})"
     )
-    if with_steam:
-        branches.append(_postgres_int_date_branch(*_STEAM_DATE))
-    if with_gog:
-        branches.append(_postgres_int_date_branch(*_GOG_DATE))
-    if with_arcadedb:
-        branches.append(_postgres_int_date_branch(*_ARCADEDB_DATE))
-    if with_ifdb:
-        branches.append(_postgres_int_date_branch(*_IFDB_DATE))
+    branches += [_postgres_int_date_branch(src, 1000) for src in late_sources]
     return "CASE\n    " + "\n    ".join(branches) + "\n    ELSE NULL END"
 
 
@@ -624,17 +610,17 @@ def store_fed_columns(
     """
     if with_gog is None:
         with_gog = with_steam
-    late_sources = [STEAM_METADATA_COLUMN] if with_steam else []
-    late_sources += [GOG_METADATA_COLUMN] if with_gog else []
+    included = (with_steam, with_gog, with_arcadedb, with_ifdb)
+    late_sources = list(compress(_LATE_SOURCES, included))
     array_expr = _postgres_array_expr if pg else _maria_array_expr
     columns = []
     for name, sources in STORE_FED_ARRAY_SOURCES.items():
         key = name[len("generated_") :]
-        chain = sources + late_sources
-        if with_arcadedb and name in _ARCADEDB_FED_ARRAYS:
-            chain = chain + [ARCADEDB_METADATA_COLUMN]
-        if with_ifdb and name in _IFDB_FED_ARRAYS:
-            chain = chain + [IFDB_METADATA_COLUMN]
+        chain = sources + [
+            source
+            for source in late_sources
+            if name in _LATE_SOURCE_ARRAYS.get(source, STORE_FED_ARRAY_SOURCES)
+        ]
         columns.append(
             GeneratedColumn(name, "JSONB" if pg else "JSON", array_expr(key, chain))
         )
@@ -643,7 +629,7 @@ def store_fed_columns(
     release_date = GeneratedColumn(
         "generated_first_release_date",
         "BIGINT",
-        date_expr(with_steam, with_gog, with_arcadedb, with_ifdb),
+        date_expr(late_sources),
     )
 
     rating_expr = _postgres_rating if pg else _maria_rating

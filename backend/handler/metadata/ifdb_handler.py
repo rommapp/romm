@@ -14,7 +14,6 @@ from logger.logger import log
 from models.rom import IFDB_ID_MAX_LENGTH, RomFile
 from utils.archives import (
     ArchiveReadError,
-    detect_archive_format,
     list_archive_members,
     read_archive_member,
 )
@@ -149,8 +148,6 @@ def _ifids_at(path: Path) -> Iterator[str]:
         if ifid := read_ifid(story):
             yield ifid
             return
-    if detect_archive_format(path) is None:
-        return
     stories = [
         member
         for member in list_archive_members(path)
