@@ -8,7 +8,6 @@ interface Hsl {
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const WHITE: Rgb = [255, 255, 255];
 
 const MIN_CONTRAST = 4.5;
 // Accent text also sits on accent-tinted washes, which cost some contrast.
@@ -87,15 +86,20 @@ export function contrast(a: string, b: string): number {
   return contrastRgb(parseColor(a).rgb, parseColor(b).rgb);
 }
 
-function shift(color: Hsl, by: number): Hsl {
+function shiftLightness(color: Hsl, by: number): Hsl {
   return { ...color, l: Math.min(1, Math.max(0, color.l + by)) };
 }
 
 /** Moves lightness by `step` until `color` reaches `target` against `against`. */
-function reach(color: Hsl, against: Rgb, target: number, step: number): Hsl {
+function reachContrast(
+  color: Hsl,
+  against: Rgb,
+  target: number,
+  step: number,
+): Hsl {
   let out = color;
   while (contrastRgb(toRgb(out), against) < target && out.l > 0 && out.l < 1) {
-    out = shift(out, step);
+    out = shiftLightness(out, step);
   }
   return out;
 }
@@ -105,29 +109,30 @@ export function buildBrandPalette(accent: string) {
   const seed = toHsl(parseColor(accent).rgb);
   const darkPanel = parseColor(colorDark.panel).rgb;
   const lightPanel = parseColor(colorLight.panel).rgb;
-  const lighten = (c: Hsl) => reach(c, darkPanel, TEXT_CONTRAST, 0.01);
-  const darken = (c: Hsl) => reach(c, lightPanel, TEXT_CONTRAST, -0.01);
+  const onPrimary = parseColor(colorBrand.onPrimary).rgb;
+  const lighten = (c: Hsl) => reachContrast(c, darkPanel, TEXT_CONTRAST, 0.01);
+  const darken = (c: Hsl) => reachContrast(c, lightPanel, TEXT_CONTRAST, -0.01);
 
   // Keep near-black and near-white seeds off the ends so hover still differs.
   const base = { ...seed, l: Math.min(0.85, Math.max(0.2, seed.l)) };
   const dark = lighten(base);
   const light = darken(base);
-  const darkSolid = reach(base, WHITE, MIN_CONTRAST, -0.01);
+  const darkSolid = reachContrast(base, onPrimary, MIN_CONTRAST, -0.01);
   const muted = { ...base, s: base.s * 0.65 };
 
   return {
     dark: {
       primary: toHex(dark),
-      hover: toHex(shift(dark, 0.1)),
+      hover: toHex(shiftLightness(dark, 0.1)),
       // A fill under white text, so it darkens the solid rather than `primary`.
-      pressed: toHex(shift(darkSolid, -0.08)),
+      pressed: toHex(shiftLightness(darkSolid, -0.08)),
       solid: toHex(darkSolid),
       secondary: toHex(lighten(muted)),
     },
     light: {
       primary: toHex(light),
-      hover: toHex(shift(light, -0.07)),
-      pressed: toHex(shift(light, -0.12)),
+      hover: toHex(shiftLightness(light, -0.07)),
+      pressed: toHex(shiftLightness(light, -0.12)),
       solid: toHex(light),
       secondary: toHex(darken(muted)),
     },
@@ -172,7 +177,7 @@ export function buildThemeVariables(accent: string): Record<string, string> {
 
 const THEME_VARIABLES = Object.keys(buildThemeVariables(colorBrand.primary));
 
-/** Overrides the tokens on `<html>`; anything but `#rrggbb` restores them. */
+/** Overrides the tokens on `<html>`, or restores them if `accent` is invalid. */
 export function applyThemeAccent(accent: unknown): void {
   const { style } = document.documentElement;
   if (!isAccentColor(accent)) {
