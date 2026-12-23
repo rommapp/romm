@@ -107,7 +107,12 @@ class TestPlaySessionIngest:
         assert data["results"][0]["id"] is not None
 
     def test_play_time_reaches_every_rom_response(
-        self, client, access_token: str, device: Device, rom: Rom
+        self,
+        client,
+        access_token: str,
+        device: Device,
+        rom: Rom,
+        executed_statements: list[str],
     ):
         headers = {"Authorization": f"Bearer {access_token}"}
         for device_id, start in ((device.id, -3), (None, -1)):
@@ -119,7 +124,10 @@ class TestPlaySessionIngest:
                 headers=headers,
             )
 
+        executed_statements.clear()
         listed = client.get("/api/roms", headers=headers).json()["items"][0]
+        # One batched read for the page, not one for each ROM or user.
+        assert sum("play_sessions" in sql for sql in executed_statements) == 1
         detail = client.get(f"/api/roms/{rom.id}", headers=headers).json()
         props = client.put(
             f"/api/roms/{rom.id}/props", json={"rating": 5}, headers=headers

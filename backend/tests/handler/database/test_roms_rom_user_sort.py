@@ -10,11 +10,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
+from sqlalchemy import inspect
 from tests.factories import make_play_session, make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
+from endpoints.responses.rom import RomUserSchema
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
-from handler.database import db_rom_handler
+from handler.database import db_play_session_handler, db_rom_handler
 from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom, RomUser, RomUserStatus
@@ -610,11 +612,22 @@ class TestPlayTimeSort:
     ):
         rom = db_rom_handler.get_rom(played["never"].id)
         assert rom is not None
+        # Only the caller's total is read, never another user's.
+        assert all("play_time_ms" in inspect(row).unloaded for row in rom.rom_users)
 
-        assert {row.user_id: row.play_time_ms for row in rom.rom_users} == {
-            admin_user.id: 0,
-            viewer_user.id: 60_000,
+        for user, total in ((admin_user, 0), (viewer_user, 60_000)):
+            assert RomUserSchema.for_user(user.id, rom).play_time_ms == total
+
+    def test_totals_are_batched_for_one_user(
+        self, admin_user: User, played: dict[str, Rom]
+    ):
+        ids = [rom.id for rom in played.values()]
+
+        assert db_play_session_handler.get_total_play_times(admin_user.id, ids) == {
+            played["short"].id: 5_000,
+            played["long"].id: 7_000,
         }
+        assert db_play_session_handler.get_total_play_times(admin_user.id, []) == {}
 
     @pytest.mark.parametrize(
         ("order_dir", "expected"),
