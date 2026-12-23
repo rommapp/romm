@@ -151,6 +151,7 @@ Here are some cool projects maintained by members of our community. Please note 
 - [GGRequestz][ggrequestz]: Game discovery and request tool by [@XTREEMMAK](https://github.com/XTREEMMAK)
 - [JellyEmu][jellyemu]: Jellyfin plugin that adds game support by [@Jellyfin-PG](https://github.com/Jellyfin-PG)
 - [Moonfin Plugin][plugin]: Server plugin connecting Moonfin clients to your RomM library by [@Moonfin-Client](https://github.com/Moonfin-Client)
+- [Punktfunk][punktfunk]: Self-hosted game streaming host that plays your RomM library on your TV, phone, tablet or PC by [@punktfunk](https://github.com/punktfunk)
 - [romm-comm][romm-comm-discord-bot]: Discord bot by [@idio-sync](https://github.com/idio-sync)
 - [Wizarr][wizarr]: Automatic user invitations for Plex, Jellyfin, RomM and other media servers by [@wizarrrr](https://github.com/wizarrrr)
 
@@ -263,4 +264,5 @@ Here are a few projects that we think you might like:
 [rommdeck]: https://github.com/s0liton/RommDeck
 [cabinetos]: https://github.com/MMagTech/cabinetos
 [romm-o-cera]: https://github.com/fraygox/romm-o-cera
+[punktfunk]: https://github.com/punktfunk/punktfunk
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher

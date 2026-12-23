@@ -25,7 +25,6 @@
   "identifying": "Identificando",
   "info-complete-rescan-desc": "Reescanea y vuelve a emparejar todos los juegos en las plataformas seleccionadas (más lento).\n\nEsto eliminará todas las coincidencias de metadatos existentes, incluyendo los IDs externos, e intentará emparejarlos de nuevo, como en un escaneo nuevo. Las partidas guardadas, estados y notas se preservarán.",
   "info-dialog-title": "Tipos de escaneo",
-  "info-full-docs": "Documentación completa",
   "info-hashes-desc": "Recalcula los hashes para todos los archivos en las plataformas seleccionadas.",
   "info-new-platforms-desc": "Solo buscará plataformas que no estén ya en RomM.",
   "info-quick-scan-desc": "Escanea juegos que aún no estén en la biblioteca, detecta archivos añadidos a las carpetas de juegos que ya están en ella, a cualquier nivel, y vuelve a leer los ID de título de los juegos que ya están en ella.",

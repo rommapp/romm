@@ -25,7 +25,6 @@
   "identifying": "Identifiziert",
   "info-complete-rescan-desc": "Scannt und ordnet alle Spiele in den ausgewählten Plattformen neu zu (am langsamsten).\n\nDies löscht alle bestehenden Metadaten-Zuordnungen, einschließlich der externen IDs, und versucht, sie erneut zuzuordnen, wie bei einem frischen Scan. Speicherdaten, Zustände und Notizen bleiben erhalten.",
   "info-dialog-title": "Scan-Referenz",
-  "info-full-docs": "Vollständige Dokumentation",
   "info-hashes-desc": "Berechnet Hashes für alle Dateien in den ausgewählten Plattformen neu.",
   "info-new-platforms-desc": "Sucht nur nach Plattformen, die noch nicht in RomM sind.",
   "info-quick-scan-desc": "Scannt nach Spielen, die noch nicht in der Bibliothek sind, erfasst Dateien, die in den Ordnern bereits vorhandener Spiele hinzugefügt wurden, in beliebiger Tiefe, und liest die Titel-IDs der bereits vorhandenen Spiele neu ein.",

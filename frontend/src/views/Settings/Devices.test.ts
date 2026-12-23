@@ -149,6 +149,7 @@ function mountDevices() {
         RChip: { template: "<span class='chip'><slot /></span>" },
         RenameDeviceDialog,
         ConsoleDialog,
+        DocsLink: true,
       },
     },
   });

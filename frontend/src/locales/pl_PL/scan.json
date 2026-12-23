@@ -25,7 +25,6 @@
   "identifying": "Identyfikowanie",
   "info-complete-rescan-desc": "Ponownie skanuje i dopasowuje wszystkie gry na wybranych platformach (najwolniejsze).\n\nTo usunie wszystkie istniejące dopasowania metadanych, w tym zewnętrzne ID, i spróbuje dopasować je ponownie, jak podczas świeżego skanowania. Zapisy, stany i notatki zostaną zachowane.",
   "info-dialog-title": "Pomoc skanowania",
-  "info-full-docs": "Pełna dokumentacja",
   "info-hashes-desc": "Przelicza skróty dla wszystkich plików na wybranych platformach.",
   "info-new-platforms-desc": "Będzie szukać tylko platform, których jeszcze nie ma w RomM.",
   "info-quick-scan-desc": "Skanuje gry, których jeszcze nie ma w bibliotece, wykrywa pliki dodane do folderów gier już w niej obecnych, na dowolnym poziomie zagnieżdżenia, i ponownie odczytuje identyfikatory tytułów gier już w niej obecnych.",

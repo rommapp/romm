@@ -4,6 +4,7 @@
 import { onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { NotificationChannelSchema } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useGridNav } from "@/composables/useGridNav";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -231,7 +232,14 @@ async function remove(channel: NotificationChannelSchema) {
       icon="mdi-send-variant-outline"
       :title="t('notifications.channels-empty')"
       :hint="t('notifications.channels-empty-hint')"
-    />
+    >
+      <template #corner>
+        <DocsLink
+          docs="notification-channels"
+          :topic="t('notifications.channels')"
+        />
+      </template>
+    </REmptyState>
 
     <ul v-else ref="listRoot" class="r-channels__list">
       <li
@@ -359,6 +367,11 @@ async function remove(channel: NotificationChannelSchema) {
       >
         {{ t("notifications.channel-add") }}
       </RButton>
+      <DocsLink
+        v-if="channels.length > 0"
+        docs="notification-channels"
+        :topic="t('notifications.channels')"
+      />
     </div>
 
     <NotificationChannelDialog
@@ -379,7 +392,8 @@ async function remove(channel: NotificationChannelSchema) {
 
 .r-channels__footer {
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .r-channels__list {

@@ -100,6 +100,7 @@
   "not-linked": "Bağlı değil",
   "offline": "Çevrimdışı",
   "online": "Çevrimiçi",
+  "open-docs-for": "Belgeleri aç: {topic}",
   "open-item": "{name} aç",
   "or": "veya",
   "overwrite": "Üzerine yaz",

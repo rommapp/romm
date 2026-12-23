@@ -10,6 +10,7 @@ import ConfigFileAlerts from "@/components/Settings/ConfigFileAlerts.vue";
 import SettingsSaveBar from "@/components/Settings/SettingsSaveBar.vue";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import SettingsToggleRow from "@/components/Settings/SettingsToggleRow.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -225,10 +226,15 @@ useUnloadGuard(hasPendingEdits);
         {{ t("settings.conversion-unavailable-title") }}
       </template>
       {{ t("settings.conversion-unavailable-desc") }}
+      <DocsLink
+        docs="conversion-enable"
+        :topic="t('settings.conversion-unavailable-title')"
+      />
     </RAlert>
 
     <SettingsSection
       :title="t('settings.conversion-download-title')"
+      docs="conversion-on-download"
       icon="mdi-swap-horizontal"
     >
       <SettingsToggleRow
@@ -263,6 +269,7 @@ useUnloadGuard(hasPendingEdits);
 
     <SettingsSection
       :title="t('settings.conversion-library-format')"
+      docs="conversion-formats"
       icon="mdi-disc"
     >
       <p class="r-conversion-settings__desc">

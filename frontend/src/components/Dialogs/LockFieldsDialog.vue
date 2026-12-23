@@ -4,6 +4,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LockableField, RomLocksSummary } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RDialog } from "@/lib";
@@ -156,6 +157,9 @@ async function save() {
   >
     <template #header>
       <span>{{ t("rom.lock-fields") }}</span>
+    </template>
+    <template #header-actions>
+      <DocsLink dialog docs="locked-fields" :topic="t('rom.lock-fields')" />
     </template>
     <template #content>
       <div class="r-lock-fields">

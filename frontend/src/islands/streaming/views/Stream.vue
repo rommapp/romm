@@ -41,6 +41,7 @@ import AssetList from "@/components/shared/AssetList.vue";
 import AssetStrip, {
   type AssetLayout,
 } from "@/components/shared/AssetStrip.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import { useActivityPresence } from "@/composables/useActivityPresence";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
@@ -2681,6 +2682,11 @@ onBeforeUnmount(() => {
           <div class="r-stream__panel-head r-stream__panel-head--label">
             <RIcon icon="mdi-sd" size="14" />
             <span>{{ t("play.memory-card") }}</span>
+            <DocsLink
+              class="r-stream__cards-docs"
+              docs="memory-cards"
+              :topic="t('play.memory-cards')"
+            />
           </div>
           <div class="r-stream__cards-body">
             <MemoryCardPicker
@@ -3080,6 +3086,10 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: var(--r-font-weight-semibold);
   color: var(--r-color-fg-secondary);
+}
+
+.r-stream__cards-docs {
+  margin-inline-start: auto;
 }
 
 /* ── Hero column ─────────────────────────────────────────── */

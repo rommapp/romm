@@ -25,7 +25,6 @@
   "identifying": "Identifying",
   "info-complete-rescan-desc": "Rescans and rematches all games in the selected platforms (slowest).\n\nThis will wipe all existing metadata matches, including the external IDs, and attempt to match them again, like on a fresh scan. Saves, states and notes will be preserved.",
   "info-dialog-title": "Scan reference",
-  "info-full-docs": "Full documentation",
   "info-hashes-desc": "Recalculates hashes for all files in the selected platforms.",
   "info-new-platforms-desc": "This will only look for platforms that are not already in RomM.",
   "info-quick-scan-desc": "Scans for games that are not in the library yet, picks up files added to the folders of games already in it, at any depth, and re-reads the title IDs of games already in it.",

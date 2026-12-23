@@ -49,6 +49,7 @@ import type {
 import SubtabNav, {
   type SubtabNavItem,
 } from "@/components/GameDetails/SubtabNav.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useCan } from "@/composables/useCan";
 import { useClipboard } from "@/composables/useClipboard";
@@ -544,7 +545,7 @@ function refreshRom() {
     <div class="r-files__content">
       <!-- No title: the subtab nav already names the section. Bulk download
            and copy-link live in the selection toolbar below. -->
-      <header v-if="smAndDown || showUpload" class="r-files__section-head">
+      <header class="r-files__section-head">
         <SubtabNav
           v-if="smAndDown"
           v-model="subTab"
@@ -552,31 +553,34 @@ function refreshRom() {
           variant="menu"
           class="r-files__subtab-menu"
         />
-        <div v-if="showUpload" class="r-files__section-actions">
-          <RButton
-            v-if="activeUploadFolder === null"
-            variant="outlined"
-            size="small"
-            :density="smAndDown ? 'comfortable' : undefined"
-            prepend-icon="mdi-folder-upload-outline"
-            :disabled="uploading"
-            :loading="uploading"
-            @click="uploadDialogOpen = true"
-          >
-            {{ t("rom.upload-to-folder") }}
-          </RButton>
-          <RButton
-            v-else
-            variant="outlined"
-            size="small"
-            :density="smAndDown ? 'comfortable' : undefined"
-            prepend-icon="mdi-cloud-upload-outline"
-            :disabled="uploading"
-            :loading="uploading"
-            @click="triggerUpload"
-          >
-            {{ t("common.upload") }}
-          </RButton>
+        <div class="r-files__section-actions">
+          <DocsLink docs="game-files" :topic="t('rom.tab-files')" />
+          <template v-if="showUpload">
+            <RButton
+              v-if="activeUploadFolder === null"
+              variant="outlined"
+              size="small"
+              :density="smAndDown ? 'comfortable' : undefined"
+              prepend-icon="mdi-folder-upload-outline"
+              :disabled="uploading"
+              :loading="uploading"
+              @click="uploadDialogOpen = true"
+            >
+              {{ t("rom.upload-to-folder") }}
+            </RButton>
+            <RButton
+              v-else
+              variant="outlined"
+              size="small"
+              :density="smAndDown ? 'comfortable' : undefined"
+              prepend-icon="mdi-cloud-upload-outline"
+              :disabled="uploading"
+              :loading="uploading"
+              @click="triggerUpload"
+            >
+              {{ t("common.upload") }}
+            </RButton>
+          </template>
         </div>
       </header>
 

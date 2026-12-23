@@ -100,6 +100,7 @@
   "not-linked": "Non associé",
   "offline": "Hors ligne",
   "online": "En ligne",
+  "open-docs-for": "Ouvrir la documentation : {topic}",
   "open-item": "Ouvrir {name}",
   "or": "ou",
   "overwrite": "Écraser",

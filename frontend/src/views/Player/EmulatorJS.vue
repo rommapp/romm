@@ -31,6 +31,7 @@ import type {
 import AssetPreview from "@/components/Player/AssetPreview.vue";
 import AssetList from "@/components/shared/AssetList.vue";
 import AssetStrip from "@/components/shared/AssetStrip.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import { useActivityPresence } from "@/composables/useActivityPresence";
 import { useCanPlay } from "@/composables/useCanPlay";
@@ -1062,26 +1063,35 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
               </RAlert>
 
               <div v-if="isSavesTabSelected" class="r-ejs__slot">
-                <RSelect
-                  :model-value="slotChoice"
-                  :disabled="!!boundSlot"
-                  variant="outlined"
-                  density="compact"
-                  prefix-label="inline"
-                  hide-details
-                  :items="slotItems"
-                  :item-title="slotChoiceTitle"
-                  :item-value="slotChoiceKey"
-                  return-object
-                  :divider-after="isNewSlotChoice"
-                  :info="t('play.slot-tooltip')"
-                  @update:model-value="onSlotChoice"
-                >
-                  <template #prefix-label>
-                    <RIcon icon="mdi-content-save-all-outline" size="14" />
-                    {{ t("play.slot") }}
-                  </template>
-                </RSelect>
+                <div class="r-ejs__slot-row">
+                  <RSelect
+                    :model-value="slotChoice"
+                    :disabled="!!boundSlot"
+                    variant="outlined"
+                    density="compact"
+                    prefix-label="inline"
+                    hide-details
+                    :items="slotItems"
+                    :item-title="slotChoiceTitle"
+                    :item-value="slotChoiceKey"
+                    return-object
+                    :divider-after="isNewSlotChoice"
+                    @update:model-value="onSlotChoice"
+                  >
+                    <template #prefix-label>
+                      <RIcon icon="mdi-content-save-all-outline" size="14" />
+                      {{ t("play.slot") }}
+                    </template>
+                    <template #append-label>
+                      <span class="r-ejs__slot-docs-space" />
+                    </template>
+                  </RSelect>
+                  <DocsLink
+                    class="r-ejs__slot-docs"
+                    docs="save-slots"
+                    :topic="t('play.slot')"
+                  />
+                </div>
                 <RTextField
                   v-if="!boundSlot && slotChoice.kind === 'new'"
                   v-model="customSlot"
@@ -1495,6 +1505,20 @@ html[data-bp~="md-and-up"]
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.r-ejs__slot-row {
+  position: relative;
+}
+.r-ejs__slot-docs-space {
+  width: 16px;
+}
+/* Laid over the select's label well: the select is a button, which can't
+   hold a link. */
+.r-ejs__slot-row > .r-ejs__slot-docs {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  margin-block: -12px;
 }
 .r-ejs__assets {
   flex: 1;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { REmptyState, RSegmentedControl } from "@/lib";
 import { toBrowserLocale } from "@/utils";
 import type { AchievementRow } from "@/utils/achievements";
@@ -154,7 +155,11 @@ function achievementTypeLabel(type: string | null | undefined): string {
       v-if="!achievements.length"
       icon="mdi-trophy-outline"
       :title="t('rom.achievements-no-data')"
-    />
+    >
+      <template #corner>
+        <DocsLink docs="achievements" :topic="t('rom.tab-achievements')" />
+      </template>
+    </REmptyState>
 
     <template v-else>
       <header class="r-det-ach__summary">
@@ -231,6 +236,11 @@ function achievementTypeLabel(type: string | null | undefined): string {
         >
           ⊘ {{ t("rom.achievements-locked") }}
         </button>
+        <DocsLink
+          class="r-det-ach__docs"
+          docs="achievements"
+          :topic="t('rom.tab-achievements')"
+        />
       </div>
 
       <div class="r-det-ach__grid">
@@ -345,6 +355,9 @@ function achievementTypeLabel(type: string | null | undefined): string {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.r-det-ach__docs {
+  margin-inline-start: auto;
 }
 .r-det-ach__filter {
   appearance: none;

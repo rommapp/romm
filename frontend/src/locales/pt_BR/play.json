@@ -203,7 +203,6 @@
   "slot": "Slot",
   "slot-name": "Nome do slot",
   "slot-none": "Sem slot",
-  "slot-tooltip": "O progresso é salvo como novas versões neste slot, de onde outros dispositivos o recebem.",
   "slot-versions": "{count} versão | {count} versões",
   "snapshot-different-emulator": "Salvo com {emulator}",
   "snapshot-missing": "O arquivo de save está ausente no disco.",

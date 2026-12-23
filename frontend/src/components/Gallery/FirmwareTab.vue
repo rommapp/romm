@@ -19,6 +19,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { FirmwareSchema } from "@/__generated__";
 import DeleteFirmwareDialog from "@/components/Gallery/DeleteFirmwareDialog.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import HashChip from "@/components/shared/HashChip.vue";
 import { useCan } from "@/composables/useCan";
 import { useIdSelection } from "@/composables/useIdSelection";
@@ -199,7 +200,11 @@ async function performDelete(
     :input-label="t('platform.upload-firmware')"
     multiple
     @files="addFiles"
-  />
+  >
+    <template #corner>
+      <DocsLink docs="firmware" :topic="t('platform.firmware-bios')" />
+    </template>
+  </RDropzone>
 
   <!-- Otherwise the whole tab is a drop target (overlay): dropping anywhere
        adds files to the pending list. -->
@@ -285,6 +290,7 @@ async function performDelete(
           @update:model-value="toggleAll"
         />
         <div class="r-fw__toolbar-actions">
+          <DocsLink docs="firmware" :topic="t('platform.firmware-bios')" />
           <RButton
             v-if="canWrite"
             variant="text"
@@ -438,6 +444,9 @@ async function performDelete(
             {{ t("platform.upload-firmware", "Upload firmware") }}
           </RButton>
         </template>
+        <template #corner>
+          <DocsLink docs="firmware" :topic="t('platform.firmware-bios')" />
+        </template>
       </REmptyState>
     </div>
   </RDropzone>
@@ -511,6 +520,7 @@ async function performDelete(
 /* ── Toolbar ───────────────────────────────────────────────────── */
 .r-fw__toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

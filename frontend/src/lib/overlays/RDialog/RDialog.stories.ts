@@ -168,3 +168,45 @@ export const WithToolbarAndFooter: Story = {
     `,
   }),
 };
+
+export const HeaderActions: Story = {
+  args: { width: "420", icon: "mdi-lock-outline" },
+  render: (args) => ({
+    components: { RDialog, RButton },
+    setup() {
+      const open = ref(false);
+      return { args, open };
+    },
+    template: `
+      <div style="padding: 48px; min-height: 300px;">
+        <RButton @click="open = true">Open dialog</RButton>
+        <RDialog v-bind="args" v-model="open">
+          <template #header><span>Lock fields</span></template>
+          <template #header-actions>
+            <RButton
+              variant="text"
+              size="x-small"
+              rounded="circle"
+              icon="mdi-help-circle-outline"
+              href="#help"
+              aria-label="Help"
+            />
+          </template>
+          <template #content><p>Body</p></template>
+        </RDialog>
+      </div>
+    `,
+  }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "Open dialog" }),
+    );
+    const body = within(document.body);
+    await waitFor(() =>
+      expect(body.getByRole("button", { name: "Close" })).toHaveFocus(),
+    );
+    await waitFor(() =>
+      expect(body.getByRole("link", { name: "Help" })).toBeVisible(),
+    );
+  },
+};

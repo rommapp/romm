@@ -7,6 +7,7 @@ import { storeToRefs } from "pinia";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DetailedRomSchema, RomFileSchema } from "@/__generated__";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import MissingFSBadge from "@/components/shared/MissingFSBadge.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
@@ -333,6 +334,7 @@ const applyLabel = computed(() => {
   <div class="r-section-stack r-patch">
     <p class="r-patch__subtitle">
       {{ t("patcher.subtitle") }}
+      <DocsLink docs="rom-patcher" :topic="t('common.patcher')" />
     </p>
 
     <div v-if="loadError || statusMessage" class="r-patch__status">

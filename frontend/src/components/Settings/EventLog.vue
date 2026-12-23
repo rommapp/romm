@@ -15,6 +15,7 @@ import {
   EVENT_ROW_VARS,
   phoneEventRowHeight,
 } from "@/components/Settings/eventLogLayout";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useAuditLog } from "@/composables/useAuditLog";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useDebouncedSearch } from "@/composables/useDebouncedSearch";
@@ -505,13 +506,22 @@ useEventListener(document.fonts, "loadingdone", (event) => {
           v-else-if="phase === 'empty'"
           icon="mdi-timeline-clock-outline"
           :title="hasFilters ? t('audit.no-matches') : t('audit.empty')"
-        />
+        >
+          <template #corner>
+            <DocsLink docs="audit-log" :topic="t('audit.events')" />
+          </template>
+        </REmptyState>
       </template>
 
       <template #default="{ item }">
-        <h3 v-if="(item as Item).kind === 'day'" class="r-audit-day">
-          {{ (item as DayItem).label }}
-        </h3>
+        <div v-if="(item as Item).kind === 'day'" class="r-audit-day">
+          <h3 class="r-audit-day__label">{{ (item as DayItem).label }}</h3>
+          <DocsLink
+            v-if="item === items[0]"
+            docs="audit-log"
+            :topic="t('audit.events')"
+          />
+        </div>
         <div v-else-if="(item as Item).kind === 'more'" class="r-audit__more">
           <RSpinner v-if="!moreFailed" :size="22" />
           <RButton
@@ -603,18 +613,22 @@ html[data-bp~="sm-and-down"] .r-audit__date {
 
 .r-audit-day {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: space-between;
   box-sizing: border-box;
   height: 44px;
+  padding: var(--r-space-4) var(--r-space-1) var(--r-space-2);
+}
+
+.r-audit-day__label {
   margin: 0;
-  padding: 0 var(--r-space-1) var(--r-space-2);
   font-size: var(--r-font-size-sm);
   font-weight: var(--r-font-weight-semibold);
   color: var(--r-color-fg-secondary);
 }
 
 /* Weekday names are lowercase in many languages. */
-.r-audit-day::first-letter {
+.r-audit-day__label::first-letter {
   text-transform: uppercase;
 }
 
