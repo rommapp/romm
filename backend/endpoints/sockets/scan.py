@@ -721,7 +721,7 @@ async def _identify_rom(
             files_built = True
 
             missing_match = find_missing_rom(
-                platform.id, parsed_rom_files, discovered_fs_name, shared_fs_names
+                platform, parsed_rom_files, discovered_fs_name, shared_fs_names
             )
             # Files are identified concurrently, so two can match one entry. Only the
             # file whose claim clears the missing flag moves it.
@@ -745,7 +745,7 @@ async def _identify_rom(
                 log.info(
                     f"Reassociated {hl(fs_rom['fs_name'])} with existing entry "
                     f"{hl(rom.name or rom.fs_name, color=BLUE)} by "
-                    f"{matched_identity(missing_match, parsed_rom_files)}"
+                    f"{matched_identity(platform, missing_match, parsed_rom_files)}"
                 )
             else:
                 if missing_match is not None:
