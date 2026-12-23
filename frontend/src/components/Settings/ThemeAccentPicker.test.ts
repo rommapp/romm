@@ -5,9 +5,12 @@ import i18n from "@/locales";
 import { themeAccents } from "@/tokens";
 import { applyThemeAccent } from "@/utils/themePalette";
 
-const render = (modelValue: string) =>
+const render = (
+  modelValue: string,
+  onUpdate: (value: string) => void = vi.fn(),
+) =>
   mount(ThemeAccentPicker, {
-    props: { modelValue },
+    props: { modelValue, "onUpdate:modelValue": onUpdate },
     global: { plugins: [i18n] },
   });
 const primary = () =>
@@ -88,9 +91,10 @@ describe("ThemeAccentPicker", () => {
   });
 
   it("saves a settling color on unmount", async () => {
-    const wrapper = render("");
+    const onUpdate = vi.fn();
+    const wrapper = render("", onUpdate);
     await pick(wrapper, "#123456", "input", "change");
     wrapper.unmount();
-    expect(wrapper.emitted("update:modelValue")).toEqual([["#123456"]]);
+    expect(onUpdate.mock.calls).toEqual([["#123456"]]);
   });
 });
