@@ -1,9 +1,10 @@
 import os
 import re
+import unicodedata
 import uuid
 from collections.abc import Callable, Collection, Iterator
-from pathlib import Path
-from typing import Final, Literal, NotRequired, TypedDict
+from pathlib import Path, PurePosixPath
+from typing import Any, Final, Literal, NotRequired, TypedDict, cast
 from urllib.parse import unquote, urlsplit
 from xml.etree.ElementTree import Element  # trunk-ignore(bandit/B405)
 
@@ -12,12 +13,18 @@ from defusedxml import ElementTree as ET
 
 from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
 from config.config_manager import config_manager as cm
-from handler.filesystem import fs_platform_handler, fs_resource_handler
+from exceptions.fs_exceptions import RomsNotFoundException
+from handler.filesystem import (
+    fs_platform_handler,
+    fs_resource_handler,
+    fs_rom_handler,
+)
 from handler.filesystem.base_handler import (
     normalize_provider_languages,
     normalize_provider_regions,
 )
 from handler.filesystem.resources_handler import ALLOWED_MANUAL_EXTENSIONS
+from handler.filesystem.roms_handler import fs_rom_full_path
 from logger.logger import log
 from models.platform import Platform
 from models.rom import Rom, compute_name_sort_key
@@ -253,7 +260,12 @@ def build_media_file_index(platform: Platform) -> MediaFileIndex:
             uri_prefix = f"file://{folder.relative_to(fs_platform_handler.base_path)}"
             with os.scandir(folder) as it:
                 file_names = sorted(
-                    (entry.name for entry in it if entry.is_file()),
+                    (
+                        entry.name
+                        for entry in it
+                        if _is_media_file_name(media_key, entry.name)
+                        and entry.is_file()
+                    ),
                     key=esde_media_rank,
                 )
         except OSError, ValueError:
@@ -493,6 +505,52 @@ def populate_rom_specific_paths(
     return updated_metadata
 
 
+# A platform's rom paths, keyed by their folded form.
+RomPathIndex = dict[str, list[str]]
+
+
+def _fold_path(path: str) -> str:
+    """One key for every spelling a disk may treat as the same path."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
+
+
+def _is_held_by_another_rom(path: str, own_path: str, rom_paths: RomPathIndex) -> bool:
+    """Whether a library path is, or sits inside, a rom other than `own_path`."""
+    parts = PurePosixPath(path)
+    return any(
+        fs_rom_handler.is_same_file(rom_path, str(ancestor))
+        for ancestor in (parts, *parts.parents)
+        for rom_path in rom_paths.get(_fold_path(str(ancestor)), ())
+        if rom_path != own_path
+    )
+
+
+def _drop_media_of_other_roms(
+    gamelist_rom: GamelistRom, own_path: str, rom_paths: RomPathIndex
+) -> None:
+    """Clear media held by another rom, since stored copies skip its visibility check."""
+
+    def is_dropped(url: str | None) -> bool:
+        if not url or not _is_held_by_another_rom(
+            url.removeprefix("file://"), own_path, rom_paths
+        ):
+            return False
+        log.warning(f"Ignoring gamelist media held by another rom: {url}")
+        return True
+
+    if is_dropped(gamelist_rom.get("url_cover")):
+        gamelist_rom["url_cover"] = ""
+    if is_dropped(gamelist_rom.get("url_manual")):
+        gamelist_rom["url_manual"] = ""
+    gamelist_rom["url_screenshots"] = [
+        url for url in gamelist_rom.get("url_screenshots", []) if not is_dropped(url)
+    ]
+    metadata = cast(dict[str, Any], gamelist_rom.get("gamelist_metadata") or {})
+    for key in XML_TAG_MAP:
+        if is_dropped(metadata.get(key)):
+            metadata[key] = None
+
+
 class GamelistHandler(MetadataHandler):
     """Handler for ES-DE gamelist.xml metadata source"""
 
@@ -501,6 +559,8 @@ class GamelistHandler(MetadataHandler):
         self._gamelist_cache: dict[int, dict[str, GamelistRom]] = {}
         # The file names a platform's cached entries were limited to, absent when complete
         self._gamelist_cache_scope: dict[int, frozenset[str]] = {}
+        # The rom paths found on disk, held only while a scan runs
+        self._rom_paths_cache: dict[int, RomPathIndex] = {}
 
     async def populate_cache(
         self, platform: Platform, fs_names: Collection[str] | None = None
@@ -524,11 +584,26 @@ class GamelistHandler(MetadataHandler):
             platform,
             fs_names=frozenset(fs_names) if fs_names is not None else None,
         )
+        self._rom_paths_cache[platform.id] = await self._index_rom_paths(platform)
+
+    @staticmethod
+    async def _index_rom_paths(platform: Platform) -> RomPathIndex:
+        """Index every rom on disk, including those without a row yet."""
+        try:
+            fs_roms = await fs_rom_handler.get_roms(platform)
+        except RomsNotFoundException:
+            return {}
+        index: RomPathIndex = {}
+        for fs_rom in fs_roms:
+            path = fs_rom_full_path(fs_rom)
+            index.setdefault(_fold_path(path), []).append(path)
+        return index
 
     def clear_cache(self) -> None:
         """Clear the gamelist cache"""
         self._gamelist_cache.clear()
         self._gamelist_cache_scope.clear()
+        self._rom_paths_cache.clear()
 
     def _cache_covers(self, platform_id: int, fs_names: frozenset[str] | None) -> bool:
         """Whether the platform's cached entries include every one for `fs_names`.
@@ -774,6 +849,13 @@ class GamelistHandler(MetadataHandler):
             log.debug(f"Found exact gamelist match for {matched_key}")
             matched_rom = pydash.clone_deep(all_roms_data[matched_key])
             gamelist_metadata = matched_rom.get("gamelist_metadata")
+
+            rom_paths = self._rom_paths_cache.get(platform.id)
+            if rom_paths is None:
+                rom_paths = await self._index_rom_paths(platform)
+            _drop_media_of_other_roms(
+                matched_rom, f"{rom.fs_path}/{fs_name}", rom_paths
+            )
 
             # Populate ROM-specific paths using the actual rom object
             if gamelist_metadata:

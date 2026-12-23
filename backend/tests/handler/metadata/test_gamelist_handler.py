@@ -8,7 +8,7 @@ import pytest
 from defusedxml import ElementTree as ET
 
 from config.config_manager import MetadataMediaType
-from handler.filesystem import fs_platform_handler
+from handler.filesystem import fs_platform_handler, fs_rom_handler
 from handler.metadata.gamelist_handler import (
     ESDE_MEDIA_MAP,
     GamelistHandler,
@@ -938,3 +938,83 @@ def test_extract_media_only_takes_files_of_the_tags_kind(
     )
 
     assert bool(extracted[key]) is accepted
+
+
+def test_build_media_file_index_only_lists_media_of_the_folders_kind(
+    tmp_path: Path, platform: Platform
+):
+    _write_media(tmp_path, platform, "manuals", "Game.gba")
+    _write_media(tmp_path, platform, "covers", "Game.zip")
+
+    with patch.object(fs_platform_handler, "base_path", tmp_path):
+        index = build_media_file_index(platform)
+
+    assert index["manual_url"] == {}
+    assert index["box2d_url"] == {}
+
+
+class TestMediaOwnership:
+    """`Mine` is scanned while no other rom has a row yet."""
+
+    @pytest.fixture
+    def roms_dir(
+        self, tmp_path: Path, platform: Platform, monkeypatch: pytest.MonkeyPatch
+    ) -> Path:
+        monkeypatch.setattr(fs_platform_handler, "base_path", tmp_path)
+        monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path)
+        for folder in ("Mine", "Other/art", "images"):
+            _write_media(tmp_path, platform, folder, "scan.png")
+        _write_media(tmp_path, platform, "", "solo.png")
+        return tmp_path / _platform_dir(platform)
+
+    async def _screenshots(
+        self, platform: Platform, media: str, *, preload: bool = False
+    ) -> list[str]:
+        platform_dir = _platform_dir(platform)
+        _write_gamelist(
+            Path(fs_platform_handler.base_path),
+            platform,
+            f"<game><path>./Mine</path><name>Mine</name><genre>Action</genre>"
+            f"<screenshot>{media}</screenshot></game>",
+        )
+        handler = GamelistHandler()
+        if preload:
+            await handler.populate_cache(platform)
+        rom = Rom(id=1, platform_id=platform.id, fs_name="Mine", fs_path=platform_dir)
+        result = await handler.get_rom("Mine", platform, rom)
+        assert bool(result["gamelist_metadata"]["screenshot_url"]) is bool(
+            result["url_screenshots"]
+        )
+        return result["url_screenshots"]
+
+    @pytest.mark.parametrize("preload", [True, False], ids=["scan", "single"])
+    @pytest.mark.parametrize("media", ["./Other/art/scan.png", "./solo.png"])
+    async def test_drops_another_roms_files(
+        self, roms_dir: Path, platform: Platform, media: str, preload: bool
+    ):
+        assert await self._screenshots(platform, media, preload=preload) == []
+
+    @pytest.mark.parametrize("media", ["./Mine/scan.png", "./images/scan.png"])
+    async def test_keeps_own_and_shared_files(
+        self, roms_dir: Path, platform: Platform, media: str
+    ):
+        assert len(await self._screenshots(platform, media)) == 1
+
+    async def test_follows_the_disks_case_rules(
+        self, roms_dir: Path, platform: Platform
+    ):
+        """Another spelling is the other rom's file only where the disk says so."""
+        ignores_case = (roms_dir / "OTHER").exists()
+
+        kept = await self._screenshots(platform, "./OTHER/art/scan.png")
+
+        assert bool(kept) is not ignores_case
+
+    async def test_keeps_own_files_beside_a_rom_differing_in_case(
+        self, roms_dir: Path, platform: Platform
+    ):
+        if (roms_dir / "mine").exists():
+            pytest.skip("the disk ignores case")
+        (roms_dir / "mine").mkdir()
+
+        assert len(await self._screenshots(platform, "./Mine/scan.png")) == 1

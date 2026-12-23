@@ -5,8 +5,7 @@ import functools
 import posixpath
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from pathlib import PurePosixPath
-from typing import Any, Final, cast
+from typing import Any, Final
 
 from adapters.services.screenscraper import ScreenScraperRateLimitError
 from config.config_manager import config_manager as cm
@@ -198,60 +197,6 @@ async def resolve_gog_rom(
     return await meta_gog_handler.get_rom(rom, fs_name, files)
 
 
-def drop_media_of_other_roms(gamelist_rom: GamelistRom, rom: Rom) -> None:
-    """Clear the media a gamelist entry takes from another ROM's file or folder.
-
-    Stored media is served without a visibility check, so a ROM hidden from some
-    users must not have its files copied there.
-    """
-    fields = cast(dict[str, Any], gamelist_rom)
-    metadata = cast(dict[str, Any], fields.get("gamelist_metadata") or {})
-    urls = {
-        fields.get("url_cover"),
-        fields.get("url_manual"),
-        *(fields.get("url_screenshots") or []),
-        *(value for key, value in metadata.items() if key.endswith("_url")),
-    }
-    holders: dict[str, list[PurePosixPath]] = {}
-    for url in urls:
-        if url and url.startswith("file://"):
-            path = PurePosixPath(url.removeprefix("file://"))
-            holders[url] = [path, *path.parents]
-    if not holders:
-        return
-
-    names = {path.name for paths in holders.values() for path in paths if path.name}
-    # Case-folded, since the disk may ignore case where the database doesn't.
-    others = {
-        full_path.casefold()
-        for full_path, other in db_rom_handler.get_roms_by_fs_name(
-            rom.platform_id, names
-        ).items()
-        if other.id != rom.id and not other.missing_from_fs
-    }
-    dropped = {
-        url
-        for url, paths in holders.items()
-        if any(str(path).casefold() in others for path in paths)
-    }
-    if not dropped:
-        return
-
-    log.warning(f"Ignoring gamelist media of {hl(rom.fs_name)} held by another ROM")
-    for key in ("url_cover", "url_manual"):
-        if fields.get(key) in dropped:
-            fields[key] = ""
-    if "url_screenshots" in fields:
-        fields["url_screenshots"] = [
-            url for url in fields["url_screenshots"] if url not in dropped
-        ]
-    for key in [key for key in metadata if key.endswith("_url")]:
-        if metadata[key] not in dropped:
-            continue
-        metadata[key] = None
-        metadata.pop(f"{key.removesuffix('_url')}_path", None)
-
-
 @dataclass
 class RomLookups:
     """One rom's lookups against each metadata source during a scan."""
@@ -409,11 +354,9 @@ class RomLookups:
 
     async def fetch_gamelist_rom(self) -> GamelistRom:
         if self.attempts(MetadataSource.GAMELIST):
-            gamelist_rom = await meta_gamelist_handler.get_rom(
+            return await meta_gamelist_handler.get_rom(
                 self.rom_attrs["fs_name"], self.platform, self.rom
             )
-            drop_media_of_other_roms(gamelist_rom, self.rom)
-            return gamelist_rom
 
         return GamelistRom(gamelist_id=None)
 
