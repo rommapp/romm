@@ -3,7 +3,7 @@
 //
 // Sections:
 //   1. Language          (RSelect, prefix-label)
-//   2. Theme             (3-button compact picker)
+//   2. Theme             (3-button compact picker + accent color)
 //   3. Home              (toggle grid)
 //   4. Gallery           (toggle grid + boxart RSelect prefix-label +
 //                         advanced per-page boxart overrides)
@@ -18,6 +18,7 @@ import WidgetReorderList from "@/components/Home/Widgets/WidgetReorderList.vue";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import SettingsSubsection from "@/components/Settings/SettingsSubsection.vue";
 import SettingsToggleRow from "@/components/Settings/SettingsToggleRow.vue";
+import ThemeAccentPicker from "@/components/Settings/ThemeAccentPicker.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
 import LanguageSelector from "@/components/shared/LanguageSelector.vue";
 import { isBoxartStyle } from "@/composables/useCoverArt";
@@ -51,6 +52,7 @@ async function onOpenShellSettings() {
 
 const {
   theme: selectedTheme,
+  themeAccent,
   // Home
   showRecentRoms,
   showContinuePlaying,
@@ -230,6 +232,7 @@ function onVirtualCollectionTypeChange(value: unknown) {
           <span>{{ opt.label }}</span>
         </button>
       </div>
+      <ThemeAccentPicker v-model="themeAccent" />
       <div
         class="r-ui__toggle-grid r-ui__toggle-grid--single r-ui__toggle-grid--bordered"
       >

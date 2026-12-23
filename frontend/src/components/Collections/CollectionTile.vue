@@ -190,7 +190,7 @@ html:not([data-input="pad"]) .coll-tile:hover .coll-tile__cover,
   color: var(--r-color-overlay-fg);
   background: color-mix(
     in srgb,
-    var(--r-color-brand-primary-hover) 85%,
+    var(--r-color-brand-primary-solid) 85%,
     transparent
   );
 }
