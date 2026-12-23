@@ -67,11 +67,8 @@ def test_rom_slots_are_sized_from_disk(resources: Path) -> None:
 
 
 def test_falls_back_to_webp_sibling_when_original_was_removed(
-    resources: Path, monkeypatch: pytest.MonkeyPatch
+    resources: Path,
 ) -> None:
-    import handler.media.stored as stored_module
-
-    monkeypatch.setattr(stored_module, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
     _store(resources, "roms/1/1/box2d/box2d.webp", 120)
     rom = _rom(ss_metadata={"box2d_path": "roms/1/1/box2d/box2d.png"})
 

@@ -288,11 +288,7 @@ class FSResourcesHandler(FSHandler):
     def resolve_existing_path(self, relative_path: str) -> Path:
         """Validate `relative_path`, falling back to a `.webp` sibling if the original was removed."""
         path = self.validate_path(relative_path)
-        if (
-            not path.is_file()
-            and ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
-            and is_convertible_image_path(path)
-        ):
+        if not path.is_file() and is_convertible_image_path(path):
             webp_path = path.with_suffix(".webp")
             if webp_path.is_file():
                 return webp_path
@@ -724,11 +720,17 @@ class FSResourcesHandler(FSHandler):
 
         return False
 
-    def _stored_screenshot_indexes(self, rom: Rom) -> set[str]:
+    def _stored_screenshot_indexes(
+        self, rom: Rom, *, include_webp: bool | None = None
+    ) -> set[str]:
         """Screenshot indexes this rom already has on disk."""
         full_path = self.validate_path(f"{rom.fs_resources_path}/screenshots")
         indexes = {path.stem for path in full_path.glob("*.jpg")}
-        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
+        if (
+            ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
+            if include_webp is None
+            else include_webp
+        ):
             indexes |= {path.stem for path in full_path.glob("*.webp")}
         return indexes
 
@@ -783,7 +785,7 @@ class FSResourcesHandler(FSHandler):
         Callers run it once the new paths are saved, so a failed save never
         leaves the row listing deleted files.
         """
-        for idx in self._stored_screenshot_indexes(rom):
+        for idx in self._stored_screenshot_indexes(rom, include_webp=True):
             if idx.isdecimal() and int(idx) >= count:
                 await self._discard_file(self._get_screenshot_path(rom, idx))
 
@@ -1044,6 +1046,8 @@ class FSResourcesHandler(FSHandler):
         full_path = self.validate_path(relative_path)
         lock = await self._get_file_lock(str(full_path))
         async with lock:
+            if not full_path.is_file():
+                return False
             trimmed = await asyncio.to_thread(_trim_transparent_border, full_path)
             if trimmed is None:
                 return False

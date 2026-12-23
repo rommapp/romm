@@ -415,6 +415,7 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
             pass
         except OSError as exc:
             log.warning(f"[audio_tags] webp cover delete failed for {webp_path}: {exc}")
+            return False
 
     return True
 

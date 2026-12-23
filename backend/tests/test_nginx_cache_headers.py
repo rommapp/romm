@@ -408,5 +408,8 @@ def test_non_convertible_resources_skip_webp_negotiation(config, url):
         == url.split("?", 1)[0]
     )
 
+    fallback_in, fallback_entries = maps["resources_webp_fallback"]
+    assert _eval_map(fallback_in, fallback_entries, url, maps) == url.split("?", 1)[0]
+
     vary_in, vary_entries = maps["resources_vary"]
     assert _eval_map(vary_in, vary_entries, url, maps) == ""

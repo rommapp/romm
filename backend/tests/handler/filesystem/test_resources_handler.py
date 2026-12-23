@@ -3200,6 +3200,15 @@ class TestNonCoverWebpSiblings:
             await handler.store_achievement_image(
                 "http://x/123.png", "roms/1/1/retroachievements/badges/123.png"
             )
-            assert handler.resolve_existing_path("roms/1/1/box2d/box2d.png") == box_webp
 
         client.stream.assert_not_called()
+
+        # Read-only path resolution and stale screenshot cleanup still handle
+        # .webp-only assets even when scheduled conversion is disabled.
+        with patch(
+            "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+            False,
+        ):
+            assert handler.resolve_existing_path("roms/1/1/box2d/box2d.png") == box_webp
+            await handler.remove_screenshots_past(rom, 0)
+            assert not shot_webp.exists()

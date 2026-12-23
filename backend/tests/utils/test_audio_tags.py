@@ -492,6 +492,15 @@ class TestPersistedCover:
         assert not remove_persisted_cover("roms/4/7/soundtracks/12.png")
         assert stuck.exists()
 
+    def test_a_webp_only_cover_that_cannot_be_removed_is_reported(
+        self, resources: Path
+    ):
+        stuck_webp = resources / "roms" / "4" / "7" / "soundtracks" / "12.webp"
+        stuck_webp.mkdir(parents=True)
+
+        assert not remove_persisted_cover("roms/4/7/soundtracks/12.png")
+        assert stuck_webp.exists()
+
 
 class TestAudioFileTypes:
     @pytest.mark.parametrize(

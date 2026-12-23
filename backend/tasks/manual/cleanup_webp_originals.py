@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import ClassVar, cast
 
-from PIL import Image
+from PIL import Image, ImageSequence
 from rq.timeouts import JobTimeoutException
 
 from config import RESOURCES_BASE_PATH
@@ -27,18 +27,22 @@ def _is_valid_webp(webp_path: Path) -> bool:
     """Whether `webp_path` is a non-empty, decodable WebP image."""
     try:
         if (
-            not webp_path.is_file()
-            or webp_path.is_symlink()
+            webp_path.is_symlink()
+            or not webp_path.is_file()
             or webp_path.stat().st_size == 0
         ):
             return False
         with Image.open(webp_path) as img:
             if img.format != "WEBP":
                 return False
-            # Pillow's verify() is a no-op for WebP; load() catches truncated files.
-            img.load()
+            # Pillow's verify() is a no-op for WebP; load every frame for animations.
+            if getattr(img, "n_frames", 1) > 1:
+                for frame in ImageSequence.Iterator(img):
+                    frame.load()
+            else:
+                img.load()
         return True
-    except (OSError, *IMAGE_DECODE_ERRORS):
+    except IMAGE_DECODE_ERRORS:
         return False
 
 
@@ -79,10 +83,10 @@ class CleanupWebpOriginalsTask(Task):
             for p in root.rglob("*")
             if not p.name.startswith(TEMP_FILE_PREFIX)
             and is_convertible_image_path(p)
-            and p.is_file()
             and not p.is_symlink()
-            and (webp := p.with_suffix(".webp")).is_file()
-            and not webp.is_symlink()
+            and p.is_file()
+            and not (webp := p.with_suffix(".webp")).is_symlink()
+            and webp.is_file()
         ]
         return sorted(candidates)
 
@@ -112,10 +116,17 @@ class CleanupWebpOriginalsTask(Task):
                         )
                         stats.skipped += 1
                     else:
-                        size = image_path.stat().st_size
-                        image_path.unlink()
-                        stats.deleted += 1
-                        stats.bytes_freed += size
+                        orig_stat = image_path.lstat()
+                        webp_stat = webp_path.lstat()
+                        if orig_stat.st_mtime_ns > webp_stat.st_mtime_ns:
+                            log.warning(
+                                f"Skipping {image_path}: newer than WebP sibling {webp_path}"
+                            )
+                            stats.skipped += 1
+                        else:
+                            image_path.unlink()
+                            stats.deleted += 1
+                            stats.bytes_freed += orig_stat.st_size
                 except JobTimeoutException:
                     raise
                 except FileNotFoundError:

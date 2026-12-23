@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -5,6 +6,7 @@ import pytest
 from PIL import Image
 from pytest_mock import MockerFixture
 from rq.timeouts import JobTimeoutException
+from tests.utils.test_images import animated_image_bytes, truncated_animation_bytes
 
 from tasks import tasks as tasks_module
 from tasks.manual.cleanup_webp_originals import CleanupWebpOriginalsTask
@@ -105,18 +107,60 @@ class TestCleanupWebpOriginalsTask:
         wrong_fmt_orig = _save_image(tmp_path, "roms/1/1/logo/logo.png")
         _save_image(tmp_path, "roms/1/1/logo/logo.webp", "PNG")
 
+        truncated_anim_orig = _save_image(tmp_path, "roms/1/1/fanart/fanart.gif", "GIF")
+        (tmp_path / "roms/1/1/fanart/fanart.webp").write_bytes(
+            truncated_animation_bytes("WEBP")
+        )
+
         result = await task.run()
 
         assert result == {
             "deleted": 0,
-            "skipped": 3,
+            "skipped": 4,
             "errors": 0,
-            "total": 3,
+            "total": 4,
             "bytes_freed": 0,
         }
         assert empty_orig.is_file()
         assert corrupt_orig.is_file()
         assert wrong_fmt_orig.is_file()
+        assert truncated_anim_orig.is_file()
+
+    async def test_deletes_original_for_valid_animated_webp(
+        self,
+        task: CleanupWebpOriginalsTask,
+        tmp_path: Path,
+        job_meta: list[dict[str, Any]],
+    ):
+        orig = _save_image(tmp_path, "roms/1/1/cover/big.gif", "GIF")
+        (tmp_path / "roms/1/1/cover/big.webp").write_bytes(animated_image_bytes("WEBP"))
+
+        result = await task.run()
+
+        assert result["deleted"] == 1
+        assert not orig.exists()
+
+    async def test_skips_original_newer_than_webp_sibling(
+        self,
+        task: CleanupWebpOriginalsTask,
+        tmp_path: Path,
+        job_meta: list[dict[str, Any]],
+    ):
+        orig = _save_image(tmp_path, "roms/1/1/cover/big.png")
+        webp = _save_image(tmp_path, "roms/1/1/cover/big.webp", "WEBP")
+        os.utime(webp, (1_700_000_000, 1_700_000_000))
+        os.utime(orig, (1_700_000_010, 1_700_000_010))
+
+        result = await task.run()
+
+        assert result == {
+            "deleted": 0,
+            "skipped": 1,
+            "errors": 0,
+            "total": 1,
+            "bytes_freed": 0,
+        }
+        assert orig.is_file()
 
     async def test_run_does_not_swallow_job_timeout(
         self,

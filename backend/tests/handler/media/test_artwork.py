@@ -145,11 +145,9 @@ def test_resolved_urls_key_each_slot_once() -> None:
 def test_resolved_files_and_box_front_fall_back_to_webp_when_original_removed(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import handler.filesystem.resources_handler as rh_module
     from handler.filesystem import fs_resource_handler
 
     monkeypatch.setattr(fs_resource_handler, "base_path", tmp_path)
-    monkeypatch.setattr(rh_module, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
 
     cover_webp = tmp_path / "roms/1/1/cover/big.webp"
     cover_webp.parent.mkdir(parents=True)
