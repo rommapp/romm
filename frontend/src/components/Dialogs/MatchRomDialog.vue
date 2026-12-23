@@ -11,7 +11,11 @@ import { useI18n } from "vue-i18n";
 import MatchRomBodyGrid from "@/components/MatchRom/MatchRomBodyGrid.vue";
 import MatchRomBodyList from "@/components/MatchRom/MatchRomBodyList.vue";
 import MatchRomProviderFilter from "@/components/MatchRom/MatchRomProviderFilter.vue";
-import type { ConfirmPayload, MatchVariant } from "@/components/MatchRom/types";
+import type {
+  ConfirmPayload,
+  MatchVariant,
+  SourceName,
+} from "@/components/MatchRom/types";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -32,19 +36,10 @@ import type { SimpleRom, SearchRom } from "@/stores/roms";
 
 defineOptions({ inheritAttrs: false });
 
-type SourceName =
-  | "IGDB"
-  | "Mobygames"
-  | "Screenscraper"
-  | "Flashpoint"
-  | "Launchbox"
-  | "Libretro"
-  | "Steam"
-  | "GOG"
-  | "IFDB";
+type MatchSourceName = Exclude<SourceName, "SteamGridDB">;
 
 type SourceFilter = {
-  name: SourceName;
+  name: MatchSourceName;
   label: string;
   logo: string;
   enabled: boolean;
@@ -177,7 +172,7 @@ const sourceFilters = computed<SourceFilter[]>(() => [
   },
 ]);
 
-function toggleSourceFilter(name: SourceName) {
+function toggleSourceFilter(name: MatchSourceName) {
   const source = sourceFilters.value.find((s) => s.name === name);
   if (!source || !source.enabled) return;
   if (name === "IGDB") isIGDBFiltered.value = !isIGDBFiltered.value;

@@ -28,7 +28,7 @@ from .demozoo_handler import http_url
 
 IFDB_PLATFORMS: Final = frozenset({UPS.Z_MACHINE, UPS.GLULX, UPS.HUGO, UPS.TADS})
 
-# IFDB issues lowercase IDs of up to 16 characters.
+# IFDB issues its IDs in lowercase.
 IFDB_ID_REGEX: Final = re.compile(rf"^[a-z0-9]{{1,{IFDB_ID_MAX_LENGTH}}}$")
 # Detects IFDB ID tags in filenames, such as (ifdb-0dbnusxunq7fw5ro).
 IFDB_TAG_REGEX: Final = re.compile(r"\(ifdb-([a-z0-9]+)\)", re.IGNORECASE)
@@ -80,7 +80,7 @@ def ifdb_id_or_none(value: str | None) -> str | None:
     return ifdb_id if IFDB_ID_REGEX.match(ifdb_id) else None
 
 
-def _split(separator: re.Pattern[str], value: str | None) -> list[str]:
+def _split_distinct(separator: re.Pattern[str], value: str | None) -> list[str]:
     return list(
         dict.fromkeys(part for part in separator.split((value or "").strip()) if part)
     )
@@ -90,11 +90,11 @@ def extract_ifdb_metadata(game: IfdbGame) -> IfdbMetadata:
     metadata = IfdbMetadata()
     book = game.get("bibliographic") or {}
 
-    if genres := _split(_GENRE_SEPARATOR, book.get("genre")):
+    if genres := _split_distinct(_GENRE_SEPARATOR, book.get("genre")):
         metadata["genres"] = genres
     if series := book.get("series"):
         metadata["franchises"] = [series]
-    if authors := _split(_AUTHOR_SEPARATOR, book.get("author")):
+    if authors := _split_distinct(_AUTHOR_SEPARATOR, book.get("author")):
         metadata["developers"] = authors
         metadata["companies"] = authors
 

@@ -1022,6 +1022,15 @@ def _facet_genres(connection: sa.Connection, rom_id: int) -> list[str]:
     return genres
 
 
+def _virtual_collection_types(connection: sa.Connection, rom_id: int) -> set[str]:
+    return set(
+        connection.execute(
+            sa.text("SELECT type FROM virtual_collection_roms WHERE rom_id = :id"),
+            {"id": rom_id},
+        ).scalars()
+    )
+
+
 def test_the_gog_revision_reverses_and_replays(platform: Platform):
     """0169 feeds GOG into the generated metadata, and its downgrade takes it out."""
     migration = _load_migration("0169_add_gog_metadata.py")
@@ -1172,15 +1181,11 @@ def test_the_arcadedb_revision_downgrades_its_rows_back_out_of_the_facets(
             sa.text("SELECT genres, player_count FROM roms_facets WHERE rom_id = :id"),
             {"id": rom.id},
         ).one()
-        memberships = connection.execute(
-            sa.text("SELECT type FROM virtual_collection_roms WHERE rom_id = :id"),
-            {"id": rom.id},
-        ).scalars()
         genres = facets.genres
         return (
             json.loads(genres) if isinstance(genres, str) else genres,
             facets.player_count,
-            set(memberships),
+            _virtual_collection_types(connection, rom.id),
         )
 
     with sync_engine.begin() as connection:
@@ -1224,14 +1229,10 @@ def test_the_ifdb_revision_downgrades_its_rows_back_out_of_the_facets(
             sa.text("SELECT genres, developers FROM roms_facets WHERE rom_id = :id"),
             {"id": rom.id},
         ).one()
-        memberships = connection.execute(
-            sa.text("SELECT type FROM virtual_collection_roms WHERE rom_id = :id"),
-            {"id": rom.id},
-        ).scalars()
         genres, developers = (
             json.loads(value) if isinstance(value, str) else value for value in facets
         )
-        return genres, developers, set(memberships)
+        return genres, developers, _virtual_collection_types(connection, rom.id)
 
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")

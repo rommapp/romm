@@ -14,7 +14,7 @@ MAX_BLORB_METADATA_BYTES: Final[int] = 1024 * 1024
 # A resource takes one chunk, so a real Blorb stays far below this.
 MAX_BLORB_CHUNKS: Final[int] = 20_000
 
-IFID_REGEX: Final = re.compile(r"^[A-Z0-9-]{8,63}$")
+_IFID_REGEX: Final = re.compile(r"^[A-Z0-9-]{8,63}$")
 _UUID_MARKER: Final = re.compile(rb"UUID://([0-9A-Z-]+)//")
 _IFICTION_IFID: Final = re.compile(rb"<ifid>\s*([^<\s]+)\s*</ifid>", re.IGNORECASE)
 _NON_ALPHANUMERIC: Final = re.compile(rb"[^0-9A-Za-z]")
@@ -27,7 +27,7 @@ _GLULX_HEADER_BYTES: Final[int] = 256
 
 def _valid_ifid(ifid: str) -> str | None:
     ifid = ifid.upper()
-    return ifid if IFID_REGEX.match(ifid) else None
+    return ifid if _IFID_REGEX.match(ifid) else None
 
 
 def _word(data: bytes, offset: int, size: int = 2) -> int:

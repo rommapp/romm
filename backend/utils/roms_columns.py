@@ -1044,8 +1044,8 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
     missing_generated = [
         column for column in generated_columns(pg) if column.name not in present
     ]
-    # The engine reports a generated column's expression, so a chain that
-    # predates 0123, 0169, 0171 or 0175 is recognisable by the provider it does not read yet.
+    # The engine reports a generated column's expression, so an outdated chain is
+    # recognisable by the late provider it does not read yet.
     outdated = [
         column
         for column in provider_fed_columns(pg, current=True)

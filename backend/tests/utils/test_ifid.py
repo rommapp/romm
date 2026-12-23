@@ -56,7 +56,7 @@ INFORM = b"Info" + b"\0" * 12 + struct.pack(">H", 5) + b"961209"
         (glulx(), "GLULX-00002A00-2C56ABC1"),
         (zcode(1, b"120724", body=f"UUID://{UUID}//".encode()), UUID),
         (glulx(INFORM, f"UUID://{UUID}//".encode()), UUID),
-        # An 1980s serial can't carry a UUID, so one in its text is ignored.
+        # A 1980s serial can't carry a UUID, so one in its text is ignored.
         (zcode(body=f"UUID://{UUID}//".encode()), "ZCODE-88-840726"),
     ],
 )
