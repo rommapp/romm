@@ -17,11 +17,16 @@ from handler.filesystem.base_handler import (
     normalize_provider_languages,
     normalize_provider_regions,
 )
+from handler.filesystem.resources_handler import ALLOWED_MANUAL_EXTENSIONS
 from logger.logger import log
 from models.platform import Platform
 from models.rom import Rom, compute_name_sort_key
 from utils.filesystem import join_rel_path, rel_platform_folder
-from utils.media_types import esde_media_rank
+from utils.media_types import (
+    ALLOWED_IMAGE_EXTENSIONS,
+    ALLOWED_VIDEO_EXTENSIONS,
+    esde_media_rank,
+)
 
 from .base_handler import BaseRom, MetadataHandler
 
@@ -154,6 +159,26 @@ XML_TAG_MAP: Final[dict[MediaUrlKey, str]] = {
     "video_url": "video",
 }
 
+# Scrapers also save videos in containers a browser can't play.
+_VIDEO_EXTENSIONS: Final = ALLOWED_VIDEO_EXTENSIONS | {
+    ".avi",
+    ".flv",
+    ".mkv",
+    ".mpeg",
+    ".mpg",
+    ".wmv",
+}
+
+
+def _is_media_file_name(media_key: MediaUrlKey, file_name: str) -> bool:
+    """Whether a file's extension suits the kind of media a gamelist lists it as."""
+    extension = os.path.splitext(file_name)[1].lower()
+    if media_key == "manual_url":
+        return extension in ALLOWED_MANUAL_EXTENSIONS
+    if media_key == "video_url":
+        return extension in _VIDEO_EXTENSIONS
+    return extension in ALLOWED_IMAGE_EXTENSIONS
+
 
 def _url_file_name(raw_path: str) -> str | None:
     """The decoded last segment of an http(s) <path>, as a URL export writes it."""
@@ -228,7 +253,12 @@ def build_media_file_index(platform: Platform) -> MediaFileIndex:
             uri_prefix = f"file://{folder.relative_to(fs_platform_handler.base_path)}"
             with os.scandir(folder) as it:
                 file_names = sorted(
-                    (entry.name for entry in it if entry.is_file()),
+                    (
+                        entry.name
+                        for entry in it
+                        if _is_media_file_name(media_key, entry.name)
+                        and entry.is_file()
+                    ),
                     key=esde_media_rank,
                 )
         except OSError, ValueError:
@@ -274,6 +304,9 @@ def extract_media_from_gamelist_rom(
     for media_key, xml_tag in XML_TAG_MAP.items():
         elem = game.find(xml_tag)
         if elem is not None and elem.text:
+            if not _is_media_file_name(media_key, elem.text.strip()):
+                log.debug(f"Skipping gamelist <{xml_tag}>, not a media file")
+                continue
             try:
                 gamelist_media[media_key] = _make_file_uri(
                     platform_dir, elem.text, validate_path
