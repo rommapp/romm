@@ -203,7 +203,6 @@
   "slot": "存檔槽",
   "slot-name": "存檔格名稱",
   "slot-none": "無存檔槽",
-  "slot-tooltip": "進度會以新版本儲存到此存檔格，其他裝置會從這裡取得。",
   "slot-versions": "{count} 個版本 | {count} 個版本",
   "snapshot-different-emulator": "使用 {emulator} 儲存",
   "snapshot-missing": "磁碟上缺少存檔檔案。",

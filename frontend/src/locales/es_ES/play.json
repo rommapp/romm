@@ -203,7 +203,6 @@
   "slot": "Ranura",
   "slot-name": "Nombre de la ranura",
   "slot-none": "Sin ranura",
-  "slot-tooltip": "El progreso se guarda como versiones nuevas en esta ranura, de donde lo recogen otros dispositivos.",
   "slot-versions": "{count} versión | {count} versiones",
   "snapshot-different-emulator": "Guardado con {emulator}",
   "snapshot-missing": "Falta el archivo de guardado en el disco.",

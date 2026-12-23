@@ -203,7 +203,6 @@
   "slot": "슬롯",
   "slot-name": "슬롯 이름",
   "slot-none": "슬롯 없음",
-  "slot-tooltip": "진행 상황은 이 슬롯에 새 버전으로 저장되며, 다른 기기가 여기서 가져갑니다.",
   "slot-versions": "버전 {count}개 | 버전 {count}개",
   "snapshot-different-emulator": "{emulator}(으)로 저장됨",
   "snapshot-missing": "디스크에 세이브 파일이 없습니다.",

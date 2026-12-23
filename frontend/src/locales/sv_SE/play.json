@@ -203,7 +203,6 @@
   "slot": "Plats",
   "slot-name": "Platsnamn",
   "slot-none": "Ingen plats",
-  "slot-tooltip": "Framsteg sparas som nya versioner på den här platsen, där andra enheter kan hämta dem.",
   "slot-versions": "{count} version | {count} versioner",
   "snapshot-different-emulator": "Sparad med {emulator}",
   "snapshot-missing": "Sparfilen saknas på disken.",

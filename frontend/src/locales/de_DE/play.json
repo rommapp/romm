@@ -203,7 +203,6 @@
   "slot": "Slot",
   "slot-name": "Slot-Name",
   "slot-none": "Kein Slot",
-  "slot-tooltip": "Der Fortschritt wird als neue Versionen in diesem Slot gespeichert, wo andere Geräte ihn abholen.",
   "slot-versions": "{count} Version | {count} Versionen",
   "snapshot-different-emulator": "Gespeichert mit {emulator}",
   "snapshot-missing": "Spielstanddatei fehlt auf der Festplatte.",

@@ -203,7 +203,6 @@
   "slot": "Ô",
   "slot-name": "Tên ô",
   "slot-none": "Không ô",
-  "slot-tooltip": "Tiến trình được lưu thành các phiên bản mới trong ô này để thiết bị khác lấy được.",
   "slot-versions": "{count} phiên bản | {count} phiên bản",
   "snapshot-different-emulator": "Đã lưu bằng {emulator}",
   "snapshot-missing": "Không tìm thấy tệp lưu trên ổ đĩa.",

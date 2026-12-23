@@ -1076,15 +1076,21 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
                     :item-value="slotChoiceKey"
                     return-object
                     :divider-after="isNewSlotChoice"
-                    :info="t('play.slot-tooltip')"
                     @update:model-value="onSlotChoice"
                   >
                     <template #prefix-label>
                       <RIcon icon="mdi-content-save-all-outline" size="14" />
                       {{ t("play.slot") }}
                     </template>
+                    <template #append-label>
+                      <span class="r-ejs__slot-docs-space" />
+                    </template>
                   </RSelect>
-                  <DocsLink docs="save-slots" :topic="t('play.slot')" />
+                  <DocsLink
+                    class="r-ejs__slot-docs"
+                    docs="save-slots"
+                    :topic="t('play.slot')"
+                  />
                 </div>
                 <RTextField
                   v-if="!boundSlot && slotChoice.kind === 'new'"
@@ -1501,13 +1507,18 @@ html[data-bp~="md-and-up"]
   gap: 8px;
 }
 .r-ejs__slot-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  position: relative;
 }
-.r-ejs__slot-row > .r-select {
-  flex: 1;
-  min-width: 0;
+.r-ejs__slot-docs-space {
+  width: 16px;
+}
+/* Laid over the select's label well: the select is a button, which can't
+   hold a link. */
+.r-ejs__slot-row > .r-ejs__slot-docs {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  margin-block: -12px;
 }
 .r-ejs__assets {
   flex: 1;

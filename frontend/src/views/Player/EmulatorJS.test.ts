@@ -303,6 +303,10 @@ beforeEach(() => {
   mocks.snackbarError.mockReset();
 });
 
+function slotSelect(wrapper: VueWrapper) {
+  return wrapper.find(".r-ejs__slot").findComponent(RSelect);
+}
+
 describe("EmulatorJS launch screen — play routes", () => {
   it("offers only the in-browser route outside the desktop shell", async () => {
     expect(playLabels(await launchScreen())).toEqual(["play.play"]);
@@ -603,10 +607,7 @@ describe("EmulatorJS launch screen — a launch in flight", () => {
 // exits, so the list this page fetched on mount is stale once a launch is done.
 describe("EmulatorJS launch screen — a save the shell moved", () => {
   function slotItems(wrapper: VueWrapper): unknown[] {
-    const select = wrapper
-      .findAllComponents(RSelect)
-      .find((c) => propOf(c, "info") === "play.slot-tooltip");
-    return select ? (propOf(select, "items") as unknown[]) : [];
+    return propOf(slotSelect(wrapper), "items") as unknown[];
   }
 
   // Not the call count: earlier wrappers' watchers are still live on the same
@@ -628,10 +629,8 @@ describe("EmulatorJS launch screen — a save the shell moved", () => {
   // starts, when the panel behind the progress readout is still the user's.
   it("leaves the list and the choices alone for a pull", async () => {
     const wrapper = await launchScreen();
-    const slot = wrapper
-      .findAllComponents(RSelect)
-      .find((c) => propOf(c, "info") === "play.slot-tooltip");
-    await slot?.setValue({ kind: "existing", slot: "slots/2" });
+    const slot = slotSelect(wrapper);
+    await slot.setValue({ kind: "existing", slot: "slots/2" });
     await flushPromises();
 
     mocks.getRom.mockResolvedValue({
@@ -712,11 +711,9 @@ describe("EmulatorJS launch screen, booting a snapshot", () => {
     await wrapper
       .findComponent(RSegmentedControl)
       .vm.$emit("update:modelValue", "save");
-    const slot = wrapper
-      .findAllComponents(RSelect)
-      .find((c) => propOf(c, "info") === "play.slot-tooltip");
+    const slot = slotSelect(wrapper);
 
-    expect(slot && propOf(slot, "modelValue")).toEqual({
+    expect(propOf(slot, "modelValue")).toEqual({
       kind: "existing",
       slot: "Hard mode",
     });

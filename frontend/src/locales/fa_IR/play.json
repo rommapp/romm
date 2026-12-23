@@ -203,7 +203,6 @@
   "slot": "جایگاه",
   "slot-name": "نام جایگاه",
   "slot-none": "بدون جایگاه",
-  "slot-tooltip": "پیشرفت به‌صورت نسخه‌های جدید در این جایگاه ذخیره می‌شود تا دستگاه‌های دیگر آن را دریافت کنند.",
   "slot-versions": "{count} نسخه | {count} نسخه",
   "snapshot-different-emulator": "ذخیره‌شده با {emulator}",
   "snapshot-missing": "فایل ذخیره روی دیسک وجود ندارد.",
