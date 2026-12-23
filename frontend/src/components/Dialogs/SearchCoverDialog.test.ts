@@ -260,15 +260,14 @@ describe("SearchCoverDialog", () => {
     });
 
     it("skips the grid search and offers the matched game's cover", async () => {
-      const match = (ifdb_id: string) =>
-        ({
-          ifdb_id,
-          ifdb_url_cover: `https://ifdb.org/coverart?id=${ifdb_id}`,
-          name: ifdb_id,
-          platform_id: 2,
-          is_identified: true,
-          is_unidentified: false,
-        }) as SearchRomSchema;
+      const match = (ifdb_id: string): SearchRomSchema => ({
+        ifdb_id,
+        ifdb_url_cover: `https://ifdb.org/coverart?id=${ifdb_id}`,
+        name: ifdb_id,
+        platform_id: 2,
+        is_identified: true,
+        is_unidentified: false,
+      });
       searchRom.mockResolvedValue({ data: [match("zork2"), match("zork1")] });
       const { wrapper, picked, emitter } = await openDialog();
       searchCover.mockClear();

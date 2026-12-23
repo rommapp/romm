@@ -1,8 +1,5 @@
-"""Reads the IFID, interactive fiction's universal game ID, from a story file.
-
-Follows the Treaty of Babel's reference tool (iftechfoundation/babel-tool), since
-a synthesized ID only matches IFDB's when it is built the same way.
-"""
+"""Reads a story file's IFID, its universal game ID, by the rules of the Treaty of
+Babel's reference tool (iftechfoundation/babel-tool), so that it matches IFDB's."""
 
 import os
 import re
