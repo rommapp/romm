@@ -885,7 +885,7 @@ def write_saturn_disc(path: Path, product: str) -> Path:
 
 
 def write_sega_cd_disc(path: Path, serial: str) -> Path:
-    """A Sega CD disc whose header type and product field is `serial`."""
+    """A Sega CD disc whose header has `serial` in its type and product field."""
     data = bytearray(20 * 2048)
     data[0:16] = b"SEGADISCSYSTEM  "
     data[0x180:0x18E] = serial.ljust(14).encode()
