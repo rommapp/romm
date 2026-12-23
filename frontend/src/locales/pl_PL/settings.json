@@ -12,7 +12,7 @@
   "age-limit-none": "Bez limitu",
   "age-limit-option": "Do {age} lat",
   "app-launch": "Otwórz w zainstalowanej aplikacji",
-  "app-launch-desc": "Pokaż przycisk otwierający gry w aplikacji RomM zainstalowanej na tym urządzeniu, np. RomP. Dotyczy tylko tej przeglądarki.",
+  "app-launch-desc": "Pokaż akcję otwierania gier w aplikacji natywnej zainstalowanej na tym urządzeniu. Dotyczy tylko tej przeglądarki.",
   "appdata": "Dane aplikacji",
   "appdata-choose-file": "Wybierz plik",
   "appdata-delete-body": "Usunąć {name}? Aplikacja, która to zapisała, nie odzyska tego.",

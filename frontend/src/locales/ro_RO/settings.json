@@ -12,7 +12,7 @@
   "age-limit-none": "Fără limită",
   "age-limit-option": "Până la {age} ani",
   "app-launch": "Deschide într-o aplicație instalată",
-  "app-launch-desc": "Afișează un buton care deschide jocurile într-o aplicație RomM instalată pe acest dispozitiv, precum RomP. Se aplică doar acestui browser.",
+  "app-launch-desc": "Afișează o acțiune pentru a deschide jocurile într-o aplicație nativă instalată pe acest dispozitiv. Se aplică doar acestui browser.",
   "appdata": "Date aplicații",
   "appdata-choose-file": "Alege un fișier",
   "appdata-delete-body": "Ștergi {name}? Aplicația care l-a salvat nu îl va mai putea recupera.",
