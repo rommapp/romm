@@ -25,7 +25,6 @@
   "identifying": "Azonosítás",
   "info-complete-rescan-desc": "Újra átszkenneli és újra egyezteti a kiválasztott platformok összes játékát (leglassabb).\n\nEz törli az összes meglévő metaadat-egyezést, beleértve a külső azonosítókat is, és megpróbálja azokat újra egyeztetni, mintha új szkennelésről lenne szó. A mentések, állások és megjegyzések megmaradnak.",
   "info-dialog-title": "Szkennelési referencia",
-  "info-full-docs": "Teljes dokumentáció",
   "info-hashes-desc": "Újraszámolja a kiválasztott platformok összes fájljának hash-értékét.",
   "info-new-platforms-desc": "Ez csak azokat a platformokat fogja keresni, amelyek még nem szerepelnek a RomM-ban.",
   "info-quick-scan-desc": "A könyvtárban még nem szereplő játékok keresése, a már meglévő játékok mappáiba bármilyen mélységben felvett fájlok felderítése, valamint a már meglévő játékok címazonosítóinak újraolvasása.",

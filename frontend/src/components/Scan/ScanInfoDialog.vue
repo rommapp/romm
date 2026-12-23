@@ -191,7 +191,7 @@ function paragraphs(text: string): string[] {
         rel="noopener"
         class="r-scan-info__doc-link"
       >
-        {{ t("scan.info-full-docs", "Read the full docs") }}
+        {{ t("common.about-documentation") }}
         <RIcon icon="mdi-open-in-new" size="12" />
       </a>
     </template>
