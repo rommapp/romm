@@ -64,7 +64,7 @@ describe("parchmentDocument", () => {
   });
 });
 
-describe("the frame's script policy", () => {
+describe("the frame's content policy", () => {
   it("allows only Parchment's files and the page's own inline script", () => {
     const page = parchmentDocument(ID, false);
     const nonce = /<script nonce="(\d+)">/.exec(page)?.[1];
@@ -74,7 +74,21 @@ describe("the frame's script policy", () => {
     expect(policy).toContain(
       `script-src 'nonce-${nonce}' ${location.origin}/assets/parchment/web/ 'wasm-unsafe-eval';`,
     );
-    expect(policy).not.toContain("unsafe-inline");
+    expect(policy).not.toMatch(/script-src[^;]*unsafe-inline/);
+  });
+
+  it("denies everything else that is not Parchment's own", () => {
+    const page = parchmentDocument(ID, false);
+    const policy = /Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1];
+
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("form-action 'none'");
+    expect(policy).toContain(
+      `connect-src ${location.origin}/assets/parchment/web/;`,
+    );
+    expect(policy).toContain(
+      `img-src ${location.origin}/assets/parchment/web/ blob:;`,
+    );
   });
 });
 

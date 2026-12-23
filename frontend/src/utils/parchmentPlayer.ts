@@ -5,6 +5,7 @@ import type { PlayerSaveFile } from "@/utils/saveSync";
 import { bytesEqual } from "@/utils/saveSync/hash";
 
 const ASSETS = "/assets/parchment/web";
+const FONTS = "/assets/parchment/fonts";
 // Parchment names a story's folder after its file, which is always `story`.
 const STORY_DIR = "/usr/story/";
 // Transcripts and folder markers. Anything else is synced, because a save named
@@ -48,9 +49,21 @@ export function parchmentStorageId(romId: number, userId: number): string {
   return `romm-parchment-${romId}-${userId}`;
 }
 
-// The page shares RomM's origin, so nothing a story shows may run as a script.
-function scriptPolicy(nonce: string): string {
-  return `script-src 'nonce-${nonce}' ${location.origin}${ASSETS}/ 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'`;
+// The page shares RomM's origin, so nothing a story shows may run as a script or
+// reach another address. Images and sounds inside a story are shown as blobs.
+function contentPolicy(nonce: string): string {
+  const assets = `${location.origin}${ASSETS}/`;
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}' ${assets} 'wasm-unsafe-eval'`,
+    `connect-src ${assets}`,
+    `style-src ${assets} 'unsafe-inline'`,
+    `font-src ${location.origin}${FONTS}/`,
+    `img-src ${assets} blob:`,
+    "media-src blob:",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
 }
 
 /** The page the frame shows. Parchment waits in it until `play` is called. */
@@ -68,7 +81,7 @@ export function parchmentDocument(storageId: string, dark: boolean): string {
 <html data-theme="${dark ? "dark" : "light"}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${scriptPolicy(nonce)}">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy(nonce)}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${ASSETS}/web.css">
 <style>
