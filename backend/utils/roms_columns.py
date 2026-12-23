@@ -598,7 +598,7 @@ def store_fed_columns(
     with_arcadedb: bool = False,
     with_ifdb: bool = False,
 ) -> list[GeneratedColumn]:
-    """The columns 0123 redefined, with or without each late provider in their chains.
+    """The columns 0123 redefined, with or without each of `_LATE_SOURCES` in their chains.
 
     Args:
         with_gog: Defaults to `with_steam`, since every table that reads Steam
@@ -658,7 +658,7 @@ def gog_fed_columns(
     Args:
         with_arcadedb: Whether the franchise chain reads Arcade Database after
             GOG, as it does from 0171 on.
-        with_ifdb: Whether it then reads IFDB, as it does from 0175 on.
+        with_ifdb: Whether the franchise chain then reads IFDB, as it does from 0175 on.
     """
     array_expr = _postgres_array_expr if pg else _maria_array_expr
     franchise_sources = _FRANCHISE_SOURCES + ([GOG_METADATA_COLUMN] if with_gog else [])
@@ -679,10 +679,10 @@ def gog_fed_columns(
 
 
 def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
-    """Every array, date and rating column a late provider feeds.
+    """Every array, date and rating column that a provider in `_LATE_SOURCES` feeds.
 
     Args:
-        current: Read all of the late providers, or none of them.
+        current: Whether to read all of those providers, or none of them.
     """
     return [
         *store_fed_columns(

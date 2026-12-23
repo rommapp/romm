@@ -13,7 +13,7 @@ class IfdbBibliographic(TypedDict, total=False):
     # A year, or a full date.
     firstpublished: str
     genre: str
-    # HTML.
+    # Formatted as HTML.
     description: str
     series: str
     seriesnumber: str

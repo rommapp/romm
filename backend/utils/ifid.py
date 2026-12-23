@@ -8,7 +8,7 @@ import os
 import re
 from typing import BinaryIO, Final
 
-# Bigger than any known story file; a Blorb's pictures and sounds don't count.
+# Bigger than any known story file. A Blorb's pictures and sounds don't count towards it.
 MAX_STORY_BYTES: Final[int] = 32 * 1024 * 1024
 MAX_BLORB_METADATA_BYTES: Final[int] = 1024 * 1024
 # A resource takes one chunk, so a real Blorb stays far below this.
@@ -60,7 +60,7 @@ def _zcode_ifid(data: bytes) -> str | None:
         return uuid
     serial = _serial(raw_serial)
     ifid = f"ZCODE-{_word(data, 2)}-{serial}"
-    # The checksum tells apart games built since 1990; Infocom's never needed it.
+    # The checksum tells apart games built since 1990; IDs of 1980s games leave it out.
     if serial != "000000" and serial[0].isdigit() and serial[0] != "8":
         ifid += f"-{_word(data, 0x1C):04X}"
     return _valid_ifid(ifid)

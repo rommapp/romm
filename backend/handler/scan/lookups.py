@@ -469,7 +469,7 @@ class RomLookups:
             ifdb_id = self.stored_id(MetadataSource.IFDB)
             if ifdb_id:
                 return await meta_ifdb_handler.get_rom_by_id(ifdb_id)
-            # get_rom searches each title alias itself, after the story files.
+            # get_rom searches each title alias itself, after trying the story files' IFIDs.
             return await meta_ifdb_handler.get_rom(
                 self.rom_attrs["fs_name"], self.platform.slug, self.match_files
             )

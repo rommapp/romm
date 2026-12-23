@@ -32,7 +32,7 @@ depends_on = None
 IFDB_ID_COLUMN = "ifdb_id"
 IFDB_ID_INDEX = "idx_roms_ifdb_id"
 
-# The columns the triggers mirror into roms_facets, as 0171 lists them and in its order.
+# The columns the triggers mirror into roms_facets, in the order 0171 lists them.
 _BASE_MIRRORED_COLUMNS = [
     ("platform_id", "platform_id"),
     ("genres", "generated_genres"),

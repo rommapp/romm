@@ -38,7 +38,7 @@ IFDB_HEARTBEAT_ID: Final = "0dbnusxunq7fw5ro"
 
 # How many games the manual match picker offers.
 IFDB_SEARCH_RESULT_LIMIT: Final[int] = 15
-# A folder can hold several releases of a game; each distinct IFID costs a request.
+# A folder can hold several releases of a game, and each distinct IFID costs a request.
 IFDB_MAX_IFID_LOOKUPS: Final[int] = 3
 # Bounds the files read from a ROM, and the members read from each archive.
 MAX_STORIES_READ: Final[int] = 10
@@ -57,13 +57,13 @@ _AUTHOR_SEPARATOR: Final = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+")
 
 
 class IfdbMetadata(TypedDict):
-    # Shared keys keep the other providers' names and shapes.
+    # Keys that other providers also have use the same names and types.
     genres: NotRequired[list[str]]
     franchises: NotRequired[list[str]]
     companies: NotRequired[list[str]]
     developers: NotRequired[list[str]]
     first_release_date: NotRequired[int]
-    # The members' average rating, 1-5 stars.
+    # The members' average rating, from 1 to 5 stars.
     average_rating: NotRequired[float]
     # The story format, such as "zcode" or "glulx".
     format: NotRequired[str]
@@ -227,7 +227,7 @@ class IfdbHandler(MetadataHandler):
         return IfdbRom(ifdb_id=None)
 
     async def _find_by_title(self, title: str) -> str | None:
-        """The only game with exactly this title, since many games share one."""
+        """The ID of the game with exactly this title, or None unless there is only one."""
         title_key = self.normalize_search_term(title)
         if not title_key:
             return None
@@ -249,7 +249,7 @@ class IfdbHandler(MetadataHandler):
     async def get_matched_roms_by_name(
         self, search_term: str, platform_slug: str
     ) -> list[IfdbRom]:
-        """Manual match candidates, refetched by ID once one is picked."""
+        """Candidates for a manual match; the chosen one is refetched by its ID."""
         if (
             not self.is_enabled()
             or platform_slug not in IFDB_PLATFORMS

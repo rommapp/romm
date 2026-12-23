@@ -71,7 +71,7 @@ class IfdbService:
 
     async def get_game(self, ifdb_id: str) -> IfdbGame | None:
         """Fetch a game by its IFDB ID (the site calls it a TUID)."""
-        # An empty `json=` turns the JSON reply on, like the documented bare `json`.
+        # An empty `json=` asks for a JSON reply, like the bare `json` in IFDB's docs.
         return await self._request(
             (self.url / "viewgame").with_query(json="", id=ifdb_id), IfdbGame
         )
