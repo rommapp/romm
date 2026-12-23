@@ -64,6 +64,20 @@ describe("parchmentDocument", () => {
   });
 });
 
+describe("the frame's script policy", () => {
+  it("allows only Parchment's files and the page's own inline script", () => {
+    const page = parchmentDocument(ID, false);
+    const nonce = /<script nonce="(\d+)">/.exec(page)?.[1];
+    const policy = /Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1];
+
+    expect(nonce).toBeDefined();
+    expect(policy).toContain(
+      `script-src 'nonce-${nonce}' ${location.origin}/assets/parchment/web/ 'wasm-unsafe-eval';`,
+    );
+    expect(policy).not.toContain("unsafe-inline");
+  });
+});
+
 describe("openParchment", () => {
   it("waits for Parchment to start after the page loads", async () => {
     const view = frame();
@@ -104,6 +118,16 @@ describe("openParchment", () => {
       bytes: new Uint8Array([1]),
       updatedAt: 1000,
     });
+  });
+
+  it("reads a save whose typed name has its own extension", async () => {
+    hold("/usr/story/Chapter 1.5", 1);
+    hold("/usr/story/folder/.dir", 2);
+    const player = await openParchment(frame(), ID);
+
+    const saves = await player.readSaves();
+
+    expect(saves.map(({ slot }) => slot)).toEqual(["Chapter 1.5"]);
   });
 
   it("unpacks a save again only once it changed", async () => {

@@ -198,6 +198,9 @@ describe("Parchment support", () => {
   it("needs a story file, or a zip that may hold one", () => {
     expect(hasParchmentStory(romFixture({ has_if_story: true }))).toBe(true);
     expect(hasParchmentStory(romFixture({ fs_extension: "ZIP" }))).toBe(true);
+    expect(hasParchmentStory(romFixture({ fs_extension: "gblorb.zip" }))).toBe(
+      true,
+    );
     expect(hasParchmentStory(romFixture({ fs_extension: "pdf" }))).toBe(false);
     expect(hasParchmentStory(null)).toBe(false);
   });

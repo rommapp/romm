@@ -9,12 +9,20 @@ function text(value: string): Uint8Array {
 
 const ZCODE = new Uint8Array([3, 0, 0, 88]);
 
+/** A Blorb whose index lists one resource, with its chunk right after. */
+function blorb(usage: string, chunk: string): Uint8Array {
+  return text(
+    `FORM\0\0\0\x24IFRSRIdx\0\0\0\x10\0\0\0\x01${usage}\0\0\0\0\0\0\0\x24${chunk}\0\0\0\0`,
+  );
+}
+
 describe("readStory", () => {
   it.each([
     ["zork1.z3", ZCODE, "story.z5"],
     ["ZORK1.DAT", ZCODE, "story.z5"],
     ["advent.ulx", text("Glul\0\0"), "story.ulx"],
-    ["game.gblorb", text("FORM\0\0\0\0IFRS"), "story.blorb"],
+    ["game.gblorb", blorb("Exec", "GLUL"), "story.blorb"],
+    ["game.zblorb", blorb("Exec", "ZCOD"), "story.blorb"],
     ["aayela.gam", text("TADS2 bin\n\r\x1a"), "story.gam"],
     ["game.t3", text("T3-image\r\n\x1a"), "story.t3"],
     // Its first byte is a valid Z-code version, so the name decides.
@@ -26,6 +34,9 @@ describe("readStory", () => {
   it.each([
     ["manual.pdf", text("%PDF-1.4")],
     ["empty.z5", new Uint8Array()],
+    ["pictures.blb", blorb("Pict", "PNG ")],
+    ["tads.blorb", blorb("Exec", "TAD3")],
+    ["truncated.blb", text("FORM\0\0\0\0IFRS")],
   ])("finds no story in %s", (name, bytes) => {
     expect(readStory(name, bytes)).toBeNull();
   });
@@ -41,6 +52,15 @@ describe("readStory", () => {
       fileName: "story.z5",
       bytes: ZCODE,
     });
+  });
+
+  it("passes over a Blorb of pictures for the story beside it", () => {
+    const zip = zipSync({
+      "zork0.blb": blorb("Pict", "PNG "),
+      "zork0.z6": ZCODE,
+    });
+
+    expect(readStory("zork0.zip", zip)?.fileName).toBe("story.z5");
   });
 
   it("skips a zip entry that would unpack to an enormous file", () => {
@@ -87,6 +107,26 @@ describe("storyFileIds", () => {
     });
 
     expect(storyFileIds(rom)).toEqual([4]);
+  });
+
+  it("prefers a story over a Blorb that may only hold its pictures", () => {
+    const pictures = romFileFixture({
+      id: 1,
+      file_name: "zork0.blb",
+      is_top_level: true,
+    });
+    const story = romFileFixture({
+      id: 2,
+      file_name: "zork0.z6",
+      is_top_level: true,
+    });
+
+    expect(
+      storyFileIds(detailedRomFixture({ files: [pictures, story] })),
+    ).toEqual([2]);
+    expect(storyFileIds(detailedRomFixture({ files: [pictures] }))).toEqual([
+      1,
+    ]);
   });
 
   it("leaves a zip to be fetched as it is", () => {

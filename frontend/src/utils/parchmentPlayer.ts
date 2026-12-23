@@ -7,8 +7,9 @@ import { bytesEqual } from "@/utils/saveSync/hash";
 const ASSETS = "/assets/parchment/web";
 // Parchment names a story's folder after its file, which is always `story`.
 const STORY_DIR = "/usr/story/";
-// `.glkdata` is what a game writes by itself, such as unlocked achievements.
-const SAVE_FILE = /\.(glksave|sav|glkdata)$/i;
+// Transcripts and folder markers. Anything else is synced, because a save named
+// `Chapter 1.5` gets no save extension from Parchment.
+const UNSYNCED_FILE = /(\.txt|\/\.dir)$/i;
 
 interface ParchmentDialog {
   init(options: object): Promise<void>;
@@ -44,6 +45,11 @@ export function parchmentStorageId(romId: number, userId: number): string {
   return `romm-parchment-${romId}-${userId}`;
 }
 
+// The page shares RomM's origin, so nothing a story shows may run as a script.
+function scriptPolicy(nonce: string): string {
+  return `script-src 'nonce-${nonce}' ${location.origin}${ASSETS}/ 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'`;
+}
+
 /** The page the frame shows. Parchment waits in it until `play` is called. */
 export function parchmentDocument(storageId: string, dark: boolean): string {
   const options = JSON.stringify({
@@ -52,19 +58,23 @@ export function parchmentDocument(storageId: string, dark: boolean): string {
     play_in_iframe: 1,
     use_proxy: 0,
   });
+  const nonce = crypto.getRandomValues(new Uint32Array(4)).join("");
   // Parchment reads the viewport tag and fills the empty panes. Its light theme
   // sets no page color, and RomM syncs the saves it warns are only in this browser.
+  // The hidden buttons are Rename, which loses the file's content in this build,
+  // and Delete, since save sync brings the file back.
   return `<!doctype html>
 <html data-theme="${dark ? "dark" : "light"}">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${scriptPolicy(nonce)}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${ASSETS}/web.css">
 <style>
 html { --glkote-page-bg: #fff }
-#storage_warning { display: none }
+#storage_warning, .filelistitem .actions button:nth-child(n + 2) { display: none }
 </style>
-<script>window.parchment_options = ${options}</script>
+<script nonce="${nonce}">window.parchment_options = ${options}</script>
 <script src="${ASSETS}/jquery.min.js"></script>
 <script src="${ASSETS}/web.js" type="module"></script>
 </head>
@@ -113,7 +123,7 @@ export async function openParchment(
   async function readSaves(): Promise<PlayerSaveFile[]> {
     const saves: PlayerSaveFile[] = [];
     for (const [path, { mtime }] of Object.entries(modifiedTimes())) {
-      if (!SAVE_FILE.test(path)) continue;
+      if (UNSYNCED_FILE.test(path)) continue;
       let save = read.get(path);
       if (save?.updatedAt !== mtime) {
         const bytes = await dialog.read(path);

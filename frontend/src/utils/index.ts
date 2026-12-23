@@ -680,9 +680,9 @@ export function isParchmentEmulationSupported(
  * @returns True if there is a file to try, false otherwise.
  */
 export function hasParchmentStory(rom: SimpleRom | null | undefined) {
-  return (
-    rom?.has_if_story === true || rom?.fs_extension.toLowerCase() === "zip"
-  );
+  if (!rom) return false;
+  // The extension of `game.gblorb.zip` is `gblorb.zip`.
+  return rom.has_if_story || /(^|\.)zip$/i.test(rom.fs_extension);
 }
 
 export type PlayingStatus =
