@@ -24,6 +24,13 @@ class SGDBDimension(enum.StrEnum):
 
 
 @enum.unique
+class SGDBHeroDimension(enum.StrEnum):
+    STEAM = "1920x620"
+    STEAM_2X = "3840x1240"
+    GOG_GALAXY = "1600x650"
+
+
+@enum.unique
 class SGDBMime(enum.StrEnum):
     PNG = "image/png"
     JPEG = "image/jpeg"
@@ -80,6 +87,9 @@ class SGDBGame(TypedDict):
 
 
 SGDBGridList = PaginatedResponse[SGDBGrid]
+# Heroes come in the same shape as grids.
+SGDBHero = SGDBGrid
+SGDBHeroList = PaginatedResponse[SGDBHero]
 
 
 class SGDBResponse[T](TypedDict):

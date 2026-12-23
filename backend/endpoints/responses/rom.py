@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from config import FRONTEND_RESOURCES_PATH
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
     HIDDEN_STATE_FIELDS,
@@ -765,7 +766,7 @@ class RomMediaSetSchema(BaseModel):
 
 class RomArtworkSchema(BaseModel):
     slot: str
-    """The slot the file fills: `cover`, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
+    """The slot the file fills: `cover`, `hero` for wide banner artwork, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
     url: str
     """The URL to load the file from, versioned so a changed file isn't served from cache."""
     is_video: bool = False
@@ -794,6 +795,13 @@ class RomArtworkSchema(BaseModel):
             or db_rom.url_cover
         ):
             artwork.append(cls(slot="cover", url=cover))
+        if db_rom.path_hero:
+            artwork.append(
+                cls(
+                    slot="hero",
+                    url=f"{FRONTEND_RESOURCES_PATH}/{db_rom.path_hero}?ts={quote(str(db_rom.updated_at))}",
+                )
+            )
         artwork += [
             cls(
                 slot=pick.slot,

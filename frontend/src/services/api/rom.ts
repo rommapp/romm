@@ -866,7 +866,7 @@ async function removeManual({ romId }: { romId: number }) {
 /** The kinds of artwork a ROM's platform media folders hold; the edit endpoint refuses the rest. */
 export type MediaFolderType = Exclude<
   MetadataMediaType,
-  "screenshot" | "manual" | "video_normalized"
+  "screenshot" | "manual" | "video_normalized" | "hero"
 >;
 
 // Display order, as a record so a new media type can't be left out.

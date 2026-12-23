@@ -895,6 +895,7 @@ async def test_update_scan_keeps_uploaded_manual_with_no_source_url(
             previous_url_cover=rom.url_cover,
             previous_url_manual=rom.url_manual,
             previous_url_screenshots=rom.url_screenshots,
+            previous_url_hero=rom.url_hero,
             metadata_sources=[MetadataSource.SS],
         )
 

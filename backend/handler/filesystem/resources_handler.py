@@ -1018,6 +1018,29 @@ class FSResourcesHandler(FSHandler):
     ) -> str:
         return os.path.join("roms", str(platform_id), str(rom_id), media_type.value)
 
+    async def get_hero(
+        self, rom: Rom, overwrite: bool, url_hero: str | None
+    ) -> str | None:
+        """Store the rom's hero artwork and return its path, or None if it didn't land."""
+        if not url_hero:
+            return rom.path_hero or None
+
+        folder = self.get_media_resources_path(
+            rom.platform_id, rom.id, MetadataMediaType.HERO
+        )
+        path = f"{folder}/hero.png"
+        if overwrite:
+            await self.remove_hero(rom)
+        return path if await self.store_media_file(url_hero, path) else None
+
+    async def remove_hero(self, rom: Rom) -> None:
+        try:
+            await self.remove_media_resources_path(
+                rom.platform_id, rom.id, MetadataMediaType.HERO
+            )
+        except FileNotFoundError:
+            pass
+
     async def store_media_file(self, url_media: str, dest_path: str) -> bool:
         """Fetch a media file into ``dest_path``.
 

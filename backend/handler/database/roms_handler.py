@@ -1146,6 +1146,7 @@ class DBRomsHandler(DBBaseHandler):
                     Rom.path_cover_l,
                     Rom.path_cover_s,
                     Rom.path_manual,
+                    Rom.path_hero,
                     Rom.path_screenshots,
                     Rom.ss_metadata,
                     Rom.gamelist_metadata,

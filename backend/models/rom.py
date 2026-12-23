@@ -1276,6 +1276,11 @@ class Rom(BaseModel):
         Text, default="", doc="URL to manual stored in ScreenScraper"
     )
 
+    path_hero: Mapped[str | None] = mapped_column(Text, default="")
+    url_hero: Mapped[str | None] = mapped_column(
+        Text, default="", doc="URL to wide hero artwork on SteamGridDB or IGDB"
+    )
+
     path_screenshots: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])
     url_screenshots: Mapped[list[str] | None] = mapped_column(
         CustomJSON(), default=[], doc="URLs to screenshots stored in IGDB"

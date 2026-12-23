@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import httpx2
 import pytest
+from anyio import Path as AnyioPath
 from fastapi import HTTPException
 from PIL import Image, ImageFile, ImageSequence
 from PIL.PngImagePlugin import Blend
@@ -3294,3 +3295,54 @@ class TestSoundtrackCovers:
 
         assert not await handler.remove_soundtrack_cover(self.COVER_PATH)
         assert stuck.exists()
+
+
+class TestGetHero:
+    PATH = "roms/1/7/hero/hero.png"
+
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
+        handler = FSResourcesHandler()
+        handler.base_path = tmp_path
+        return handler
+
+    @pytest.fixture
+    def stored(self, handler: FSResourcesHandler) -> Path:
+        file = handler.base_path / self.PATH
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"old hero")
+        return file
+
+    @pytest.mark.parametrize("overwrite", [True, False])
+    async def test_only_a_changed_url_replaces_the_file(
+        self, handler: FSResourcesHandler, stored: Path, overwrite: bool
+    ):
+        rom = Rom(id=7, platform_id=1, path_hero=self.PATH)
+
+        with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
+            mock_ctx.get.return_value = _FakeHttpxClient(_FakeResponse())
+            path = await handler.get_hero(rom, overwrite, "http://example.com/h.png")
+
+        assert path == self.PATH
+        content = await AnyioPath(stored).read_bytes()
+        assert (content == b"old hero") is not overwrite
+
+    async def test_no_url_keeps_the_stored_hero(
+        self, handler: FSResourcesHandler, stored: Path
+    ):
+        rom = Rom(id=7, platform_id=1, path_hero=self.PATH)
+
+        assert await handler.get_hero(rom, True, None) == self.PATH
+        assert await AnyioPath(stored).exists()
+
+    async def test_a_failed_download_records_no_path(self, handler: FSResourcesHandler):
+        response = _FakeResponse()
+        response.status_code = 404
+
+        with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
+            mock_ctx.get.return_value = _FakeHttpxClient(response)
+            path = await handler.get_hero(
+                Rom(id=7, platform_id=1), True, "http://example.com/h.png"
+            )
+
+        assert path is None
