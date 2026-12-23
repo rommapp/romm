@@ -685,8 +685,8 @@ function thisDeviceId(): string | null {
   return userId == null ? null : cachedBrowserDeviceId(userId);
 }
 
-// A launch outside this page moves saves on the server's side of it, so the rom
-// fetched on mount goes stale. Re-read it: it carries the save list.
+// A launch outside this page can change the saves on the server, so this
+// re-reads the rom, which carries the save list.
 async function refreshRomAfterSync(
   applies: (data: DetailedRom) => boolean = () => true,
 ): Promise<void> {
@@ -709,8 +709,8 @@ async function refreshRomAfterSync(
   }
 }
 
-// An installed app reports nothing back, so returning to the page looks for a
-// save it uploaded: relaunching from the old one would roll that progress back.
+// An installed app can't report back, so returning to the page checks for a save
+// it uploaded. Relaunching from the old save would lose that progress.
 let openedInApp = false;
 function onOpenInApp() {
   openedInApp = true;
@@ -1447,7 +1447,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A fixed label that many languages can't fit on one line of the narrow hero. */
+/* The label wraps, because many languages can't fit it on one line here. */
 .r-ejs__play--app :deep(.r-button__label) {
   line-height: 1.2;
   white-space: normal;
