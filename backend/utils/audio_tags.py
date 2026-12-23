@@ -3,6 +3,7 @@ from __future__ import annotations
 import mimetypes
 import os
 import re
+from pathlib import Path
 from typing import Any, TypedDict, cast
 
 import mutagen
@@ -339,8 +340,6 @@ def persist_embedded_cover(
     """Extract the embedded cover from `audio_full_path` and write it under
     RESOURCES_BASE_PATH. Returns the relative path (suitable for storing in
     track_meta.cover_path), or None if no cover or write failed."""
-    from pathlib import Path
-
     from config import (
         ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
         RESOURCES_BASE_PATH,
@@ -372,8 +371,11 @@ def persist_embedded_cover(
         log.warning(f"[audio_tags] cover write failed for {abs_path}: {exc}")
         return None
 
-    if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(abs_path):
-        ImageConverter().convert_to_webp(Path(abs_path), force=True)
+    if is_convertible_image_path(abs_path):
+        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
+            ImageConverter().convert_to_webp(Path(abs_path), force=True)
+        else:
+            Path(abs_path).with_suffix(".webp").unlink(missing_ok=True)
 
     return rel_path
 
@@ -387,8 +389,6 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
     """
     if not cover_path:
         return True
-    from pathlib import Path
-
     from config import RESOURCES_BASE_PATH
     from tasks.scheduled.convert_images_to_webp import is_convertible_image_path
 
@@ -402,12 +402,13 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
         return False
 
     if is_convertible_image_path(abs_path):
+        webp_path = Path(abs_path).with_suffix(".webp")
         try:
-            os.unlink(Path(abs_path).with_suffix(".webp"))
+            os.unlink(webp_path)
         except FileNotFoundError:
             pass
         except OSError as exc:
-            log.warning(f"[audio_tags] webp cover delete failed for {abs_path}: {exc}")
+            log.warning(f"[audio_tags] webp cover delete failed for {webp_path}: {exc}")
 
     return True
 

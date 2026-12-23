@@ -58,14 +58,14 @@ map $uri $resources_csp {
 # falling back transparently to the original raster image.
 map "$http_accept|$uri" $resources_webp_uri {
     default $uri;
-    "~*image/webp[^|]*\|(?<stem>/assets/romm/resources/(?:roms|collections)/.+)\.(?:png|jpe?g|gif|tiff?|bmp|avif|jxl)$" $stem.webp;
+    "~*image/webp(?!\s*;\s*q=0(?:\.0+)?(?:\s*[,|]|$))[^|]*\|(?<stem>/assets/romm/resources/(?:roms|collections)/.+)\.(?:png|jpe?g|gif|tiff?|bmp|jxl)$" $stem.webp;
 }
 
 # Only responses that can vary between original and WebP carry Vary: Accept;
 # keyed on $request_uri so try_files rewriting $uri to .webp keeps the header.
 map $request_uri $resources_vary {
     default "";
-    "~*^/assets/romm/resources/(?:roms|collections)/.+\.(?:png|jpe?g|gif|tiff?|bmp|avif|jxl)(?:\?|$)" "Accept";
+    "~*^/assets/romm/resources/(?:roms|collections)/.+\.(?:png|jpe?g|gif|tiff?|bmp|jxl)(?:\?|$)" "Accept";
 }
 
 server {

@@ -279,15 +279,21 @@ class FSResourcesHandler(FSHandler):
             if convert_large:
                 self.image_converter.convert_to_webp(path_cover_l, force=True)
             self.image_converter.convert_to_webp(path_cover_s, force=True)
+        else:
+            targets = (path_cover_l, path_cover_s) if convert_large else (path_cover_s,)
+            for path in targets:
+                if is_convertible_image_path(path):
+                    path.with_suffix(".webp").unlink(missing_ok=True)
 
     async def _maybe_convert_to_webp(
         self, relative_path: str, *, force: bool = False
     ) -> None:
-        """Write a `.webp` sibling for a convertible resource image when enabled."""
-        if (
-            not ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
-            or not is_convertible_image_path(relative_path)
-        ):
+        """Write a `.webp` sibling when enabled, or drop a stale one on overwrite."""
+        if not is_convertible_image_path(relative_path):
+            return
+        if not ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
+            if force:
+                await self._discard_webp_sibling(relative_path)
             return
         full_path = self.validate_path(relative_path)
         lock = await self._get_file_lock(str(full_path))
@@ -940,7 +946,6 @@ class FSResourcesHandler(FSHandler):
         recording a path for media that never landed.
         """
         directory, filename = os.path.split(dest_path)
-        wrote = False
 
         if await self.file_exists(dest_path):
             log.debug(f"Media file {dest_path} already exists, skipping download")
@@ -954,7 +959,6 @@ class FSResourcesHandler(FSHandler):
                     resolved = _resolve_local_file_uri(url_media)
                     if resolved is not None and await AnyioPath(resolved).exists():
                         await self.copy_file(resolved, dest_path, allow_link=True)
-                        wrote = True
                 except Exception as exc:
                     log.error(f"Unable to copy media file {url_media}: {str(exc)}")
                     await self._discard_file(dest_path)
@@ -981,7 +985,6 @@ class FSResourcesHandler(FSHandler):
                             await self._write_response(
                                 response, directory, filename, decode_gzip=True
                             )
-                            wrote = True
                 except httpx2.TransportError as exc:
                     log.error(f"Unable to fetch media file at {url_media}: {str(exc)}")
                     return False
@@ -998,10 +1001,7 @@ class FSResourcesHandler(FSHandler):
 
         # A non-200 response, or a local URI that resolved to nothing, leaves no
         # file behind without raising.
-        exists = await self.file_exists(dest_path)
-        if exists and wrote:
-            await self._maybe_convert_to_webp(dest_path, force=True)
-        return exists
+        return await self.file_exists(dest_path)
 
     async def _trim_logo(self, relative_path: str) -> bool:
         """Crop a stored logo to its visible pixels; return whether it changed."""
@@ -1021,12 +1021,6 @@ class FSResourcesHandler(FSHandler):
                     f"Unable to trim transparent border of {relative_path}: {str(exc)}"
                 )
                 return False
-            if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(
-                full_path
-            ):
-                await asyncio.to_thread(
-                    self.image_converter.convert_to_webp, full_path, True
-                )
             return True
 
     @staticmethod
@@ -1159,6 +1153,7 @@ class FSResourcesHandler(FSHandler):
         async def store(
             media_type: MetadataMediaType, media_path: str, media_url: str | None
         ) -> bool:
+            existed = await self.file_exists(media_path)
             if media_url:
                 stored = await self.store_media_file(
                     url_transform(media_url) if url_transform else media_url,
@@ -1167,10 +1162,15 @@ class FSResourcesHandler(FSHandler):
             else:
                 # Nothing to fetch from, so the path only holds if an earlier
                 # scan already stored the file.
-                stored = await self.file_exists(media_path)
+                stored = existed
             # Also runs for logos already on disk, trimming them on rescan.
-            if stored and media_type == MetadataMediaType.LOGO:
+            trimmed = (
                 await self._trim_logo(media_path)
+                if stored and media_type == MetadataMediaType.LOGO
+                else False
+            )
+            if stored and (not existed or trimmed):
+                await self._maybe_convert_to_webp(media_path, force=True)
             return stored
 
         targets = self.recorded_media(metadata, media_types)

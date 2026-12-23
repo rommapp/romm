@@ -342,10 +342,6 @@ def test_metadata_dumps_are_never_served(config, url):
             "/assets/romm/resources/roms/1/1/box2d/box2d.webp",
         ),
         (
-            "/assets/romm/resources/roms/1/1/logo/logo.avif",
-            "/assets/romm/resources/roms/1/1/logo/logo.webp",
-        ),
-        (
             "/assets/romm/resources/collections/3/cover/small.jpeg?ts=1",
             "/assets/romm/resources/collections/3/cover/small.webp",
         ),
@@ -367,6 +363,10 @@ def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_w
         _eval_map(webp_in, webp_entries, url, accept="image/png,*/*")
         == url.split("?", 1)[0]
     )
+    assert (
+        _eval_map(webp_in, webp_entries, url, accept="image/webp;q=0, */*;q=0.8")
+        == url.split("?", 1)[0]
+    )
 
     vary_in, vary_entries = maps["resources_vary"]
     assert _eval_map(vary_in, vary_entries, url) == "Accept"
@@ -378,6 +378,7 @@ def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_w
         "/assets/romm/resources/roms/1/1/video/video.mp4?ts=1",
         "/assets/romm/resources/roms/1/1/manual/1.pdf?v=1",
         "/assets/romm/resources/roms/1/1/cover/big.webp?ts=1",
+        "/assets/romm/resources/roms/1/1/logo/logo.avif",
         "/assets/romm/resources/roms/1/1/logo/vector.svg",
         "/assets/romm/resources/tmp/uploads/chunk.png",
     ],

@@ -22,7 +22,8 @@ from utils.images import WEBP_JPEG_QUALITY, WEBP_QUALITY, frame_durations, webp_
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
 
 CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
-    ".webp"
+    ".webp",
+    ".avif",
 }
 # Only walk artwork subtrees; resources/ also holds metadata/ dumps and tmp/ uploads.
 CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
@@ -93,11 +94,13 @@ class ImageConverter:
             return True
 
         tmp_path: Path | None = None
+        replaced = False
         try:
             with Image.open(image_path) as img:
                 if img.format == "WEBP" and webp_path == image_path:
                     # Re-encoding would only lose quality, and writing over the
                     # source in place would truncate it mid-read.
+                    replaced = True
                     log.info(f"Created WebP version: {webp_path}")
                     return True
 
@@ -106,8 +109,8 @@ class ImageConverter:
                     prefix=TEMP_FILE_PREFIX,
                     suffix=".webp",
                 )
-                os.close(fd)
                 tmp_path = Path(tmp_name)
+                os.close(fd)
 
                 if img.format == "WEBP":
                     shutil.copyfile(image_path, tmp_path)
@@ -128,6 +131,7 @@ class ImageConverter:
             os.chmod(tmp_path, SERVED_FILE_MODE)
             os.replace(tmp_path, webp_path)
             tmp_path = None
+            replaced = True
             log.info(f"Created WebP version: {webp_path}")
             return True
 
@@ -139,6 +143,9 @@ class ImageConverter:
         finally:
             if tmp_path is not None:
                 tmp_path.unlink(missing_ok=True)
+            # On overwrite, drop any stale sibling so nginx falls back to the fresh source.
+            if not replaced and force and webp_path != image_path:
+                webp_path.unlink(missing_ok=True)
 
 
 @dataclass
@@ -189,10 +196,10 @@ class ConvertImagesToWebPTask(PeriodicTask):
             if (root := self.resources_path / root_name).is_dir()
             and not root.is_symlink()
             for p in root.rglob("*")
-            if p.is_file()
-            and not p.is_symlink()
-            and not p.name.startswith(TEMP_FILE_PREFIX)
+            if not p.name.startswith(TEMP_FILE_PREFIX)
             and is_convertible_image_path(p)
+            and p.is_file()
+            and not p.is_symlink()
             and not p.with_suffix(".webp").exists()
         ]
 

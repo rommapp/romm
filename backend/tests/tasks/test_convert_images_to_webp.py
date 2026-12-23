@@ -213,6 +213,19 @@ class TestImageConverter:
         assert not (tmp_path / "big.webp").exists()
         assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
 
+    def test_failed_force_save_removes_stale_webp_sibling(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        stale_webp = tmp_path / "big.webp"
+        stale_webp.write_bytes(b"stale")
+        mocker.patch.object(Image.Image, "save", side_effect=OSError("disk full"))
+
+        assert not converter.convert_to_webp(source, force=True)
+        assert not stale_webp.exists()
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
     def test_reraises_job_timeout_and_cleans_up_temp_file(
         self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
     ):
@@ -281,6 +294,9 @@ class TestConvertImagesToWebPTask:
         (tmp_path / "roms" / "gba" / "zelda" / "manual" / "1.pdf").write_bytes(b"")
         (tmp_path / "roms" / "gba" / "zelda" / "logo" / "vector.svg").write_text(
             "<svg/>"
+        )
+        (tmp_path / "roms" / "gba" / "zelda" / "cover" / "animated.avif").write_bytes(
+            animated_image_bytes("AVIF")
         )
         (tmp_path / "roms" / "gba" / "zelda" / "cover" / "link.png").symlink_to(
             tmp_path / "roms" / "gba" / "zelda" / "screenshots" / "0.jpg"

@@ -2978,7 +2978,7 @@ class TestNonCoverWebpSiblings:
         assert not (shot_dir / "0.webp").exists()
 
     @pytest.mark.asyncio
-    async def test_store_media_file_creates_webp_for_images_and_skips_videos(
+    async def test_store_metadata_media_creates_webp_for_images_and_skips_videos(
         self, handler: FSResourcesHandler, tmp_path: Path
     ):
         img_client = self._stream_client(self._png_bytes(), "image/png")
@@ -2992,19 +2992,27 @@ class TestNonCoverWebpSiblings:
             patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
         ):
             mock_ctx.get.return_value = img_client
-            assert await handler.store_media_file(
-                "http://x/box2d.png", "roms/1/1/box2d/box2d.png"
+            await handler.store_metadata_media(
+                {
+                    "box2d_url": "http://x/box2d.png",
+                    "box2d_path": "roms/1/1/box2d/box2d.png",
+                },
+                [MetadataMediaType.BOX2D],
             )
             mock_ctx.get.return_value = vid_client
-            assert await handler.store_media_file(
-                "http://x/video.mp4", "roms/1/1/video/video.mp4"
+            await handler.store_metadata_media(
+                {
+                    "video_url": "http://x/video.mp4",
+                    "video_path": "roms/1/1/video/video.mp4",
+                },
+                [MetadataMediaType.VIDEO],
             )
 
         assert (tmp_path / "roms/1/1/box2d/box2d.webp").is_file()
         assert not (tmp_path / "roms/1/1/video/video.webp").exists()
 
     @pytest.mark.asyncio
-    async def test_trim_logo_refreshes_webp_sibling(
+    async def test_trim_logo_refreshes_webp_sibling_once(
         self, handler: FSResourcesHandler, tmp_path: Path
     ):
         logo_path = "roms/1/1/logo/logo.png"
@@ -3014,17 +3022,100 @@ class TestNonCoverWebpSiblings:
         for x in range(5, 11):
             for y in range(6, 10):
                 padded.putpixel((x, y), (255, 0, 0, 255))
-        padded.save(full_path, format="PNG")
-        padded.save(full_path.with_suffix(".webp"), format="WEBP")
+        buf = BytesIO()
+        padded.save(buf, format="PNG")
+        client = self._stream_client(buf.getvalue(), "image/png")
 
-        with patch(
-            "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
-            True,
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+            patch.object(
+                handler.image_converter,
+                "convert_to_webp",
+                wraps=handler.image_converter.convert_to_webp,
+            ) as convert_spy,
         ):
-            await handler._trim_logo(logo_path)
+            mock_ctx.get.return_value = client
+            await handler.store_metadata_media(
+                {"logo_url": "http://x/logo.png", "logo_path": logo_path},
+                [MetadataMediaType.LOGO],
+            )
 
+        assert convert_spy.call_count == 1
         with Image.open(full_path.with_suffix(".webp")) as webp:
             assert webp.size == (6, 4)
+
+    @pytest.mark.asyncio
+    async def test_overwrite_when_webp_disabled_drops_stale_webp_siblings(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+
+        # Screenshot overwrite with WebP disabled drops stale .webp sibling.
+        shot_dir = tmp_path / "roms/1/1/screenshots"
+        shot_dir.mkdir(parents=True)
+        (shot_dir / "0.webp").write_bytes(b"stale")
+        client = self._stream_client(self._jpg_bytes(), "image/jpeg")
+
+        # Trimmed logo with WebP disabled drops stale .webp sibling.
+        logo_path = "roms/1/1/logo/logo.png"
+        full_logo = tmp_path / logo_path
+        full_logo.parent.mkdir(parents=True)
+        padded = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
+        for x in range(5, 11):
+            for y in range(6, 10):
+                padded.putpixel((x, y), (255, 0, 0, 255))
+        padded.save(full_logo, format="PNG")
+        full_logo.with_suffix(".webp").write_bytes(b"stale")
+
+        # Uploaded cover art with WebP disabled drops stale cover .webp siblings.
+        cover_dir = tmp_path / "roms/1/1/cover"
+        cover_dir.mkdir(parents=True)
+        (cover_dir / "big.webp").write_bytes(b"stale")
+        (cover_dir / "small.webp").write_bytes(b"stale")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                False,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            assert await handler._store_screenshot(rom, "http://x/0.jpg", 0)
+            await handler.store_metadata_media(
+                {"logo_path": logo_path}, [MetadataMediaType.LOGO]
+            )
+            await handler.store_artwork(rom, BytesIO(self._png_bytes()), "png")
+
+        assert not (shot_dir / "0.webp").exists()
+        assert not full_logo.with_suffix(".webp").exists()
+        assert not (cover_dir / "big.webp").exists()
+        assert not (cover_dir / "small.webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_remove_recorded_media_cleans_extra_disc_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        disc2_path = "roms/1/1/physical/physical_disc2.png"
+        disc2 = tmp_path / disc2_path
+        disc2.parent.mkdir(parents=True)
+        disc2.write_bytes(self._png_bytes())
+        disc2.with_suffix(".webp").write_bytes(b"webp")
+
+        await handler.remove_recorded_media(
+            1,
+            1,
+            {"physical_extra_discs": [{"disc": 2, "path": disc2_path}]},
+            [MetadataMediaType.PHYSICAL],
+        )
+
+        assert not disc2.exists()
+        assert not disc2.with_suffix(".webp").exists()
 
     @pytest.mark.asyncio
     async def test_remove_stale_media_and_chroma_key_clean_webp_sibling(
