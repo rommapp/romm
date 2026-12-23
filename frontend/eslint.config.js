@@ -53,6 +53,7 @@ const modelCastTypes = [
   "AuditEventSchema",
 ];
 
+/** @param {string[]} names */
 const anyOf = (names) => `/^(${names.join("|")})$/`;
 
 const romCastRule = {
