@@ -1,6 +1,6 @@
 import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { readStory, storyFileIds } from "@/utils/parchmentStory";
+import { findStoryFile, readStory } from "@/utils/parchmentStory";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
 
 function text(value: string): Uint8Array {
@@ -86,7 +86,7 @@ describe("readStory", () => {
   });
 });
 
-describe("storyFileIds", () => {
+describe("findStoryFile", () => {
   it("picks the first story that is on disk at the top level", () => {
     const rom = detailedRomFixture({
       files: [
@@ -106,7 +106,7 @@ describe("storyFileIds", () => {
       ],
     });
 
-    expect(storyFileIds(rom)).toEqual([4]);
+    expect(findStoryFile(rom)?.id).toBe(4);
   });
 
   it("prefers a story over a Blorb that may only hold its pictures", () => {
@@ -122,11 +122,11 @@ describe("storyFileIds", () => {
     });
 
     expect(
-      storyFileIds(detailedRomFixture({ files: [pictures, story] })),
-    ).toEqual([2]);
-    expect(storyFileIds(detailedRomFixture({ files: [pictures] }))).toEqual([
-      1,
-    ]);
+      findStoryFile(detailedRomFixture({ files: [pictures, story] })),
+    ).toBe(story);
+    expect(findStoryFile(detailedRomFixture({ files: [pictures] }))).toBe(
+      pictures,
+    );
   });
 
   it("leaves a zip to be fetched as it is", () => {
@@ -136,6 +136,6 @@ describe("storyFileIds", () => {
       ],
     });
 
-    expect(storyFileIds(rom)).toEqual([]);
+    expect(findStoryFile(rom)).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
 import { type UnzipFileInfo, unzipSync } from "fflate";
+import type { RomFileSchema } from "@/__generated__";
 import type { DetailedRom } from "@/stores/roms";
 
 const STORY_FILE =
@@ -15,26 +16,21 @@ const MAX_ZIP_CANDIDATES = 50;
 export interface ParchmentStory {
   /** Always `story`, so a renamed ROM keeps the folder its saves are in. */
   fileName: string;
-  bytes: Uint8Array<ArrayBuffer>;
+  bytes: Uint8Array;
 }
 
-/**
- * Pick the story file to fetch, so the server sends it instead of zipping the folder.
- *
- * Returns:
- *   The file's ID in a list, or an empty list to fetch the ROM as it is.
- */
-export function storyFileIds(rom: DetailedRom): number[] {
+/** The story file to fetch alone, or undefined to fetch the ROM as it is. */
+export function findStoryFile(rom: DetailedRom): RomFileSchema | undefined {
   const stories = rom.files.filter(
     (file) =>
       file.is_top_level &&
       !file.missing_from_fs &&
       STORY_FILE.test(file.file_name),
   );
-  const story =
+  return (
     stories.find((file) => !GENERIC_BLORB_FILE.test(file.file_name)) ??
-    stories[0];
-  return story ? [story.id] : [];
+    stories[0]
+  );
 }
 
 function startsWith(bytes: Uint8Array, text: string, offset = 0): boolean {
@@ -73,9 +69,7 @@ function storyExtension(name: string, bytes: Uint8Array): string | null {
 
 function toStory(name: string, bytes: Uint8Array): ParchmentStory | null {
   const extension = storyExtension(name, bytes);
-  return extension
-    ? { fileName: `story.${extension}`, bytes: new Uint8Array(bytes) }
-    : null;
+  return extension ? { fileName: `story.${extension}`, bytes } : null;
 }
 
 /** Unpack one entry, by position since a zip can repeat a name. */

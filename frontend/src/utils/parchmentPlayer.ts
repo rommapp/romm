@@ -31,11 +31,13 @@ export interface ParchmentWindow {
   jQuery?: (ready: () => void) => void;
 }
 
+type SaveContent = Pick<PlayerSaveFile, "slot" | "bytes">;
+
 export interface ParchmentPlayer {
   /** The save files Parchment holds for the game. */
   readSaves(): Promise<PlayerSaveFile[]>;
   /** Make Parchment hold exactly `saves`. */
-  restoreSaves(saves: { slot: string; bytes: Uint8Array }[]): Promise<void>;
+  restoreSaves(saves: SaveContent[]): Promise<void>;
   /** Start the story. */
   play(story: ParchmentStory): Promise<void>;
 }
@@ -142,7 +144,7 @@ export async function openParchment(
     return saves;
   }
 
-  async function restoreSaves(saves: { slot: string; bytes: Uint8Array }[]) {
+  async function restoreSaves(saves: SaveContent[]) {
     const held = new Map(
       (await readSaves()).map((save) => [save.slot, save.bytes]),
     );
@@ -163,6 +165,8 @@ export async function openParchment(
     readSaves,
     restoreSaves,
     play: ({ fileName, bytes }) =>
-      launcher.load_uploaded_file(new frame.File([bytes], fileName)),
+      launcher.load_uploaded_file(
+        new frame.File([bytes as BlobPart], fileName),
+      ),
   };
 }

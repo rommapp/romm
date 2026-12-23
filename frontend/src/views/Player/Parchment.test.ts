@@ -101,8 +101,8 @@ vi.mock("@/utils/parchmentPlayer", () => ({
 }));
 
 vi.mock("@/utils/parchmentStory", () => ({
+  findStoryFile: () => rom.files[0],
   readStory: mocks.readStory,
-  storyFileIds: () => [5],
 }));
 
 vi.mock("@/utils/saveSync", () => import("@/test-utils/deviceSaveSync"));

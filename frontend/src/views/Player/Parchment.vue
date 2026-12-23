@@ -30,8 +30,8 @@ import {
   type ParchmentWindow,
 } from "@/utils/parchmentPlayer";
 import {
+  findStoryFile,
   readStory,
-  storyFileIds,
   type ParchmentStory,
 } from "@/utils/parchmentStory";
 
@@ -71,15 +71,19 @@ const saveSync = useDeviceSaveSync({
 });
 
 async function fetchStory(target: DetailedRom): Promise<ParchmentStory | null> {
-  const fileIDs = storyFileIds(target);
+  const file = findStoryFile(target);
   const response = await fetch(
-    getDownloadPath({ rom: target, fileIDs, purpose: "play" }),
+    getDownloadPath({
+      rom: target,
+      fileIDs: file ? [file.id] : [],
+      purpose: "play",
+    }),
   );
   if (!response.ok) throw new Error(`ROM request failed: ${response.status}`);
-  const name =
-    target.files.find((file) => file.id === fileIDs[0])?.file_name ??
-    target.fs_name;
-  return readStory(name, new Uint8Array(await response.arrayBuffer()));
+  return readStory(
+    file?.file_name ?? target.fs_name,
+    new Uint8Array(await response.arrayBuffer()),
+  );
 }
 
 function failLaunch(error: unknown) {
