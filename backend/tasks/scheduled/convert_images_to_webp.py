@@ -1,7 +1,6 @@
 """Background task to convert existing images to WebP format."""
 
 import asyncio
-import errno
 import os
 import shutil
 import tempfile
@@ -18,7 +17,7 @@ from config import (
 from logger.logger import log
 from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
 from tasks.tasks import JobMetaStats, PeriodicTask
-from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
+from utils.filesystem import LINK_FALLBACK_ERRNOS, SERVED_FILE_MODE, TEMP_FILE_PREFIX
 from utils.images import (
     WEBP_JPEG_QUALITY,
     WEBP_QUALITY,
@@ -178,7 +177,7 @@ class ImageConverter:
                     keep_existing_webp = True
                     return True
                 except OSError as exc:
-                    if exc.errno not in (errno.EPERM, errno.EXDEV, errno.EOPNOTSUPP):
+                    if exc.errno not in LINK_FALLBACK_ERRNOS:
                         raise
                     if webp_path.exists():
                         log.debug(f"WebP already exists for {image_path}")
