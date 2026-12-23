@@ -37,7 +37,8 @@ const { t } = useI18n();
 .docs-link {
   --r-button-icon-size: 16px;
   flex-shrink: 0;
-  vertical-align: middle;
+  /* Centres the icon on inline text; `middle` sits visibly low. */
+  vertical-align: -2px;
   /* Taller than the small headings it sits in, which must not grow. */
   margin-block: -6px;
 }
