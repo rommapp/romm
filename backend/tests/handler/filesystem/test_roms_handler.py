@@ -1380,6 +1380,9 @@ class TestFSRomsHandler:
             (roms / "zelda").mkdir()
         else:
             (roms / "zelda").write_text("rom")
+        # Both spellings resolve to one entry, as on a case-insensitive filesystem.
+        monkeypatch.setattr(handler, "is_same_file", lambda *_: True)
+        monkeypatch.setattr(Path, "exists", lambda *_, **__: True)
 
         await handler.rename_fs_rom("zelda", "Zelda", "gba")
 
