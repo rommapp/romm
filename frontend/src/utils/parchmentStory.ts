@@ -2,6 +2,7 @@ import { type UnzipFileInfo, unzipSync } from "fflate";
 import type { RomFileSchema } from "@/__generated__";
 import type { DetailedRom } from "@/stores/roms";
 
+// Matches the same names as `IF_STORY_NAME_PATTERN` in `backend/models/rom.py`.
 const STORY_FILE =
   /\.(z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$/i;
 const HUGO_FILE = /\.hex$/i;

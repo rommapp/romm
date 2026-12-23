@@ -31,6 +31,7 @@ export interface ParchmentWindow {
   jQuery?: (ready: () => void) => void;
 }
 
+/** The part of a save that Parchment stores. */
 type SaveContent = Pick<PlayerSaveFile, "slot" | "bytes">;
 
 export interface ParchmentPlayer {
@@ -42,7 +43,7 @@ export interface ParchmentPlayer {
   play(story: ParchmentStory): Promise<void>;
 }
 
-/** The prefix of a game's files, apart for each RomM user on this browser. */
+/** The prefix of a game's files, kept apart for each user of this browser. */
 export function parchmentStorageId(romId: number, userId: number): string {
   return `romm-parchment-${romId}-${userId}`;
 }
@@ -61,10 +62,8 @@ export function parchmentDocument(storageId: string, dark: boolean): string {
     use_proxy: 0,
   });
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join("");
-  // Parchment reads the viewport tag and fills the empty panes. Its light theme
-  // sets no page color, and RomM syncs the saves it warns are only in this browser.
-  // The hidden buttons are Rename, which loses the file's content in this build,
-  // and Delete, since save sync brings the file back.
+  // Parchment fills the empty panes. Its light theme sets no page color, and its
+  // warning that saves live only in this browser is wrong here, since they sync.
   return `<!doctype html>
 <html data-theme="${dark ? "dark" : "light"}">
 <head>
@@ -74,7 +73,9 @@ export function parchmentDocument(storageId: string, dark: boolean): string {
 <link rel="stylesheet" href="${ASSETS}/web.css">
 <style>
 html { --glkote-page-bg: #fff }
-#storage_warning, .filelistitem .actions button:nth-child(n + 2) { display: none }
+#storage_warning { display: none }
+/* Rename loses the content in this build, and sync brings a deleted file back. */
+.filelistitem .actions button:nth-child(n + 2) { display: none }
 </style>
 <script nonce="${nonce}">window.parchment_options = ${options}</script>
 <script src="${ASSETS}/jquery.min.js"></script>
@@ -115,7 +116,7 @@ export async function openParchment(
   await dialog.init(launcher.options);
 
   // Reading a file unpacks it, so an unchanged one is served from here.
-  const read = new Map<string, PlayerSaveFile>();
+  const unpackedSaves = new Map<string, PlayerSaveFile>();
 
   function modifiedTimes(): Record<string, { mtime: number }> {
     const metadata = frame.localStorage.getItem(`${storageId}-dialog_metadata`);
@@ -126,7 +127,7 @@ export async function openParchment(
     const saves: PlayerSaveFile[] = [];
     for (const [path, { mtime }] of Object.entries(modifiedTimes())) {
       if (UNSYNCED_FILE.test(path)) continue;
-      let save = read.get(path);
+      let save = unpackedSaves.get(path);
       if (save?.updatedAt !== mtime) {
         const bytes = await dialog.read(path);
         if (!bytes) continue;
@@ -137,7 +138,7 @@ export async function openParchment(
           bytes: new Uint8Array(bytes),
           updatedAt: mtime,
         };
-        read.set(path, save);
+        unpackedSaves.set(path, save);
       }
       saves.push(save);
     }

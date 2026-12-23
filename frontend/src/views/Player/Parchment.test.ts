@@ -1,6 +1,9 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { saveSyncMocks } from "@/test-utils/deviceSaveSync";
+import type { ParchmentStory } from "@/utils/parchmentStory";
+import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
+import type { PlayerSaveFile } from "@/utils/saveSync";
 import Parchment from "./Parchment.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -15,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   restoreSaves: vi.fn(),
   routeLeaveGuard: null as ((to: { fullPath: string }) => unknown) | null,
   routerReplace: vi.fn(() => Promise.resolve()),
-  seededRom: null as unknown,
   setPlaying: vi.fn(),
   setStageActive: vi.fn(),
   snackbarError: vi.fn(),
@@ -51,7 +53,7 @@ vi.mock("@/stores/playing", () => ({
 }));
 
 vi.mock("@/stores/roms", () => ({
-  default: () => ({ getDetailedRom: () => mocks.seededRom }),
+  default: () => ({ getDetailedRom: () => null }),
 }));
 
 vi.mock("@/components/shared/GameCover.vue", () => ({
@@ -107,18 +109,20 @@ vi.mock("@/utils/parchmentStory", () => ({
 
 vi.mock("@/utils/saveSync", () => import("@/test-utils/deviceSaveSync"));
 
-const rom = {
+const rom = detailedRomFixture({
   id: 1,
   name: "Zork I",
   fs_name: "Zork I",
   fs_name_no_ext: "Zork I",
-  files: [{ id: 5, file_name: "zork1.z3" }],
+  files: [romFileFixture({ id: 5, file_name: "zork1.z3" })],
   platform_id: 2,
   platform_slug: "z-machine",
-  rom_user: { status: null },
+});
+const story: ParchmentStory = {
+  fileName: "story.z5",
+  bytes: new Uint8Array([3]),
 };
-const story = { fileName: "story.z5", bytes: new Uint8Array([3]) };
-const held = [
+const held: PlayerSaveFile[] = [
   {
     slot: "cave.glksave",
     fileName: "cave.glksave",
@@ -138,7 +142,6 @@ beforeEach(() => {
     window,
   );
   mocks.routeLeaveGuard = null;
-  mocks.seededRom = null;
   mocks.getRom.mockResolvedValue({ data: rom });
   mocks.readStory.mockReturnValue(story);
   mocks.readSaves.mockResolvedValue(held);
