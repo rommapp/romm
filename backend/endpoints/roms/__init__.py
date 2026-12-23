@@ -2470,7 +2470,9 @@ async def update_rom(
         holder = db_rom_handler.get_roms_by_fs_name(rom.platform_id, [new_fs_name]).get(
             f"{rom.fs_path}/{new_fs_name}"
         )
-        if holder is not None and holder.id != rom.id:
+        if (holder is not None and holder.id != rom.id) or fs_rom_handler.is_name_taken(
+            rom.fs_name, new_fs_name, rom.fs_path
+        ):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Can't rename: {new_fs_name} already exists",

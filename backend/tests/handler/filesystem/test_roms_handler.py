@@ -1385,6 +1385,25 @@ class TestFSRomsHandler:
 
         assert os.listdir(roms) == ["Zelda"]
 
+    async def test_rename_fs_rom_keeps_a_link_target_differing_in_case(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        roms.mkdir()
+        (roms / "Zelda.gba").write_text("rom")
+        if (roms / "zelda.gba").exists():
+            pytest.skip("needs a case-sensitive filesystem")
+        (roms / "zelda.gba").symlink_to("Zelda.gba")
+
+        with pytest.raises(RomAlreadyExistsException):
+            await handler.rename_fs_rom("zelda.gba", "Zelda.gba", "gba")
+
+        assert (roms / "Zelda.gba").read_text() == "rom"
+
     async def test_rename_fs_rom_successful_rename(self, handler: FSRomsHandler):
         """Test successful ROM file rename"""
         # Create a test file to rename

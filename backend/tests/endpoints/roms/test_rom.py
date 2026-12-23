@@ -3,6 +3,7 @@ import re
 from base64 import b64decode
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 from urllib.parse import unquote
@@ -21,6 +22,7 @@ from exceptions.fs_exceptions import RomAlreadyExistsException
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.roms.rom_filters import RomFiltersDict
+from handler.filesystem import fs_rom_handler
 from handler.filesystem.resources_handler import FSResourcesHandler
 from handler.filesystem.roms_handler import FSRomsHandler
 from handler.metadata.arcadedb_handler import ArcadeDBHandler, ArcadeDBRom
@@ -1830,6 +1832,29 @@ def test_update_rom_refuses_a_name_another_rom_holds(
 
     assert response.status_code == status.HTTP_409_CONFLICT
     rename_fs_rom_mock.assert_not_called()
+
+
+@patch.object(FSResourcesHandler, "remove_cover")
+def test_update_rom_keeps_the_cover_when_a_folder_has_the_new_name(
+    remove_cover_mock: AsyncMock,
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path)
+    (tmp_path / rom.fs_path / "taken").mkdir(parents=True)
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        params={"remove_cover": True},
+        headers={"Authorization": f"Bearer {access_token}"},
+        data={"fs_name": "taken"},
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    remove_cover_mock.assert_not_called()
 
 
 @patch.object(FSRomsHandler, "rename_fs_rom")
