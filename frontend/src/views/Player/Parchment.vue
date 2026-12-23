@@ -5,6 +5,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import PlayerShell from "@/components/Player/PlayerShell.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useDeviceSaveSync } from "@/composables/useDeviceSaveSync";
 import { useFullscreenPref } from "@/composables/useFullscreenPref";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -213,6 +214,7 @@ onBeforeUnmount(teardown);
       <div class="r-parchment__brand">
         <span>{{ t("play.powered-by") }}</span>
         <span class="r-parchment__brand-name">Parchment</span>
+        <DocsLink docs="parchment" topic="Parchment" />
       </div>
     </template>
 
