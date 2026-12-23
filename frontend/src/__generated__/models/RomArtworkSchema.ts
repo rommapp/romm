@@ -4,7 +4,7 @@
 /* eslint-disable */
 export type RomArtworkSchema = {
     /**
-     * The slot the file fills: `cover`, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file.
+     * The slot the file fills: `cover`, `hero` for wide banner artwork, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file.
      */
     slot: string;
     /**

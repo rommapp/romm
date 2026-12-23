@@ -365,13 +365,14 @@ class MetadataMediaType(enum.StrEnum):
     MARQUEE = "marquee"
     LOGO = "logo"
     FANART = "fanart"
+    HERO = "hero"
     VIDEO = "video"
     VIDEO_NORMALIZED = "video_normalized"
     MANUAL = "manual"
 
 
 # The kinds a file in the platform's media folders can supply for a rom. Screenshots
-# and manuals have uploads of their own, and only ScreenScraper makes a normalized video.
+# and manuals have uploads of their own, only ScreenScraper makes a normalized video, and heroes have no folder.
 MEDIA_FOLDER_TYPES: Final = tuple(
     media_type
     for media_type in MetadataMediaType
@@ -380,6 +381,7 @@ MEDIA_FOLDER_TYPES: Final = tuple(
         MetadataMediaType.SCREENSHOT,
         MetadataMediaType.MANUAL,
         MetadataMediaType.VIDEO_NORMALIZED,
+        MetadataMediaType.HERO,
     }
 )
 
@@ -390,6 +392,7 @@ ARTWORK_PRIORITY_KEYS = {
     "cover": "url_cover",
     "screenshot": "url_screenshots",
     "manual": "url_manual",
+    "hero": "url_hero",
 }
 
 # Valid MetadataMediaType values for the gamelist <thumbnail> and <image>
@@ -1698,7 +1701,7 @@ class ConfigManager:
         """Replace the whole scan.* section and persist it to config.yml.
 
         `artwork_overrides` is keyed by the user-facing config key
-        (cover/screenshot/manual); a None value clears that override.
+        (cover/screenshot/manual/hero); a None value clears that override.
         """
         self.config.SCAN_METADATA_PRIORITY = metadata_priority
         self.config.SCAN_ARTWORK_PRIORITY = artwork_priority

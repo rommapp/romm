@@ -78,6 +78,7 @@ class BaseRom(TypedDict):
     url_cover: NotRequired[str]
     url_screenshots: NotRequired[list[str]]
     url_manual: NotRequired[str]
+    url_hero: NotRequired[str]
 
 
 @dataclass(frozen=True, slots=True)

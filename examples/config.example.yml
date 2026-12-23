@@ -148,6 +148,9 @@
 #       - igdb
 #     manual: # Game manuals only
 #       - launchbox
+#     hero: # Wide hero artwork only (SteamGridDB and IGDB have it)
+#       - igdb
+#       - sgdb
 #     region: # Used by IGDB, ScreenScraper and LaunchBox for regional variants (quote "no" for Norway)
 #       - us
 #       - wor
@@ -159,7 +162,7 @@
 #       - en
 #       - fr
 #   # Media assets to download
-#   # Only used by Screenscraper and ES-DE gamelist.xml
+#   # Only used by Screenscraper and ES-DE gamelist.xml, unless noted
 #   media:
 #     # Used as alternative cover art
 #     - box2d  # Normal cover art (always enabled)
@@ -172,6 +175,7 @@
 #     # Shown in the artwork gallery
 #     - title_screen  # Title screen
 #     - fanart  # User uploaded artwork
+#     - hero  # Wide banner artwork (SteamGridDB and IGDB)
 #     # Bezel displayed around the emulatorjs window
 #     - bezel
 #     # Manual in PDF format

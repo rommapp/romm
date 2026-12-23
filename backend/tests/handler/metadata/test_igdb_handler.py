@@ -23,6 +23,7 @@ from adapters.services.igdb_types import (
     GameLocalization,
     GameType,
 )
+from config.config_manager import MetadataMediaType
 from handler.lookup.fixture_store import PS1_SERIAL_TABLE
 from handler.metadata import igdb_handler
 from handler.metadata.igdb_handler import (
@@ -1703,3 +1704,47 @@ class TestAlternativeNames:
             "Bleach: The 3rd Phantom",
             "ブリーチ ザ・サード・ファントム",
         ]
+
+
+class TestHero:
+    @staticmethod
+    def _hero(artworks: list[Any]) -> str:
+        game = _make_game(1, "Sonic")
+        game["artworks"] = artworks
+        return build_igdb_rom(IGDBHandler(), game, [], GENESIS_IGDB_ID)["url_hero"]
+
+    @staticmethod
+    def _artwork(name: str, width: int, height: int, **extra: Any) -> dict[str, Any]:
+        url = f"//images.igdb.com/igdb/image/upload/t_thumb/{name}.jpg"
+        return {"id": 1, "url": url, "width": width, "height": height, **extra}
+
+    @pytest.fixture(autouse=True)
+    def media_types(self, monkeypatch: pytest.MonkeyPatch) -> list[MetadataMediaType]:
+        enabled = [MetadataMediaType.HERO]
+        monkeypatch.setattr(
+            "handler.metadata.ss_handler.get_preferred_media_types", lambda: enabled
+        )
+        return enabled
+
+    def test_takes_the_first_wide_opaque_artwork(self):
+        hero = self._hero(
+            [
+                self._artwork("poster", 1080, 1920),
+                self._artwork("logo", 1200, 400, alpha_channel=True),
+                self._artwork("key_art", 1920, 1080, alpha_channel=False),
+                self._artwork("later", 3840, 2160),
+            ]
+        )
+
+        assert hero == ("https://images.igdb.com/igdb/image/upload/t_1080p/key_art.jpg")
+
+    def test_a_game_without_a_wide_artwork_has_no_hero(self):
+        assert self._hero([self._artwork("poster", 1080, 1920)]) == ""
+        assert self._hero([]) == ""
+
+    def test_no_hero_is_offered_unless_enabled(
+        self, media_types: list[MetadataMediaType]
+    ):
+        media_types.clear()
+
+        assert self._hero([self._artwork("key_art", 1920, 1080)]) == ""

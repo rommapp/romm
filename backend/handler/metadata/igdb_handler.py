@@ -22,6 +22,7 @@ from adapters.services.igdb_types import (
     mark_list_expanded,
 )
 from config import IGDB_CLIENT_ID, IGDB_CLIENT_SECRET, IS_PYTEST_RUN
+from config.config_manager import MetadataMediaType
 from handler.filesystem.base_handler import preferred_region_codes
 from handler.redis_handler import async_cache
 from logger.logger import log
@@ -511,6 +512,25 @@ def extract_localized_data(
     return default_name, default_cover
 
 
+def _pick_hero_url(handler: MetadataHandler, rom: Game) -> str:
+    """The game's first artwork that suits a wide banner, or "" when it has none."""
+    from handler.metadata.ss_handler import get_preferred_media_types
+
+    artworks = rom.get("artworks", [])
+    assert mark_list_expanded(artworks)
+    if MetadataMediaType.HERO not in get_preferred_media_types():
+        return ""
+
+    for artwork in artworks:
+        # Transparent artworks are mostly logos, and portrait ones are posters.
+        is_wide = artwork.get("width", 0) > artwork.get("height", 0)
+        if artwork.get("url") and is_wide and not artwork.get("alpha_channel"):
+            return handler.normalize_cover_url(artwork["url"]).replace(
+                "t_thumb", "t_1080p"
+            )
+    return ""
+
+
 def build_igdb_rom(
     handler: "IGDBHandler",
     rom: Game,
@@ -545,6 +565,7 @@ def build_igdb_rom(
             handler.normalize_cover_url(s.get("url", "")).replace("t_thumb", "t_720p")
             for s in rom_screenshots
         ],
+        url_hero=_pick_hero_url(handler, rom),
         igdb_metadata=extract_metadata_from_igdb_rom(handler, rom, platform_igdb_id),
     )
 
@@ -1115,6 +1136,9 @@ GAMES_FIELDS = (
     "aggregated_rating",
     "first_release_date",
     "artworks.url",
+    "artworks.width",
+    "artworks.height",
+    "artworks.alpha_channel",
     "cover.url",
     "screenshots.url",
     "platforms.id",
