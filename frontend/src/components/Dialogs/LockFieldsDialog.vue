@@ -159,7 +159,7 @@ async function save() {
       <span>{{ t("rom.lock-fields") }}</span>
     </template>
     <template #header-actions>
-      <DocsLink docs="locked-fields" :topic="t('rom.lock-fields')" />
+      <DocsLink dialog docs="locked-fields" :topic="t('rom.lock-fields')" />
     </template>
     <template #content>
       <div class="r-lock-fields">

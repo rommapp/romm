@@ -240,6 +240,7 @@ async function submit() {
     </template>
     <template #header-actions>
       <DocsLink
+        dialog
         docs="smart-collection-filters"
         :topic="t('collection.create-smart-collection')"
       />

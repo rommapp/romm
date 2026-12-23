@@ -9,6 +9,8 @@ defineProps<{
   docs: DocsTopic;
   /** What the docs are about, as shown on screen: names the link. */
   topic: string;
+  /** In a dialog's header: matches the size and shape of its Close button. */
+  dialog?: boolean;
 }>();
 
 const { t } = useI18n();
@@ -17,10 +19,11 @@ const { t } = useI18n();
 <template>
   <RButton
     class="docs-link"
+    :class="{ 'docs-link--dialog': dialog }"
     variant="text"
-    color="var(--r-color-fg-muted)"
+    :color="dialog ? 'var(--r-color-fg-secondary)' : 'var(--r-color-fg-muted)'"
     size="x-small"
-    rounded="circle"
+    :rounded="dialog ? '6px' : 'circle'"
     icon="mdi-help-circle-outline"
     :href="docsUrl(docs)"
     target="_blank"
@@ -37,6 +40,10 @@ const { t } = useI18n();
   vertical-align: middle;
   /* Taller than the small headings it sits in, which must not grow. */
   margin-block: -6px;
+}
+.docs-link.docs-link--dialog {
+  --r-button-rest-h: 28px;
+  margin-block: 0;
 }
 
 /* The hit area grows on touch layouts without moving the heading. */

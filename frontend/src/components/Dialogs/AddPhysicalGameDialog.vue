@@ -122,7 +122,11 @@ async function submit() {
       <span>{{ t("rom.add-physical-game") }}</span>
     </template>
     <template #header-actions>
-      <DocsLink docs="physical-games" :topic="t('rom.add-physical-game')" />
+      <DocsLink
+        dialog
+        docs="physical-games"
+        :topic="t('rom.add-physical-game')"
+      />
     </template>
 
     <template #content>

@@ -287,7 +287,11 @@ function closeDialog() {
       </div>
     </template>
     <template #header-actions>
-      <DocsLink docs="install-on-device" :topic="t('rom.install-on-device')" />
+      <DocsLink
+        dialog
+        docs="install-on-device"
+        :topic="t('rom.install-on-device')"
+      />
     </template>
 
     <template #content>

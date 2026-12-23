@@ -428,6 +428,7 @@ async function save() {
     </template>
     <template #header-actions>
       <DocsLink
+        dialog
         :docs="`notification-${type}`"
         :topic="t('notifications.channels')"
       />
