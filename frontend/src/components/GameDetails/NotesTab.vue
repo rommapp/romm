@@ -12,6 +12,7 @@ import type { UserNoteSchema } from "@/__generated__";
 import SubtabNav, {
   type SubtabNavItem,
 } from "@/components/GameDetails/SubtabNav.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
 import VisibilitySwitch from "@/components/shared/VisibilitySwitch.vue";
 import {
@@ -309,6 +310,9 @@ function fmtDate(iso: string): string {
           {{ t("rom.notes-add-first") }}
         </RButton>
       </template>
+      <template #corner>
+        <DocsLink docs="notes" :topic="t('rom.tab-notes')" />
+      </template>
     </REmptyState>
 
     <div v-else class="r-notes__body">
@@ -327,6 +331,7 @@ function fmtDate(iso: string): string {
           <PublicBadge v-else-if="item.note.is_public" inline />
         </template>
         <template #actions>
+          <DocsLink docs="notes" :topic="t('rom.tab-notes')" />
           <RButton
             :disabled="!canCreate"
             variant="outlined"
@@ -360,16 +365,19 @@ function fmtDate(iso: string): string {
             </li>
           </ul>
         </template>
-        <RButton
-          :disabled="!canCreate || !!editForm"
-          variant="outlined"
-          prepend-icon="mdi-plus"
-          block
-          class="r-notes__add-btn"
-          @click="startAdd"
-        >
-          {{ t("rom.notes-add") }}
-        </RButton>
+        <div class="r-notes__add">
+          <RButton
+            :disabled="!canCreate || !!editForm"
+            variant="outlined"
+            prepend-icon="mdi-plus"
+            block
+            class="r-notes__add-btn"
+            @click="startAdd"
+          >
+            {{ t("rom.notes-add") }}
+          </RButton>
+          <DocsLink docs="notes" :topic="t('rom.tab-notes')" />
+        </div>
 
         <template v-if="communityNotes.length > 0">
           <RDivider />
@@ -561,8 +569,15 @@ function fmtDate(iso: string): string {
   position: sticky;
   top: 0;
 }
-.r-notes__add-btn {
+.r-notes__add {
+  display: flex;
+  align-items: center;
+  gap: var(--r-space-2);
   margin-bottom: var(--r-space-1);
+}
+.r-notes__add-btn {
+  flex: 1;
+  min-width: 0;
 }
 .r-notes__group-label {
   font-size: var(--r-font-size-xs);

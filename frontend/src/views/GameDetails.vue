@@ -26,7 +26,6 @@ import PrevNextNav from "@/components/GameDetails/PrevNextNav.vue";
 import type { RelatedGameSource } from "@/components/GameDetails/RelatedGameCard.vue";
 import SaveDataTab from "@/components/GameDetails/SaveDataTab.vue";
 import { type Provider, PROVIDERS } from "@/components/GameDetails/providers";
-import DocsTabNav from "@/components/shared/DocsTabNav.vue";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -39,7 +38,7 @@ import { useUISettings } from "@/composables/useUISettings";
 import { useWebpSupport } from "@/composables/useWebpSupport";
 import { saveDataCounts } from "@/islands/snapshots/utils";
 import { useStreamingStore } from "@/islands/streaming/store";
-import type { RTabNavItem } from "@/lib";
+import { RTabNav, type RTabNavItem } from "@/lib";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
@@ -446,18 +445,7 @@ watch(
           :tags="tags"
         />
 
-        <DocsTabNav
-          v-model="activeTab"
-          class="r-det__tabs"
-          :items="tabs"
-          :docs="{
-            files: 'game-files',
-            notes: 'notes',
-            achievements: 'achievements',
-            'save-data': 'save-data',
-            patcher: 'rom-patcher',
-          }"
-        />
+        <RTabNav v-model="activeTab" :items="tabs" class="r-det__tabs" />
 
         <div ref="panelEl" class="r-det__panel">
           <OverviewTab

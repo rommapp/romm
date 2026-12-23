@@ -15,7 +15,6 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import InfoPanel from "@/components/Gallery/InfoPanel.vue";
-import DocsTabNav from "@/components/shared/DocsTabNav.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
 import Stat from "@/components/shared/Stat.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
@@ -23,7 +22,7 @@ import {
   playTooltip,
   usePlatformPlayable,
 } from "@/composables/usePlatformPlayable";
-import { RButton, RChip } from "@/lib";
+import { RButton, RChip, RTabNav } from "@/lib";
 import type { RTabNavItem } from "@/lib";
 import type { Platform } from "@/stores/platforms";
 import type { StatRow } from "@/types/stats";
@@ -228,10 +227,9 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
     </template>
   </InfoPanel>
 
-  <DocsTabNav
+  <RTabNav
     :model-value="tab"
     :items="tabs"
-    :docs="{ firmware: 'firmware', 'memory-cards': 'memory-cards' }"
     class="r-plat__tabs"
     @update:model-value="(v) => $emit('update:tab', v)"
   />

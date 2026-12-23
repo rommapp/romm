@@ -92,7 +92,6 @@ vi.mock("@/lib", () => ({
   }),
 }));
 
-vi.mock("@/components/shared/DocsLink.vue", () => panel("docs-link"));
 vi.mock("@/components/GameDetails/AchievementsTab.vue", () =>
   panel("achievements"),
 );

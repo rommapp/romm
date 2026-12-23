@@ -18,6 +18,7 @@ import type {
 import MemoryCardDialog, {
   type MemoryCardFields,
 } from "@/components/Player/MemoryCardDialog.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
@@ -319,6 +320,7 @@ const hasCards = computed(() => cards.value.length > 0);
       <span class="r-mc-mgr__count">
         {{ t("play.memory-card-count", { count: cards.length }) }}
       </span>
+      <DocsLink docs="memory-cards" :topic="t('play.memory-cards')" />
       <RButton
         variant="text"
         size="small"
@@ -466,6 +468,9 @@ const hasCards = computed(() => cards.value.length > 0);
         >
           {{ t("play.upload-memory-card") }}
         </RButton>
+      </template>
+      <template #corner>
+        <DocsLink docs="memory-cards" :topic="t('play.memory-cards')" />
       </template>
     </REmptyState>
 

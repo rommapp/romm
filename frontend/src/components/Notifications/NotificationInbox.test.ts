@@ -17,6 +17,9 @@ const { api, confirm } = vi.hoisted(() => ({
   confirm: vi.fn(),
 }));
 
+vi.mock("@/components/shared/DocsLink.vue", () => ({
+  default: { template: "<a />" },
+}));
 vi.mock("@/services/api/notification", () => ({ default: api }));
 
 vi.mock("vue-i18n");

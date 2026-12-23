@@ -296,9 +296,9 @@ function onSort({ key, dir }: RTableSortPayload) {
           <RIcon icon="mdi-magnify" size="14" />
         </template>
       </RTextField>
-      <!-- For when no table header is there to hold it. -->
+      <!-- The table hides its header on phones. -->
       <DocsLink
-        v-if="xs || exclusions.length === 0"
+        v-if="xs && exclusions.length > 0"
         docs="excluded-files"
         :topic="t('settings.excluded')"
       />
@@ -309,7 +309,11 @@ function onSort({ key, dir }: RTableSortPayload) {
       v-if="exclusions.length === 0"
       icon="mdi-format-list-bulleted"
       :title="t('settings.exclusions-none')"
-    />
+    >
+      <template #corner>
+        <DocsLink docs="excluded-files" :topic="t('settings.excluded')" />
+      </template>
+    </REmptyState>
     <RTable
       v-else
       :columns="columns"
