@@ -48,7 +48,7 @@ vi.mock("vue-i18n", () => ({
 vi.mock("@/services/api/rom", () => ({ default: { getRom: mocks.getRom } }));
 
 vi.mock("@/services/api/firmware", () => ({
-  default: { getFirmware: async () => ({ data: [] }) },
+  default: { getFirmware: () => Promise.resolve({ data: [] }) },
 }));
 
 vi.mock("@/services/api/save", () => ({
