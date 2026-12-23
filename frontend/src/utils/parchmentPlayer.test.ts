@@ -44,7 +44,7 @@ function frame(): ParchmentWindow {
       options: { Dialog: dialog },
       load_uploaded_file: loadUploadedFile,
     },
-  } as unknown as ParchmentWindow;
+  };
 }
 
 function hold(path: string, content: number, mtime = 1000) {
@@ -80,9 +80,10 @@ describe("openParchment", () => {
   });
 
   it("fails when Parchment's files are missing", async () => {
-    await expect(openParchment({} as ParchmentWindow, ID)).rejects.toThrow(
-      "did not load",
-    );
+    const view = frame();
+    delete view.parchment;
+
+    await expect(openParchment(view, ID)).rejects.toThrow("did not load");
   });
 
   it("reads saves and game data, but not transcripts", async () => {

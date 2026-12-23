@@ -1,9 +1,11 @@
-import { unzipSync } from "fflate";
+import { type UnzipFileInfo, unzipSync } from "fflate";
 import type { DetailedRom } from "@/stores/roms";
 
 const STORY_FILE =
   /\.(z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$/i;
 const HUGO_FILE = /\.hex$/i;
+// Far above any real story, so a crafted zip can't exhaust the tab's memory.
+const MAX_STORY_BYTES = 256 * 1024 * 1024;
 
 /** A story as Parchment takes it: the extension picks the interpreter. */
 export interface ParchmentStory {
@@ -54,6 +56,14 @@ function toStory(name: string, bytes: Uint8Array): ParchmentStory | null {
     : null;
 }
 
+/** Unpack one entry, by position since a zip can repeat a name. */
+function unzipEntry(zip: Uint8Array, position: number): Uint8Array | undefined {
+  let index = 0;
+  return Object.values(
+    unzipSync(zip, { filter: () => index++ === position }),
+  )[0];
+}
+
 /** The story in a downloaded file or zip, or null when it has none Parchment runs. */
 export function readStory(
   name: string,
@@ -61,11 +71,18 @@ export function readStory(
 ): ParchmentStory | null {
   if (!startsWith(bytes, "PK\x03\x04")) return toStory(name, bytes);
 
-  const entries = unzipSync(bytes, {
-    filter: (entry) => STORY_FILE.test(entry.name),
+  const entries: UnzipFileInfo[] = [];
+  unzipSync(bytes, {
+    filter: (entry) => {
+      entries.push(entry);
+      return false;
+    },
   });
-  for (const [entryName, entryBytes] of Object.entries(entries)) {
-    const story = toStory(entryName, entryBytes);
+  for (const [position, entry] of entries.entries()) {
+    if (!STORY_FILE.test(entry.name) || entry.originalSize > MAX_STORY_BYTES)
+      continue;
+    const unpacked = unzipEntry(bytes, position);
+    const story = unpacked ? toStory(entry.name, unpacked) : null;
     if (story) return story;
   }
   return null;

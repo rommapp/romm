@@ -43,6 +43,22 @@ describe("readStory", () => {
     });
   });
 
+  it("skips a zip entry that would unpack to an enormous file", () => {
+    const zip = zipSync({ "bomb.z3": ZCODE });
+    // The unpacked size in the central directory, which starts with PK\x01\x02.
+    const directory = zip.findIndex(
+      (byte, index) =>
+        byte === 0x50 && zip[index + 1] === 0x4b && zip[index + 2] === 1,
+    );
+    new DataView(zip.buffer, zip.byteOffset).setUint32(
+      directory + 24,
+      300 * 1024 * 1024,
+      true,
+    );
+
+    expect(readStory("bomb.zip", zip)).toBeNull();
+  });
+
   it("finds no story in a zip without one", () => {
     const zip = zipSync({ "readme.txt": text("hello") });
 

@@ -22,11 +22,13 @@ interface ParchmentLauncher {
   load_uploaded_file(file: File): Promise<void>;
 }
 
-export type ParchmentWindow = Window &
-  typeof globalThis & {
-    parchment?: ParchmentLauncher;
-    jQuery?: (ready: () => void) => void;
-  };
+/** What the player uses of the frame's window. */
+export interface ParchmentWindow {
+  File: typeof File;
+  localStorage: Pick<Storage, "getItem">;
+  parchment?: ParchmentLauncher;
+  jQuery?: (ready: () => void) => void;
+}
 
 export interface ParchmentPlayer {
   /** The save files Parchment holds for the game. */
