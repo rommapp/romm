@@ -34,8 +34,8 @@ defineProps<{
       <span class="r-settings-section__title">
         {{ title }}
       </span>
-      <slot name="header-actions" />
       <DocsLink v-if="docs" :docs="docs" :topic="title" />
+      <slot name="header-actions" />
     </header>
     <div class="r-settings-section__body">
       <slot />

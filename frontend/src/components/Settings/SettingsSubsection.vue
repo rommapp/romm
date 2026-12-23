@@ -24,8 +24,8 @@ defineProps<{
       <span class="r-settings-sub__title">
         {{ title }}
       </span>
-      <slot name="header-actions" />
       <DocsLink v-if="docs" :docs="docs" :topic="title" />
+      <slot name="header-actions" />
     </div>
     <div class="r-settings-sub__body">
       <slot />
