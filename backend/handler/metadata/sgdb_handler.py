@@ -102,6 +102,8 @@ class SGDBBaseHandler(MetadataHandler):
         if not self.is_enabled():
             return SGDBRom(sgdb_id=None)
 
+        # A match with a hero but no cover, used when no other name finds a cover.
+        hero_only: SGDBRom | None = None
         try:
             for game_name in game_names:
                 search_term = self.normalize_search_term(
@@ -138,24 +140,30 @@ class SGDBBaseHandler(MetadataHandler):
                     first_resource = next(
                         (res for res in game_details["resources"] if res["url"]), None
                     )
+                    if not first_resource and hero_only:
+                        continue
+
+                    result = SGDBRom(sgdb_id=games_by_name[best_match]["id"])
+                    if url_hero := await self._get_hero_url(
+                        games_by_name[best_match]["id"]
+                    ):
+                        result["url_hero"] = url_hero
                     if first_resource:
                         log.debug(
                             f"Found match for '{search_term}' -> '{best_match}' (score: {best_score:.3f})"
                         )
-                        result = SGDBRom(
-                            sgdb_id=games_by_name[best_match]["id"],
-                            url_cover=first_resource["url"],
-                        )
-                        if url_hero := await self._get_hero_url(
-                            games_by_name[best_match]["id"]
-                        ):
-                            result["url_hero"] = url_hero
+                        result["url_cover"] = first_resource["url"]
                         return result
+                    if url_hero:
+                        hero_only = result
         except Exception as e:
             log.error(
                 f"Failed to fetch SteamGridDB details for '{', '.join(game_names)}': {e}"
             )
             raise
+
+        if hero_only:
+            return hero_only
 
         log.debug(f"No good match found for '{', '.join(game_names)}' on SteamGridDB")
         return SGDBRom(sgdb_id=None)

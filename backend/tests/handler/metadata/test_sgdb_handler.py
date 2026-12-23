@@ -488,6 +488,28 @@ class TestHeroes:
         assert await handler.get_details_by_names(["Half-Life"]) == expected
         assert fake.hero_queries == [SAFE_STATIC, SAFE_STATIC]
 
+    async def test_a_game_without_covers_still_gives_its_hero(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
+    ):
+        handler, fake = matched
+        fake.grids.clear()
+
+        assert await handler.get_details_by_names(["Half-Life"]) == {
+            "sgdb_id": 7,
+            "url_hero": "https://h/best.png",
+        }
+
+        # Another of the ROM's names that does find a cover still comes first.
+        fake.games[8] = _game(8, "Opposing Force")
+        fake.searches["opposing force"] = [fake.games[8]]
+        fake.grids[8] = [_make_grid(url="https://g/other.png")]
+        assert await handler.get_details_by_names(["Half-Life", "Opposing Force"]) == {
+            "sgdb_id": 8,
+            "url_cover": "https://g/other.png",
+        }
+
     async def test_heroes_are_not_requested_unless_enabled(
         self,
         matched: tuple[SGDBBaseHandler, FakeSGDB],
