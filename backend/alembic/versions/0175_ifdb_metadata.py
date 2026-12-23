@@ -69,9 +69,11 @@ _BASE_MIRRORED_COLUMNS = [
     ("arcadedb_id", "arcadedb_id"),
 ]
 
+# Each trigger runs before its `roms_search` twin: MySQL 8.4 and later lose the
+# full-text write when a trigger that runs after it hits ON DUPLICATE KEY.
 _MYSQL_TRIGGERS = {
-    "roms_facets_after_insert": "AFTER INSERT",
-    "roms_facets_after_update": "AFTER UPDATE",
+    "roms_facets_after_insert": ("AFTER INSERT", "roms_search_after_insert"),
+    "roms_facets_after_update": ("AFTER UPDATE", "roms_search_after_update"),
 }
 
 
@@ -104,9 +106,12 @@ END $$
         f"VALUES (NEW.id, {values})\n"
         f"ON DUPLICATE KEY UPDATE\n{updates},\nupdated_at = CURRENT_TIMESTAMP"
     )
-    for name, timing in _MYSQL_TRIGGERS.items():
+    for name, (timing, search_trigger) in _MYSQL_TRIGGERS.items():
         op.execute(f"DROP TRIGGER IF EXISTS {name}")
-        op.execute(f"CREATE TRIGGER {name} {timing} ON roms\nFOR EACH ROW\n{body}")
+        op.execute(
+            f"CREATE TRIGGER {name} {timing} ON roms\n"
+            f"FOR EACH ROW PRECEDES {search_trigger}\n{body}"
+        )
 
 
 def upgrade() -> None:
