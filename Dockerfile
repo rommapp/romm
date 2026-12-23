@@ -174,6 +174,20 @@ RUN mkdir /emulators/easyrpg/rtp && \
     tar -xzf /downloads/easyrpg-rtp.tar.gz -C /emulators/easyrpg/rtp --strip-components=1 && \
     find /emulators/easyrpg/rtp \( -name '.git*' -o -name Makefile \) -exec rm -f {} +
 
+# The web build Parchment publishes for release 2026.8.23, on its gh-pages branch.
+ARG PARCHMENT_COMMIT=248f97bfa4b9facf1784a6dfc869cb241d3fe580
+ARG PARCHMENT_SHA256=8532a8ebaa01349c9eff2556190d90445d1099977117d3f04556b7d50c48c1d9
+
+ADD --checksum=sha256:${PARCHMENT_SHA256} \
+    "https://github.com/curiousdannii/parchment/archive/${PARCHMENT_COMMIT}.tar.gz" \
+    /downloads/parchment.tar.gz
+# LICENSE and README.md stay, since they name the interpreters' licenses and sources.
+RUN mkdir /emulators/parchment /tmp/parchment && \
+    tar -xzf /downloads/parchment.tar.gz -C /tmp/parchment --strip-components=1 && \
+    mv /tmp/parchment/dist/web /tmp/parchment/dist/fonts /tmp/parchment/LICENSE /tmp/parchment/README.md /emulators/parchment/ && \
+    rm -rf /tmp/parchment /emulators/parchment/web/scare.* && \
+    find /emulators/parchment -name '*.map' -exec rm -f {} +
+
 
 FROM python:${PYTHON_VERSION}-alpine${ALPINE_VERSION}@${PYTHON_ALPINE_DIGEST}
 

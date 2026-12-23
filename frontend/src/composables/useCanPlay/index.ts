@@ -1,15 +1,16 @@
 // useCanPlay: reactive "can this ROM be played in the browser?" check.
 // Keeps the card overlay, the play menu and the details-header CTA in agreement.
 //
-// "Playable" means EJS, js-dos, PICO-8, EasyRPG, or Ruffle can run the platform on this
+// "Playable" means EJS, js-dos, PICO-8, EasyRPG, Parchment, or Ruffle can run the platform on this
 // server (admin toggles + platform support + WebGL availability) and there
 // is a file to boot, or a streaming container is configured for the
 // platform, or the desktop shell has a locally installed emulator for it.
 // A physical game or one missing from the filesystem has nothing
 // to hand the emulator, js-dos additionally needs the file to be one of its
-// own bundles, and EasyRPG an extracted game folder. The individual flags are
+// own bundles, EasyRPG an extracted game folder, and Parchment a story file or
+// a zip that may hold one. The individual flags are
 // exposed so the play action can pick the right route (EJS vs js-dos vs
-// PICO-8 vs EasyRPG vs Ruffle vs Stream vs Native).
+// PICO-8 vs EasyRPG vs Parchment vs Ruffle vs Stream vs Native).
 import { storeToRefs } from "pinia";
 import { computed, type ComputedRef } from "vue";
 import { useCan } from "@/composables/useCan";
@@ -20,10 +21,12 @@ import { useNativeStore } from "@/stores/native";
 import type { SimpleRom } from "@/stores/roms";
 import {
   hasJsDosBundle,
+  hasParchmentStory,
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
   isEJSEmulationSupported,
   isJsDosEmulationSupported,
+  isParchmentEmulationSupported,
   isPico8EmulationSupported,
   isPico8Rom,
   isRuffleEmulationSupported,
@@ -35,6 +38,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
   canPlayJsDos: ComputedRef<boolean>;
   canPlayPico8: ComputedRef<boolean>;
   canPlayEasyRpg: ComputedRef<boolean>;
+  canPlayParchment: ComputedRef<boolean>;
   canPlayRuffle: ComputedRef<boolean>;
   canReachStream: ComputedRef<boolean>;
   canPlayStream: ComputedRef<boolean>;
@@ -75,6 +79,11 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     () => onEasyRpgPlatform.value && isEasyRpgGame(getRom()),
   );
 
+  const onParchmentPlatform = supportedBy(isParchmentEmulationSupported);
+  const canPlayParchment = computed(
+    () => onParchmentPlatform.value && hasParchmentStory(getRom()),
+  );
+
   // The broker is handed the ROM file, so a physical game or one missing
   // from the filesystem has nothing to stream any more than it has to boot.
   // Reaching the stream is enough to join one; starting one takes a grant.
@@ -102,6 +111,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
       canPlayJsDos.value ||
       canPlayPico8.value ||
       canPlayEasyRpg.value ||
+      canPlayParchment.value ||
       canPlayRuffle.value ||
       canPlayStream.value ||
       canPlayNative.value,
@@ -113,6 +123,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     canPlayJsDos,
     canPlayPico8,
     canPlayEasyRpg,
+    canPlayParchment,
     canPlayRuffle,
     canReachStream,
     canPlayStream,

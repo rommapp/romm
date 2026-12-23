@@ -787,6 +787,7 @@ def _rom_card_loaders(
             undefer(Rom.has_soundtrack),
             undefer(Rom.is_easyrpg_game),
             undefer(Rom.has_jsdos_bundle),
+            undefer(Rom.has_if_story),
         ]
     if siblings:
         options.append(

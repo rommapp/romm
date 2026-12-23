@@ -19,6 +19,7 @@ FILE_STAT_FIELDS = (
     "has_soundtrack",
     "is_easyrpg_game",
     "has_jsdos_bundle",
+    "has_if_story",
 )
 
 
@@ -140,6 +141,42 @@ def missing_jsdos_rom(admin_user: User, platform: Platform) -> Rom:
     return rom
 
 
+@pytest.fixture
+def if_story_rom(admin_user: User, platform: Platform) -> Rom:
+    """A single story file, its extension in upper case."""
+    rom = _add_rom(admin_user, platform, "zork1", fs_extension="Z3")
+    _add_file(rom, "zork1.Z3", file_path=rom.fs_path)
+    return rom
+
+
+@pytest.fixture
+def if_story_folder_rom(admin_user: User, platform: Platform) -> Rom:
+    """A folder holding a story file beside its manual."""
+    rom = _add_rom(admin_user, platform, "Counterfeit Monkey", fs_extension="")
+    file_path = f"{rom.fs_path}/Counterfeit Monkey"
+    _add_file(rom, "Counterfeit Monkey.gblorb", file_path=file_path)
+    _add_file(rom, "manual.pdf", file_path=file_path)
+    return rom
+
+
+@pytest.fixture
+def nested_if_story_rom(admin_user: User, platform: Platform) -> Rom:
+    """A folder whose only story file sits in a subdirectory."""
+    rom = _add_rom(admin_user, platform, "nested_if", fs_extension="")
+    _add_file(rom, "story.ulx", file_path=f"{rom.fs_path}/nested_if/extras")
+    return rom
+
+
+@pytest.fixture
+def missing_if_story_rom(admin_user: User, platform: Platform) -> Rom:
+    """A folder whose only story file is gone from disk."""
+    rom = _add_rom(admin_user, platform, "gone_if", fs_extension="")
+    file_path = f"{rom.fs_path}/gone_if"
+    _add_file(rom, "story.t3", file_path=file_path, missing_from_fs=True)
+    _add_file(rom, "manual.z9", file_path=file_path)
+    return rom
+
+
 def _fetch_one(
     client: TestClient, access_token: str, platform: Platform, *, with_files: bool
 ) -> dict[str, Any]:
@@ -167,6 +204,10 @@ def _fetch_one(
         "jsdos_folder_rom",
         "nested_jsdos_rom",
         "missing_jsdos_rom",
+        "if_story_rom",
+        "if_story_folder_rom",
+        "nested_if_story_rom",
+        "missing_if_story_rom",
     ],
 )
 def test_file_stats_match_between_derived_and_sql_paths(
@@ -202,6 +243,11 @@ def test_file_stats_match_between_derived_and_sql_paths(
         ("has_jsdos_bundle", "missing_jsdos_rom", False),
         ("has_jsdos_bundle", "folder_rom", False),
         ("has_jsdos_bundle", "flat_rom", False),
+        ("has_if_story", "if_story_rom", True),
+        ("has_if_story", "if_story_folder_rom", True),
+        ("has_if_story", "nested_if_story_rom", False),
+        ("has_if_story", "missing_if_story_rom", False),
+        ("has_if_story", "folder_rom", False),
     ],
 )
 def test_marker_file_flags_need_a_top_level_file(

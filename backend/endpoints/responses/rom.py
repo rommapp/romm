@@ -581,6 +581,8 @@ class RomSchema(BaseModel):
     """True for an RPG Maker 2000 or 2003 game: a folder containing an `rpg_rt.ldb` database."""
     has_jsdos_bundle: bool
     """True when the ROM is a `.jsdos` bundle, or a folder with one at its top level."""
+    has_if_story: bool
+    """True when the ROM is an interactive fiction story file by its extension, or a folder with one at its top level."""
     full_path: str
     """The path of the file or folder relative to the library root: `fs_path` joined with `fs_name`."""
     created_at: UTCDatetime

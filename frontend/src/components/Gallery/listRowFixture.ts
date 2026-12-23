@@ -119,6 +119,7 @@ export const ROM_DEFAULTS: SimpleRom = {
   has_multiple_files: false,
   is_easyrpg_game: false,
   has_jsdos_bundle: false,
+  has_if_story: false,
   full_path: "/romm/library/snes/Chrono Trigger.sfc",
   created_at: "2026-01-02T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",

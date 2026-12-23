@@ -1,5 +1,5 @@
 export type PlayerSlug =
-  "stream" | "jsdos" | "ejs" | "pico8" | "easyrpg" | "ruffle";
+  "stream" | "jsdos" | "ejs" | "pico8" | "easyrpg" | "parchment" | "ruffle";
 
 /** The route of a ROM's player. */
 export function playerPath(romId: number, slug: PlayerSlug): string {
