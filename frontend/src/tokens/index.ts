@@ -38,6 +38,17 @@ export const colorBrand = {
   rommGold: "#FFD700",
 } as const;
 
+// Preset accents offered in Settings. Each is only a seed: `utils/themePalette`
+// derives the light and dark palettes from it and fixes up contrast.
+export const themeAccents = {
+  blue: "#3B82F6",
+  teal: "#14B8A6",
+  green: "#22A55B",
+  amber: "#E59A0C",
+  rose: "#EC4899",
+  slate: "#7C8799",
+} as const;
+
 // Light-theme brand overrides. The brand palette above is tuned for dark
 // surfaces and cover-art overlays, where the lighter purples pop. On the
 // off-white light page those same hues wash out (primary lands near 3:1,

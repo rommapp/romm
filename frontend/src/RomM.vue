@@ -9,6 +9,7 @@ import {
 } from "vue";
 import { useBrowserLocale } from "@/composables/useBrowserLocale";
 import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { applyThemeAccent } from "@/utils/themePalette";
 
 // Lazy-loaded: RomM.vue is the first module main.ts evaluates, and the banner
 // transitively imports the API layer (stores → services/api → router). A
@@ -63,6 +64,9 @@ watch(
   },
   { immediate: true },
 );
+
+const themeAccent = useUserLocalStorage("settings.themeAccent", "");
+watch(themeAccent, applyThemeAccent, { immediate: true });
 </script>
 
 <template>
