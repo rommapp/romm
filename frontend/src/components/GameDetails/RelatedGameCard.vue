@@ -100,6 +100,7 @@ const EMPTY_USER: RomUserSchema = {
   rating: 0,
   difficulty: 0,
   completion: 0,
+  play_time_ms: 0,
   status: null,
   pinned_media: null,
 };

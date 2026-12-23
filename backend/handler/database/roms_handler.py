@@ -765,7 +765,9 @@ def _rom_card_loaders(
     options: list[ORMOption] = [
         selectinload(Rom.platform),
         selectinload(Rom.rom_users).options(
-            raiseload(RomUser.rom), raiseload(RomUser.user)
+            raiseload(RomUser.rom),
+            raiseload(RomUser.user),
+            undefer(RomUser.play_time_ms),
         ),
         selectinload(Rom.metadatum).options(raiseload(RomMetadata.rom)),
     ]
@@ -876,7 +878,7 @@ def _drop_filter_values_bump(session: Session) -> None:
     session.info.pop(FILTER_VALUES_BUMP_KEY, None)
 
 
-# Per-user cache invalidations queued by `_queue_user_cache_bumps`, keyed by
+# Per-user cache invalidations queued by `queue_user_cache_bumps`, keyed by
 # user id; they run once the transaction commits.
 USER_CACHE_BUMPS_KEY = "user_cache_bumps"
 
@@ -911,7 +913,7 @@ def _drop_user_cache_bumps(session: Session) -> None:
     session.info.pop(USER_CACHE_BUMPS_KEY, None)
 
 
-def _queue_user_cache_bumps(
+def queue_user_cache_bumps(
     session: Session,
     user_id: int,
     *,
@@ -3259,7 +3261,7 @@ class DBRomsHandler(DBBaseHandler):
             return existing
         # A fresh row's zero defaults replace NULL sort keys, which moves
         # this user's RomUser-sorted order.
-        _queue_user_cache_bumps(session, user_id, sort_keys=True)
+        queue_user_cache_bumps(session, user_id, sort_keys=True)
         return rom_user
 
     @begin_session
@@ -3331,7 +3333,7 @@ class DBRomsHandler(DBBaseHandler):
 
         # A freshly inserted row has no status, so the UPDATE counts it too.
         if updated:
-            _queue_user_cache_bumps(session, user_id, sort_keys=True, feed=True)
+            queue_user_cache_bumps(session, user_id, sort_keys=True, feed=True)
         return updated
 
     @begin_session
@@ -3348,13 +3350,15 @@ class DBRomsHandler(DBBaseHandler):
             .execution_options(synchronize_session="evaluate")
         )
 
-        rom_user = session.scalars(select(RomUser).filter_by(id=id)).one_or_none()
+        rom_user = session.scalars(
+            select(RomUser).filter_by(id=id).options(undefer(RomUser.play_time_ms))
+        ).one_or_none()
         if not rom_user:
             return None
 
         # Other RomUser columns can back a sort (hidden bumps the global version,
         # pinned_media sorts nothing); main-sibling picks move grouped sets.
-        _queue_user_cache_bumps(
+        queue_user_cache_bumps(
             session,
             rom_user.user_id,
             sort_keys=bool(data.keys() - {"hidden", "pinned_media"}),

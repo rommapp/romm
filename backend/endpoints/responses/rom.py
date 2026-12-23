@@ -259,6 +259,7 @@ def rom_user_schema_factory() -> RomUserSchema:
         rating=0,
         difficulty=0,
         completion=0,
+        play_time_ms=0,
         status=None,
         pinned_media=None,
     )
@@ -284,6 +285,8 @@ class RomUserSchema(BaseModel):
     """The user's difficulty rating, from 0 to 10. 0 means unset."""
     completion: int
     """The user's completion percentage, from 0 to 100. 0 means unset."""
+    play_time_ms: int
+    """The total length of the user's play sessions on every device, in milliseconds."""
     status: RomUserStatus | None
     pinned_media: list[str] | None
     """The media keys pinned on the overview, in order. Null means the default selection."""

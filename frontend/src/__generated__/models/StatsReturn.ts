@@ -11,7 +11,9 @@ export type StatsReturn = {
     STATES?: number;
     SCREENSHOTS?: number;
     TOTAL_FILESIZE_BYTES?: number;
+    PLAYTIME_MS?: number;
     METADATA_COVERAGE?: Record<string, Array<MetadataCoverageItem>>;
     REGION_BREAKDOWN?: Record<string, Array<RegionBreakdownItem>>;
+    PLAYTIME_BY_PLATFORM?: Record<string, number>;
 };
 

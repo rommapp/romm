@@ -56,6 +56,7 @@ from models.base import (
     compute_file_name_parts,
 )
 from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
+from models.play_session import PlaySession
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, ExactText, is_non_blank
@@ -1976,6 +1977,16 @@ class RomUser(BaseModel):
 
     rom_id: Mapped[int] = mapped_column(ForeignKey("roms.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+    # Deferred, as most loads of a row never read it; a schema load opts in via `undefer`.
+    play_time_ms: Mapped[int] = column_property(
+        select(func.coalesce(func.sum(PlaySession.duration_ms), 0))
+        .where(PlaySession.user_id == user_id, PlaySession.rom_id == rom_id)
+        .correlate_except(PlaySession)
+        .scalar_subquery(),
+        deferred=True,
+        info={"zero_is_unset": True},
+    )
 
     rom: Mapped[Rom] = relationship(lazy="joined", back_populates="rom_users")
     user: Mapped[User] = relationship(lazy="joined", back_populates="rom_users")

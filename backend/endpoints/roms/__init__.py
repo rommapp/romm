@@ -795,8 +795,8 @@ def get_roms(
         Query(
             description=(
                 "The field to sort by, such as `name`, `created_at`,"
-                " `fs_size_bytes`, `first_release_date`, `average_rating` or"
-                " `last_played`. An unknown field sorts by name. When empty, results"
+                " `fs_size_bytes`, `first_release_date`, `average_rating`,"
+                " `last_played` or `play_time_ms`. An unknown field sorts by name. When empty, results"
                 " are also sorted by name, except for a search of two or more"
                 " words or at least three characters, which is ranked by"
                 " relevance: exact name or alias matches first, then names that"
