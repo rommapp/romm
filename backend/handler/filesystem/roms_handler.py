@@ -1473,14 +1473,25 @@ class FSRomsHandler(FSHandler):
         return fs_roms
 
     async def rename_fs_rom(self, old_name: str, new_name: str, fs_path: str) -> None:
-        if new_name != old_name:
-            file_path = f"{fs_path}/{new_name}"
-            if await self.file_exists(file_path=file_path):
-                raise RomAlreadyExistsException(new_name)
+        """Rename a rom's file or folder.
 
-            await self.move_file_or_folder(
-                f"{fs_path}/{old_name}", f"{fs_path}/{new_name}"
-            )
+        Raises:
+            RomAlreadyExistsException: A file or folder already has the new name.
+        """
+        if new_name == old_name:
+            return
+
+        old_path = f"{fs_path}/{old_name}"
+        new_path = f"{fs_path}/{new_name}"
+        # On a case-insensitive filesystem, a case-only rename finds itself.
+        case_only = new_name.casefold() == old_name.casefold() and self.is_same_file(
+            old_path, new_path
+        )
+        # shutil.move would nest the rom inside an existing folder.
+        if not case_only and self.validate_path(new_path).exists(follow_symlinks=False):
+            raise RomAlreadyExistsException(new_name)
+
+        await self.move_file_or_folder(old_path, new_path)
 
     @staticmethod
     def moved_file_location(

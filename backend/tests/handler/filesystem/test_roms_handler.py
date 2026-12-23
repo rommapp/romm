@@ -25,6 +25,7 @@ from config.config_manager import (
     Config,
     ConvertoConfig,
 )
+from exceptions.fs_exceptions import RomAlreadyExistsException
 from handler.filesystem.base_handler import (
     LANGUAGES_BY_SHORTCODE,
     REGIONS_BY_SHORTCODE,
@@ -1338,10 +1339,51 @@ class TestFSRomsHandler:
         new_name = "test_game.n64"  # This file exists
         fs_path = "n64/roms"
 
-        from exceptions.fs_exceptions import RomAlreadyExistsException
-
         with pytest.raises(RomAlreadyExistsException):
             await handler.rename_fs_rom(old_name, new_name, fs_path)
+
+    @pytest.mark.parametrize("source", ["Mine", "solo.gba"])
+    async def test_rename_fs_rom_target_folder_exists(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        source: str,
+    ):
+        """An existing folder is a conflict, and neither rom moves."""
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        (roms / "Mine").mkdir(parents=True)
+        (roms / "Taken").mkdir()
+        (roms / "Mine" / "a.gba").write_text("a")
+        (roms / "Taken" / "b.gba").write_text("b")
+        (roms / "solo.gba").write_text("solo")
+        before = sorted(roms.rglob("*"))
+
+        with pytest.raises(RomAlreadyExistsException):
+            await handler.rename_fs_rom(source, "Taken", "gba")
+
+        assert sorted(roms.rglob("*")) == before
+
+    @pytest.mark.parametrize("is_folder", [True, False], ids=["folder", "file"])
+    async def test_rename_fs_rom_changes_only_the_case(
+        self,
+        handler: FSRomsHandler,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        is_folder: bool,
+    ):
+        monkeypatch.setattr(handler, "base_path", tmp_path)
+        roms = tmp_path / "gba"
+        roms.mkdir()
+        if is_folder:
+            (roms / "zelda").mkdir()
+        else:
+            (roms / "zelda").write_text("rom")
+
+        await handler.rename_fs_rom("zelda", "Zelda", "gba")
+
+        assert os.listdir(roms) == ["Zelda"]
 
     async def test_rename_fs_rom_successful_rename(self, handler: FSRomsHandler):
         """Test successful ROM file rename"""

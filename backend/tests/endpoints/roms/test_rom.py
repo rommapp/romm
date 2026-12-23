@@ -1812,6 +1812,28 @@ def test_update_rom_failed_move_leaves_the_row_unchanged(
 
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
+def test_update_rom_refuses_a_name_another_rom_holds(
+    _get_rom_by_id_mock: AsyncMock,
+    rename_fs_rom_mock: AsyncMock,
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    platform: Platform,
+):
+    make_rom(platform, "taken", fs_path=rom.fs_path)
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+        data={"fs_name": "taken.zip"},
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    rename_fs_rom_mock.assert_not_called()
+
+
+@patch.object(FSRomsHandler, "rename_fs_rom")
+@patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
 def test_update_rom_moves_the_file_back_when_the_row_update_fails(
     _get_rom_by_id_mock: AsyncMock,
     rename_fs_rom_mock: AsyncMock,

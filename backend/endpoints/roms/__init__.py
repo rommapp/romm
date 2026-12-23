@@ -2346,7 +2346,7 @@ async def _apply_media_edit(
             "description": "No rom the caller can see has this ID."
         },
         status.HTTP_409_CONFLICT: {
-            "description": "A file with the new file name already exists."
+            "description": "A file or folder with the new file name already exists."
         },
         status.HTTP_413_CONTENT_TOO_LARGE: {
             "description": "The media file is larger than the server allows."
@@ -2465,6 +2465,16 @@ async def update_rom(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid file name: {exc}",
         ) from exc
+    if new_fs_name != rom.fs_name:
+        # A row can hold the name while its file is missing from disk.
+        holder = db_rom_handler.get_roms_by_fs_name(rom.platform_id, [new_fs_name]).get(
+            f"{rom.fs_path}/{new_fs_name}"
+        )
+        if holder is not None and holder.id != rom.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Can't rename: {new_fs_name} already exists",
+            )
     reject_local_file_url("url_cover", form_data.url_cover, rom.url_cover)
     reject_local_file_url("url_manual", form_data.url_manual, rom.url_manual)
     to_lock = parse_lock_change(form_data, "lock_fields")
