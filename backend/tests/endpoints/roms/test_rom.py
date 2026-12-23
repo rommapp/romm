@@ -1739,6 +1739,7 @@ def test_update_rom_takes_the_hero_of_a_new_igdb_match(
             return_value=IGDBRom(igdb_id=igdb_id, url_hero=fetched_hero),
         ),
         patch.object(FSResourcesHandler, "store_media_file", return_value=True),
+        patch.object(FSResourcesHandler, "file_exists", return_value=True),
         patch.object(
             FSResourcesHandler, "get_media_resources_path", return_value="hero"
         ),

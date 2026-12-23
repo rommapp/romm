@@ -2678,16 +2678,10 @@ async def update_rom(
     # A new IGDB match brings its own hero or leaves the rom without one. A new
     # SteamGridDB id isn't looked up here, so its hero arrives with the next scan.
     if _match_changed(rom, cleaned_data, "igdb_id"):
-        url_hero = cleaned_data.get("url_hero") or ""
-        if not url_hero:
-            await fs_resource_handler.remove_hero(rom)
-        cleaned_data["url_hero"] = url_hero
-        cleaned_data["path_hero"] = (
-            await fs_resource_handler.get_hero(
-                rom=rom, overwrite=url_hero != rom.url_hero, url_hero=url_hero
+        cleaned_data.update(
+            await fs_resource_handler.replace_matched_hero(
+                rom, cleaned_data.get("url_hero") or ""
             )
-            if url_hero
-            else ""
         )
     else:
         cleaned_data.pop("url_hero", None)

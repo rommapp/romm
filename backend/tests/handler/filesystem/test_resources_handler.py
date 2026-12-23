@@ -3335,6 +3335,27 @@ class TestGetHero:
         assert await handler.get_hero(rom, True, None) == self.PATH
         assert await AnyioPath(stored).exists()
 
+    @pytest.mark.parametrize("rematched", [False, True])
+    async def test_a_failed_replacement_keeps_only_the_same_games_hero(
+        self, handler: FSResourcesHandler, stored: Path, rematched: bool
+    ):
+        rom = Rom(id=7, platform_id=1, path_hero=self.PATH, url_hero="http://old/h.png")
+        response = _FakeResponse()
+        response.status_code = 503
+        url = "http://example.com/h.png"
+
+        with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
+            mock_ctx.get.return_value = _FakeHttpxClient(response)
+            if rematched:
+                assert await handler.replace_matched_hero(rom, url) == {
+                    "url_hero": url,
+                    "path_hero": "",
+                }
+            else:
+                assert await handler.get_hero(rom, True, url) == self.PATH
+
+        assert await AnyioPath(stored).exists() is not rematched
+
     async def test_a_failed_download_records_no_path(self, handler: FSResourcesHandler):
         response = _FakeResponse()
         response.status_code = 404
