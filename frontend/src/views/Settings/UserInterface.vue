@@ -33,7 +33,8 @@ import { useNativeStore } from "@/stores/native";
 
 const { t } = useI18n();
 const { enabled: debugEnabled } = useDebugMode();
-const { enabled: appLaunchEnabled } = useAppLaunch();
+const { enabled: appLaunchEnabled, supported: appLaunchSupported } =
+  useAppLaunch();
 const collectionsStore = storeCollections();
 const nativeStore = useNativeStore();
 const snackbar = useSnackbar();
@@ -479,6 +480,7 @@ function onVirtualCollectionTypeChange(value: unknown) {
           :description="t('settings.confirm-protected-launch-desc')"
         />
         <SettingsToggleRow
+          v-if="appLaunchSupported"
           v-model="appLaunchEnabled"
           :title="t('settings.app-launch')"
           :description="t('settings.app-launch-desc')"

@@ -16,7 +16,11 @@ import type { DetailedRom } from "@/stores/roms";
 import { propOf } from "@/test-utils/propOf";
 import { createTestRouter } from "@/test-utils/router";
 import type { Events } from "@/types/emitter";
-import type { LaunchState, SaveSyncOutcome } from "@/types/rommNative";
+import type {
+  LaunchState,
+  RommNativeBridge,
+  SaveSyncOutcome,
+} from "@/types/rommNative";
 import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
 import EmulatorJS from "./EmulatorJS.vue";
@@ -307,11 +311,14 @@ beforeEach(() => {
 describe("EmulatorJS launch screen: installed app", () => {
   const { enabled } = useAppLaunch();
 
-  function appHref(wrapper: VueWrapper): unknown {
+  function appButton(wrapper: VueWrapper) {
     return wrapper
       .findAllComponents(RButton)
-      .find((btn) => btn.text() === "play.play-native")
-      ?.props("href");
+      .find((btn) => btn.text() === "play.play-native");
+  }
+
+  function appHref(wrapper: VueWrapper): unknown {
+    return appButton(wrapper)?.props("href");
   }
 
   beforeEach(() => {
@@ -320,6 +327,7 @@ describe("EmulatorJS launch screen: installed app", () => {
 
   afterEach(() => {
     enabled.value = false;
+    delete window.rommNative;
   });
 
   it("links to the rom when there is no save to resume", async () => {
@@ -337,13 +345,42 @@ describe("EmulatorJS launch screen: installed app", () => {
   });
 
   it("is absent inside the desktop shell and without the opt-in", async () => {
-    mocks.canPlayNative = true;
-    mocks.emulator = "PCSX2";
+    window.rommNative = { launch: vi.fn() } as unknown as RommNativeBridge;
     expect(appHref(await launchScreen())).toBeUndefined();
 
-    mocks.canPlayNative = false;
+    delete window.rommNative;
     enabled.value = false;
     expect(appHref(await launchScreen())).toBeUndefined();
+  });
+
+  describe("coming back from the app", () => {
+    const opened = saveFixture({ id: 9, updated_at: "2026-01-01T00:00:00Z" });
+    const uploaded = saveFixture({
+      id: 12,
+      updated_at: "2026-01-02T00:00:00Z",
+    });
+
+    async function returnWithUpload(open: boolean): Promise<unknown> {
+      mocks.getRom.mockResolvedValue({
+        data: detailedRomFixture({ ...ROM, user_saves: [opened] }),
+      });
+      const wrapper = await launchScreen();
+      if (open) await appButton(wrapper)?.trigger("click");
+      mocks.getRom.mockResolvedValue({
+        data: detailedRomFixture({ ...ROM, user_saves: [opened, uploaded] }),
+      });
+      window.dispatchEvent(new Event("focus"));
+      await flushPromises();
+      return appHref(wrapper);
+    }
+
+    it("links to the save the app uploaded", async () => {
+      expect(await returnWithUpload(true)).toBe("romm://play/7?save_id=12");
+    });
+
+    it("keeps the pick when the app was never opened", async () => {
+      expect(await returnWithUpload(false)).toBe("romm://play/7?save_id=9");
+    });
   });
 });
 

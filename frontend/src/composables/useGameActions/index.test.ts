@@ -3,6 +3,7 @@ import type { ActionKey } from "@/__generated__";
 import { useAppLaunch } from "@/composables/useAppLaunch";
 import storeFormatConversions from "@/islands/conversion/store";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
+import type { RommNativeBridge } from "@/types/rommNative";
 import {
   detailedRomFixture,
   romFileFixture,
@@ -304,7 +305,6 @@ describe("useGameActions: Play in an installed app", () => {
 
   beforeEach(() => {
     enabled.value = true;
-    canPlayNative.value = false;
     opened = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
@@ -315,7 +315,7 @@ describe("useGameActions: Play in an installed app", () => {
 
   afterEach(() => {
     enabled.value = false;
-    canPlayNative.value = false;
+    delete window.rommNative;
   });
 
   it("hands the rom to the app", async () => {
@@ -346,8 +346,9 @@ describe("useGameActions: Play in an installed app", () => {
     expect(actions.canPlayInApp.value).toBe(false);
   });
 
-  it("leaves native play to the desktop shell", () => {
-    canPlayNative.value = true;
+  it("is absent in the desktop shell, even where it has no emulator", () => {
+    window.rommNative = { launch: vi.fn() } as unknown as RommNativeBridge;
+    canPlayNative.value = false;
     const actions = useGameActions(() =>
       romFixture({ has_file_on_disk: true }),
     );

@@ -87,7 +87,12 @@ import {
   formatRelativeDate,
   getSupportedEJSCores,
 } from "@/utils";
-import { emulatorKey, isCoreCompatible, type AssetType } from "@/utils/assets";
+import {
+  emulatorKey,
+  isCoreCompatible,
+  newest,
+  type AssetType,
+} from "@/utils/assets";
 import { joinNames } from "@/utils/lists";
 import {
   resolveBezelHost,
@@ -308,12 +313,9 @@ useEventListener(document, "fullscreenchange", () => {
 
 const { canPlayEJS, canPlayNative } = useCanPlay(() => heroRom.value);
 
-const { enabled: appLaunchEnabled } = useAppLaunch();
+const { offered: appLaunchOffered } = useAppLaunch();
 const canPlayInApp = computed(
-  () =>
-    appLaunchEnabled.value &&
-    !canPlayNative.value &&
-    Boolean(heroRom.value?.has_file_on_disk),
+  () => appLaunchOffered.value && Boolean(heroRom.value?.has_file_on_disk),
 );
 
 // A platform the shell can run but no in-browser core can. Everything this
@@ -686,12 +688,16 @@ function thisDeviceId(): string | null {
   return userId == null ? null : cachedBrowserDeviceId(userId);
 }
 
-// A native launch moves saves on the server's side of this page, so the rom
+// A launch outside this page moves saves on the server's side of it, so the rom
 // fetched on mount goes stale. Re-read it: it carries the save list.
-async function refreshRomAfterSync(): Promise<void> {
+async function refreshRomAfterSync(
+  applies: (data: DetailedRom) => boolean = () => true,
+): Promise<void> {
   try {
     const { data } = await romApi.getRom({ romId });
+    if (!applies(data)) return;
     rom.value = data;
+    bootSnapshot.value = null;
     resume.value = defaultResumeSelection(
       data.user_saves,
       compatibleStates.value,
@@ -702,9 +708,27 @@ async function refreshRomAfterSync(): Promise<void> {
   } catch (error) {
     // The old list is kept: a save list that is a launch out of date is not
     // worth an error on top of whatever the launch itself reported.
-    console.error("[native] Could not re-read the rom:", error);
+    console.error("[Play] Could not re-read the rom:", error);
   }
 }
+
+// An installed app reports nothing back, so returning to the page looks for a
+// save it uploaded: relaunching from the old one would roll that progress back.
+let openedInApp = false;
+function onOpenInApp() {
+  openedInApp = true;
+}
+
+function hasNewerSave(data: DetailedRom): boolean {
+  const latest = newest(data.user_saves);
+  const known = newest(rom.value?.user_saves ?? []);
+  return !!latest && (!known || latest.updated_at > known.updated_at);
+}
+
+useEventListener(window, "focus", () => {
+  if (!openedInApp || gameRunning.value) return;
+  void refreshRomAfterSync((data) => !gameRunning.value && hasNewerSave(data));
+});
 
 // Only what the shell wrote to the server is worth re-reading: a pull writes
 // nothing back, and re-reading it would cost the user their slot and tab.
@@ -988,9 +1012,10 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           variant="outlined"
           block
           prepend-icon="mdi-laptop"
-          class="r-ejs__play r-ejs__play--secondary"
+          class="r-ejs__play r-ejs__play--secondary r-ejs__play--app"
           :disabled="!playReady"
           :href="appPlayLink(romId, resume.save?.id)"
+          @click="onOpenInApp"
         >
           {{ t("play.play-native") }}
         </RButton>
@@ -1424,6 +1449,11 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* A fixed label that many languages can't fit on one line of the narrow hero. */
+.r-ejs__play--app :deep(.r-button__label) {
+  line-height: 1.2;
+  white-space: normal;
 }
 .r-ejs__hero-links {
   display: flex;

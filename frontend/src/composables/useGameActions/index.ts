@@ -70,7 +70,7 @@ export function useGameActions(
   const snackbar = useSnackbar();
   const confirm = useConfirm();
   const { confirmProtectedLaunch } = useUISettings();
-  const { enabled: appLaunchEnabled } = useAppLaunch();
+  const { offered: appLaunchOffered } = useAppLaunch();
   const clipboard = useClipboard();
   const romsStore = storeRoms();
   const { syncCachedRom, refreshAfterUserStateChange, refreshIfOrderedBy } =
@@ -128,9 +128,9 @@ export function useGameActions(
   // endpoint, which has nothing to serve without a file behind the rom.
   const canDownload = computed(() => Boolean(getRom()?.has_file_on_disk));
 
-  // The desktop shell plays natively by itself, so it needs no app to hand to.
+  // The app downloads the file itself, so it needs one to be there.
   const canPlayInApp = computed(
-    () => appLaunchEnabled.value && canDownload.value && !canPlayNative.value,
+    () => appLaunchOffered.value && canDownload.value,
   );
 
   // Only the detailed rom carries them, already narrowed to what this caller
