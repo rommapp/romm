@@ -11,6 +11,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -132,10 +133,10 @@ function sessionState(container: AdminStreamingContainer): string {
 <template>
   <SettingsSection
     :title="t('settings.streaming')"
-    docs="streaming"
     icon="mdi-monitor-dashboard"
   >
     <template #header-actions>
+      <DocsLink docs="streaming" :topic="t('settings.streaming')" />
       <RButton
         icon="mdi-refresh"
         variant="text"
