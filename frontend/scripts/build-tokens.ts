@@ -222,7 +222,7 @@ const HEADER = `/*
 
 const css = [
   HEADER,
-  // Root only: a nested .r-app (RCarousel) must inherit the pinned scheme.
+  // Root only: a nested .r-app must inherit the pinned scheme.
   "html.r-app {\n  color-scheme: light dark;\n}",
   "",
   block(".r-app", [...SHARED_UNTHEMED, ...LIGHT.map(themed)]),

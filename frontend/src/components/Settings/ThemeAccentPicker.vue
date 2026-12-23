@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTimeoutFn } from "@vueuse/core";
 import { computed, onBeforeUnmount, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { colorBrand, themeAccents } from "@/tokens";
@@ -34,21 +35,39 @@ const pickerColor = computed(
   () => selected.value || colorBrand.primary.toLowerCase(),
 );
 
-function colorOf(event: Event): string {
-  return (event.target as HTMLInputElement).value;
+// A picker closed on its starting color leaves the setting as it was.
+function pickedColor(event: Event): string {
+  const { value } = event.target as HTMLInputElement;
+  return value === pickerColor.value ? model.value : value;
+}
+
+function select(value: string) {
+  cancelCommit();
+  model.value = value;
+  // Also clears a preview when the setting itself doesn't change.
+  applyThemeAccent(value);
 }
 
 // Every model write is saved to the server, so dragging only previews.
 function onPreview(event: Event) {
-  applyThemeAccent(colorOf(event));
+  applyThemeAccent(pickedColor(event));
 }
+
+// Safari fires "change" on every drag step, so wait for the color to settle.
+let pendingColor = "";
+const {
+  start: scheduleCommit,
+  stop: cancelCommit,
+  isPending: commitPending,
+} = useTimeoutFn(() => select(pendingColor), 300, { immediate: false });
 
 function onCommit(event: Event) {
-  model.value = colorOf(event);
+  pendingColor = pickedColor(event);
+  scheduleCommit();
 }
 
-// Drops a preview that was never committed.
-onBeforeUnmount(() => applyThemeAccent(model.value));
+// Saves a color still waiting to settle, and drops an uncommitted preview.
+onBeforeUnmount(() => select(commitPending.value ? pendingColor : model.value));
 </script>
 
 <template>
@@ -67,7 +86,7 @@ onBeforeUnmount(() => applyThemeAccent(model.value));
         class="theme-accent__option"
         :class="{ 'theme-accent__option--active': selected === preset.value }"
         :aria-pressed="selected === preset.value"
-        @click="model = preset.value"
+        @click="select(preset.value)"
       >
         <span
           class="theme-accent__dot"

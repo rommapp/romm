@@ -954,8 +954,8 @@ html:not([data-input="pad"]) .r-gc:hover .r-gc__check,
 .r-gc__check.r-checkbox--indeterminate :deep(.r-checkbox__box) {
   /* Let RCheckbox's checked styles win: clear our scrim overrides
      so the brand fill + glow apply unmodified. */
-  background: var(--r-color-brand-primary);
-  border-color: var(--r-color-brand-primary);
+  background: var(--r-color-brand-primary-solid);
+  border-color: var(--r-color-brand-primary-solid);
 }
 
 /* ── Size tiers ───────────────────────────────────────────────

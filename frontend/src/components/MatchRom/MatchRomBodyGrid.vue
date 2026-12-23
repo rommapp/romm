@@ -530,8 +530,8 @@ watch(
   right: 6px;
   width: 24px;
   height: 24px;
-  background: var(--r-color-brand-primary);
-  color: var(--r-color-overlay-fg);
+  background: var(--r-color-brand-primary-solid);
+  color: var(--r-color-brand-on-primary);
   border-radius: 50%;
   display: grid;
   place-items: center;

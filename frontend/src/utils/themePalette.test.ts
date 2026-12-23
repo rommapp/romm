@@ -49,6 +49,9 @@ describe("buildBrandPalette", () => {
         expect(
           contrast(colorBrand.onPrimary, palette.solid),
         ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrast(colorBrand.onPrimary, palette.pressed),
+        ).toBeGreaterThanOrEqual(4.5);
         expect(palette.hover).not.toBe(palette.primary);
       }
     },

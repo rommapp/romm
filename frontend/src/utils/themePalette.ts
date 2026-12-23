@@ -112,14 +112,16 @@ export function buildBrandPalette(accent: string) {
   const base = { ...seed, l: Math.min(0.85, Math.max(0.2, seed.l)) };
   const dark = lighten(base);
   const light = darken(base);
+  const darkSolid = reach(base, WHITE, MIN_CONTRAST, -0.01);
   const muted = { ...base, s: base.s * 0.65 };
 
   return {
     dark: {
       primary: toHex(dark),
       hover: toHex(shift(dark, 0.1)),
-      pressed: toHex(shift(dark, -0.16)),
-      solid: toHex(reach(base, WHITE, MIN_CONTRAST, -0.01)),
+      // A fill under white text, so it darkens the solid rather than `primary`.
+      pressed: toHex(shift(darkSolid, -0.08)),
+      solid: toHex(darkSolid),
       secondary: toHex(lighten(muted)),
     },
     light: {

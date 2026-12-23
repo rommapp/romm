@@ -18,7 +18,13 @@ import {
 } from "@/utils/spatialNav";
 
 // Input types whose arrow keys don't belong to the field.
-const BUTTON_LIKE_INPUTS = new Set(["button", "checkbox", "reset", "submit"]);
+const BUTTON_LIKE_INPUTS = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "reset",
+  "submit",
+]);
 
 // Single-line inputs whose arrows only move a caret.
 const TEXT_INPUTS = new Set([

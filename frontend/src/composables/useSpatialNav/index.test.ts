@@ -382,6 +382,14 @@ describe("useSpatialNav", () => {
       expect(document.activeElement).toBe(input);
     });
 
+    it("leaves a color input in any direction", () => {
+      field("input", "#123456", -1, "color");
+
+      press("ArrowDown", { pad: true });
+
+      expect(document.activeElement).toBe(el("below"));
+    });
+
     it("leaves a field's open popup the D-pad", () => {
       const input = field("input", "abc", 1);
       input.setAttribute("aria-haspopup", "listbox");

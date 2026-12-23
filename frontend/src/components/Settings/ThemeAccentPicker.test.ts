@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ThemeAccentPicker from "@/components/Settings/ThemeAccentPicker.vue";
 import i18n from "@/locales";
 import { themeAccents } from "@/tokens";
@@ -13,7 +13,23 @@ const render = (modelValue: string) =>
 const primary = () =>
   document.documentElement.style.getPropertyValue("--r-color-brand-primary");
 
-afterEach(() => applyThemeAccent(""));
+async function pick(
+  wrapper: ReturnType<typeof render>,
+  color: string,
+  ...events: ("input" | "change")[]
+) {
+  const input = wrapper.find<HTMLInputElement>('input[type="color"]');
+  input.element.value = color;
+  for (const event of events) await input.trigger(event);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  applyThemeAccent("");
+  vi.useRealTimers();
+});
 
 describe("ThemeAccentPicker", () => {
   it("marks the stored preset whatever its case", () => {
@@ -28,22 +44,53 @@ describe("ThemeAccentPicker", () => {
 
   it("previews while dragging and saves only on commit", async () => {
     const wrapper = render("");
-    const input = wrapper.find<HTMLInputElement>('input[type="color"]');
-    input.element.value = "#123456";
-    await input.trigger("input");
+    await pick(wrapper, "#123456", "input");
     expect(primary()).not.toBe("");
+    vi.runAllTimers();
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
 
-    await input.trigger("change");
+    await pick(wrapper, "#123456", "change");
+    vi.runAllTimers();
     expect(wrapper.emitted("update:modelValue")).toEqual([["#123456"]]);
+  });
+
+  it("saves once when every drag step commits", async () => {
+    const wrapper = render("");
+    await pick(wrapper, "#123456", "input", "change");
+    await pick(wrapper, "#654321", "input", "change");
+    vi.runAllTimers();
+    expect(wrapper.emitted("update:modelValue")).toEqual([["#654321"]]);
+  });
+
+  it("keeps the default when the picker closes on its starting color", async () => {
+    const wrapper = render("");
+    const input = wrapper.find<HTMLInputElement>('input[type="color"]');
+    const start = input.element.value;
+    await pick(wrapper, "#123456", "input");
+    await pick(wrapper, start, "input", "change");
+    vi.runAllTimers();
+    expect(primary()).toBe("");
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+  });
+
+  it("drops a preview when the current preset is clicked", async () => {
+    const wrapper = render("");
+    await pick(wrapper, "#123456", "input");
+    await wrapper.find("button").trigger("click");
+    expect(primary()).toBe("");
   });
 
   it("drops an uncommitted preview on unmount", async () => {
     const wrapper = render("");
-    const input = wrapper.find<HTMLInputElement>('input[type="color"]');
-    input.element.value = "#123456";
-    await input.trigger("input");
+    await pick(wrapper, "#123456", "input");
     wrapper.unmount();
     expect(primary()).toBe("");
+  });
+
+  it("saves a settling color on unmount", async () => {
+    const wrapper = render("");
+    await pick(wrapper, "#123456", "input", "change");
+    wrapper.unmount();
+    expect(wrapper.emitted("update:modelValue")).toEqual([["#123456"]]);
   });
 });
