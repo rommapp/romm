@@ -12,6 +12,7 @@
 // PICO-8 vs EasyRPG vs Ruffle vs Stream vs Native).
 import { storeToRefs } from "pinia";
 import { computed, type ComputedRef } from "vue";
+import { useAppLaunch } from "@/composables/useAppLaunch";
 import { useCan } from "@/composables/useCan";
 import { useStreamingStore } from "@/islands/streaming/store";
 import storeConfig from "@/stores/config";
@@ -39,12 +40,14 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
   canReachStream: ComputedRef<boolean>;
   canPlayStream: ComputedRef<boolean>;
   canPlayNative: ComputedRef<boolean>;
+  canPlayInApp: ComputedRef<boolean>;
 } {
   const heartbeatStore = storeHeartbeat();
   const configStore = storeConfig();
   const streamingStore = useStreamingStore();
   const nativeStore = useNativeStore();
   const { value: heartbeat } = storeToRefs(heartbeatStore);
+  const { offered: appLaunchOffered } = useAppLaunch();
 
   // The emulation read grant covers every in-browser engine.
   const canPlayInBrowser = useCan("rom.play");
@@ -96,6 +99,11 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     return nativeStore.isSupportedPlatform(rom.platform_slug);
   });
 
+  // Left out of `canPlay`: nothing confirms an app is there to take the link.
+  const canPlayInApp = computed(
+    () => appLaunchOffered.value && Boolean(getRom()?.has_file_on_disk),
+  );
+
   const canPlay = computed(
     () =>
       canPlayEJS.value ||
@@ -117,5 +125,6 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     canReachStream,
     canPlayStream,
     canPlayNative,
+    canPlayInApp,
   };
 }

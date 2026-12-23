@@ -33,7 +33,7 @@ import AssetList from "@/components/shared/AssetList.vue";
 import AssetStrip from "@/components/shared/AssetStrip.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import { useActivityPresence } from "@/composables/useActivityPresence";
-import { appPlayLink, useAppLaunch } from "@/composables/useAppLaunch";
+import { appPlayLink } from "@/composables/useAppLaunch";
 import { useCanPlay } from "@/composables/useCanPlay";
 import { useCoverArt } from "@/composables/useCoverArt";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
@@ -311,11 +311,8 @@ useEventListener(document, "fullscreenchange", () => {
   bezelHost.value = resolveBezelHost(document.fullscreenElement);
 });
 
-const { canPlayEJS, canPlayNative } = useCanPlay(() => heroRom.value);
-
-const { offered: appLaunchOffered } = useAppLaunch();
-const canPlayInApp = computed(
-  () => appLaunchOffered.value && Boolean(heroRom.value?.has_file_on_disk),
+const { canPlayEJS, canPlayNative, canPlayInApp } = useCanPlay(
+  () => heroRom.value,
 );
 
 // A platform the shell can run but no in-browser core can. Everything this
@@ -1435,7 +1432,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
   box-shadow: 0 10px 24px
     color-mix(in srgb, var(--r-color-brand-primary) 35%, transparent);
 }
-/* The in-browser route below a native launch, which holds the brand glow. */
+/* A route below the lead button, which holds the brand glow. */
 .r-ejs__play--secondary {
   box-shadow: none;
 }

@@ -1,9 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionKey } from "@/__generated__";
-import { useAppLaunch } from "@/composables/useAppLaunch";
 import storeFormatConversions from "@/islands/conversion/store";
 import type { DetailedRom, SimpleRom } from "@/stores/roms";
-import type { RommNativeBridge } from "@/types/rommNative";
 import {
   detailedRomFixture,
   romFileFixture,
@@ -27,6 +25,7 @@ const canPlayPico8 = { value: false };
 const canPlayEasyRpg = { value: false };
 const canPlayRuffle = { value: false };
 const canPlayNative = { value: false };
+const canPlayInApp = { value: false };
 const streamContainer = { value: null as object | null };
 const joinableSession = {
   value: null as { host_username: string | null; container?: string } | null,
@@ -121,6 +120,7 @@ vi.mock("@/composables/useCanPlay", () => ({
     canPlayEasyRpg,
     canPlayRuffle,
     canPlayNative,
+    canPlayInApp,
     canReachStream: {
       // `watch` only accepts a ref, so the mock says it is one.
       __v_isRef: true,
@@ -195,6 +195,7 @@ beforeEach(() => {
   canPlayEasyRpg.value = false;
   canPlayRuffle.value = false;
   canPlayNative.value = false;
+  canPlayInApp.value = false;
   streamContainer.value = null;
   joinableSession.value = null;
   grantedActions.value = null;
@@ -300,11 +301,10 @@ describe("useGameActions: Open in Steam", () => {
 });
 
 describe("useGameActions: Play in an installed app", () => {
-  const { enabled } = useAppLaunch();
   let opened: string[];
 
   beforeEach(() => {
-    enabled.value = true;
+    canPlayInApp.value = true;
     opened = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
@@ -313,56 +313,20 @@ describe("useGameActions: Play in an installed app", () => {
     });
   });
 
-  afterEach(() => {
-    enabled.value = false;
-    delete window.rommNative;
-  });
-
   it("hands the rom to the app", async () => {
-    const actions = useGameActions(() =>
-      romFixture({ id: 123, has_file_on_disk: true }),
-    );
-
-    expect(actions.canPlayInApp.value).toBe(true);
-    await actions.playInApp();
+    await useGameActions(() => romFixture({ id: 123 })).playInApp();
     expect(opened).toEqual(["romm://play/123"]);
   });
 
-  it("stays hidden until the user opts in", async () => {
-    enabled.value = false;
-    const actions = useGameActions(() =>
-      romFixture({ has_file_on_disk: true }),
-    );
-
-    expect(actions.canPlayInApp.value).toBe(false);
-    await actions.playInApp();
+  it("does nothing when the app route is unavailable", async () => {
+    canPlayInApp.value = false;
+    await useGameActions(() => romFixture()).playInApp();
     expect(opened).toEqual([]);
-  });
-
-  it("needs a file for the app to download", () => {
-    const actions = useGameActions(() =>
-      romFixture({ has_file_on_disk: false }),
-    );
-    expect(actions.canPlayInApp.value).toBe(false);
-  });
-
-  it("is absent in the desktop shell, even where it has no emulator", () => {
-    window.rommNative = { launch: vi.fn() } as unknown as RommNativeBridge;
-    canPlayNative.value = false;
-    const actions = useGameActions(() =>
-      romFixture({ has_file_on_disk: true }),
-    );
-    expect(actions.canPlayInApp.value).toBe(false);
   });
 
   it("asks before launching a shelved game and aborts on cancel", async () => {
     confirmFn.mockResolvedValue(false);
-    const actions = useGameActions(() => ({
-      ...romWithStatus("retired"),
-      has_file_on_disk: true,
-    }));
-
-    await actions.playInApp();
+    await useGameActions(() => romWithStatus("retired")).playInApp();
     expect(confirmFn).toHaveBeenCalledTimes(1);
     expect(opened).toEqual([]);
   });

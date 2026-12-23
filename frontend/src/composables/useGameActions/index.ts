@@ -3,7 +3,7 @@ import { computed, inject, type InjectionKey, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type { RomUserData, RomUserStatus } from "@/__generated__";
-import { appPlayLink, useAppLaunch } from "@/composables/useAppLaunch";
+import { appPlayLink } from "@/composables/useAppLaunch";
 import { useCan } from "@/composables/useCan";
 import { useCanPlay } from "@/composables/useCanPlay";
 import { useClipboard } from "@/composables/useClipboard";
@@ -70,7 +70,6 @@ export function useGameActions(
   const snackbar = useSnackbar();
   const confirm = useConfirm();
   const { confirmProtectedLaunch } = useUISettings();
-  const { offered: appLaunchOffered } = useAppLaunch();
   const clipboard = useClipboard();
   const romsStore = storeRoms();
   const { syncCachedRom, refreshAfterUserStateChange, refreshIfOrderedBy } =
@@ -103,6 +102,7 @@ export function useGameActions(
     canReachStream,
     canPlayStream,
     canPlayNative,
+    canPlayInApp,
   } = useCanPlay(getRom);
   const streamingStore = useStreamingStore();
 
@@ -127,11 +127,6 @@ export function useGameActions(
   // Download, the copied link and the QR code all resolve to the download
   // endpoint, which has nothing to serve without a file behind the rom.
   const canDownload = computed(() => Boolean(getRom()?.has_file_on_disk));
-
-  // The app downloads the file itself, so it needs one to be there.
-  const canPlayInApp = computed(
-    () => appLaunchOffered.value && canDownload.value,
-  );
 
   // Only the detailed rom carries them, already narrowed to what this caller
   // can convert its single file to.

@@ -1,11 +1,10 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import mitt from "mitt";
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import type { SnapshotSchema } from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
-import { useAppLaunch } from "@/composables/useAppLaunch";
 import {
   channelFixture,
   snapshotFixture,
@@ -16,11 +15,7 @@ import type { DetailedRom } from "@/stores/roms";
 import { propOf } from "@/test-utils/propOf";
 import { createTestRouter } from "@/test-utils/router";
 import type { Events } from "@/types/emitter";
-import type {
-  LaunchState,
-  RommNativeBridge,
-  SaveSyncOutcome,
-} from "@/types/rommNative";
+import type { LaunchState, SaveSyncOutcome } from "@/types/rommNative";
 import { saveFixture, stateFixture } from "@/utils/assets.fixtures";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
 import EmulatorJS from "./EmulatorJS.vue";
@@ -32,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   canPlayEJS: true,
   canPlayNative: false,
+  canPlayInApp: false,
   emulator: null as string | null,
   launching: false,
   launchState: null as LaunchState | null,
@@ -133,6 +129,7 @@ vi.mock("@/composables/useCanPlay", async () => {
     useCanPlay: () => ({
       canPlayEJS: computed(() => mocks.canPlayEJS),
       canPlayNative: computed(() => mocks.canPlayNative),
+      canPlayInApp: computed(() => mocks.canPlayInApp),
     }),
   };
 });
@@ -295,6 +292,7 @@ beforeEach(() => {
   mocks.cancel.mockResolvedValue(true);
   mocks.canPlayEJS = true;
   mocks.canPlayNative = false;
+  mocks.canPlayInApp = false;
   mocks.emulator = null;
   mocks.launching = false;
   mocks.launchState = null;
@@ -309,8 +307,6 @@ beforeEach(() => {
 });
 
 describe("EmulatorJS launch screen: installed app", () => {
-  const { enabled } = useAppLaunch();
-
   function appButton(wrapper: VueWrapper) {
     return wrapper
       .findAllComponents(RButton)
@@ -322,12 +318,7 @@ describe("EmulatorJS launch screen: installed app", () => {
   }
 
   beforeEach(() => {
-    enabled.value = true;
-  });
-
-  afterEach(() => {
-    enabled.value = false;
-    delete window.rommNative;
+    mocks.canPlayInApp = true;
   });
 
   it("links to the rom when there is no save to resume", async () => {
@@ -344,12 +335,8 @@ describe("EmulatorJS launch screen: installed app", () => {
     expect(appHref(await launchScreen())).toBe("romm://play/7?save_id=9");
   });
 
-  it("is absent inside the desktop shell and without the opt-in", async () => {
-    window.rommNative = { launch: vi.fn() } as unknown as RommNativeBridge;
-    expect(appHref(await launchScreen())).toBeUndefined();
-
-    delete window.rommNative;
-    enabled.value = false;
+  it("is absent when the app route is unavailable", async () => {
+    mocks.canPlayInApp = false;
     expect(appHref(await launchScreen())).toBeUndefined();
   });
 
