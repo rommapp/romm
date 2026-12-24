@@ -54,6 +54,11 @@ def _read_block(text: str, start: int) -> tuple[str, int]:
     return text[start : i - 1], i
 
 
+# Each map's output variable -> (source expression, {key: value}).
+NginxMaps = dict[str, tuple[str, dict[str, str]]]
+NginxConfig = tuple[list["Location"], NginxMaps]
+
+
 class Location:
     """A parsed nginx ``location``: modifier, match, and the Cache-Control it
     sets (a quoted literal, or a ``$variable`` resolved through a map)."""
@@ -95,12 +100,15 @@ def _parse_locations(text: str) -> list[Location]:
     return locations
 
 
-def _parse_maps(text: str) -> dict[str, tuple[str, dict[str, str]]]:
-    """Parse ``map $in $out { key value; ... }`` -> {out: ($in, {key: value})}."""
-    maps: dict[str, tuple[str, dict[str, str]]] = {}
+def _parse_maps(text: str) -> NginxMaps:
+    """Parse ``map <source> $out { key value; ... }`` -> {out: (source, {key: value})}."""
+    maps: NginxMaps = {}
     entry = re.compile(r'(?:"([^"]*)"|(\S+))\s+(?:"([^"]*)"|(\S+))\s*;')
-    for m in re.finditer(r"map\s+(\$[A-Za-z0-9_]+)\s+\$([A-Za-z0-9_]+)\s*\{", text):
-        input_var, output_var = m.group(1), m.group(2)
+    for m in re.finditer(
+        r'map\s+(?:"([^"]+)"|(\$[A-Za-z0-9_]+))\s+\$([A-Za-z0-9_]+)\s*\{', text
+    ):
+        input_var = m.group(1) if m.group(1) is not None else m.group(2)
+        output_var = m.group(3)
         body, _ = _read_block(text, m.end())
         entries: dict[str, str] = {}
         for e in entry.finditer(body):
@@ -111,30 +119,63 @@ def _parse_maps(text: str) -> dict[str, tuple[str, dict[str, str]]]:
     return maps
 
 
-def _input_value(input_var: str, url: str) -> str:
-    """The nginx source a map keys on. Only ``$args`` is used here."""
-    query = url.split("?", 1)[1] if "?" in url else ""
-    if input_var == "$args":
-        return query
-    if input_var == "$is_args":
-        return "?" if query else ""
-    raise NotImplementedError(f"map input {input_var} not modelled")
+def _expand_vars(
+    expr: str,
+    url: str,
+    maps: NginxMaps,
+    accept: str = "",
+    captures: dict[str, str | None] | None = None,
+) -> str:
+    """Resolve nginx variables referenced inside a map's input or output expression."""
+    path, _, query = url.partition("?")
+    builtins = {
+        "args": query,
+        "is_args": "?" if query else "",
+        "uri": path,
+        "request_uri": url,
+        "http_accept": accept,
+    }
+
+    def repl(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if captures and captures.get(name) is not None:
+            return captures[name] or ""
+        if name in builtins:
+            return builtins[name]
+        if name in maps:
+            sub_in, sub_entries = maps[name]
+            return _eval_map(sub_in, sub_entries, url, maps, accept) or ""
+        raise NotImplementedError(f"nginx variable ${name} not modelled")
+
+    return re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", repl, expr)
 
 
-def _eval_map(input_var: str, entries: dict[str, str], url: str) -> str | None:
+def _eval_map(
+    input_var: str,
+    entries: dict[str, str],
+    url: str,
+    maps: NginxMaps,
+    accept: str = "",
+) -> str | None:
     """Resolve an nginx ``map`` for ``url``, mirroring nginx precedence: exact
     keys first, then regex keys (``~``/``~*``) in order, else ``default``."""
-    value = _input_value(input_var, url)
+    value = _expand_vars(input_var, url, maps, accept)
+
     for key, out in entries.items():
         if key != "default" and not key.startswith("~") and key == value:
-            return out
+            return _expand_vars(out, url, maps, accept)
     for key, out in entries.items():
         if key.startswith("~"):
             pattern = key[1:]
             flags = re.IGNORECASE if pattern.startswith("*") else 0
-            if re.search(pattern.lstrip("*"), value, flags):
-                return out
-    return entries.get("default")
+            # Translate PCRE named captures (?<name>...) to Python (?P<name>...).
+            py_pattern = re.sub(
+                r"\(\?<([A-Za-z_]\w*)>", r"(?P<\1>", pattern.lstrip("*")
+            )
+            if m := re.search(py_pattern, value, flags):
+                return _expand_vars(out, url, maps, accept, m.groupdict())
+    default = entries.get("default")
+    return _expand_vars(default, url, maps, accept) if default is not None else None
 
 
 def _resolve(locations: list[Location], path: str) -> Location | None:
@@ -163,19 +204,19 @@ def _resolve(locations: list[Location], path: str) -> Location | None:
 
 
 @pytest.fixture(scope="module")
-def config() -> tuple[list[Location], dict[str, tuple[str, dict[str, str]]]]:
+def config() -> NginxConfig:
     text = NGINX_TEMPLATE.read_text()
     return _parse_locations(text), _parse_maps(text)
 
 
-def _cache_control_for(config, url: str) -> str | None:
+def _cache_control_for(config: NginxConfig, url: str) -> str | None:
     locations, maps = config
     loc = _resolve(locations, url.split("?", 1)[0])
     assert loc is not None, f"no location matched {url}"
     cc = loc.cache_control
     if cc is not None and cc.startswith("$"):
         input_var, entries = maps[cc[1:]]
-        cc = _eval_map(input_var, entries, url)
+        cc = _eval_map(input_var, entries, url, maps)
     return cc
 
 
@@ -299,3 +340,94 @@ def test_metadata_dumps_are_never_served(config, url):
     locations, _ = config
     loc = _resolve(locations, url)
     assert loc is not None and re.search(r"\breturn\s+404\b", loc.body), url
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_webp"),
+    [
+        (
+            "/assets/romm/resources/roms/1/1/cover/big.png?ts=123",
+            "/assets/romm/resources/roms/1/1/cover/big.webp",
+        ),
+        (
+            "/assets/romm/resources/roms/1/1/screenshots/0.jpg",
+            "/assets/romm/resources/roms/1/1/screenshots/0.webp",
+        ),
+        (
+            "/assets/romm/resources/roms/1/1/box2d/box2d.PNG?ts=123",
+            "/assets/romm/resources/roms/1/1/box2d/box2d.webp",
+        ),
+        (
+            "/assets/romm/resources/collections/3/cover/small.jpeg?ts=1",
+            "/assets/romm/resources/collections/3/cover/small.webp",
+        ),
+    ],
+)
+def test_resources_negotiate_webp_with_fallback_and_vary(
+    config: NginxConfig, url: str, expected_webp: str
+) -> None:
+    locations, maps = config
+    loc = _resolve(locations, url.split("?", 1)[0])
+    assert loc is not None
+    assert re.search(r"try_files\s+\$resources_webp_uri\s+\$uri\b", loc.body)
+    assert re.search(r"add_header\s+Vary\s+\$resources_vary\s*;", loc.body)
+
+    webp_in, webp_entries = maps["resources_webp_uri"]
+    assert (
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/avif,image/webp,*/*")
+        == expected_webp
+    )
+    assert (
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/png,*/*")
+        == url.split("?", 1)[0]
+    )
+    assert (
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/webp;q=0, */*;q=0.8")
+        == url.split("?", 1)[0]
+    )
+
+    vary_in, vary_entries = maps["resources_vary"]
+    assert _eval_map(vary_in, vary_entries, url, maps) == "Accept"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/assets/romm/resources/roms/1/1/video/video.mp4?ts=1",
+        "/assets/romm/resources/roms/1/1/manual/1.pdf?v=1",
+        "/assets/romm/resources/roms/1/1/cover/big.webp?ts=1",
+        "/assets/romm/resources/roms/1/1/logo/logo.avif",
+        "/assets/romm/resources/roms/1/1/logo/vector.svg",
+        "/assets/romm/resources/tmp/uploads/chunk.png",
+    ],
+)
+def test_non_convertible_resources_skip_webp_negotiation(
+    config: NginxConfig, url: str
+) -> None:
+    _, maps = config
+    webp_in, webp_entries = maps["resources_webp_uri"]
+    assert (
+        _eval_map(webp_in, webp_entries, url, maps, accept="image/webp")
+        == url.split("?", 1)[0]
+    )
+
+    vary_in, vary_entries = maps["resources_vary"]
+    assert _eval_map(vary_in, vary_entries, url, maps) == ""
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/assets/romm/resources/roms/1/1/cover/notes.txt",
+        "/assets/romm/resources/roms/1/1/cover/big.png",
+    ],
+)
+def test_accept_header_never_reaches_the_served_path(config, path: str):
+    _, maps = config
+    webp_in, webp_entries = maps["resources_webp_uri"]
+
+    served = _eval_map(
+        webp_in, webp_entries, path, maps, accept="image/webp|/etc/secret"
+    )
+
+    assert served in (path, path.replace(".png", ".webp"))

@@ -40,7 +40,6 @@ import { useListExpansion } from "@/composables/useListExpansion";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useTaskCompletion } from "@/composables/useTaskCompletion";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import {
   RButton,
   REmptyState,
@@ -73,7 +72,6 @@ const platformsStore = storePlatforms();
 const snackbar = useSnackbar();
 const confirm = useConfirm();
 const { awaitTask } = useTaskCompletion();
-const { supportsWebp } = useWebpSupport();
 
 const { allPlatforms } = storeToRefs(platformsStore);
 const { total, initialFetching, metadataLoaded, orderBy, orderDir } =
@@ -438,7 +436,6 @@ onBeforeUnmount(() => {
             v-if="isListRow(item as VItem)"
             :aria-rowindex="index + (smAndDown ? 1 : 2)"
             :position="rowPosition(item)"
-            :webp="supportsWebp"
             expandable
             :expanded="listExpansion.isExpanded(rowPosition(item))"
             :detail-height="listExpansion.panelHeight(rowPosition(item))"

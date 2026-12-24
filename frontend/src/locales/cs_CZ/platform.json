@@ -69,7 +69,6 @@
   "platform-deleted": "Platforma „{name}“ byla smazána",
   "play-mode": "Režim hraní",
   "play-mode-browser": "V prohlížeči",
-  "play-mode-native": "Místní emulátor",
   "play-mode-stream": "Streamování",
   "playable": "Hratelné",
   "playable-both": "Hratelné v prohlížeči a streamovatelné z {label}",

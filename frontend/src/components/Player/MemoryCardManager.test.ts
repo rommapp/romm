@@ -19,13 +19,16 @@ vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => vi.fn(),
 }));
 
-const card = {
+const card: MemoryCardSchema = {
   id: 7,
+  user_id: 1,
   name: "Main",
   emulator: "pcsx2",
+  slot: 1,
   is_public: false,
+  created_at: "2026-09-24T10:00:00Z",
   updated_at: "2026-09-24T10:00:00Z",
-} as MemoryCardSchema;
+};
 
 const RButton = {
   props: { ariaLabel: { type: String, default: "" } },

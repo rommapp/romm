@@ -99,6 +99,7 @@ function onSort(col: ListColumn, dir: RSortDir) {
 
 <template>
   <div v-if="smAndDown" class="game-list-header game-list-header--compact">
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- a larger pointer target; the checkbox inside handles the keyboard -->
     <div class="game-list-header__select" @click="onSelectAllClick">
       <RCheckbox
         class="game-list-header__check"

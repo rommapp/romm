@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type {
-  MusicTrackSchema,
   RomFileCategory,
   RomFileSchema,
   TrackMetaSchema,
 } from "@/__generated__";
 import type { DetailedRom } from "@/stores/roms";
 import { detailedRomFixture, romFileFixture } from "@/utils/rom.fixtures";
+import { musicTrackFixture } from "./musicTrack.fixtures";
 import {
   isAudioFile,
   nowPlayingCaption,
@@ -70,7 +70,7 @@ describe("panelTracksFromRom", () => {
           title: "Green Hill",
           artist: "Nakamura",
           album: "Sonic OST",
-        } as TrackMetaSchema,
+        },
       ],
     ]);
     const [track] = panelTracksFromRom(
@@ -100,7 +100,7 @@ describe("panelTracksFromRom", () => {
 });
 
 describe("panelTracksFromCatalog", () => {
-  const base = {
+  const base = musicTrackFixture({
     rom_file_id: 5,
     rom_id: 9,
     file_name: "overworld.mp3",
@@ -111,7 +111,7 @@ describe("panelTracksFromCatalog", () => {
     platform_name: "NES",
     stream_url: "/api/roms/5/files/content/overworld.mp3",
     duration_seconds: 90,
-  } as MusicTrackSchema;
+  });
 
   it("adds the game and platform as context", () => {
     const [track] = panelTracksFromCatalog([base]);

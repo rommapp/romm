@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { useAppLaunch } from "@/composables/useAppLaunch";
 import type { SimpleRom } from "@/stores/roms";
-import type { RommNativeBridge } from "@/types/rommNative";
 import { romFixture } from "@/utils/rom.fixtures";
 import { useCanPlay } from "./index";
 
@@ -27,9 +26,6 @@ const heartbeat = ref({});
 // The streaming route is a store lookup rather than an engine check: a
 // container configured for the platform makes the rom streamable.
 const streamContainer = ref<object | null>(null);
-// Same for native: the desktop shell has already answered per platform, so the
-// composable only reads the cached answer.
-const nativeSupported = ref(false);
 
 vi.mock("pinia", () => ({
   storeToRefs: () => ({ value: heartbeat }),
@@ -46,11 +42,6 @@ const canPlayInBrowser = ref(true);
 vi.mock("@/composables/useCan", () => ({
   useCan: (action: string) =>
     action === "rom.play" ? canPlayInBrowser : canStartStream,
-}));
-vi.mock("@/stores/native", () => ({
-  useNativeStore: () => ({
-    isSupportedPlatform: () => nativeSupported.value,
-  }),
 }));
 vi.mock("@/utils", () => ({
   isEJSEmulationSupported: support.ejs,
@@ -88,7 +79,6 @@ beforeEach(() => {
   streamContainer.value = null;
   canStartStream.value = true;
   canPlayInBrowser.value = true;
-  nativeSupported.value = false;
   useAppLaunch().enabled.value = false;
 });
 
@@ -136,7 +126,6 @@ describe("useCanPlay", () => {
     support.easyRpgGame.mockReturnValue(true);
     support.ruffle.mockReturnValue(true);
     streamContainer.value = {};
-    nativeSupported.value = true;
     const {
       canPlay,
       canPlayEJS,
@@ -145,7 +134,6 @@ describe("useCanPlay", () => {
       canPlayEasyRpg,
       canPlayRuffle,
       canPlayStream,
-      canPlayNative,
     } = useCanPlay(() => null);
 
     expect(canPlay.value).toBe(false);
@@ -155,7 +143,6 @@ describe("useCanPlay", () => {
     expect(canPlayEasyRpg.value).toBe(false);
     expect(canPlayRuffle.value).toBe(false);
     expect(canPlayStream.value).toBe(false);
-    expect(canPlayNative.value).toBe(false);
   });
 
   // Streaming runs the platform's real emulator in a container, so it makes a
@@ -216,28 +203,6 @@ describe("useCanPlay", () => {
 
     expect(canReachStream.value).toBe(true);
     expect(canPlayStream.value).toBe(false);
-  });
-
-  // The desktop shell runs a locally installed emulator, so it makes a rom
-  // playable on its own even where nothing on the server can touch it.
-  it("reports native support on its own flag", () => {
-    nativeSupported.value = true;
-    const { canPlay, canPlayNative } = useCanPlay(() => playableRom());
-
-    expect(canPlayNative.value).toBe(true);
-    expect(canPlay.value).toBe(true);
-  });
-
-  // The shell downloads the file from the server or reads it off disk, so it
-  // needs one just as the in-browser engines do.
-  it("refuses native play for a rom with no file on disk", () => {
-    nativeSupported.value = true;
-    const { canPlay, canPlayNative } = useCanPlay(() =>
-      playableRom({ has_file_on_disk: false }),
-    );
-
-    expect(canPlayNative.value).toBe(false);
-    expect(canPlay.value).toBe(false);
   });
 
   // A bare game folder or plain archive makes js-dos panic with
@@ -301,10 +266,6 @@ describe("useCanPlay: an installed app", () => {
     useAppLaunch().enabled.value = true;
   });
 
-  afterEach(() => {
-    delete window.rommNative;
-  });
-
   it("is offered on its own flag without making the rom playable", () => {
     const { canPlay, canPlayInApp } = useCanPlay(() => playableRom());
     expect(canPlayInApp.value).toBe(true);
@@ -321,10 +282,5 @@ describe("useCanPlay: an installed app", () => {
       playableRom({ has_file_on_disk: false }),
     );
     expect(canPlayInApp.value).toBe(false);
-  });
-
-  it("is absent in the desktop shell, even where it has no emulator", () => {
-    window.rommNative = { launch: vi.fn() } as unknown as RommNativeBridge;
-    expect(useCanPlay(() => playableRom()).canPlayInApp.value).toBe(false);
   });
 });

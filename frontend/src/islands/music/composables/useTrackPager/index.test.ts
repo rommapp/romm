@@ -1,10 +1,11 @@
 import { flushPromises } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { MusicTrackSchema } from "@/__generated__";
+import { musicTrackFixture } from "@/islands/music/utils/musicTrack.fixtures";
 import { TRACK_PAGE_SIZE, useTrackPager } from "./index";
 
 function track(id: number): MusicTrackSchema {
-  return { rom_file_id: id } as MusicTrackSchema;
+  return musicTrackFixture({ rom_file_id: id });
 }
 
 /** A fetcher over a synthetic catalog, recording the offsets it was asked for. */

@@ -69,7 +69,6 @@
   "platform-deleted": "Platforma „{name}” a fost ștearsă",
   "play-mode": "Mod de joc",
   "play-mode-browser": "În browser",
-  "play-mode-native": "Emulator local",
   "play-mode-stream": "Streaming",
   "playable": "Se poate juca",
   "playable-both": "Se poate juca în browser și se poate transmite de pe {label}",

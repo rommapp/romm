@@ -32,6 +32,8 @@ class RefusalCode(StrEnum):
     NO_TARGET = "NO_TARGET"
     AMBIGUOUS = "AMBIGUOUS"
     INVALID_ARG = "INVALID_ARG"
+    NEEDS_KEY = "NEEDS_KEY"
+    CRYPTO = "CRYPTO"
     IO = "IO"
     OTHER = "OTHER"
 
@@ -145,15 +147,28 @@ def _binding() -> Any:
 def _refusal(exc: Exception, companions: Sequence[RestoreCompanion]) -> SigilRefusal:
     code = _refusal_code(exc)
     message = str(exc)
+    problem = getattr(exc, "problem", "")
     if code is RefusalCode.INVALID_ARG and companions:
         message = (
             "companions only go on memory cards and volumes, and this emulator "
             "keeps its saves on neither"
         )
+    elif code is RefusalCode.NEEDS_KEY and problem == "xbox_signature_key":
+        message = (
+            "no signature key is stored for this game, and recalculating its hashes "
+            "reads the key from the disc"
+        )
+    elif code is RefusalCode.NEEDS_KEY:
+        message = (
+            "the save is locked to a console, and signing it for this emulator "
+            "needs the emulator's EEPROM"
+        )
+    elif code is RefusalCode.CRYPTO:
+        message = "the save holds files that can't be signed again for this emulator"
     profiles = tuple(
         RestoreProfile(id=p.id, name=p.name) for p in getattr(exc, "profiles", ())
     )
-    return SigilRefusal(code, message, getattr(exc, "problem", ""), profiles)
+    return SigilRefusal(code, message, problem, profiles)
 
 
 def _files_under(root: Path) -> list[str]:
@@ -221,9 +236,14 @@ def _restore(
     state: bytes | None = None,
     overwrite_local: bool = False,
 ) -> None:
+    """Restore a unit under `root`.
+
+    Raises:
+        SigilRefusal: sigil refused, or the unit holds only another game's saves.
+    """
     binding = _binding()
     try:
-        binding.restore(
+        restored = binding.restore(
             unit,
             **_sync_kwargs(game, target, root),
             companions=[
@@ -235,6 +255,13 @@ def _restore(
         )
     except binding.SigilError as exc:
         raise _refusal(exc, companions) from exc
+    # Sigil writes the other game's saves as this game's, replacing its own on a card.
+    if restored.other_ids:
+        ids = ", ".join(other.id for other in restored.other_ids)
+        raise SigilRefusal(
+            RefusalCode.NOT_FOUND,
+            f"the save holds nothing for this game, only saves for {ids}",
+        )
 
 
 def _restore_per_game(
@@ -325,6 +352,24 @@ def _selecting_options(
     return options
 
 
+def _refuse_without_own_saves(
+    unit: bytes,
+    game: SigilGame,
+    target: RestoreTarget,
+    companions: Sequence[RestoreCompanion],
+) -> None:
+    """Refuse a unit that holds none of the game's saves.
+
+    Raises:
+        SigilRefusal: with `NOT_FOUND`.
+    """
+    try:
+        _check_restore(unit, game, target, companions)
+    except SigilRefusal as refusal:
+        if refusal.code is RefusalCode.NOT_FOUND:
+            raise
+
+
 def _merge(
     unit: bytes,
     game: SigilGame,
@@ -359,7 +404,13 @@ def _merge(
                 overwrite_local=True,
             )
         else:
-            _restore(unit, game, target, root, companions, overwrite_local=True)
+            try:
+                _restore(unit, game, target, root, companions, overwrite_local=True)
+            except SigilRefusal as refusal:
+                # A full card is refused before sigil says whose saves the unit holds.
+                if refusal.code is RefusalCode.NO_SPACE:
+                    _refuse_without_own_saves(unit, game, target, companions)
+                raise
     except binding.SigilError as exc:
         raise _refusal(exc, companions) from exc
     return located
@@ -432,9 +483,14 @@ async def restore_per_game(
     return await asyncio.to_thread(_restore_per_game, unit, game, target, companions)
 
 
-def _check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:
+def _check_restore(
+    unit: bytes,
+    game: SigilGame,
+    target: RestoreTarget,
+    companions: Sequence[RestoreCompanion] = (),
+) -> None:
     with tempfile.TemporaryDirectory(prefix="romm-restore-check-") as tmp:
-        _restore(unit, game, target, Path(tmp), ())
+        _restore(unit, game, target, Path(tmp), companions)
 
 
 async def check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:

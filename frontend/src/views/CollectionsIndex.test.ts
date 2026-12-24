@@ -109,10 +109,6 @@ vi.mock("@/composables/useTileSearchUrl", () => ({
   useTileSearchUrl: () => ref(searchState.term),
 }));
 
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({ toWebp: (url: string) => url }),
-}));
-
 vi.mock("@/composables/useGridNav", () => ({
   useGridNav: vi.fn(),
 }));

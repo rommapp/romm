@@ -9,7 +9,6 @@
 // Per-ROM action menus are not app-wide: each GameCard owns its own
 // `MoreMenu` dropdown on the three-dots button. Right-click is left to
 // the browser so "Open in new tab" etc. keep working.
-import { useEventListener, useThrottleFn } from "@vueuse/core";
 import { defineAsyncComponent, onBeforeUnmount, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import AppNav from "@/components/AppShell/AppNav.vue";
@@ -25,7 +24,6 @@ import { installGalleryProvenance } from "@/composables/useGalleryProvenance";
 import { useGamepad } from "@/composables/useGamepad";
 import { useGlobalHotkeys } from "@/composables/useGlobalHotkeys";
 import { useInputModality } from "@/composables/useInputModality";
-import { installNativeLaunchFeedback } from "@/composables/useNativeLaunch";
 import { installNotificationInbox } from "@/composables/useNotificationInbox";
 import { installOverlayRouteDismiss } from "@/composables/useOverlayRouteDismiss";
 import { installPendingAssetSync } from "@/composables/usePendingAssetSync";
@@ -40,7 +38,6 @@ import SoundtrackMiniPlayer from "@/islands/music/components/MiniPlayer.vue";
 import { useStreamingStore } from "@/islands/streaming/store";
 import socket from "@/services/socket";
 import storeCollections from "@/stores/collections";
-import { useNativeStore } from "@/stores/native";
 import storePlatforms from "@/stores/platforms";
 import storePlaying from "@/stores/playing";
 import { installQueryNavigationGuard } from "@/utils/routeQuery";
@@ -84,49 +81,8 @@ watch(
 const collectionsStore = storeCollections();
 const platformsStore = storePlatforms();
 const streamingStore = useStreamingStore();
-const nativeStore = useNativeStore();
 
 const playingStore = storePlaying();
-
-// Snackbars for launches handed to the desktop shell. Installed in setup
-// because it injects the emitter; a no-op outside the shell.
-installNativeLaunchFeedback();
-
-// The native answer is per-platform, so unlike the streaming config the probe
-// needs the platform list. It watches the list rather than one fetch, so a
-// refetch after a scan probes the platforms it added. Re-probing is cheap: the
-// store skips slugs it has answered.
-watch(
-  // Serialized rather than joined: a slug comes from a folder name and may
-  // contain a comma, so ["a,b"] and ["a", "b"] would compare equal and a list
-  // that changed between them would never be probed.
-  () => JSON.stringify(platformsStore.allPlatforms.map((p) => p.slug)),
-  () => {
-    const slugs = platformsStore.allPlatforms.map((p) => p.slug);
-    if (slugs.length === 0) return;
-    void nativeStore.probe(slugs);
-  },
-  { immediate: true },
-);
-
-// The answer describes the user's machine, so installing an emulator (through
-// the shell's own settings or anywhere else) changes it with nothing here to
-// notice. Re-asked when the window comes back, which is when whatever did the
-// installing has just been in front. Throttled because alt-tabbing is cheap
-// and the shell answers this off the filesystem; a no-op outside the shell.
-// No trailing call: a refocus inside the window would queue a second forced
-// probe of every platform.
-const NATIVE_REPROBE_THROTTLE_MS = 10_000;
-const reprobeNative = useThrottleFn(
-  () => {
-    const slugs = platformsStore.allPlatforms.map((p) => p.slug);
-    if (slugs.length === 0) return;
-    void nativeStore.probe(slugs, { force: true });
-  },
-  NATIVE_REPROBE_THROTTLE_MS,
-  false,
-);
-useEventListener(window, "focus", () => void reprobeNative());
 
 // Developer debug overlay: opt-in via Settings → Developer (per-device).
 // Lazily loaded so its chunk (and the vueuse perf hooks it pulls in) is only

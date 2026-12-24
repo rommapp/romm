@@ -19,7 +19,6 @@ describe("computeBoxFaces", () => {
   it("is incomplete when the rom only has a cover", () => {
     const faces = computeBoxFaces(
       rom({ path_cover_large: "roms/1/1/cover/l.png" }),
-      false,
     );
     expect(faces.front).toBe("roms/1/1/cover/l.png");
     expect(faces.back).toBeNull();
@@ -36,7 +35,6 @@ describe("computeBoxFaces", () => {
           box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
-      false,
     );
     expect(faces.front).toBe("roms/1/1/cover/l.png");
     expect(faces.back).toBe(`${RES}/roms/1/1/box2d_back/box2d_back.png`);
@@ -52,25 +50,9 @@ describe("computeBoxFaces", () => {
           box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
         },
       }),
-      false,
     );
     expect(faces.spine).toBeNull();
     expect(faces.complete).toBe(false);
-  });
-
-  it("rewrites the front cover to webp when supported, leaving faces as png", () => {
-    const faces = computeBoxFaces(
-      rom({
-        path_cover_large: "roms/1/1/cover/l.png",
-        media_urls: {
-          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
-          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
-        },
-      }),
-      true,
-    );
-    expect(faces.front).toBe("roms/1/1/cover/l.webp");
-    expect(faces.back).toBe(`${RES}/roms/1/1/box2d_back/box2d_back.png`);
   });
 
   it("prefers the box front slot over the rom cover", () => {
@@ -83,9 +65,7 @@ describe("computeBoxFaces", () => {
           box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
-      true,
     );
-    // No webp rewrite: only the cover chain has webp variants on disk.
     expect(faces.front).toBe(`${RES}/roms/1/1/box2d/box2d.png`);
     expect(faces.complete).toBe(true);
   });
@@ -99,7 +79,6 @@ describe("computeBoxFaces", () => {
           box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
         },
       }),
-      false,
     );
     expect(faces.front).toBe(`${RES}/roms/1/1/box2d/box2d.png`);
     expect(faces.complete).toBe(true);
@@ -108,7 +87,6 @@ describe("computeBoxFaces", () => {
   it("falls back to the small cover when the large one is absent", () => {
     const faces = computeBoxFaces(
       rom({ path_cover_small: "roms/1/1/cover/s.png" }),
-      false,
     );
     expect(faces.front).toBe("roms/1/1/cover/s.png");
   });

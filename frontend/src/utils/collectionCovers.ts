@@ -4,15 +4,12 @@
 // ROM-derived mosaic so the user's chosen artwork actually surfaces.
 // Virtual/smart collections always have a null `path_cover_small` so
 // they fall through to the multi-cover mosaic.
-export function collectionCoverList(
-  collection: {
-    path_cover_small?: string | null;
-    path_covers_small?: string[];
-  },
-  toWebp: (url: string) => string,
-): string[] {
+export function collectionCoverList(collection: {
+  path_cover_small?: string | null;
+  path_covers_small?: string[];
+}): string[] {
   if (collection.path_cover_small) {
-    return [toWebp(collection.path_cover_small)];
+    return [collection.path_cover_small];
   }
-  return (collection.path_covers_small ?? []).slice(0, 4).map(toWebp);
+  return (collection.path_covers_small ?? []).slice(0, 4);
 }

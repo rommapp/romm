@@ -56,7 +56,12 @@ from handler.database import (
     db_rom_handler,
 )
 from handler.database.roms_handler import SyncedRomFiles
-from handler.filesystem import fs_firmware_handler, fs_platform_handler, fs_rom_handler
+from handler.filesystem import (
+    fs_firmware_handler,
+    fs_platform_handler,
+    fs_resource_handler,
+    fs_rom_handler,
+)
 from handler.filesystem.roms_handler import (
     FSRom,
     FSRomsHandler,
@@ -1593,7 +1598,7 @@ class TestIdentifyRomReassociation:
         db.sync_rom_files.return_value = SyncedRomFiles(
             files=[], orphaned_cover_paths=["covers/track01.png"]
         )
-        remove = mocker.patch.object(scan_module, "remove_persisted_cover")
+        remove = mocker.patch.object(fs_resource_handler, "remove_soundtrack_cover")
 
         await self._run(platform)
 

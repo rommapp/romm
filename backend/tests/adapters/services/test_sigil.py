@@ -4,6 +4,7 @@ import struct
 import types
 import zipfile
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -15,6 +16,9 @@ from logger.formatter import highlight as hl
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
 from utils.platform_slugs import UniversalPlatformSlug as UPS
+
+N64_SHA256 = "5C" * 32
+XBOX_SIGNATURE_KEY = "00112233445566778899AABBCCDDEEFF"
 
 
 class FakeSigilError(Exception):
@@ -66,6 +70,10 @@ def make_result(
     n64_header: str = "",
     n64_md5: str = "",
     n64_md5_n64: str = "",
+    n64_sha256: str = "",
+    n64_gopher64_name: str = "",
+    xbox_signature_key: str = "",
+    header_title: str = "",
 ) -> types.SimpleNamespace:
     return types.SimpleNamespace(
         title_id=title_id,
@@ -78,6 +86,10 @@ def make_result(
         n64_header=n64_header,
         n64_md5=n64_md5,
         n64_md5_n64=n64_md5_n64,
+        n64_sha256=n64_sha256,
+        n64_gopher64_name=n64_gopher64_name,
+        xbox_signature_key=xbox_signature_key,
+        header_title=header_title,
     )
 
 
@@ -117,6 +129,8 @@ class TestSigilService:
                 n64_header="1080 SNOWBOARDING",
                 n64_md5="FA27089C425DBAB99F19245C5C997613",
                 n64_md5_n64="10C93DD78B695CD32B6938534ED0EDD5",
+                n64_sha256=N64_SHA256,
+                n64_gopher64_name="1080 SNOWBOARDING",
             )
         )
         monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
@@ -129,9 +143,49 @@ class TestSigilService:
             "FA27089C425DBAB99F19245C5C997613",
             "10C93DD78B695CD32B6938534ED0EDD5",
         )
+        assert (result.n64_sha256, result.n64_gopher64_name) == (
+            N64_SHA256,
+            "1080 SNOWBOARDING",
+        )
         extract.assert_called_once_with(
             "/roms/n64/1080.z64", platform="n64", filename_fallback=False
         )
+
+    @pytest.mark.asyncio
+    async def test_stores_the_xbox_signature_key(
+        self, service: SigilService, monkeypatch
+    ):
+        extract = Mock(
+            return_value=make_result(
+                title_id="MS-004",
+                save_id="4D530004",
+                xbox_signature_key=XBOX_SIGNATURE_KEY,
+            )
+        )
+        monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
+
+        result = await service.extract_title_id(UPS.XBOX, "/roms/xbox/Halo.iso")
+
+        assert result is not None
+        assert result.file_columns()["xbox_signature_key"] == XBOX_SIGNATURE_KEY
+
+    @pytest.mark.asyncio
+    async def test_stores_the_disc_header_title(
+        self, service: SigilService, monkeypatch
+    ):
+        extract = Mock(
+            return_value=make_result(
+                title_id="T7005D  50",
+                save_id="T7005D  50",
+                header_title="STREET FIGHTER ALPHA3",
+            )
+        )
+        monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
+
+        result = await service.extract_title_id(UPS.DC, "/roms/dc/Game.gdi")
+
+        assert result is not None
+        assert result.file_columns()["header_title"] == "STREET FIGHTER ALPHA3"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("slug", "sigil_slug"), [(UPS.GB, "gb"), (UPS.GBC, "gbc")])
@@ -416,7 +470,13 @@ def make_disc(
     )
 
 
-NO_N64 = {"n64_header": "", "n64_md5": "", "n64_md5_n64": ""}
+NO_N64 = {
+    "n64_header": "",
+    "n64_md5": "",
+    "n64_md5_n64": "",
+    "n64_sha256": "",
+    "n64_gopher64_name": "",
+}
 
 
 def persisted_kwargs(**kwargs: object) -> dict[str, object]:
@@ -452,6 +512,8 @@ class TestStoredGame:
             "save_id": "SLUS-00892",
             "features": 1,
             "raw_serial": "SLUS_008.92",
+            "xbox_signature_key": "",
+            "header_title": "",
             **NO_N64,
         }
         assert game.game_ids == (
@@ -473,6 +535,8 @@ class TestStoredGame:
             "save_id": "",
             "features": 0,
             "raw_serial": "",
+            "xbox_signature_key": "",
+            "header_title": "",
             **NO_N64,
         }
         assert game.game_ids == ("SLUS-00892",)
@@ -504,21 +568,14 @@ class TestStoredGame:
         assert game.game_ids == ("SLUS-00892", "SLUS-00908", "SLUS-00909")
 
     def test_carries_the_n64_identity(self, fake_sigil):
-        n64 = {
+        n64: dict[str, Any] = {
             "n64_header": "1080 SNOWBOARDING",
             "n64_md5": "FA27089C425DBAB99F19245C5C997613",
             "n64_md5_n64": "10C93DD78B695CD32B6938534ED0EDD5",
+            "n64_sha256": N64_SHA256,
+            "n64_gopher64_name": "1080 SNOWBOARDING",
         }
-        files = [
-            make_disc(
-                "1080.z64",
-                "NTEA",
-                features=0,
-                n64_header=n64["n64_header"],
-                n64_md5=n64["n64_md5"],
-                n64_md5_n64=n64["n64_md5_n64"],
-            )
-        ]
+        files = [make_disc("1080.z64", "NTEA", features=0, **n64)]
 
         game = SigilService.stored_game(make_rom(UPS.N64, "NTEA", "NTEA"), files)
 
@@ -529,8 +586,51 @@ class TestStoredGame:
             "save_id": "NTEA",
             "features": 0,
             "raw_serial": "",
+            "xbox_signature_key": "",
+            "header_title": "",
             **n64,
         }
+
+    def test_a_revision_sharing_the_title_id_keeps_its_own_hash(self, fake_sigil):
+        files = [
+            make_disc(name, "NZLE", features=0, n64_sha256=sha256)
+            for name, sha256 in (("Zelda (Rev 1).z64", "BB"), ("Zelda.z64", "AA"))
+        ]
+        rom = make_rom(UPS.N64, "NZLE", "NZLE")
+
+        for file in files:
+            game = SigilService.stored_game(rom, files, file)
+
+            assert game is not None
+            assert game.result["n64_sha256"] == file.n64_sha256
+
+    def test_a_content_file_of_another_title_id_names_no_game(self, fake_sigil):
+        files = [
+            make_disc("Disc 1.cue", "SLUS-00892", "SLUS_008.92", 1),
+            make_disc("Disc 2.cue", "SLUS-00908", "SLUS_009.08", 1),
+        ]
+
+        game = SigilService.stored_game(make_rom(), files, files[1])
+
+        assert game is not None
+        assert game.result["raw_serial"] == "SLUS_008.92"
+
+    def test_carries_the_disc_header_title(self, fake_sigil):
+        files = [
+            make_disc(
+                "Game.gdi",
+                "T7005D  50",
+                features=0,
+                header_title="STREET FIGHTER ALPHA3",
+            )
+        ]
+
+        game = SigilService.stored_game(
+            make_rom(UPS.DC, "T7005D  50", "T7005D  50"), files
+        )
+
+        assert game is not None
+        assert game.result["header_title"] == "STREET FIGHTER ALPHA3"
 
     @pytest.mark.parametrize(
         ("slug", "sigil_slug"),
@@ -580,13 +680,21 @@ class TestStoredGame:
     def test_an_xbox_game_restores_by_the_folder_its_save_target_names(
         self, fake_sigil
     ):
-        files = [make_disc("Halo (USA).iso", "MS-004", features=0)]
+        files = [
+            make_disc(
+                "Halo (USA).iso",
+                "MS-004",
+                features=0,
+                xbox_signature_key=XBOX_SIGNATURE_KEY,
+            )
+        ]
 
         game = SigilService.stored_game(make_rom(UPS.XBOX, "MS-004", "4D530004"), files)
 
         assert game is not None
         assert game.result["platform"] == "xbox"
         assert game.result["save_id"] == "4D530004"
+        assert game.result["xbox_signature_key"] == XBOX_SIGNATURE_KEY
         assert game.game_ids == ("MS-004",)
 
     def test_an_xbox_360_game_restores_by_its_title_id(self, fake_sigil):
@@ -671,7 +779,7 @@ class TestStoredGameAgainstTheBinding:
         result = await SigilService().extract_title_id(UPS.DC, str(sheet))
 
         assert result is not None
-        assert result.title_id == "T-8111N"
+        assert (result.title_id, result.header_title) == ("T-8111N", "GAME T-8111N")
 
     @pytest.mark.asyncio
     async def test_a_playlist_of_sheets_lists_every_discs_id(self, tmp_path: Path):
@@ -736,6 +844,8 @@ class TestStoredGameAgainstTheBinding:
         assert result is not None
         assert result.title_id == "NZTE"
         assert result.n64_md5 == whole_rom_md5
+        assert result.n64_sha256 == hashlib.sha256(rom).hexdigest().upper()
+        assert result.n64_gopher64_name
 
 
 def write_zip(path: Path, members: dict[str, bytes]) -> Path:
@@ -785,6 +895,7 @@ def write_dc_track(path: Path, product: str | None) -> None:
     if product:
         data[0:32] = b"SEGA SEGAKATANA SEGA ENTERPRISES"
         data[0x40 : 0x40 + 10] = product.ljust(10).encode()
+        data[0x80 : 0x80 + 128] = f"GAME {product}".ljust(128).encode()
     path.write_bytes(bytes(data))
 
 

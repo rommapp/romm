@@ -58,8 +58,6 @@ interface Props {
   /** The surface this cover renders on, picks up the per-context
    *  boxart-style override (details / play pages). */
   styleContext?: BoxartContext | undefined;
-  /** Webp override; falls back to `useWebpSupport`. */
-  webp?: boolean | undefined;
   /** External hover/focus state → drives spin + hover video. The surface
    *  that owns interactivity (GameCard) passes this. */
   active?: boolean;
@@ -89,7 +87,6 @@ const props = withDefaults(defineProps<Props>(), {
   coverSrc: undefined,
   forceStyle: undefined,
   styleContext: undefined,
-  webp: undefined,
   active: false,
   hoverMotion: false,
   morphId: null,
@@ -109,7 +106,6 @@ const art = useCoverArt(() => props.rom, {
     ? () => props.forceStyle as BoxartStyle
     : undefined,
   context: () => props.styleContext,
-  webp: () => props.webp,
 });
 
 // Keyed on the cover URL, so new art for the same card gets a fresh try.

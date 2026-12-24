@@ -117,11 +117,14 @@ BUILD_RECOMMENDATIONS_SPEC: Final = TaskSpec(
 CONVERT_IMAGES_TO_WEBP_SPEC: Final = TaskSpec(
     implementation="tasks.scheduled.convert_images_to_webp.convert_images_to_webp_task",
     title="Convert images to WebP",
-    description="Convert existing image files (PNG, JPG, BMP, TIFF, GIF) to WebP format for better performance",
+    description="Convert existing image files (PNG, JPG, BMP, TIFF, GIF, JXL) to WebP format for better performance",
     task_type=TaskType.CONVERSION,
     enabled=ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
     manual_run=True,
+    single_instance=True,
     cron_string=SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
+    # A run stops itself after a few minutes, but the image it is on can overrun.
+    timeout=max(TASK_TIMEOUT, 15 * 60),
 )
 
 CLEANUP_ZIP_CACHE_SPEC: Final = TaskSpec(

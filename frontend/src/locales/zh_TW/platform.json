@@ -69,7 +69,6 @@
   "platform-deleted": "已刪除平台「{name}」",
   "play-mode": "遊玩方式",
   "play-mode-browser": "瀏覽器",
-  "play-mode-native": "本機模擬器",
   "play-mode-stream": "串流",
   "playable": "可遊玩",
   "playable-both": "可在瀏覽器中遊玩，也可從 {label} 串流",

@@ -49,12 +49,22 @@ UPDATE_LAUNCHBOX_METADATA_JOB_ID = "update_launchbox_metadata_bootstrap"
 UPDATE_SWITCH_TITLEDB_JOB_ID = "update_switch_titledb_bootstrap"
 
 
-def _enqueue_backfill(task_name: str, job_id: str) -> None:
+def _enqueue_backfill(
+    task_name: str, job_id: str, *, free_finished: bool = False
+) -> None:
     """Hand a backfill to the low-priority worker and move on.
 
     A fixed id with unique=True settles it in one round trip, so two instances
     starting together cannot both get past the check.
+
+    Args:
+        free_finished: Drop a finished job still holding the id, so it can run again.
     """
+    if free_finished:
+        try:
+            _free_finished_job_id(job_id)
+        except Exception:
+            log.exception(f"Failed to check {job_id}; enqueueing anyway")
     try:
         enqueue_task(task_name, job_id=job_id, unique=True)
         log.info(f"Enqueued {task_name} on the low-priority worker")
@@ -113,20 +123,14 @@ def _enqueue_recompute_name_sort_keys_if_needed() -> None:
     if outdated:
         # Keyed by the list; a queued or running job for it still blocks a duplicate.
         job_id = f"{RECOMPUTE_NAME_SORT_KEYS_JOB_ID}_{articles_digest(articles)}"
-        try:
-            _free_finished_job_id(job_id)
-        except Exception:
-            log.exception(f"Failed to check {job_id}; enqueueing anyway")
-        _enqueue_backfill("recompute_name_sort_keys", job_id)
+        _enqueue_backfill("recompute_name_sort_keys", job_id, free_finished=True)
 
 
 def _enqueue_convert_images_to_webp() -> None:
-    """Backfill .webp covers when WebP conversion is enabled.
-
-    The frontend rewrites cover URLs to .webp as soon as the flag is on, so
-    without this every cover fetched before it 404s until the next cron run.
-    """
-    _enqueue_backfill("convert_images_to_webp", CONVERT_IMAGES_TO_WEBP_JOB_ID)
+    """Backfill .webp resource images when WebP conversion is enabled."""
+    _enqueue_backfill(
+        "convert_images_to_webp", CONVERT_IMAGES_TO_WEBP_JOB_ID, free_finished=True
+    )
 
 
 # Cache keys earlier releases kept the metadata stores under.

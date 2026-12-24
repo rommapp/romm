@@ -84,6 +84,10 @@ _SIGIL_RESULT_COLUMNS: Final[dict[str, str]] = {
     "n64_header": "n64_header",
     "n64_md5": "n64_md5",
     "n64_md5_n64": "n64_md5_n64",
+    "n64_sha256": "n64_sha256",
+    "n64_gopher64_name": "n64_gopher64_name",
+    "xbox_signature_key": "xbox_signature_key",
+    "header_title": "header_title",
 }
 # Every RomFile column a sigil read sets.
 SIGIL_FILE_COLUMNS: Final = (*_SIGIL_RESULT_COLUMNS, "playlist_title_ids")
@@ -129,6 +133,10 @@ class SigilExtractionResult:
     n64_header: str = ""
     n64_md5: str = ""
     n64_md5_n64: str = ""
+    n64_sha256: str = ""
+    n64_gopher64_name: str = ""
+    xbox_signature_key: str = ""
+    header_title: str = ""
     # Each listed disc's title id, disc 1 first, when the file read is a playlist.
     playlist_title_ids: tuple[str, ...] | None = None
 
@@ -254,9 +262,15 @@ class SigilService:
         )
 
     @staticmethod
-    def stored_game(rom: Rom, rom_files: Iterable[RomFile]) -> SigilGame | None:
-        """The game sigil identified at scan time, from the columns of the file
+    def stored_game(
+        rom: Rom, rom_files: Iterable[RomFile], content_file: RomFile | None = None
+    ) -> SigilGame | None:
+        """The game sigil identified at scan time, from the columns of a file
         holding the ROM's title id; None without the binding or a restorable platform.
+
+        Args:
+            content_file: the file the emulator loads, read first, since revisions
+                in one folder share a title id but not their hashes.
         """
         sigil_slug = SIGIL_RESTORE_PLATFORM_SLUGS.get(rom.platform_slug)
         if sigil is None or sigil_slug is None:
@@ -269,7 +283,7 @@ class SigilService:
         source = next(
             (
                 f
-                for f in own_files
+                for f in (*((content_file,) if content_file else ()), *own_files)
                 if f.sigil_features is not None
                 and (f.title_id or None) == (rom.title_id or None)
             ),

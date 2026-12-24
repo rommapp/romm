@@ -14,7 +14,7 @@ cli:
 plugins:
   sources:
     - id: trunk
-      ref: v1.11.0
+      ref: v1.12.0
       uri: https://github.com/trunk-io/plugins
 # Many linters and tools depend on runtimes - configure them here. (https://docs.trunk.io/runtimes)
 runtimes:
@@ -69,15 +69,6 @@ lint:
         - backend/tests/config/fixtures/config/malformed_config.yml
         # Playwright reports, traces and saved sessions (also gitignored)
         - frontend/e2e/.output/**
-    # The v1 UI is frozen and the freeze check blocks changes to these paths,
-    # so ESLint findings in its templates cannot lead to fixes. Its TypeScript
-    # stays covered, since that was already linted before .vue was.
-    - linters: [eslint]
-      paths:
-        - frontend/src/views/**/*.vue
-        - frontend/src/components/**/*.vue
-        - frontend/src/console/**/*.vue
-        - frontend/src/layouts/**/*.vue
     # Coherence parses its spec and practice grammar itself; Prettier escapes its
     # globs and identifiers, and practices take no heading.
     - linters: [prettier, markdownlint]

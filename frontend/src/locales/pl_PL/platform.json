@@ -69,7 +69,6 @@
   "platform-deleted": "Usunięto platformę „{name}”",
   "play-mode": "Tryb gry",
   "play-mode-browser": "W przeglądarce",
-  "play-mode-native": "Lokalny emulator",
   "play-mode-stream": "Streaming",
   "playable": "Grywalne",
   "playable-both": "Grywalne w przeglądarce i dostępne w streamingu z {label}",

@@ -69,7 +69,6 @@
   "platform-deleted": "\"{name}\" platformu silindi",
   "play-mode": "Oynama modu",
   "play-mode-browser": "Tarayıcıda",
-  "play-mode-native": "Yerel emülatör",
   "play-mode-stream": "Yayın",
   "playable": "Oynanabilir",
   "playable-both": "Tarayıcıda oynanabilir ve {label} üzerinden yayınlanabilir",

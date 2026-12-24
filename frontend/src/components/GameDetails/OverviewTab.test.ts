@@ -2,7 +2,7 @@ import { shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
-import { detailedRomFixture } from "@/utils/rom.fixtures";
+import { detailedRomFixture, romFixture } from "@/utils/rom.fixtures";
 import type { MediaShelfItem } from "./MediaShelf.vue";
 import OverviewTab from "./OverviewTab.vue";
 
@@ -22,13 +22,6 @@ vi.mock("@/composables/useUISettings", () => ({
 
 vi.mock("@/stores/collections", () => ({
   default: () => ({ allCollections: [], smartCollections: [] }),
-}));
-
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({
-    supportsWebp: ref(false),
-    toWebp: (url: string) => url,
-  }),
 }));
 
 const pinnedMedia = ref<MediaShelfItem[]>([]);
@@ -59,7 +52,7 @@ function game(id: number, name: string): RelatedGame {
 
 function similar(id: number): SimilarRomSchema {
   return {
-    rom: { id, name: `Game ${id}` } as SimilarRomSchema["rom"],
+    rom: romFixture({ id, name: `Game ${id}` }),
     score: 0.5,
     reasons: [{ facet: "franchise", value: "Metroid" }],
   };

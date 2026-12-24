@@ -48,10 +48,6 @@ vi.mock("@/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ mdAndUp: ref(true) }),
 }));
 
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({ toWebp: (url: string) => url }),
-}));
-
 const USER_ID = 3;
 
 function rom(id: number): SimpleRom {

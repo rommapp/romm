@@ -52,10 +52,23 @@ const ROM = romFixture({ id: 7, name: "Zelda", fs_name: "zelda.zip" });
 function device(id: string, install = true): DeviceSchema {
   return {
     id,
+    user_id: 1,
     name: id,
+    platform: null,
+    client: null,
+    client_version: null,
+    ip_address: null,
+    mac_address: null,
+    hostname: null,
+    client_device_identifier: null,
+    sync_mode: "api",
+    sync_enabled: true,
+    sync_config: null,
     capabilities: install ? { remote_install: true } : null,
     last_seen: null,
-  } as DeviceSchema;
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
 }
 
 function installRequest(
