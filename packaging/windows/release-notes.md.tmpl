@@ -1,0 +1,35 @@
+<!-- romm-windows:start -->
+
+## Windows (WSL2, experimental)
+
+RomM can run on Windows 10 2004+ and Windows 11 (x64) as a WSL2 distro, without Docker Desktop.
+
+| File | SHA-256 |
+| --- | --- |
+| `RomM-Setup-@VERSION@.exe` | `@SETUP_SHA256@` |
+| `RomM-@VERSION@.ps1` | `@PS1_SHA256@` |
+| `romm-wsl-@VERSION@.tar.gz` | `@ROOTFS_SHA256@` |
+
+**Installer**
+
+1. If WSL isn't set up yet, run `wsl --install --no-distribution` in PowerShell **as administrator**, then restart Windows.
+2. Run `RomM-Setup-@VERSION@.exe`. It isn't code-signed yet, so Windows SmartScreen warns about it: choose **More info**, then **Run anyway**.
+3. Pick your ROM folder and a port. On Windows 11 22H2 or later, you can also let other devices on your network reach RomM. That option asks for admin rights and switches every WSL distro to mirrored networking.
+
+Running the installer of a newer version upgrades RomM and keeps your database, saves, states, covers and settings. Settings live in `%LOCALAPPDATA%\RomM\romm.env`.
+
+**Without the installer**
+
+Download `RomM-@VERSION@.ps1` and `romm-wsl-@VERSION@.tar.gz` into the same folder, then in a normal PowerShell window there, using your own ROM folder for `-Library`:
+
+```powershell
+Unblock-File .\RomM-@VERSION@.ps1
+powershell -ExecutionPolicy Bypass -File .\RomM-@VERSION@.ps1 install -Library 'D:\Games\ROMs'
+powershell -ExecutionPolicy Bypass -File .\RomM-@VERSION@.ps1 open
+```
+
+RomM opens at `http://localhost:8080`. If that port is taken, add `-Port 8090` to `install`. To update from an earlier version, run the new script with `upgrade`. To reach RomM from other devices (Windows 11 22H2+), run it with `enable-lan`. The library folder follows the [folder structure](https://docs.romm.app/latest/Getting-Started/Folder-Structure/) and is mounted in place, never copied.
+
+To check the downloads came from this repository's release workflow: `gh attestation verify RomM-Setup-@VERSION@.exe --repo rommapp/romm`.
+
+<!-- romm-windows:end -->
