@@ -105,10 +105,13 @@ def test_a_missing_job_leaves_nothing_to_free(mocker):
     startup._free_finished_job_id("recompute_name_sort_keys_bootstrap_abc")
 
 
-def test_enqueue_convert_webp_fires_when_not_queued(enqueue_task):
-    """No in-flight bootstrap job -> enqueue the backfill exactly once."""
+def test_enqueue_convert_webp_fires_when_not_queued(mocker, enqueue_task):
+    """With no bootstrap job in flight, any finished job is freed and one is enqueued."""
+    free_id = mocker.patch.object(startup, "_free_finished_job_id")
+
     startup._enqueue_convert_images_to_webp()
 
+    free_id.assert_called_once_with(startup.CONVERT_IMAGES_TO_WEBP_JOB_ID)
     enqueue_task.assert_called_once_with(
         "convert_images_to_webp",
         job_id=startup.CONVERT_IMAGES_TO_WEBP_JOB_ID,

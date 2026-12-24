@@ -1,5 +1,6 @@
 import base64
 import io
+import os
 import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -13,6 +14,7 @@ from PIL import Image
 from pytest_mock import MockerFixture
 
 import config
+from tasks.scheduled.convert_images_to_webp import ImageConverter
 from utils import audio_tags
 from utils.audio_tags import (
     _allowed_mime_types,
@@ -438,6 +440,68 @@ class TestPersistedCover:
 
         assert remove_persisted_cover(rel_path)
         assert not (resources / rel_path).exists()
+
+    def test_persists_and_removes_webp_sibling_when_enabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
+        assert rel_path == "roms/4/7/soundtracks/12.png"
+        webp_path = (resources / rel_path).with_suffix(".webp")
+        assert webp_path.is_file()
+
+        assert remove_persisted_cover(rel_path)
+        assert not (resources / rel_path).exists()
+        assert not webp_path.exists()
+
+    def test_encodes_an_unchanged_cover_once(
+        self,
+        tmp_path: Path,
+        resources: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
+        convert = mocker.spy(ImageConverter, "convert_to_webp")
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
+        assert rel_path
+        assert persist_embedded_cover(str(audio), 4, 7, 12) == rel_path
+        assert convert.call_count == 1
+
+        # A source newer than its sibling means the sibling may be stale.
+        webp_path = (resources / rel_path).with_suffix(".webp")
+        os.utime(webp_path, (0, 0))
+        assert persist_embedded_cover(str(audio), 4, 7, 12) == rel_path
+        assert convert.call_count == 2
+
+    def test_overwrite_drops_stale_webp_when_disabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
+        stale_webp = resources / "roms/4/7/soundtracks/12.webp"
+        stale_webp.parent.mkdir(parents=True)
+        stale_webp.write_bytes(b"stale")
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
+        assert rel_path == "roms/4/7/soundtracks/12.png"
+        assert not stale_webp.exists()
+
+    def test_overwrite_survives_unremovable_stale_webp_when_disabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
+        stale_dir = resources / "roms/4/7/soundtracks/12.webp"
+        stale_dir.mkdir(parents=True)
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        assert persist_embedded_cover(str(audio), 4, 7, 12) == (
+            "roms/4/7/soundtracks/12.png"
+        )
 
     @pytest.mark.parametrize("cover_path", [None, "", "roms/4/7/soundtracks/9.png"])
     def test_nothing_to_remove_counts_as_removed(
