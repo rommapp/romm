@@ -115,6 +115,7 @@ class ImageConverter:
         """Convert a single image to WebP format.
         Args:
             image_path: Path to the source image
+            force: Replace an existing WebP, and remove it if conversion fails
         Returns:
             True if conversion was successful, False otherwise
         """

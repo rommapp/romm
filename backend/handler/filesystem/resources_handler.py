@@ -297,7 +297,7 @@ class FSResourcesHandler(FSHandler):
                 )
 
     async def _discard_webp_sibling(self, relative_path: str) -> None:
-        """Remove any `.webp` sibling left beside a deleted raster image."""
+        """Remove the `.webp` sibling of a deleted or overwritten image."""
         if not is_convertible_image_path(relative_path):
             return
         webp_path = str(Path(relative_path).with_suffix(".webp"))
@@ -653,8 +653,9 @@ class FSResourcesHandler(FSHandler):
         screenshot_path = f"{rom.fs_resources_path}/screenshots"
         await self.make_directory(screenshot_path)
 
-        # Handle local-file URIs from metadata handlers (gamelist, LaunchBox)
         dest_path = f"{screenshot_path}/{idx}.jpg"
+
+        # Handle local-file URIs from metadata handlers (gamelist, LaunchBox)
         if url_screenhot.startswith(LOCAL_FILE_SCHEMES):
             try:
                 resolved = _resolve_local_file_uri(url_screenhot)

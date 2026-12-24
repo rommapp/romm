@@ -1115,6 +1115,13 @@ class TestChromaKeyDetection:
         assert (tmp_path / rel).exists()
 
 
+def _write_padded_logo(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("RGBA", (100, 50), (0, 0, 0, 0))
+    img.paste((255, 0, 0, 255), (20, 10, 80, 40))
+    img.save(path)
+
+
 class TestTrimTransparentBorder:
     """Tests for cropping logos down to their visible pixels."""
 
@@ -1124,19 +1131,13 @@ class TestTrimTransparentBorder:
         handler.base_path = tmp_path
         return handler
 
-    def _write_padded_logo(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        img = Image.new("RGBA", (100, 50), (0, 0, 0, 0))
-        img.paste((255, 0, 0, 255), (20, 10, 80, 40))
-        img.save(path)
-
     def _png_chunk(self, kind: bytes, data: bytes) -> bytes:
         crc = zlib.crc32(kind + data) & 0xFFFFFFFF
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
 
     def test_crops_to_the_visible_pixels(self, tmp_path):
         logo = tmp_path / "logo.png"
-        self._write_padded_logo(logo)
+        _write_padded_logo(logo)
 
         trimmed = _trim_transparent_border(logo)
 
@@ -1177,7 +1178,7 @@ class TestTrimTransparentBorder:
 
     def test_skips_an_oversized_image_without_decoding_it(self, tmp_path):
         logo = tmp_path / "logo.png"
-        self._write_padded_logo(logo)
+        _write_padded_logo(logo)
 
         with (
             patch("handler.filesystem.resources_handler.MAX_TRIM_PIXELS", 100),
@@ -1217,7 +1218,7 @@ class TestTrimTransparentBorder:
 
     def test_ignores_a_broken_png_chunk(self, tmp_path):
         logo = tmp_path / "logo.png"
-        self._write_padded_logo(logo)
+        _write_padded_logo(logo)
         data = logo.read_bytes()
         idat = data.index(b"IDAT") - 4
         (length,) = struct.unpack(">I", data[idat : idat + 4])
@@ -1237,8 +1238,8 @@ class TestTrimTransparentBorder:
     async def test_store_metadata_media_trims_only_logos(self, handler, tmp_path):
         logo = "roms/1/1/logo/logo.png"
         fanart = "roms/1/1/fanart/fanart.png"
-        self._write_padded_logo(tmp_path / logo)
-        self._write_padded_logo(tmp_path / fanart)
+        _write_padded_logo(tmp_path / logo)
+        _write_padded_logo(tmp_path / fanart)
         metadata = {"logo_path": logo, "fanart_path": fanart}
 
         await handler.store_metadata_media(
@@ -1254,7 +1255,7 @@ class TestTrimTransparentBorder:
     async def test_trim_leaves_a_hardlinked_source_intact(self, handler, tmp_path):
         handler.base_path = tmp_path / "resources"
         source = tmp_path / "library" / "logo.png"
-        self._write_padded_logo(source)
+        _write_padded_logo(source)
         before = source.read_bytes()
         logo = "roms/1/1/logo/logo.png"
         (handler.base_path / logo).parent.mkdir(parents=True)
@@ -1271,7 +1272,7 @@ class TestTrimTransparentBorder:
     @pytest.mark.asyncio
     async def test_failed_trim_keeps_the_original_logo(self, handler, tmp_path):
         logo = "roms/1/1/logo/logo.png"
-        self._write_padded_logo(tmp_path / logo)
+        _write_padded_logo(tmp_path / logo)
         before = (tmp_path / logo).read_bytes()
 
         def save_partially(_img: Image.Image, fp: Path, **_kwargs: Any) -> None:
@@ -2924,41 +2925,18 @@ class TestNonCoverWebpSiblings:
         return h
 
     @staticmethod
-    def _png_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
-        buf = BytesIO()
-        Image.new("RGBA", size, (255, 0, 0, 255)).save(buf, format="PNG")
-        return buf.getvalue()
-
-    @staticmethod
-    def _padded_logo_bytes() -> bytes:
-        """A 20x20 transparent PNG with a 6x4 opaque block."""
-        logo = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
-        logo.paste((255, 0, 0, 255), (5, 6, 11, 10))
-        buf = BytesIO()
-        logo.save(buf, format="PNG")
-        return buf.getvalue()
-
-    @staticmethod
     def _jpg_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
         buf = BytesIO()
         Image.new("RGB", size, (0, 128, 255)).save(buf, format="JPEG")
         return buf.getvalue()
 
     @staticmethod
-    def _stream_client(body: bytes, content_type: str = "image/png") -> Mock:
-        response = Mock()
-        response.status_code = 200
-        response.headers = {"content-type": content_type}
-
-        async def aiter_raw():
-            yield body
-
-        response.aiter_raw = aiter_raw
-        stream_ctx = AsyncMock()
-        stream_ctx.__aenter__.return_value = response
-        client = Mock()
-        client.stream.return_value = stream_ctx
-        return client
+    def _stream_client(
+        body: bytes, content_type: str = "image/png"
+    ) -> _FakeHttpxClient:
+        return _FakeHttpxClient(
+            _chunked_response([body], {"content-type": content_type})
+        )
 
     @pytest.mark.asyncio
     async def test_store_screenshot_creates_and_cleans_webp_sibling(
@@ -3015,7 +2993,7 @@ class TestNonCoverWebpSiblings:
     async def test_store_metadata_media_creates_webp_for_images_and_skips_videos(
         self, handler: FSResourcesHandler, tmp_path: Path
     ):
-        img_client = self._stream_client(self._png_bytes(), "image/png")
+        img_client = self._stream_client(_png_bytes((8, 8)), "image/png")
         vid_client = self._stream_client(b"\x00\x00\x00\x18ftypmp42", "video/mp4")
 
         with (
@@ -3051,8 +3029,9 @@ class TestNonCoverWebpSiblings:
     ):
         logo_path = "roms/1/1/logo/logo.png"
         full_path = tmp_path / logo_path
-        full_path.parent.mkdir(parents=True)
-        client = self._stream_client(self._padded_logo_bytes(), "image/png")
+        source = tmp_path / "source.png"
+        _write_padded_logo(source)
+        client = self._stream_client(source.read_bytes())
 
         with (
             patch(
@@ -3074,7 +3053,7 @@ class TestNonCoverWebpSiblings:
 
         assert convert_spy.call_count == 1
         with Image.open(full_path.with_suffix(".webp")) as webp:
-            assert webp.size == (6, 4)
+            assert webp.size == (60, 30)
 
     @pytest.mark.asyncio
     async def test_overwrite_when_webp_disabled_drops_stale_webp_siblings(
@@ -3083,20 +3062,16 @@ class TestNonCoverWebpSiblings:
         rom = Mock(spec=Rom)
         rom.fs_resources_path = "roms/1/1"
 
-        # Screenshot overwrite with WebP disabled drops stale .webp sibling.
         shot_dir = tmp_path / "roms/1/1/screenshots"
         shot_dir.mkdir(parents=True)
         (shot_dir / "0.webp").write_bytes(b"stale")
         client = self._stream_client(self._jpg_bytes(), "image/jpeg")
 
-        # Trimmed logo with WebP disabled drops stale .webp sibling.
         logo_path = "roms/1/1/logo/logo.png"
         full_logo = tmp_path / logo_path
-        full_logo.parent.mkdir(parents=True)
-        full_logo.write_bytes(self._padded_logo_bytes())
+        _write_padded_logo(full_logo)
         full_logo.with_suffix(".webp").write_bytes(b"stale")
 
-        # Uploaded cover art with WebP disabled drops stale cover .webp siblings.
         cover_dir = tmp_path / "roms/1/1/cover"
         cover_dir.mkdir(parents=True)
         (cover_dir / "big.webp").write_bytes(b"stale")
@@ -3114,7 +3089,7 @@ class TestNonCoverWebpSiblings:
             await handler.store_metadata_media(
                 {"logo_path": logo_path}, [MetadataMediaType.LOGO]
             )
-            await handler.store_artwork(rom, BytesIO(self._png_bytes()), "png")
+            await handler.store_artwork(rom, BytesIO(_png_bytes((8, 8))), "png")
 
         assert not (shot_dir / "0.webp").exists()
         assert not full_logo.with_suffix(".webp").exists()
@@ -3128,7 +3103,7 @@ class TestNonCoverWebpSiblings:
         disc2_path = "roms/1/1/physical/physical_disc2.png"
         disc2 = tmp_path / disc2_path
         disc2.parent.mkdir(parents=True)
-        disc2.write_bytes(self._png_bytes())
+        disc2.write_bytes(_png_bytes((8, 8)))
         disc2.with_suffix(".webp").write_bytes(b"webp")
 
         await handler.remove_recorded_media(
@@ -3158,7 +3133,7 @@ class TestNonCoverWebpSiblings:
         fanart_path = "roms/1/1/fanart/fanart.png"
         fanart = tmp_path / fanart_path
         fanart.parent.mkdir(parents=True)
-        fanart.write_bytes(self._png_bytes())
+        fanart.write_bytes(_png_bytes((8, 8)))
         fanart.with_suffix(".webp").write_bytes(b"webp")
 
         await handler.remove_stale_media(
@@ -3174,7 +3149,7 @@ class TestNonCoverWebpSiblings:
         self, handler: FSResourcesHandler, tmp_path: Path
     ):
         badge_path = "roms/1/1/retroachievements/badges/123.png"
-        client = self._stream_client(self._png_bytes(), "image/png")
+        client = self._stream_client(_png_bytes((8, 8)), "image/png")
 
         with (
             patch(

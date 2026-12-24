@@ -54,6 +54,11 @@ def _read_block(text: str, start: int) -> tuple[str, int]:
     return text[start : i - 1], i
 
 
+# Each map's output variable -> (source expression, {key: value}).
+NginxMaps = dict[str, tuple[str, dict[str, str]]]
+NginxConfig = tuple[list["Location"], NginxMaps]
+
+
 class Location:
     """A parsed nginx ``location``: modifier, match, and the Cache-Control it
     sets (a quoted literal, or a ``$variable`` resolved through a map)."""
@@ -95,9 +100,9 @@ def _parse_locations(text: str) -> list[Location]:
     return locations
 
 
-def _parse_maps(text: str) -> dict[str, tuple[str, dict[str, str]]]:
+def _parse_maps(text: str) -> NginxMaps:
     """Parse ``map <source> $out { key value; ... }`` -> {out: (source, {key: value})}."""
-    maps: dict[str, tuple[str, dict[str, str]]] = {}
+    maps: NginxMaps = {}
     entry = re.compile(r'(?:"([^"]*)"|(\S+))\s+(?:"([^"]*)"|(\S+))\s*;')
     for m in re.finditer(
         r'map\s+(?:"([^"]+)"|(\$[A-Za-z0-9_]+))\s+\$([A-Za-z0-9_]+)\s*\{', text
@@ -117,7 +122,7 @@ def _parse_maps(text: str) -> dict[str, tuple[str, dict[str, str]]]:
 def _expand_vars(
     expr: str,
     url: str,
-    maps: dict[str, tuple[str, dict[str, str]]],
+    maps: NginxMaps,
     accept: str = "",
     captures: dict[str, str | None] | None = None,
 ) -> str:
@@ -149,7 +154,7 @@ def _eval_map(
     input_var: str,
     entries: dict[str, str],
     url: str,
-    maps: dict[str, tuple[str, dict[str, str]]],
+    maps: NginxMaps,
     accept: str = "",
 ) -> str | None:
     """Resolve an nginx ``map`` for ``url``, mirroring nginx precedence: exact
@@ -199,12 +204,12 @@ def _resolve(locations: list[Location], path: str) -> Location | None:
 
 
 @pytest.fixture(scope="module")
-def config() -> tuple[list[Location], dict[str, tuple[str, dict[str, str]]]]:
+def config() -> NginxConfig:
     text = NGINX_TEMPLATE.read_text()
     return _parse_locations(text), _parse_maps(text)
 
 
-def _cache_control_for(config, url: str) -> str | None:
+def _cache_control_for(config: NginxConfig, url: str) -> str | None:
     locations, maps = config
     loc = _resolve(locations, url.split("?", 1)[0])
     assert loc is not None, f"no location matched {url}"
@@ -358,7 +363,9 @@ def test_metadata_dumps_are_never_served(config, url):
         ),
     ],
 )
-def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_webp):
+def test_resources_negotiate_webp_with_fallback_and_vary(
+    config: NginxConfig, url: str, expected_webp: str
+) -> None:
     locations, maps = config
     loc = _resolve(locations, url.split("?", 1)[0])
     assert loc is not None
@@ -394,7 +401,9 @@ def test_resources_negotiate_webp_with_fallback_and_vary(config, url, expected_w
         "/assets/romm/resources/tmp/uploads/chunk.png",
     ],
 )
-def test_non_convertible_resources_skip_webp_negotiation(config, url):
+def test_non_convertible_resources_skip_webp_negotiation(
+    config: NginxConfig, url: str
+) -> None:
     _, maps = config
     webp_in, webp_entries = maps["resources_webp_uri"]
     assert (

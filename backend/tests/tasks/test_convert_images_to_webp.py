@@ -298,8 +298,8 @@ class TestImageConverter:
         source = tmp_path / "big.png"
         Image.new("RGB", (8, 8), "red").save(source)
 
-        def fail_mid_write(fp, *_args, **_kwargs):
-            Path(fp).write_bytes(b"")
+        def fail_mid_write(fp: Path, *_args: Any, **_kwargs: Any) -> None:
+            fp.write_bytes(b"")
             raise OSError("disk full")
 
         mocker.patch.object(Image.Image, "save", side_effect=fail_mid_write)
@@ -356,7 +356,9 @@ class TestImageConverter:
         webp = tmp_path / "big.webp"
         real_save = Image.Image.save
 
-        def replace_mid_encode(self_img, fp, *args, **kwargs):
+        def replace_mid_encode(
+            self_img: Image.Image, fp: Path, *args: Any, **kwargs: Any
+        ) -> None:
             real_save(self_img, fp, *args, **kwargs)
             # Simulate a concurrent scan writing a newer source and WebP sibling.
             replacement.replace(source)
@@ -378,7 +380,9 @@ class TestImageConverter:
         webp = tmp_path / "big.webp"
         real_save = Image.Image.save
 
-        def publish_sibling_mid_encode(self_img, fp, *args, **kwargs):
+        def publish_sibling_mid_encode(
+            self_img: Image.Image, fp: Path, *args: Any, **kwargs: Any
+        ) -> None:
             real_save(self_img, fp, *args, **kwargs)
             webp.write_bytes(b"concurrent-webp")
 
