@@ -47,6 +47,7 @@ from handler.database import (
 from handler.filesystem import (
     fs_firmware_handler,
     fs_platform_handler,
+    fs_resource_handler,
     fs_rom_handler,
 )
 from handler.filesystem.roms_handler import FSRom, ParsedRomFiles, fs_rom_full_path
@@ -115,7 +116,6 @@ from models.rom import Rom, RomFile
 from models.user import User
 from tasks.tasks import update_job_meta
 from utils import emoji
-from utils.audio_tags import remove_persisted_cover
 from utils.context import initialize_context
 from utils.gamelist_exporter import GamelistExporter
 from utils.pegasus_exporter import PegasusExporter
@@ -849,9 +849,9 @@ async def _identify_rom(
             # persisted soundtrack covers) stays valid.
             synced = db_rom_handler.sync_rom_files(_added_rom.id, fs_rom["files"])
             for cover_path in synced.orphaned_cover_paths:
-                remove_persisted_cover(cover_path)
+                await fs_resource_handler.remove_soundtrack_cover(cover_path)
             for saved in synced.files:
-                persist_soundtrack_cover(saved, _added_rom)
+                await persist_soundtrack_cover(saved, _added_rom)
 
         # Short circuit if the scan type is hashes
         if scan_type == ScanType.HASHES:

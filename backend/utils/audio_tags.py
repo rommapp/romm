@@ -3,7 +3,6 @@ from __future__ import annotations
 import mimetypes
 import os
 import re
-from pathlib import Path
 from typing import Any, TypedDict, cast
 
 import mutagen
@@ -15,8 +14,6 @@ from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 
 from logger.logger import log
-from utils.images import is_convertible_image_path, remove_webp_sibling
-from utils.media_types import IMAGE_EXT_BY_MIME_TYPE
 
 ALLOWED_AUDIO_EXTENSIONS = frozenset(
     {".mp3", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".flac"}
@@ -320,112 +317,6 @@ def _extract_picture_from_mp4(audio: MP4) -> tuple[bytes, str] | None:
     cover = covers[0]
     data = bytes(cover)
     return data, _allowed_mime_types(data)
-
-
-def _ext_for_mime(mime: str) -> str:
-    return IMAGE_EXT_BY_MIME_TYPE.get(mime.lower().split(";")[0].strip(), "bin")
-
-
-def soundtrack_cover_dir(platform_id: int, rom_id: int) -> str:
-    """Relative directory (under RESOURCES_BASE_PATH) where soundtrack covers
-    for a given ROM are persisted."""
-    return f"roms/{platform_id}/{rom_id}/soundtracks"
-
-
-def _is_cover_current(cover_path: Path, webp_path: Path, data: bytes) -> bool:
-    """Whether `cover_path` holds `data` and its WebP sibling was built from it."""
-    try:
-        return (
-            webp_path.stat().st_mtime_ns >= cover_path.stat().st_mtime_ns
-            and cover_path.read_bytes() == data
-        )
-    except OSError:
-        return False
-
-
-def _discard_webp_cover(cover_path: str) -> None:
-    """Delete a cover's `.webp` copy, logging rather than raising."""
-    try:
-        remove_webp_sibling(cover_path)
-    except OSError as exc:
-        log.warning(f"[audio_tags] webp cover delete failed for {cover_path}: {exc}")
-
-
-def persist_embedded_cover(
-    audio_full_path: str,
-    platform_id: int,
-    rom_id: int,
-    file_id: int,
-) -> str | None:
-    """Extract the embedded cover from `audio_full_path` and write it under
-    RESOURCES_BASE_PATH. Returns the relative path (suitable for storing in
-    track_meta.cover_path), or None if no cover or write failed."""
-    from config import (
-        ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
-        RESOURCES_BASE_PATH,
-    )
-    from tasks.scheduled.convert_images_to_webp import ImageConverter
-
-    try:
-        cover = extract_embedded_cover(audio_full_path)
-    except Exception as exc:
-        log.error(f"[audio_tags] cover extract failed for {audio_full_path}: {exc}")
-        return None
-    if cover is None:
-        return None
-
-    data, mime = cover
-    rel_dir = soundtrack_cover_dir(platform_id, rom_id)
-    rel_path = f"{rel_dir}/{file_id}.{_ext_for_mime(mime)}"
-    abs_dir = os.path.join(RESOURCES_BASE_PATH, rel_dir)
-    abs_path = os.path.join(RESOURCES_BASE_PATH, rel_path)
-
-    # Every rescan persists every track again, and encoding is the slow part.
-    if (
-        ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
-        and is_convertible_image_path(abs_path)
-        and _is_cover_current(Path(abs_path), Path(abs_path).with_suffix(".webp"), data)
-    ):
-        return rel_path
-
-    try:
-        os.makedirs(abs_dir, exist_ok=True)
-        with open(abs_path, "wb") as fh:
-            fh.write(data)
-    except OSError as exc:
-        log.warning(f"[audio_tags] cover write failed for {abs_path}: {exc}")
-        return None
-
-    if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(abs_path):
-        ImageConverter().convert_to_webp(Path(abs_path), force=True)
-    else:
-        _discard_webp_cover(abs_path)
-
-    return rel_path
-
-
-def remove_persisted_cover(cover_path: str | None) -> bool:
-    """Delete a persisted soundtrack cover (relative path under
-    RESOURCES_BASE_PATH). Silently ignores missing files.
-
-    Returns whether the file is gone, so a caller that is about to drop the
-    only reference to it can keep that reference and retry later instead.
-    """
-    if not cover_path:
-        return True
-    from config import RESOURCES_BASE_PATH
-
-    abs_path = os.path.join(RESOURCES_BASE_PATH, cover_path)
-    try:
-        os.unlink(abs_path)
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        log.warning(f"[audio_tags] cover delete failed for {abs_path}: {exc}")
-        return False
-
-    _discard_webp_cover(abs_path)
-    return True
 
 
 def extract_embedded_cover(full_path: str) -> tuple[bytes, str] | None:

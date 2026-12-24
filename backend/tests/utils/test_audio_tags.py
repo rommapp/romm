@@ -1,9 +1,8 @@
 import base64
 import io
-import os
 import shutil
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import mutagen
 import pytest
@@ -13,8 +12,6 @@ from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image
 from pytest_mock import MockerFixture
 
-import config
-from tasks.scheduled.convert_images_to_webp import ImageConverter
 from utils import audio_tags
 from utils.audio_tags import (
     _allowed_mime_types,
@@ -26,8 +23,6 @@ from utils.audio_tags import (
     guess_audio_media_type,
     is_allowed_audio_file,
     is_chiptune_file,
-    persist_embedded_cover,
-    remove_persisted_cover,
     track_meta_columns,
 )
 
@@ -188,27 +183,6 @@ class TestAllowedMimeTypes:
     def test_rejects_gif(self):
         with pytest.raises(ValueError, match="JPEG or PNG"):
             _allowed_mime_types(b"GIF89a")
-
-
-class TestPersistEmbeddedCover:
-    def test_extraction_failure_returns_none_without_raising(self):
-        """A cover that fails to extract (e.g. unsupported format) must not
-        raise out of persist_embedded_cover, and must not be written to disk."""
-        with (
-            patch(
-                "utils.audio_tags.extract_embedded_cover",
-                side_effect=ValueError("embedded cover is not JPEG or PNG"),
-            ),
-            patch("builtins.open") as mock_open,
-        ):
-            result = persist_embedded_cover(
-                audio_full_path="/fake/track.m4a",
-                platform_id=1,
-                rom_id=1,
-                file_id=1,
-            )
-        assert result is None
-        mock_open.assert_not_called()
 
 
 # Silent, untagged files from ffmpeg (8 kHz mono); each test writes the tags it needs.
@@ -401,120 +375,6 @@ class TestExtractEmbeddedCover:
         path.write_bytes(b"\x00" * 64)
 
         assert extract_embedded_cover(str(path)) is None
-
-
-class TestPersistedCover:
-    @pytest.fixture
-    def resources(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        root = tmp_path / "resources"
-        monkeypatch.setattr(config, "RESOURCES_BASE_PATH", str(root))
-        return root
-
-    def test_writes_the_cover_under_the_rom(self, tmp_path: Path, resources: Path):
-        audio = _tag(_copy(tmp_path, "flac"), cover=JPEG)
-
-        rel_path = persist_embedded_cover(
-            str(audio), platform_id=4, rom_id=7, file_id=12
-        )
-
-        assert rel_path == "roms/4/7/soundtracks/12.jpg"
-        assert (resources / rel_path).read_bytes() == JPEG
-
-    def test_writes_nothing_without_a_cover(self, tmp_path: Path, resources: Path):
-        audio = _tag(_copy(tmp_path, "mp3"))
-
-        assert persist_embedded_cover(str(audio), 4, 7, 12) is None
-        assert not resources.exists()
-
-    def test_a_failed_write_is_none(self, tmp_path: Path, resources: Path):
-        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
-        resources.mkdir()
-        (resources / "roms").write_text("a file where the folder should be")
-
-        assert persist_embedded_cover(str(audio), 4, 7, 12) is None
-
-    def test_removes_a_persisted_cover(self, tmp_path: Path, resources: Path):
-        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
-        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
-        assert rel_path
-
-        assert remove_persisted_cover(rel_path)
-        assert not (resources / rel_path).exists()
-
-    def test_persists_and_removes_webp_sibling_when_enabled(
-        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
-        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
-
-        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
-        assert rel_path == "roms/4/7/soundtracks/12.png"
-        webp_path = (resources / rel_path).with_suffix(".webp")
-        assert webp_path.is_file()
-
-        assert remove_persisted_cover(rel_path)
-        assert not (resources / rel_path).exists()
-        assert not webp_path.exists()
-
-    def test_encodes_an_unchanged_cover_once(
-        self,
-        tmp_path: Path,
-        resources: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
-    ):
-        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
-        convert = mocker.spy(ImageConverter, "convert_to_webp")
-        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
-
-        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
-        assert rel_path
-        assert persist_embedded_cover(str(audio), 4, 7, 12) == rel_path
-        assert convert.call_count == 1
-
-        # A source newer than its sibling means the sibling may be stale.
-        webp_path = (resources / rel_path).with_suffix(".webp")
-        os.utime(webp_path, (0, 0))
-        assert persist_embedded_cover(str(audio), 4, 7, 12) == rel_path
-        assert convert.call_count == 2
-
-    def test_overwrite_drops_stale_webp_when_disabled(
-        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
-        stale_webp = resources / "roms/4/7/soundtracks/12.webp"
-        stale_webp.parent.mkdir(parents=True)
-        stale_webp.write_bytes(b"stale")
-        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
-
-        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
-        assert rel_path == "roms/4/7/soundtracks/12.png"
-        assert not stale_webp.exists()
-
-    def test_overwrite_survives_unremovable_stale_webp_when_disabled(
-        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
-        stale_dir = resources / "roms/4/7/soundtracks/12.webp"
-        stale_dir.mkdir(parents=True)
-        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
-
-        assert persist_embedded_cover(str(audio), 4, 7, 12) == (
-            "roms/4/7/soundtracks/12.png"
-        )
-
-    @pytest.mark.parametrize("cover_path", [None, "", "roms/4/7/soundtracks/9.png"])
-    def test_nothing_to_remove_counts_as_removed(
-        self, resources: Path, cover_path: str | None
-    ):
-        assert remove_persisted_cover(cover_path)
-
-    def test_a_cover_that_cannot_be_removed_is_reported(self, resources: Path):
-        stuck = resources / "roms" / "4" / "7" / "soundtracks" / "12.png"
-        stuck.mkdir(parents=True)
-
-        assert not remove_persisted_cover("roms/4/7/soundtracks/12.png")
-        assert stuck.exists()
 
 
 class TestAudioFileTypes:
