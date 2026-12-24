@@ -139,7 +139,7 @@ describe("RVirtualScroller resize", () => {
     return { ro, wrapper };
   }
 
-  function lastRange(
+  function lastBounds(
     wrapper: Awaited<ReturnType<typeof mountObserved>>["wrapper"],
   ) {
     return wrapper.emitted("update:viewportItems")?.at(-1)?.[0];
@@ -157,18 +157,18 @@ describe("RVirtualScroller resize", () => {
     wrapper.unmount();
   });
 
-  it("re-reads the inner offset when a band above it resizes", async () => {
+  it("re-reads the list start when a band above it resizes", async () => {
     const { ro, wrapper } = await mountObserved();
     const inner = wrapper.get(".r-virtual-scroller__inner").element;
     wrapper.element.scrollTop = 300;
     await wrapper.trigger("scroll");
-    expect(lastRange(wrapper)).toEqual({ first: 3, last: 7 });
+    expect(lastBounds(wrapper)).toEqual({ first: 3, last: 7 });
 
     Object.defineProperty(inner, "offsetTop", { value: 300 });
     ro.resize(wrapper.get(".r-virtual-scroller__prepend").element, 0, 300);
     await nextTick();
 
-    expect(lastRange(wrapper)).toEqual({ first: 0, last: 4 });
+    expect(lastBounds(wrapper)).toEqual({ first: 0, last: 4 });
     wrapper.unmount();
   });
 

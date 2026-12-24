@@ -173,7 +173,7 @@ describe("GalleryShell jump menu letter", () => {
     expect(shell.current()).toBe("S");
   });
 
-  it("hands the phone bottom nav's height to the scroller as its bottom inset", async () => {
+  it("hands the phone bottom nav's height to the scroller as its end inset", async () => {
     const { resize } = stubResizeObserver();
     const shell = await mountShell();
     const probe = [
@@ -189,7 +189,7 @@ describe("GalleryShell jump menu letter", () => {
     expect(shell.scroller.props("endInsetPx")).toBe(114);
   });
 
-  it("hands the top bar and list header height to the scroller as its top inset", async () => {
+  it("hands the top bar and list header height to the scroller as its start inset", async () => {
     const { resize } = stubResizeObserver();
     const shell = await mountShell();
     const probe = [
