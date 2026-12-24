@@ -916,7 +916,7 @@ def conversion_params(
                 detail=f"Option {item!r} isn't in the form key:value",
             )
         options[key] = value
-    # Sigil builds save paths from these, and doesn't confine its reads to the save root.
+    # Sigil builds save paths from these, so each must stay one path segment.
     for named in (profile, *options.values()):
         if named is not None and not _is_path_segment(named):
             raise HTTPException(
@@ -947,6 +947,7 @@ _REFUSAL_STATUS: Final[dict[RefusalCode, int]] = {
     RefusalCode.NO_TARGET: status.HTTP_400_BAD_REQUEST,
     RefusalCode.AMBIGUOUS: status.HTTP_400_BAD_REQUEST,
     RefusalCode.INVALID_ARG: status.HTTP_400_BAD_REQUEST,
+    RefusalCode.NEEDS_KEY: status.HTTP_400_BAD_REQUEST,
     RefusalCode.IO: status.HTTP_500_INTERNAL_SERVER_ERROR,
     RefusalCode.OTHER: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }

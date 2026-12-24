@@ -3,6 +3,7 @@ from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
 
+from adapters.services.sigil import SIGIL_FILE_COLUMNS
 from config.config_manager import Config
 from config.config_manager import config_manager as cm
 from exceptions.fs_exceptions import RomAlreadyExistsException
@@ -49,12 +50,7 @@ def _extracted_state(rom_file: RomFile) -> tuple[Any, ...]:
         rom_file.title_id,
         rom_file.title_version,
         rom_file.converto_read_at,
-        rom_file.raw_serial,
-        rom_file.sigil_features,
-        rom_file.n64_header,
-        rom_file.n64_md5,
-        rom_file.n64_md5_n64,
-        rom_file.playlist_title_ids,
+        *(getattr(rom_file, column) for column in SIGIL_FILE_COLUMNS),
     )
 
 
