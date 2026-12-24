@@ -30,8 +30,6 @@ import AssetStrip from "@/components/shared/AssetStrip.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import { useActivityPresence } from "@/composables/useActivityPresence";
-import { appPlayLink } from "@/composables/useAppLaunch";
-import { useCanPlay } from "@/composables/useCanPlay";
 import { useCoverArt } from "@/composables/useCoverArt";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useFullscreenFallback } from "@/composables/useFullscreenFallback";
@@ -83,12 +81,7 @@ import {
   formatRelativeDate,
   getSupportedEJSCores,
 } from "@/utils";
-import {
-  emulatorKey,
-  isCoreCompatible,
-  newest,
-  type AssetType,
-} from "@/utils/assets";
+import { emulatorKey, isCoreCompatible, type AssetType } from "@/utils/assets";
 import {
   resolveBezelHost,
   resolveStoredBezelVisible,
@@ -302,8 +295,6 @@ const bezelHost = ref<HTMLElement | null>(null);
 useEventListener(document, "fullscreenchange", () => {
   bezelHost.value = resolveBezelHost(document.fullscreenElement);
 });
-
-const { canPlayInApp } = useCanPlay(() => heroRom.value);
 
 async function onPlay() {
   if (rom.value) {
@@ -522,42 +513,6 @@ function thisDeviceId(): string | null {
   const userId = authStore.user?.id;
   return userId == null ? null : cachedBrowserDeviceId(userId);
 }
-
-// An installed app can't report back, so returning to the page checks for a save
-// it uploaded. Relaunching from the old save would lose that progress.
-let openedInApp = false;
-function onOpenInApp() {
-  openedInApp = true;
-}
-
-function hasNewerSave(data: DetailedRom): boolean {
-  const latest = newest(data.user_saves);
-  const known = newest(rom.value?.user_saves ?? []);
-  return !!latest && (!known || latest.updated_at > known.updated_at);
-}
-
-async function pickUpNewerSave(): Promise<void> {
-  try {
-    const { data } = await romApi.getRom({ romId });
-    if (gameRunning.value || !hasNewerSave(data)) return;
-    rom.value = data;
-    bootSnapshot.value = null;
-    resume.value = defaultResumeSelection(
-      data.user_saves,
-      compatibleStates.value,
-      thisDeviceId(),
-    );
-    slotChoice.value = existingSlot(preferredSlot(data.user_saves));
-    isSavesTabSelected.value = !resume.value.state;
-  } catch (error) {
-    // Runs on every return to the page, so a failure keeps the old list quietly.
-    console.error("[Play] Could not re-read the rom:", error);
-  }
-}
-
-useEventListener(window, "focus", () => {
-  if (openedInApp && !gameRunning.value) void pickUpNewerSave();
-});
 
 onMounted(async () => {
   const romResponse = await romApi.getRom({
@@ -786,19 +741,6 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           @click="onPlay"
         >
           {{ t("play.play") }}
-        </RButton>
-        <RButton
-          v-if="canPlayInApp"
-          size="x-large"
-          variant="outlined"
-          block
-          prepend-icon="mdi-laptop"
-          class="r-ejs__play r-ejs__play--secondary r-ejs__play--app"
-          :disabled="!playReady"
-          :href="appPlayLink(romId, resume.save?.id)"
-          @click="onOpenInApp"
-        >
-          {{ t("rom.open-in-app") }}
         </RButton>
         <div class="r-ejs__hero-links">
           <RButton
@@ -1188,22 +1130,13 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
 }
 
 .r-ejs__play {
-  /* On a short viewport the hero scrolls; its buttons keep their height. */
+  /* On a short viewport the hero scrolls; its button keeps its height. */
   flex-shrink: 0;
   margin-top: 4px;
   font-weight: var(--r-font-weight-semibold) !important;
   letter-spacing: 0.02em;
   box-shadow: 0 10px 24px
     color-mix(in srgb, var(--r-color-brand-primary) 35%, transparent);
-}
-/* A route below the lead button, which holds the brand glow. */
-.r-ejs__play--secondary {
-  box-shadow: none;
-}
-/* The label wraps, because many languages can't fit it on one line here. */
-.r-ejs__play--app :deep(.r-button__label) {
-  line-height: 1.2;
-  white-space: normal;
 }
 .r-ejs__hero-links {
   display: flex;

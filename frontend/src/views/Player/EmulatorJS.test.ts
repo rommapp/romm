@@ -9,7 +9,7 @@ import {
   snapshotFixture,
   bankStateFixture,
 } from "@/islands/snapshots/fixtures";
-import { RAlert, RButton, RSelect, RSegmentedControl } from "@/lib";
+import { RAlert, RSelect, RSegmentedControl } from "@/lib";
 import type { DetailedRom } from "@/stores/roms";
 import { propOf } from "@/test-utils/propOf";
 import { createTestRouter } from "@/test-utils/router";
@@ -20,7 +20,6 @@ import EmulatorJS from "./EmulatorJS.vue";
 
 const mocks = vi.hoisted(() => ({
   getRom: vi.fn(),
-  canPlayInApp: false,
   /** What the platform's core map offers, which is what the setup panel lists
    *  and what the first core resolves from. */
   cores: [] as string[],
@@ -80,15 +79,6 @@ vi.mock("@/utils", () => ({
   getSupportedEJSCores: () => mocks.cores,
   FRONTEND_RESOURCES_PATH: "/assets/romm/resources",
 }));
-
-vi.mock("@/composables/useCanPlay", async () => {
-  const { computed } = await import("vue");
-  return {
-    useCanPlay: () => ({
-      canPlayInApp: computed(() => mocks.canPlayInApp),
-    }),
-  };
-});
 
 vi.mock("@/composables/useActivityPresence", () => ({
   useActivityPresence: () => ({
@@ -193,7 +183,6 @@ async function launchScreen(): Promise<VueWrapper> {
 
 beforeEach(() => {
   mocks.getRom.mockResolvedValue({ data: ROM });
-  mocks.canPlayInApp = false;
   mocks.cores = [];
   mocks.route.query = {};
   mocks.getSnapshot.mockReset();
@@ -203,71 +192,6 @@ beforeEach(() => {
 function slotSelect(wrapper: VueWrapper) {
   return wrapper.find(".r-ejs__slot").findComponent(RSelect);
 }
-
-describe("EmulatorJS launch screen: installed app", () => {
-  function appButton(wrapper: VueWrapper) {
-    return wrapper
-      .findAllComponents(RButton)
-      .find((btn) => btn.text() === "rom.open-in-app");
-  }
-
-  function appHref(wrapper: VueWrapper): unknown {
-    return appButton(wrapper)?.props("href");
-  }
-
-  beforeEach(() => {
-    mocks.canPlayInApp = true;
-  });
-
-  it("links to the rom when there is no save to resume", async () => {
-    expect(appHref(await launchScreen())).toBe("romm://play/7");
-  });
-
-  it("carries the save the page resumes from", async () => {
-    mocks.getRom.mockResolvedValue({
-      data: detailedRomFixture({
-        ...ROM,
-        user_saves: [saveFixture({ id: 9 })],
-      }),
-    });
-    expect(appHref(await launchScreen())).toBe("romm://play/7?save_id=9");
-  });
-
-  it("is absent when the app route is unavailable", async () => {
-    mocks.canPlayInApp = false;
-    expect(appHref(await launchScreen())).toBeUndefined();
-  });
-
-  describe("coming back from the app", () => {
-    const opened = saveFixture({ id: 9, updated_at: "2026-01-01T00:00:00Z" });
-    const uploaded = saveFixture({
-      id: 12,
-      updated_at: "2026-01-02T00:00:00Z",
-    });
-
-    async function returnWithUpload(open: boolean): Promise<unknown> {
-      mocks.getRom.mockResolvedValue({
-        data: detailedRomFixture({ ...ROM, user_saves: [opened] }),
-      });
-      const wrapper = await launchScreen();
-      if (open) await appButton(wrapper)?.trigger("click");
-      mocks.getRom.mockResolvedValue({
-        data: detailedRomFixture({ ...ROM, user_saves: [opened, uploaded] }),
-      });
-      window.dispatchEvent(new Event("focus"));
-      await flushPromises();
-      return appHref(wrapper);
-    }
-
-    it("links to the save the app uploaded", async () => {
-      expect(await returnWithUpload(true)).toBe("romm://play/7?save_id=12");
-    });
-
-    it("keeps the pick when the app was never opened", async () => {
-      expect(await returnWithUpload(false)).toBe("romm://play/7?save_id=9");
-    });
-  });
-});
 
 describe("EmulatorJS launch screen", () => {
   it("offers a single Play button", async () => {

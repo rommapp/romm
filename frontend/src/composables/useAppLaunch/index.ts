@@ -8,8 +8,7 @@ export function useAppLaunch() {
   return { enabled };
 }
 
-/** The link that plays a ROM in the installed app, from `saveId` when given. */
-export function appPlayLink(romId: number, saveId?: number | null): string {
-  const link = `romm://play/${romId}`;
-  return saveId == null ? link : `${link}?save_id=${saveId}`;
+/** The link that opens a ROM in the installed app. */
+export function appPlayLink(romId: number): string {
+  return `romm://play/${romId}`;
 }

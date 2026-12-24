@@ -29,12 +29,7 @@ describe("useAppLaunch", () => {
 });
 
 describe("appPlayLink", () => {
-  it("names the rom alone when no save is picked", () => {
+  it("names the rom", () => {
     expect(appPlayLink(123)).toBe("romm://play/123");
-    expect(appPlayLink(123, null)).toBe("romm://play/123");
-  });
-
-  it("carries the picked save", () => {
-    expect(appPlayLink(123, 456)).toBe("romm://play/123?save_id=456");
   });
 });
