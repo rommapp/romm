@@ -4,6 +4,7 @@ import { romFixture } from "@/utils/rom.fixtures";
 import ScanPlatformRow from "./ScanPlatformRow.vue";
 
 vi.mock("vue-i18n");
+
 const RTooltip = {
   props: { text: { type: String, default: "" } },
   template: `<span class="tip" :data-text="text"><slot name="activator" :props="{}" /></span>`,

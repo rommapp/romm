@@ -36,14 +36,9 @@ import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/composables/useTileSearchUrl";
 import { useUISettings } from "@/composables/useUISettings";
 import { REmptyState, RLetterHeading, RSkeletonBlock, RIcon } from "@/lib";
-import storeCollections, {
-  type Collection,
-  type SmartCollection,
-  type VirtualCollection,
-} from "@/stores/collections";
+import storeCollections from "@/stores/collections";
 import { collectionCoverList } from "@/utils/collectionCovers";
 
-type AnyCollection = Collection | VirtualCollection | SmartCollection;
 type Kind = "regular" | "virtual" | "smart";
 type KindFilterValue = "all" | Kind;
 type VisibilityFilterValue = "all" | "public" | "private";

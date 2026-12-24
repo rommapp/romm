@@ -38,6 +38,7 @@ const RMenuStub = {
   name: "RMenu",
   template: '<div><slot name="activator" :props="{}" /><slot /></div>',
 };
+
 function mountSection() {
   return mount(MissingGamesSection, {
     global: {

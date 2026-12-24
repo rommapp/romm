@@ -30,10 +30,7 @@ import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RDialog, RDivider } from "@/lib";
 import collectionApi from "@/services/api/collection";
-import storeCollections, {
-  type Collection,
-  type CollectionType,
-} from "@/stores/collections";
+import storeCollections, { type Collection } from "@/stores/collections";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import type { SimpleRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";

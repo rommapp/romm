@@ -20,6 +20,7 @@ vi.mock("@/services/api/collection", () => ({
 vi.mock("@/composables/useSnackbar", () => ({
   useSnackbar: () => ({ success: vi.fn(), error: snackbarError }),
 }));
+
 const stored = collectionFixture({ id: 8, rom_ids: [1, 2], rom_count: 2 });
 
 // Stands in for the switch: a click asks to flip it.
