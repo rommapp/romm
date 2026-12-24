@@ -118,6 +118,7 @@ Here are some cool projects maintained by members of our community. Please note 
 - [RetroVault][retrovault]: Native macOS library and player by [@kennethreitz](https://github.com/kennethreitz)
 - [romm-client][romm-client]: Desktop client by [@chaun14](https://github.com/chaun14)
 - [romm-o-cera][romm-o-cera]: Python tool that pulls files from your RomM instance into Batocera by [@fraygox](https://github.com/fraygox)
+- [RomMArcade][rommarcade]: Game launcher for Windows, macOS, Linux and Android with save sync and a Big Picture mode by [@jkoehler11](https://github.com/jkoehler11)
 - [RomMate][rommate]: Desktop app for browsing your collection by [@brenoprata10](https://github.com/brenoprata10)
 - [RomP][romp]: Desktop player for Windows, macOS and Linux that runs each game in its own sandbox by [@RompEmu](https://github.com/RompEmu)
 - [Vermouth][vermouth]: KDE-first native Linux launcher for Windows, Steam, GOG and retro games by [@dekomote](https://github.com/dekomote)
@@ -265,4 +266,5 @@ Here are a few projects that we think you might like:
 [cabinetos]: https://github.com/MMagTech/cabinetos
 [romm-o-cera]: https://github.com/fraygox/romm-o-cera
 [punktfunk]: https://github.com/punktfunk/punktfunk
+[rommarcade]: https://github.com/jkoehler11/RomMArcade
 [argosy-launcher]: https://github.com/rommapp/argosy-launcher
