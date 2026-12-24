@@ -117,7 +117,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   /** Fires whenever the viewport items change (after scroll
-   * settles, on resize, on items change). `last` is inclusive, and an
+   * settles, on resize, on items change). `last` is inclusive, and
    * empty bounds are `{ first: 0, last: -1 }`. */
   (e: "update:viewportItems", bounds: Bounds): void;
   /** Fires whenever the items not hidden by an inset change. */
