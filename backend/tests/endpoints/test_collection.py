@@ -721,7 +721,9 @@ class TestAtomicBehavior:
 
 
 class TestArtworkUpload:
-    def test_add_collection_rejects_non_image_artwork(self, client, access_token: str):
+    def test_add_collection_rejects_non_image_artwork(
+        self, client, access_token: str, admin_user: User
+    ):
         response = client.post(
             "/api/collections",
             data={"name": "Bad Cover Collection"},
@@ -730,6 +732,14 @@ class TestArtworkUpload:
         )
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "PNG, JPEG, WebP, GIF, or JPEG XL" in response.json()["detail"]
+        assert (
+            db_collection_handler.get_collection_by_name(
+                "Bad Cover Collection",
+                admin_user.id,
+                visibility=UNRESTRICTED,
+            )
+            is None
+        )
 
     @patch.object(
         FSResourcesHandler,

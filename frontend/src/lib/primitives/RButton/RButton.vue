@@ -618,6 +618,7 @@ const spinnerSize = computed(() => {
 .r-button--icon {
   padding: 0;
   width: var(--r-button-rest-h);
+  flex: 0 0 var(--r-button-rest-h);
 }
 
 /* ── Block: full width ────────────────────────────────────────── */
