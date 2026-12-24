@@ -20,9 +20,9 @@
 //   * miximage_v2_path → 1/1   mix image v2  (contain; hover video overlay)
 //
 // Alt art is the URL the backend resolved for the style's slot in
-// `media_urls`: a media folder file, or otherwise the first provider's.
-// Without one, the local cover chain (`path_cover_large` → `path_cover_small`)
-// applies.
+// `media_urls`: a media folder file, or otherwise the first provider's. When
+// there is no alt art, the cover comes from `path_cover_large`, or else
+// `path_cover_small`.
 //
 //   const art = useCoverArt(() => props.rom);
 //   <img :src="art.coverUrl.value" :style="{ objectFit: art.objectFit.value }" />
@@ -181,7 +181,7 @@ export interface CoverArtDescriptor {
 
 interface ComputeOptions {
   /** Explicit cover URL that bypasses the resolution chain (preview
-   *  blobs, external provider URLs). Treated as final: no alt-art swap. */
+   *  blobs, external provider URLs). It is never swapped for alt art. */
   coverSrc?: string | null | undefined;
 }
 

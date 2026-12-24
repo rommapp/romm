@@ -100,7 +100,7 @@ interface Props {
   showTitle?: boolean;
   /** Override the resolved cover URL. Used for local preview blobs
    *  (edit dialog) and external provider URLs (match dialog source
-   *  variants). Bypasses the path/url_cover chain. */
+   *  variants). Bypasses every other cover source. */
   coverSrc?: string | null | undefined;
   /** When a `coverSrc` override is shown (e.g. the continue-playing
    *  screenshot), float a small 2D cover-art thumbnail in the bottom-right
