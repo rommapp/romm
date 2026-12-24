@@ -123,13 +123,6 @@ vi.mock("@/composables/useSnackbar", () => ({
   useSnackbar: () => ({ error: snackbarError, info: snackbarInfo }),
 }));
 
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({
-    supportsWebp: ref(false),
-    toWebp: (url: string) => url,
-  }),
-}));
-
 function collection(id: number): Collection {
   return collectionFixture({ id, name: `Collection ${id}`, rom_count: 9000 });
 }

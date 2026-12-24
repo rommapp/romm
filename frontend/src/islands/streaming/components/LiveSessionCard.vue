@@ -13,12 +13,9 @@ import { RIcon } from "@/lib";
 
 interface Props {
   session: JoinableSession;
-  webp?: boolean | undefined;
 }
 
-const props = withDefaults(defineProps<Props>(), {
-  webp: undefined,
-});
+const props = defineProps<Props>();
 
 const { t } = useI18n();
 const { joinStream } = useJoinStreamConfirm();
@@ -70,7 +67,7 @@ async function join(): Promise<void> {
     @click="join"
   >
     <div class="r-live-card__cover">
-      <GameCover :rom="coverRom" :title="title" :webp="webp" morph-static />
+      <GameCover :rom="coverRom" :title="title" morph-static />
       <LiveChip class="r-live-card__live" />
       <div class="r-live-card__join">
         <RIcon icon="mdi-account-multiple-plus" size="18" />

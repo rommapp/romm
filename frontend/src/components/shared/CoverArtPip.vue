@@ -19,15 +19,12 @@ interface Props {
   coverSrc?: string | null | undefined;
   /** Alt / placeholder text for the inner cover. */
   title?: string;
-  /** Webp override, forwarded to GameCover. */
-  webp?: boolean | undefined;
 }
 
 withDefaults(defineProps<Props>(), {
   rom: null,
   coverSrc: undefined,
   title: "",
-  webp: undefined,
 });
 </script>
 
@@ -38,7 +35,6 @@ withDefaults(defineProps<Props>(), {
       :cover-src="coverSrc"
       :title="title"
       force-style="cover_path"
-      :webp="webp"
       responsive
     />
   </div>

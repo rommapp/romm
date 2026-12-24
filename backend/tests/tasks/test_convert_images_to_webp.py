@@ -203,26 +203,16 @@ class TestImageConverter:
         with Image.open(tmp_path / "0.webp") as img:
             assert img.convert("RGB").tobytes() == art.tobytes()
 
-    @pytest.mark.parametrize(
-        ("name", "converted"),
-        [("title_screen/title_screen.png", False), ("cover/big.png", True)],
-    )
-    def test_only_a_cover_freezes_an_oversized_animation(
-        self,
-        converter: ImageConverter,
-        tmp_path: Path,
-        mocker: MockerFixture,
-        name: str,
-        converted: bool,
+    def test_skips_an_oversized_animation(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
     ):
-        source = tmp_path / name
-        source.parent.mkdir()
+        source = tmp_path / "big.png"
         source.write_bytes(animated_image_bytes("PNG"))
         mocker.patch("utils.images.MAX_ANIMATION_PIXELS", 1)
 
-        assert converter.convert_to_webp(source) is converted
+        assert converter.convert_to_webp(source)
 
-        assert source.with_suffix(".webp").exists() is converted
+        assert not (tmp_path / "big.webp").exists()
 
     def test_leaves_an_existing_webp_alone(
         self, converter: ImageConverter, tmp_path: Path
@@ -511,6 +501,22 @@ class TestConvertImagesToWebPTask:
         assert result == {"processed": 0, "errors": 1, "total": 1}
         assert task.errors == [f"Conversion failed: {cover}"]
         assert job_meta == [{"conversion_stats": result}]
+
+    async def test_run_does_not_count_a_skipped_animation_as_an_error(
+        self,
+        task: ConvertImagesToWebPTask,
+        tmp_path: Path,
+        mocker: MockerFixture,
+    ):
+        cover = _cover(tmp_path, "zelda")
+        cover.write_bytes(animated_image_bytes("PNG"))
+        mocker.patch("utils.images.MAX_ANIMATION_PIXELS", 1)
+
+        result = await task.run()
+
+        assert result == {"processed": 1, "errors": 0, "total": 1}
+        assert task.errors == []
+        assert not cover.with_suffix(".webp").exists()
 
     async def test_run_counts_an_unexpected_error(
         self,

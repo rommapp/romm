@@ -92,13 +92,6 @@ vi.mock("@/composables/useGridNav", () => ({
   useGridNav: vi.fn(),
 }));
 
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({
-    supportsWebp: ref(false),
-    toWebp: (url: string) => url,
-  }),
-}));
-
 vi.mock("@/composables/useUISettings", () => ({
   useUISettings: () => ({
     showHomeWidgets: ref(true),

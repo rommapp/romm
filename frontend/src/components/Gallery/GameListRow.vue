@@ -25,7 +25,6 @@ import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput";
 import { useStaggeredEntrance } from "@/composables/useStaggeredEntrance";
 import { useViewTransition } from "@/composables/useViewTransition";
-import { toWebpUrl } from "@/composables/useWebpSupport";
 import {
   RCheckbox,
   RChip,
@@ -68,10 +67,6 @@ interface Props {
    * games) that already own the rom list. When provided, the row skips
    * the galleryRoms position lookup. */
   rom?: SimpleRom | null | undefined;
-  /** Cover variant: when the browser supports webp the thumb URL is
-   * rewritten to .webp before the request. Wired from the shell so the
-   * choice is decided once per gallery render, not per row. */
-  webp?: boolean;
   /** Include the `platform` column. Mirrors `GameListHeader` so the row
    * stays aligned with the column header above it. */
   showPlatformColumn?: boolean;
@@ -87,7 +82,6 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   position: undefined,
   rom: undefined,
-  webp: false,
   showPlatformColumn: true,
   expandable: false,
   expanded: false,
@@ -325,8 +319,7 @@ function onRowHighlight() {
   if (isStatic.value) return;
   const item = rom.value;
   if (!item) return;
-  const path = item.path_cover_large ?? item.path_cover_small ?? null;
-  const coverUrl = path ? toWebpUrl(path, !!props.webp) : null;
+  const coverUrl = item.path_cover_large ?? item.path_cover_small ?? null;
   const url = coverUrl || item.url_cover;
   if (url) bgArt.preview(url);
 }
@@ -403,7 +396,6 @@ function onRowPointerDown(e: PointerEvent) {
             <GameCard
               :rom="rom"
               size="xs"
-              :webp="webp"
               decorative
               :show-title="false"
               :show-platform-icon="showPlatformColumn"
@@ -548,7 +540,6 @@ function onRowPointerDown(e: PointerEvent) {
           <GameCard
             :rom="rom"
             size="xs"
-            :webp="webp"
             decorative
             :show-title="false"
             :show-platform-icon="false"

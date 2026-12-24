@@ -91,7 +91,6 @@ import {
 } from "@/composables/useResultsTransition";
 import { useUISettings } from "@/composables/useUISettings";
 import { useVirtualScrollDebug } from "@/composables/useVirtualScrollDebug";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { REmptyState, RLetterHeading, RVirtualScroller } from "@/lib";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import storeGalleryRoms, {
@@ -338,8 +337,6 @@ watch(
   },
   { deep: true },
 );
-
-const { supportsWebp } = useWebpSupport();
 
 const {
   total,
@@ -1248,7 +1245,6 @@ defineExpose({
                 class="r-card-fade"
                 :style="{ '--card-fade-i': slotIdx }"
                 :rom="getRomAt(p)!"
-                :webp="supportsWebp"
                 :show-platform-icon="showPlatformBadge"
                 selectable
                 :position="p"
@@ -1262,7 +1258,6 @@ defineExpose({
             v-else-if="itemKind(item as GalleryItem) === 'list-row'"
             :aria-rowindex="rowIndex(index)"
             :position="asListRow(item as GalleryItem).position"
-            :webp="supportsWebp"
             :show-platform-column="showPlatformColumn"
             expandable
             :expanded="
