@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T">
 // RVirtualScroller: custom windowed list with exact-offset positioning.
 //
 // We own the math: thicknesses are reported by the consumer per item (via
@@ -59,12 +59,12 @@ interface Bounds {
 
 interface Props {
   /** Array of items to virtualise. The slot receives `{ item, index }`. */
-  items: readonly unknown[];
+  items: readonly T[];
   /** Returns the item's thickness in pixels. Called once per item per
    * structural change (items array swap or items.length change). Thicknesses
    * are cached in an offset table; if a thickness depends on dynamic
    * state, bump items by reference to force a recompute. */
-  getItemThicknessPx: (item: unknown, index: number) => number;
+  getItemThicknessPx: (item: T, index: number) => number;
   /** A pixel shift applied to every item after `fromIndex`, on top of the
    * offset table. For a row animating towards a thickness `getItemThicknessPx`
    * already reports settled: the table stays structural and only this scalar
@@ -75,7 +75,7 @@ interface Props {
    * pass a content-stable key (e.g. an id) so insertions only mount the
    * genuinely-new row and existing rows keep their DOM (and their mount
    * animations don't replay). */
-  getItemKey?: ((item: unknown, index: number) => string | number) | undefined;
+  getItemKey?: ((item: T, index: number) => string | number) | undefined;
   /** Items kept rendered above/below the visible viewport for smooth
    * scrolling. Default 25 → ~50 extra rendered + visible. */
   overscan?: number;
@@ -125,7 +125,7 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-  default(props: { item: unknown; index: number }): unknown;
+  default(props: { item: T; index: number }): unknown;
   /** Flow content above the virtualised inner: scrolls with the list. */
   prepend(): unknown;
   /** Flow content between `#prepend` and the inner, position: sticky. */
@@ -145,12 +145,12 @@ const trackStartsPx = computed<number[]>(() => {
   const len = props.items.length;
   const out = new Array<number>(len + 1);
   out[0] = 0;
-  for (let i = 0; i < len; i++) {
-    const thicknessPx = props.getItemThicknessPx(props.items[i], i);
+  props.items.forEach((item, i) => {
+    const thicknessPx = props.getItemThicknessPx(item, i);
     out[i + 1] =
       out[i]! +
       (Number.isFinite(thicknessPx) && thicknessPx > 0 ? thicknessPx : 0);
-  }
+  });
   return out;
 });
 
@@ -246,7 +246,7 @@ const renderedTracks = computed<Bounds>(() => {
 });
 
 interface DrawnTrack {
-  item: unknown;
+  item: T;
   index: number;
   startPx: number;
   key: string | number;
@@ -256,17 +256,17 @@ const drawnTracks = computed<DrawnTrack[]>(() => {
   const rendered = renderedTracks.value;
   if (rendered.last < rendered.first) return [];
   const startsPx = trackStartsPx.value;
-  const items = props.items;
-  const out: DrawnTrack[] = [];
-  for (let i = rendered.first; i <= rendered.last; i++) {
-    out.push({
-      item: items[i],
-      index: i,
-      startPx: trackStartAtPx(startsPx, i),
-      key: props.getItemKey ? props.getItemKey(items[i], i) : i,
+  return props.items
+    .slice(rendered.first, rendered.last + 1)
+    .map((item, offset) => {
+      const i = rendered.first + offset;
+      return {
+        item,
+        index: i,
+        startPx: trackStartAtPx(startsPx, i),
+        key: props.getItemKey ? props.getItemKey(item, i) : i,
+      };
     });
-  }
-  return out;
 });
 
 // Scroll handling: passive listener; reads scrollStart and lets Vue's

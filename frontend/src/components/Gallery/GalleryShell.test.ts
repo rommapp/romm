@@ -2,7 +2,6 @@ import { flushPromises, shallowMount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { GalleryItem } from "@/composables/useGalleryVirtualItems";
-import { RVirtualScroller } from "@/lib";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import { romFixture } from "@/utils/rom.fixtures";
@@ -30,7 +29,7 @@ vi.mock("@/services/api/rom", () => ({
 
 function scrollerItems(wrapper: ReturnType<typeof shallowMount>) {
   return wrapper
-    .findComponent(RVirtualScroller)
+    .findComponent({ name: "RVirtualScroller" })
     .props("items") as GalleryItem[];
 }
 

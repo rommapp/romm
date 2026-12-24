@@ -44,7 +44,7 @@ const listHeight = computed(() =>
 );
 const fsIds = computed(() => new Set(romsToDeleteFromFs.value));
 const rowHeight = () => ROW_HEIGHT_PX;
-const rowKey = (rom: unknown) => (rom as SimpleRom).id;
+const rowKey = (rom: SimpleRom) => rom.id;
 
 const openHandler = (romsToDelete: SimpleRom[]) => {
   roms.value = romsToDelete;
@@ -235,7 +235,7 @@ function closeDialog() {
       >
         <template #default="{ item }">
           <div
-            v-for="rom in [item as SimpleRom]"
+            v-for="rom in [item]"
             :key="rom.id"
             role="listitem"
             class="r-del-rom__row"

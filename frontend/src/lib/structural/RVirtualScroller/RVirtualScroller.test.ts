@@ -4,7 +4,7 @@ import { nextTick } from "vue";
 import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import RVirtualScroller from "./RVirtualScroller.vue";
 
-type ScrollerProps = InstanceType<typeof RVirtualScroller>["$props"];
+type ScrollerProps = Parameters<typeof RVirtualScroller<{ id: number }>>[0];
 
 const ROW_H = 100;
 const VIEWPORT_H = 500;

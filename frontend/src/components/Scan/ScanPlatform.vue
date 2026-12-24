@@ -54,8 +54,8 @@ function getItemHeight() {
 // ROM, the lifecycle unshifts newest-first, only mounts the new row and
 // lets the rest keep their DOM. Index keys would re-patch every row on each
 // insert, killing the per-row entrance animation and flashing the list.
-function getItemKey(item: unknown) {
-  return (item as SimpleRom).id;
+function getItemKey(item: SimpleRom) {
+  return item.id;
 }
 </script>
 
@@ -111,7 +111,7 @@ function getItemKey(item: unknown) {
       class="r-scan-platform__virtual"
     >
       <template #default="{ item }">
-        <ScanPlatformRow :rom="item as SimpleRom" />
+        <ScanPlatformRow :rom="item" />
       </template>
     </RVirtualScroller>
   </RCollapsible>

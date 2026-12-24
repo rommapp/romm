@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GalleryItem } from "@/composables/useGalleryVirtualItems";
-import { RTag, RVirtualScroller } from "@/lib";
+import { RTag } from "@/lib";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storePlatforms from "@/stores/platforms";
 import { createTestRouter } from "@/test-utils/router";
@@ -87,7 +87,9 @@ describe("Search opened from a link", () => {
     const wrapper = await openSearch("/search?platforms=1,2");
     const shown = () =>
       (
-        wrapper.findComponent(RVirtualScroller).props("items") as GalleryItem[]
+        wrapper
+          .findComponent({ name: "RVirtualScroller" })
+          .props("items") as GalleryItem[]
       ).map((item) => item.kind);
 
     expect(storeGalleryRoms().awaitingPlatforms).toBe(true);

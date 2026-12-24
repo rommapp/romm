@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { a11yTodoRules } from "@/utils/storyA11y";
-import RVirtualScroller from "./RVirtualScroller.vue";
+import Scroller from "./RVirtualScroller.vue";
 
-const meta: Meta<typeof RVirtualScroller> = {
+const RVirtualScroller = Scroller as never;
+
+const meta: Meta = {
   title: "Structural/RVirtualScroller",
   component: RVirtualScroller,
   // The scroll viewport isn't focusable, so keyboard users can't scroll it.
@@ -16,7 +18,7 @@ const meta: Meta<typeof RVirtualScroller> = {
 
 export default meta;
 
-type Story = StoryObj<typeof RVirtualScroller>;
+type Story = StoryObj;
 
 const longList = Array.from({ length: 5000 }, (_, i) => ({
   id: i,
@@ -98,8 +100,8 @@ const variableList = Array.from({ length: 1000 }, (_, i) => ({
 export const VariableHeights: Story = {
   args: {
     items: variableList,
-    getItemThicknessPx: (item: unknown) =>
-      (item as { size: string }).size === "tall" ? 80 : 32,
+    getItemThicknessPx: (item: { size: string }) =>
+      item.size === "tall" ? 80 : 32,
     overscan: 12,
     height: 480,
   },

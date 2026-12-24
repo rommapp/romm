@@ -19,7 +19,14 @@
 // own scroll, so the Settings document scroll stays separate.
 import { useDebounceFn } from "@vueuse/core";
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import GameListHeader from "@/components/Gallery/GameListHeader.vue";
 import GameListRow from "@/components/Gallery/GameListRow.vue";
@@ -152,10 +159,9 @@ const virtualItems = computed<VItem[]>(() => {
 // from the same place.
 const listExpansion = useListExpansion();
 
-function vItemHeight(item: unknown): number {
-  const v = item as VItem;
-  return isListRow(v)
-    ? listExpansion.rowHeight(v.position)
+function vItemHeight(item: VItem): number {
+  return isListRow(item)
+    ? listExpansion.rowHeight(item.position)
     : LIST_ROW_HEIGHT_PX;
 }
 
@@ -183,11 +189,6 @@ function isListRow(item: VItem): item is VListRow {
   return item.kind === "list-row";
 }
 
-function rowPosition(item: unknown): number {
-  const v = item as VItem;
-  return isListRow(v) ? v.position : -1;
-}
-
 // The rows form an ARIA grid. On desktop the column header is its first row;
 // the compact header is a toolbar, so there the grid starts at the rows.
 const { smAndDown } = useBreakpoint();
@@ -203,7 +204,7 @@ const gridAttrs = computed(() => {
     "aria-colcount": smAndDown.value ? undefined : getListColumns(true).length,
   };
 });
-const scrollerRef = ref<InstanceType<typeof RVirtualScroller> | null>(null);
+const scrollerRef = useTemplateRef("scrollerRef");
 useGridNav(listEl, {
   rowSelector: ".game-list-row",
   getCells: (row) => [row],
@@ -435,14 +436,14 @@ onBeforeUnmount(() => {
       >
         <template #default="{ item, index }">
           <GameListRow
-            v-if="isListRow(item as VItem)"
+            v-if="isListRow(item)"
             :aria-rowindex="index + (smAndDown ? 1 : 2)"
-            :position="rowPosition(item)"
+            :position="item.position"
             :webp="supportsWebp"
             expandable
-            :expanded="listExpansion.isExpanded(rowPosition(item))"
-            :detail-height="listExpansion.panelHeight(rowPosition(item))"
-            @toggle-expand="listExpansion.toggle(rowPosition(item))"
+            :expanded="listExpansion.isExpanded(item.position)"
+            :detail-height="listExpansion.panelHeight(item.position)"
+            @toggle-expand="listExpansion.toggle(item.position)"
           />
           <GameListSkeletonRow v-else />
         </template>

@@ -86,8 +86,8 @@ const rowVars = computed(() => ({
 function getItemHeight(): number {
   return rowHeight.value + ROW_GAP;
 }
-function getItemKey(item: unknown): number {
-  return (item as PanelTrack).id;
+function getItemKey(item: PanelTrack): number {
+  return item.id;
 }
 
 const player = useSoundtrackPlayer();
@@ -474,17 +474,11 @@ function downloadTrack(track: PanelTrack) {
         >
           <template #default="{ item, index }">
             <TrackRow
-              :track="item as PanelTrack"
+              :track="item"
               :index="index"
-              :active="activeTrackId === (item as PanelTrack).id"
-              :playing="
-                activeTrackId === (item as PanelTrack).id &&
-                isPlaying &&
-                !isBuffering
-              "
-              :buffering="
-                activeTrackId === (item as PanelTrack).id && isBuffering
-              "
+              :active="activeTrackId === item.id"
+              :playing="activeTrackId === item.id && isPlaying && !isBuffering"
+              :buffering="activeTrackId === item.id && isBuffering"
               :deletable="deletable"
               :favoritable="canEditPlaylists"
               @select="selectTrack"
