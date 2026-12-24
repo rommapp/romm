@@ -147,7 +147,7 @@ def _held_files(rom: Rom) -> list[Path]:
     held: list[Path] = []
     for path in dict.fromkeys(paths):
         try:
-            held.append(fs_resource_handler.validate_path(path))
+            held.append(fs_resource_handler.resolve_existing_path(path))
         except ValueError:
             continue
     return held

@@ -3,6 +3,7 @@ from __future__ import annotations
 import mimetypes
 import os
 import re
+from pathlib import Path
 from typing import Any, TypedDict, cast
 
 import mutagen
@@ -339,7 +340,14 @@ def persist_embedded_cover(
     """Extract the embedded cover from `audio_full_path` and write it under
     RESOURCES_BASE_PATH. Returns the relative path (suitable for storing in
     track_meta.cover_path), or None if no cover or write failed."""
-    from config import RESOURCES_BASE_PATH
+    from config import (
+        ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
+        RESOURCES_BASE_PATH,
+    )
+    from tasks.scheduled.convert_images_to_webp import (
+        ImageConverter,
+        is_convertible_image_path,
+    )
 
     try:
         cover = extract_embedded_cover(audio_full_path)
@@ -363,6 +371,18 @@ def persist_embedded_cover(
         log.warning(f"[audio_tags] cover write failed for {abs_path}: {exc}")
         return None
 
+    if is_convertible_image_path(abs_path):
+        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
+            ImageConverter().convert_to_webp(Path(abs_path), force=True)
+        else:
+            webp_path = Path(abs_path).with_suffix(".webp")
+            try:
+                webp_path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning(
+                    f"[audio_tags] stale webp cover delete failed for {webp_path}: {exc}"
+                )
+
     return rel_path
 
 
@@ -376,15 +396,26 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
     if not cover_path:
         return True
     from config import RESOURCES_BASE_PATH
+    from tasks.scheduled.convert_images_to_webp import is_convertible_image_path
 
     abs_path = os.path.join(RESOURCES_BASE_PATH, cover_path)
     try:
         os.unlink(abs_path)
     except FileNotFoundError:
-        return True
+        pass
     except OSError as exc:
         log.warning(f"[audio_tags] cover delete failed for {abs_path}: {exc}")
         return False
+
+    if is_convertible_image_path(abs_path):
+        webp_path = Path(abs_path).with_suffix(".webp")
+        try:
+            os.unlink(webp_path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            log.warning(f"[audio_tags] webp cover delete failed for {webp_path}: {exc}")
+            return False
 
     return True
 

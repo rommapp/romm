@@ -1,12 +1,15 @@
+import stat
 from pathlib import Path
 from typing import Any
 
 import pytest
 from PIL import Image
 from pytest_mock import MockerFixture
+from rq.timeouts import JobTimeoutException
 from tests.utils.test_images import (
     DURATIONS,
     animated_image_bytes,
+    png_header_bytes,
     truncated_animation_bytes,
 )
 
@@ -15,7 +18,8 @@ from tasks.scheduled.convert_images_to_webp import (
     ConvertImagesToWebPTask,
     ImageConverter,
 )
-from utils.images import WEBP_QUALITY, frame_durations
+from utils.filesystem import SERVED_FILE_MODE, TEMP_FILE_PREFIX
+from utils.images import WEBP_JPEG_QUALITY, WEBP_QUALITY, frame_durations
 
 
 class TestImageConverter:
@@ -61,6 +65,23 @@ class TestImageConverter:
         assert converter.convert_to_webp(source)
 
         assert save.call_args.kwargs["quality"] == WEBP_QUALITY
+
+    # Providers also save JPEGs under cover/big.png, so format detection keys on bytes.
+    @pytest.mark.parametrize("name", ["0.jpg", "big.png"])
+    def test_encodes_jpeg_sources_at_the_jpeg_webp_quality(
+        self,
+        converter: ImageConverter,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        name: str,
+    ):
+        source = tmp_path / name
+        Image.new("RGB", (8, 8), "red").save(source, format="JPEG")
+        save = mocker.spy(Image.Image, "save")
+
+        assert converter.convert_to_webp(source)
+
+        assert save.call_args.kwargs["quality"] == WEBP_JPEG_QUALITY
 
     def test_play_once_gif_stays_play_once(
         self, converter: ImageConverter, tmp_path: Path
@@ -165,13 +186,142 @@ class TestImageConverter:
         assert not converter.convert_to_webp(source)
         assert not (tmp_path / "big.webp").exists()
 
+    def test_writes_atomically_with_served_file_mode(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
 
-def _cover(root: Path, rom: str, name: str = "big.png") -> Path:
-    path = root / "roms" / "gba" / rom / "cover" / name
+        assert converter.convert_to_webp(source)
+
+        webp = tmp_path / "big.webp"
+        assert stat.S_IMODE(webp.stat().st_mode) == SERVED_FILE_MODE
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_failed_save_leaves_no_partial_webp_or_temp_file(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+
+        def fail_mid_write(fp, *_args, **_kwargs):
+            Path(fp).write_bytes(b"")
+            raise OSError("disk full")
+
+        mocker.patch.object(Image.Image, "save", side_effect=fail_mid_write)
+
+        assert not converter.convert_to_webp(source)
+        assert not (tmp_path / "big.webp").exists()
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_failed_force_save_removes_stale_webp_sibling(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        stale_webp = tmp_path / "big.webp"
+        stale_webp.write_bytes(b"stale")
+        mocker.patch.object(Image.Image, "save", side_effect=OSError("disk full"))
+
+        assert not converter.convert_to_webp(source, force=True)
+        assert not stale_webp.exists()
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_cleanup_unlink_error_does_not_mask_result_or_timeout(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        mocker.patch.object(Image.Image, "save", side_effect=OSError("disk full"))
+        mocker.patch.object(Path, "unlink", side_effect=PermissionError("read-only"))
+
+        assert converter.convert_to_webp(source, force=True) is False
+
+        mocker.patch.object(
+            Image.Image, "save", side_effect=JobTimeoutException("timed out")
+        )
+        with pytest.raises(JobTimeoutException):
+            converter.convert_to_webp(source, force=True)
+
+    def test_skips_oversized_image_before_decoding(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        source = tmp_path / "bomb.png"
+        source.write_bytes(png_header_bytes(10000, 8000))
+
+        assert converter.convert_to_webp(source) is False
+        assert not (tmp_path / "bomb.webp").exists()
+
+    def test_does_not_overwrite_fresh_webp_when_source_changes_mid_encode(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        replacement = tmp_path / "fresh.png"
+        Image.new("RGB", (8, 8), "blue").save(replacement)
+        webp = tmp_path / "big.webp"
+        real_save = Image.Image.save
+
+        def replace_mid_encode(self_img, fp, *args, **kwargs):
+            real_save(self_img, fp, *args, **kwargs)
+            # Simulate a concurrent scan writing a newer source and WebP sibling.
+            replacement.replace(source)
+            webp.write_bytes(b"fresh-webp-from-scan")
+
+        mocker.patch.object(
+            Image.Image, "save", autospec=True, side_effect=replace_mid_encode
+        )
+
+        assert converter.convert_to_webp(source, force=False)
+        assert webp.read_bytes() == b"fresh-webp-from-scan"
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_does_not_overwrite_concurrent_webp_when_not_forced(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        webp = tmp_path / "big.webp"
+        real_save = Image.Image.save
+
+        def publish_sibling_mid_encode(self_img, fp, *args, **kwargs):
+            real_save(self_img, fp, *args, **kwargs)
+            webp.write_bytes(b"concurrent-webp")
+
+        mocker.patch.object(
+            Image.Image, "save", autospec=True, side_effect=publish_sibling_mid_encode
+        )
+
+        assert converter.convert_to_webp(source, force=False)
+        assert webp.read_bytes() == b"concurrent-webp"
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+    def test_reraises_job_timeout_and_cleans_up_temp_file(
+        self, converter: ImageConverter, tmp_path: Path, mocker: MockerFixture
+    ):
+        source = tmp_path / "big.png"
+        Image.new("RGB", (8, 8), "red").save(source)
+        mocker.patch.object(
+            Image.Image, "save", side_effect=JobTimeoutException("timed out")
+        )
+
+        with pytest.raises(JobTimeoutException):
+            converter.convert_to_webp(source)
+
+        assert not (tmp_path / "big.webp").exists()
+        assert not list(tmp_path.glob(f"{TEMP_FILE_PREFIX}*"))
+
+
+def _image(root: Path, rel: str) -> Path:
+    path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     jpeg = path.suffix.lower() in (".jpg", ".jpeg")
     Image.new("RGB", (4, 4), "red").save(path, format="JPEG" if jpeg else "PNG")
     return path
+
+
+def _cover(root: Path, rom: str, name: str = "big.png") -> Path:
+    return _image(root, f"roms/gba/{rom}/cover/{name}")
 
 
 class TestConvertImagesToWebPTask:
@@ -187,20 +337,44 @@ class TestConvertImagesToWebPTask:
         mocker.patch.object(tasks_module, "update_job_meta", side_effect=updates.append)
         return updates
 
-    def test_finds_unconverted_cover_images_only(
+    def test_finds_unconverted_resource_images(
         self, task: ConvertImagesToWebPTask, tmp_path: Path
     ):
-        wanted = [_cover(tmp_path, "zelda"), _cover(tmp_path, "metroid", "small.jpg")]
+        wanted = [
+            _cover(tmp_path, "zelda"),
+            _cover(tmp_path, "metroid", "small.jpg"),
+            _image(tmp_path, "collections/1/cover/big.png"),
+            _image(tmp_path, "roms/gba/zelda/screenshots/0.jpg"),
+            _image(tmp_path, "roms/gba/zelda/box2d/box2d.png"),
+            _image(tmp_path, "roms/gba/zelda/box3d/box3d.png"),
+            _image(tmp_path, "roms/gba/zelda/fanart/fanart.jpg"),
+            _image(tmp_path, "roms/gba/zelda/logo/logo.png"),
+            _image(tmp_path, "roms/gba/zelda/retroachievements/badges/123.png"),
+            _image(tmp_path, "roms/gba/zelda/steam/achievements/icon.jpg"),
+            _image(tmp_path, "roms/gba/zelda/soundtracks/5.jpg"),
+        ]
+        # Already converted or non-convertible files in artwork trees.
         _cover(tmp_path, "mario")
         (tmp_path / "roms" / "gba" / "mario" / "cover" / "big.webp").write_bytes(b"")
         (tmp_path / "roms" / "gba" / "zelda" / "cover" / "notes.txt").write_text("")
         (tmp_path / "roms" / "gba" / "zelda" / "cover" / "small.webp").write_bytes(b"")
-        screenshot = tmp_path / "roms" / "gba" / "zelda" / "screenshots" / "1.png"
-        screenshot.parent.mkdir(parents=True)
-        Image.new("RGB", (4, 4)).save(screenshot)
-        (tmp_path / "roms" / "gba" / "zelda" / "cover" / "link.png").symlink_to(
-            screenshot
+        (tmp_path / "roms" / "gba" / "zelda" / "video").mkdir(parents=True)
+        (tmp_path / "roms" / "gba" / "zelda" / "video" / "video.mp4").write_bytes(b"")
+        (tmp_path / "roms" / "gba" / "zelda" / "manual").mkdir(parents=True)
+        (tmp_path / "roms" / "gba" / "zelda" / "manual" / "1.pdf").write_bytes(b"")
+        (tmp_path / "roms" / "gba" / "zelda" / "logo" / "vector.svg").write_text(
+            "<svg/>"
         )
+        (tmp_path / "roms" / "gba" / "zelda" / "cover" / "animated.avif").write_bytes(
+            animated_image_bytes("AVIF")
+        )
+        (tmp_path / "roms" / "gba" / "zelda" / "cover" / "link.png").symlink_to(
+            tmp_path / "roms" / "gba" / "zelda" / "screenshots" / "0.jpg"
+        )
+        _image(tmp_path, f"roms/gba/zelda/cover/{TEMP_FILE_PREFIX}partial.png")
+        # Non-artwork trees under resources/ are skipped.
+        _image(tmp_path, "metadata/dump.png")
+        _image(tmp_path, "tmp/uploads/chunk.png")
 
         assert task._find_convertible_images() == sorted(wanted)
 
@@ -284,6 +458,23 @@ class TestConvertImagesToWebPTask:
         assert result == {"processed": 0, "errors": 1, "total": 1}
         assert task.errors == [f"Unexpected error: {cover} - boom"]
         assert job_meta == [{"conversion_stats": result}]
+
+    async def test_run_does_not_swallow_job_timeout(
+        self,
+        task: ConvertImagesToWebPTask,
+        tmp_path: Path,
+        job_meta: list[dict[str, Any]],
+        mocker: MockerFixture,
+    ):
+        _cover(tmp_path, "zelda")
+        mocker.patch.object(
+            task.converter,
+            "convert_to_webp",
+            side_effect=JobTimeoutException("timed out"),
+        )
+
+        with pytest.raises(JobTimeoutException):
+            await task.run()
 
     async def test_run_with_nothing_to_convert(
         self, task: ConvertImagesToWebPTask, job_meta: list[dict[str, Any]]

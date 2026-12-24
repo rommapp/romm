@@ -66,6 +66,20 @@ def test_rom_slots_are_sized_from_disk(resources: Path) -> None:
     assert all(m.modified_at is not None for m in media)
 
 
+def test_falls_back_to_webp_sibling_when_original_was_removed(
+    resources: Path,
+) -> None:
+    _store(resources, "roms/1/1/box2d/box2d.webp", 120)
+    rom = _rom(ss_metadata={"box2d_path": "roms/1/1/box2d/box2d.png"})
+
+    media = describe(rom)
+
+    assert len(media) == 1
+    assert media[0].path == "/assets/romm/resources/roms/1/1/box2d/box2d.webp"
+    assert media[0].format == "webp"
+    assert media[0].size_bytes == 120
+
+
 def test_the_first_source_of_a_slot_shadows_the_rest(resources: Path) -> None:
     rom = _rom(
         ss_metadata={"box3d_path": _store(resources, "roms/1/1/box3d/ss.png", 10)},

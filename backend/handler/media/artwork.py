@@ -96,7 +96,7 @@ class ArtworkPick:
         """The file on disk, for exports that copy it."""
         if self.override is not None:
             return fs_rom_handler.validate_path(self.override.file_path)
-        return fs_resource_handler.validate_path(self.path)
+        return fs_resource_handler.resolve_existing_path(self.path)
 
 
 def provider_metadata(rom: Rom) -> dict[MetadataSource, dict[str, Any]]:
@@ -193,7 +193,7 @@ def box_front_file(rom: Rom) -> Path | None:
         if override.media_type == MetadataMediaType.BOX2D:
             return fs_rom_handler.validate_path(override.file_path)
     if rom.path_cover_l:
-        return fs_resource_handler.validate_path(rom.path_cover_l)
+        return fs_resource_handler.resolve_existing_path(rom.path_cover_l)
     return None
 
 

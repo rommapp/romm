@@ -9,7 +9,9 @@ from config.config_manager import MetadataMediaType
 from handler.database import db_rom_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
 from handler.media.overrides import (
+    FolderFile,
     InvalidMediaFileException,
+    is_copy_of_held_art,
     media_folder,
     remove_override,
     rename_overrides,
@@ -301,3 +303,30 @@ async def test_a_renamed_rom_keeps_its_folder_files(
     assert not (library / folder / "Game.png").exists()
     assert (library / folder / "Renamed.png").read_bytes() == b"a"
     assert _overrides(rom) == {MetadataMediaType.BEZEL: f"{folder}/Renamed.png"}
+
+
+def test_is_copy_of_held_art_matches_webp_sibling_when_original_removed(
+    library: Path, resources: Path
+) -> None:
+    webp_bytes = b"RIFF\x10\x00\x00\x00WEBPVP8 "
+    held_webp = resources / "roms/1/1/cover/big.webp"
+    held_webp.parent.mkdir(parents=True)
+    held_webp.write_bytes(webp_bytes)
+
+    exported = _put(library, "snes/covers/Game.webp", webp_bytes)
+    rom = Rom(
+        id=1,
+        platform_id=1,
+        fs_path="snes/roms",
+        fs_name="Game.sfc",
+        path_cover_l="roms/1/1/cover/big.png",
+    )
+
+    assert is_copy_of_held_art(
+        rom,
+        FolderFile(
+            "snes/covers/Game.webp",
+            exported.stat().st_size,
+            exported.stat().st_mtime,
+        ),
+    )

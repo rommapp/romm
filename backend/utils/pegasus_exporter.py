@@ -381,7 +381,7 @@ class PegasusExporter:
             assets["box_front"] = box_front
 
         if rom.path_screenshots:
-            assets["screenshot"] = fs_resource_handler.validate_path(
+            assets["screenshot"] = fs_resource_handler.resolve_existing_path(
                 rom.path_screenshots[0]
             )
 

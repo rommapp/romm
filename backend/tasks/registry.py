@@ -117,11 +117,15 @@ BUILD_RECOMMENDATIONS_SPEC: Final = TaskSpec(
 CONVERT_IMAGES_TO_WEBP_SPEC: Final = TaskSpec(
     implementation="tasks.scheduled.convert_images_to_webp.convert_images_to_webp_task",
     title="Convert images to WebP",
-    description="Convert existing image files (PNG, JPG, BMP, TIFF, GIF) to WebP format for better performance",
+    description="Convert existing image files (PNG, JPG, BMP, TIFF, GIF, JXL) to WebP format for better performance",
     task_type=TaskType.CONVERSION,
     enabled=ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
     manual_run=True,
+    single_instance=True,
     cron_string=SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
+    # Backfilling every ROM and collection artwork asset takes far longer than
+    # the default five-minute task timeout.
+    timeout=max(TASK_TIMEOUT, SCAN_TIMEOUT),
 )
 
 CLEANUP_ZIP_CACHE_SPEC: Final = TaskSpec(
@@ -313,6 +317,21 @@ CONVERT_LIBRARY_SPEC: Final = TaskSpec(
     timeout=SCAN_TIMEOUT,
 )
 
+CLEANUP_WEBP_ORIGINALS_SPEC: Final = TaskSpec(
+    implementation="tasks.manual.cleanup_webp_originals.cleanup_webp_originals_task",
+    title="Cleanup converted original images",
+    description=(
+        "Delete original raster images (PNG, JPG, etc.) that already have a "
+        "verified WebP sibling, freeing disk space"
+    ),
+    task_type=TaskType.CLEANUP,
+    enabled=ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
+    manual_run=True,
+    destructive=True,
+    single_instance=True,
+    timeout=max(TASK_TIMEOUT, SCAN_TIMEOUT),
+)
+
 # The keys are the names the API and the cron schedule address a task by, and
 # they end up in the job payload, so they outlive any given release. Every task
 # that runs on a schedule belongs here; which of them the API surfaces is the
@@ -344,6 +363,7 @@ MANUAL_TASKS: Final[dict[str, TaskSpec]] = {
     "recompute_save_content_hashes": RECOMPUTE_SAVE_CONTENT_HASHES_SPEC,
     "recompute_name_sort_keys": RECOMPUTE_NAME_SORT_KEYS_SPEC,
     "convert_library": CONVERT_LIBRARY_SPEC,
+    "cleanup_webp_originals": CLEANUP_WEBP_ORIGINALS_SPEC,
 }
 
 

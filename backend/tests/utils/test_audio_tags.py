@@ -439,6 +439,46 @@ class TestPersistedCover:
         assert remove_persisted_cover(rel_path)
         assert not (resources / rel_path).exists()
 
+    def test_persists_and_removes_webp_sibling_when_enabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True)
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
+        assert rel_path == "roms/4/7/soundtracks/12.png"
+        webp_path = (resources / rel_path).with_suffix(".webp")
+        assert webp_path.is_file()
+
+        assert remove_persisted_cover(rel_path)
+        assert not (resources / rel_path).exists()
+        assert not webp_path.exists()
+
+    def test_overwrite_drops_stale_webp_when_disabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
+        stale_webp = resources / "roms/4/7/soundtracks/12.webp"
+        stale_webp.parent.mkdir(parents=True)
+        stale_webp.write_bytes(b"stale")
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        rel_path = persist_embedded_cover(str(audio), 4, 7, 12)
+        assert rel_path == "roms/4/7/soundtracks/12.png"
+        assert not stale_webp.exists()
+
+    def test_overwrite_survives_unremovable_stale_webp_when_disabled(
+        self, tmp_path: Path, resources: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(config, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False)
+        stale_dir = resources / "roms/4/7/soundtracks/12.webp"
+        stale_dir.mkdir(parents=True)
+        audio = _tag(_copy(tmp_path, "mp3"), cover=PNG)
+
+        assert persist_embedded_cover(str(audio), 4, 7, 12) == (
+            "roms/4/7/soundtracks/12.png"
+        )
+
     @pytest.mark.parametrize("cover_path", [None, "", "roms/4/7/soundtracks/9.png"])
     def test_nothing_to_remove_counts_as_removed(
         self, resources: Path, cover_path: str | None
@@ -451,6 +491,15 @@ class TestPersistedCover:
 
         assert not remove_persisted_cover("roms/4/7/soundtracks/12.png")
         assert stuck.exists()
+
+    def test_a_webp_only_cover_that_cannot_be_removed_is_reported(
+        self, resources: Path
+    ):
+        stuck_webp = resources / "roms" / "4" / "7" / "soundtracks" / "12.webp"
+        stuck_webp.mkdir(parents=True)
+
+        assert not remove_persisted_cover("roms/4/7/soundtracks/12.png")
+        assert stuck_webp.exists()
 
 
 class TestAudioFileTypes:

@@ -1,12 +1,15 @@
 """Background task to convert existing images to WebP format."""
 
 import asyncio
+import os
 import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, List
+from typing import Any, ClassVar, Final, List
 
 from PIL import Image, UnidentifiedImageError
+from rq.timeouts import JobTimeoutException
 
 from config import (
     RESOURCES_BASE_PATH,
@@ -14,8 +17,36 @@ from config import (
 from logger.logger import log
 from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
 from tasks.tasks import JobMetaStats, PeriodicTask
-from utils.images import WEBP_QUALITY, frame_durations, webp_loop
+from utils.filesystem import LINK_FALLBACK_ERRNOS, SERVED_FILE_MODE, TEMP_FILE_PREFIX
+from utils.images import (
+    WEBP_JPEG_QUALITY,
+    WEBP_QUALITY,
+    frame_durations,
+    is_oversized_cover,
+    webp_loop,
+)
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
+
+CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
+    ".webp",
+    ".avif",
+}
+# Only walk artwork subtrees; resources/ also holds metadata/ dumps and tmp/ uploads.
+CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
+
+
+def is_convertible_image_path(path: Path | str) -> bool:
+    """Whether `path` has a raster image extension that converts to WebP."""
+    return Path(path).suffix.lower() in CONVERTIBLE_IMAGE_EXTENSIONS
+
+
+def _file_identity(path: Path) -> tuple[int, int, int, int] | None:
+    """Stable identity of the file currently at `path`, or None if gone."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
 
 
 @dataclass
@@ -41,8 +72,14 @@ class ImageConverter:
         "YCbCr": "RGB",  # YCbCr to RGB
     }
 
-    def __init__(self, quality: int = WEBP_QUALITY) -> None:
+    def __init__(
+        self, quality: int = WEBP_QUALITY, jpeg_quality: int = WEBP_JPEG_QUALITY
+    ) -> None:
         self.quality = quality
+        self.jpeg_quality = jpeg_quality
+
+    def _quality_for(self, img: Image.Image) -> int:
+        return self.jpeg_quality if img.format == "JPEG" else self.quality
 
     def _convert_image_mode(self, img: Image.Image) -> Image.Image:
         """Convert image to appropriate mode for WebP conversion.
@@ -71,16 +108,42 @@ class ImageConverter:
             log.debug(f"WebP already exists for {image_path}")
             return True
 
+        tmp_path: Path | None = None
+        keep_existing_webp = False
         try:
+            source_id = _file_identity(image_path)
+            if source_id is None:
+                log.warning(f"Source image disappeared before conversion: {image_path}")
+                return False
+
             with Image.open(image_path) as img:
-                if img.format == "WEBP":
+                if is_oversized_cover(img):
+                    log.warning(
+                        f"Skipping oversized image for WebP conversion: {image_path} "
+                        f"({img.width}x{img.height})"
+                    )
+                    return False
+
+                if img.format == "WEBP" and webp_path == image_path:
                     # Re-encoding would only lose quality, and writing over the
                     # source in place would truncate it mid-read.
-                    if webp_path != image_path:
-                        shutil.copyfile(image_path, webp_path)
+                    keep_existing_webp = True
+                    log.info(f"Created WebP version: {webp_path}")
+                    return True
+
+                fd, tmp_name = tempfile.mkstemp(
+                    dir=webp_path.parent,
+                    prefix=TEMP_FILE_PREFIX,
+                    suffix=".webp",
+                )
+                tmp_path = Path(tmp_name)
+                os.close(fd)
+
+                if img.format == "WEBP":
+                    shutil.copyfile(image_path, tmp_path)
                 elif durations := frame_durations(img):
                     img.save(
-                        webp_path,
+                        tmp_path,
                         "WEBP",
                         save_all=True,
                         duration=durations,
@@ -89,14 +152,61 @@ class ImageConverter:
                     )
                 else:
                     self._convert_image_mode(img).save(
-                        webp_path, "WEBP", quality=self.quality
+                        tmp_path, "WEBP", quality=self._quality_for(img)
                     )
-                log.info(f"Created WebP version: {webp_path}")
+
+            os.chmod(tmp_path, SERVED_FILE_MODE)
+
+            # Another worker may have replaced or deleted the source while we encoded;
+            # never publish stale bytes over a newer sibling.
+            if _file_identity(image_path) != source_id:
+                log.debug(
+                    f"Source changed during WebP conversion, discarding stale output: {image_path}"
+                )
+                keep_existing_webp = True
                 return True
 
+            if force:
+                os.replace(tmp_path, webp_path)
+                tmp_path = None
+            else:
+                try:
+                    os.link(tmp_path, webp_path)
+                except FileExistsError:
+                    log.debug(f"WebP already exists for {image_path}")
+                    keep_existing_webp = True
+                    return True
+                except OSError as exc:
+                    if exc.errno not in LINK_FALLBACK_ERRNOS:
+                        raise
+                    if webp_path.exists():
+                        log.debug(f"WebP already exists for {image_path}")
+                        keep_existing_webp = True
+                        return True
+                    os.replace(tmp_path, webp_path)
+                    tmp_path = None
+
+            keep_existing_webp = True
+            log.info(f"Created WebP version: {webp_path}")
+            return True
+
+        except JobTimeoutException:
+            raise
         except Exception as exc:
             log.error(f"Failed to create WebP version of {image_path}: {str(exc)}")
             return False
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    log.warning(f"Failed to remove temp file {tmp_path}: {exc}")
+            # On overwrite, drop any stale sibling so nginx falls back to the fresh source.
+            if not keep_existing_webp and force and webp_path != image_path:
+                try:
+                    webp_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    log.warning(f"Failed to remove stale WebP {webp_path}: {exc}")
 
 
 @dataclass
@@ -143,11 +253,14 @@ class ConvertImagesToWebPTask(PeriodicTask):
 
         image_files = [
             p
-            for p in self.resources_path.rglob("**/cover/*")
-            if p.is_file()
+            for root_name in CONVERTIBLE_RESOURCE_ROOTS
+            if (root := self.resources_path / root_name).is_dir()
+            and not root.is_symlink()
+            for p in root.rglob("*")
+            if not p.name.startswith(TEMP_FILE_PREFIX)
+            and is_convertible_image_path(p)
             and not p.is_symlink()
-            and p.suffix.lower() in ALLOWED_IMAGE_EXTENSIONS
-            and p.suffix.lower() != ".webp"
+            and p.is_file()
             and not p.with_suffix(".webp").exists()
         ]
 
@@ -174,6 +287,8 @@ class ConvertImagesToWebPTask(PeriodicTask):
                 self.errors.append(f"Conversion failed: {image_path}")
                 return False
 
+        except JobTimeoutException:
+            raise
         except (UnidentifiedImageError, OSError) as exc:
             log.warning(f"Skipping invalid image file {image_path}: {str(exc)}")
             self.error_count += 1

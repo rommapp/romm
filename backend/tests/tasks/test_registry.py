@@ -199,6 +199,48 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
         ),
         ({"TASK_TIMEOUT": "300"}, "build_recommendations", "timeout", 60 * 60),
         ({"TASK_TIMEOUT": "7200"}, "build_recommendations", "timeout", 7200),
+        (
+            {"TASK_TIMEOUT": "300", "SCAN_TIMEOUT": "14400"},
+            "convert_images_to_webp",
+            "timeout",
+            14400,
+        ),
+        (
+            {"TASK_TIMEOUT": "20000", "SCAN_TIMEOUT": "14400"},
+            "convert_images_to_webp",
+            "timeout",
+            20000,
+        ),
+        (
+            {},
+            "convert_images_to_webp",
+            "single_instance",
+            True,
+        ),
+        (
+            {"ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP": "true"},
+            "cleanup_webp_originals",
+            "can_run_manually",
+            True,
+        ),
+        (
+            {"ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP": "false"},
+            "cleanup_webp_originals",
+            "can_run_manually",
+            False,
+        ),
+        (
+            {},
+            "cleanup_webp_originals",
+            "destructive",
+            True,
+        ),
+        (
+            {},
+            "cleanup_webp_originals",
+            "single_instance",
+            True,
+        ),
         ({"ROM_CONVERTO_ENABLED": "true"}, "convert_library", "can_run_manually", True),
         (
             {"ROM_CONVERTO_ENABLED": "false"},

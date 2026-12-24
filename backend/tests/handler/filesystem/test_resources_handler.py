@@ -2914,3 +2914,301 @@ class TestConcurrentDownloads:
                 "roms/3/5/steam/achievements/a_gray.jpg",
             ),
         ]
+
+
+class TestNonCoverWebpSiblings:
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
+        h = FSResourcesHandler()
+        h.base_path = tmp_path
+        return h
+
+    @staticmethod
+    def _png_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
+        buf = BytesIO()
+        Image.new("RGBA", size, (255, 0, 0, 255)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    @staticmethod
+    def _jpg_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
+        buf = BytesIO()
+        Image.new("RGB", size, (0, 128, 255)).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    @staticmethod
+    def _stream_client(body: bytes, content_type: str = "image/png") -> Mock:
+        response = Mock()
+        response.status_code = 200
+        response.headers = {"content-type": content_type}
+
+        async def aiter_raw():
+            yield body
+
+        response.aiter_raw = aiter_raw
+        stream_ctx = AsyncMock()
+        stream_ctx.__aenter__.return_value = response
+        client = Mock()
+        client.stream.return_value = stream_ctx
+        return client
+
+    @pytest.mark.asyncio
+    async def test_store_screenshot_creates_and_cleans_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+        client = self._stream_client(self._jpg_bytes(), "image/jpeg")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            assert await handler._store_screenshot(rom, "http://x/0.jpg", 0)
+
+        shot_dir = tmp_path / "roms/1/1/screenshots"
+        assert (shot_dir / "0.jpg").is_file()
+        assert (shot_dir / "0.webp").is_file()
+
+        await handler.remove_screenshots_past(rom, 0)
+        assert not (shot_dir / "0.jpg").exists()
+        assert not (shot_dir / "0.webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_store_metadata_media_creates_webp_for_images_and_skips_videos(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        img_client = self._stream_client(self._png_bytes(), "image/png")
+        vid_client = self._stream_client(b"\x00\x00\x00\x18ftypmp42", "video/mp4")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = img_client
+            await handler.store_metadata_media(
+                {
+                    "box2d_url": "http://x/box2d.png",
+                    "box2d_path": "roms/1/1/box2d/box2d.png",
+                },
+                [MetadataMediaType.BOX2D],
+            )
+            mock_ctx.get.return_value = vid_client
+            await handler.store_metadata_media(
+                {
+                    "video_url": "http://x/video.mp4",
+                    "video_path": "roms/1/1/video/video.mp4",
+                },
+                [MetadataMediaType.VIDEO],
+            )
+
+        assert (tmp_path / "roms/1/1/box2d/box2d.webp").is_file()
+        assert not (tmp_path / "roms/1/1/video/video.webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_trim_logo_refreshes_webp_sibling_once(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        logo_path = "roms/1/1/logo/logo.png"
+        full_path = tmp_path / logo_path
+        full_path.parent.mkdir(parents=True)
+        padded = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
+        for x in range(5, 11):
+            for y in range(6, 10):
+                padded.putpixel((x, y), (255, 0, 0, 255))
+        buf = BytesIO()
+        padded.save(buf, format="PNG")
+        client = self._stream_client(buf.getvalue(), "image/png")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+            patch.object(
+                handler.image_converter,
+                "convert_to_webp",
+                wraps=handler.image_converter.convert_to_webp,
+            ) as convert_spy,
+        ):
+            mock_ctx.get.return_value = client
+            await handler.store_metadata_media(
+                {"logo_url": "http://x/logo.png", "logo_path": logo_path},
+                [MetadataMediaType.LOGO],
+            )
+
+        assert convert_spy.call_count == 1
+        with Image.open(full_path.with_suffix(".webp")) as webp:
+            assert webp.size == (6, 4)
+
+    @pytest.mark.asyncio
+    async def test_overwrite_when_webp_disabled_drops_stale_webp_siblings(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+
+        # Screenshot overwrite with WebP disabled drops stale .webp sibling.
+        shot_dir = tmp_path / "roms/1/1/screenshots"
+        shot_dir.mkdir(parents=True)
+        (shot_dir / "0.webp").write_bytes(b"stale")
+        client = self._stream_client(self._jpg_bytes(), "image/jpeg")
+
+        # Trimmed logo with WebP disabled drops stale .webp sibling.
+        logo_path = "roms/1/1/logo/logo.png"
+        full_logo = tmp_path / logo_path
+        full_logo.parent.mkdir(parents=True)
+        padded = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
+        for x in range(5, 11):
+            for y in range(6, 10):
+                padded.putpixel((x, y), (255, 0, 0, 255))
+        padded.save(full_logo, format="PNG")
+        full_logo.with_suffix(".webp").write_bytes(b"stale")
+
+        # Uploaded cover art with WebP disabled drops stale cover .webp siblings.
+        cover_dir = tmp_path / "roms/1/1/cover"
+        cover_dir.mkdir(parents=True)
+        (cover_dir / "big.webp").write_bytes(b"stale")
+        (cover_dir / "small.webp").write_bytes(b"stale")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                False,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            assert await handler._store_screenshot(rom, "http://x/0.jpg", 0)
+            await handler.store_metadata_media(
+                {"logo_path": logo_path}, [MetadataMediaType.LOGO]
+            )
+            await handler.store_artwork(rom, BytesIO(self._png_bytes()), "png")
+
+        assert not (shot_dir / "0.webp").exists()
+        assert not full_logo.with_suffix(".webp").exists()
+        assert not (cover_dir / "big.webp").exists()
+        assert not (cover_dir / "small.webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_remove_recorded_media_cleans_extra_disc_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        disc2_path = "roms/1/1/physical/physical_disc2.png"
+        disc2 = tmp_path / disc2_path
+        disc2.parent.mkdir(parents=True)
+        disc2.write_bytes(self._png_bytes())
+        disc2.with_suffix(".webp").write_bytes(b"webp")
+
+        await handler.remove_recorded_media(
+            1,
+            1,
+            {"physical_extra_discs": [{"disc": 2, "path": disc2_path}]},
+            [MetadataMediaType.PHYSICAL],
+        )
+
+        assert not disc2.exists()
+        assert not disc2.with_suffix(".webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_remove_stale_media_and_chroma_key_clean_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        box_path = "roms/1/1/box2d/box2d.png"
+        full = tmp_path / box_path
+        full.parent.mkdir(parents=True)
+        Image.new("RGB", (8, 8), (0, 255, 0)).save(full, format="PNG")
+        full.with_suffix(".webp").write_bytes(b"stale")
+
+        assert await handler._discard_if_chroma_key(box_path)
+        assert not full.exists()
+        assert not full.with_suffix(".webp").exists()
+
+        fanart_path = "roms/1/1/fanart/fanart.png"
+        fanart = tmp_path / fanart_path
+        fanart.parent.mkdir(parents=True)
+        fanart.write_bytes(self._png_bytes())
+        fanart.with_suffix(".webp").write_bytes(b"webp")
+
+        await handler.remove_stale_media(
+            previous=[{"fanart_path": fanart_path, "fanart_url": "http://x/old.png"}],
+            current=[{}],
+            refetched=[set()],
+        )
+        assert not fanart.exists()
+        assert not fanart.with_suffix(".webp").exists()
+
+    @pytest.mark.asyncio
+    async def test_store_achievement_image_creates_webp_sibling(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        badge_path = "roms/1/1/retroachievements/badges/123.png"
+        client = self._stream_client(self._png_bytes(), "image/png")
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            await handler.store_achievement_image("http://x/123.png", badge_path)
+
+        assert (tmp_path / badge_path).is_file()
+        assert (tmp_path / badge_path).with_suffix(".webp").is_file()
+
+    @pytest.mark.asyncio
+    async def test_webp_only_assets_skip_redownload_and_resolve_existing_path(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+
+        shot_webp = tmp_path / "roms/1/1/screenshots/0.webp"
+        shot_webp.parent.mkdir(parents=True)
+        shot_webp.write_bytes(b"webp")
+
+        box_webp = tmp_path / "roms/1/1/box2d/box2d.webp"
+        box_webp.parent.mkdir(parents=True)
+        box_webp.write_bytes(b"webp")
+
+        badge_webp = tmp_path / "roms/1/1/retroachievements/badges/123.webp"
+        badge_webp.parent.mkdir(parents=True)
+        badge_webp.write_bytes(b"webp")
+
+        client = Mock()
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                True,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            assert handler._stored_screenshot_indexes(rom) == {"0"}
+            assert await handler.store_media_file(
+                "http://x/box2d.png", "roms/1/1/box2d/box2d.png"
+            )
+            await handler.store_achievement_image(
+                "http://x/123.png", "roms/1/1/retroachievements/badges/123.png"
+            )
+
+        client.stream.assert_not_called()
+
+        # Read-only path resolution and stale screenshot cleanup still handle
+        # .webp-only assets even when scheduled conversion is disabled.
+        with patch(
+            "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+            False,
+        ):
+            assert handler.resolve_existing_path("roms/1/1/box2d/box2d.png") == box_webp
+            await handler.remove_screenshots_past(rom, 0)
+            assert not shot_webp.exists()
