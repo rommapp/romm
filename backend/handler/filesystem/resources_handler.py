@@ -21,10 +21,7 @@ from config.config_manager import MetadataMediaType
 from logger.logger import log
 from models.collection import Collection
 from models.rom import Rom, steam_achievement_icon_path
-from tasks.scheduled.convert_images_to_webp import (
-    ImageConverter,
-    is_convertible_image_path,
-)
+from tasks.scheduled.convert_images_to_webp import ImageConverter
 from utils.concurrency import gather_all
 from utils.context import ctx_httpx_client
 from utils.images import (
@@ -33,7 +30,9 @@ from utils.images import (
     WEBP_QUALITY,
     frame_durations,
     is_animated,
+    is_convertible_image_path,
     is_oversized_cover,
+    remove_webp_sibling,
     webp_loop,
 )
 from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS
@@ -275,32 +274,26 @@ class FSResourcesHandler(FSHandler):
         with Image.open(path_cover_l) as img:
             self.resize_cover_to_small(img, save_path=str(path_cover_s))
 
-        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
-            if convert_large:
-                self.image_converter.convert_to_webp(path_cover_l, force=True)
-            self.image_converter.convert_to_webp(path_cover_s, force=True)
-        else:
-            targets = (path_cover_l, path_cover_s) if convert_large else (path_cover_s,)
-            for path in targets:
-                if is_convertible_image_path(path):
-                    path.with_suffix(".webp").unlink(missing_ok=True)
+        targets = (path_cover_l, path_cover_s) if convert_large else (path_cover_s,)
+        for path in targets:
+            if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
+                self.image_converter.convert_to_webp(path, force=True)
+            else:
+                remove_webp_sibling(path)
 
-    async def _maybe_convert_to_webp(
-        self, relative_path: str, *, force: bool = False
-    ) -> None:
-        """Write a `.webp` sibling when enabled, or drop a stale one on overwrite."""
+    async def _refresh_webp_sibling(self, relative_path: str) -> None:
+        """Rewrite the `.webp` sibling of a just-stored image, or drop it when disabled."""
         if not is_convertible_image_path(relative_path):
             return
         if not ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
-            if force:
-                await self._discard_webp_sibling(relative_path)
+            await self._discard_webp_sibling(relative_path)
             return
         full_path = self.validate_path(relative_path)
         lock = await self._get_file_lock(str(full_path))
         async with lock:
             if full_path.is_file():
                 await asyncio.to_thread(
-                    self.image_converter.convert_to_webp, full_path, force
+                    self.image_converter.convert_to_webp, full_path, force=True
                 )
 
     async def _discard_webp_sibling(self, relative_path: str) -> None:
@@ -315,6 +308,14 @@ class FSResourcesHandler(FSHandler):
                 full_path.unlink(missing_ok=True)
             except OSError as exc:
                 log.error(f"Unable to remove WebP sibling {webp_path}: {str(exc)}")
+
+    async def _remove_media_file(self, relative_path: str) -> None:
+        """Remove a stored file that may already be gone, and its `.webp` sibling."""
+        try:
+            await self.remove_file(relative_path)
+        except FileNotFoundError:
+            pass
+        await self._discard_webp_sibling(relative_path)
 
     async def _discard_if_chroma_key(self, relative_path: str) -> bool:
         """Remove a just-downloaded image if it's a chroma-key placeholder.
@@ -336,8 +337,7 @@ class FSResourcesHandler(FSHandler):
 
             log.debug(f"Discarding chroma-key placeholder image {relative_path}")
             full_path.unlink()
-            if is_convertible_image_path(full_path):
-                full_path.with_suffix(".webp").unlink(missing_ok=True)
+            remove_webp_sibling(full_path)
         return True
 
     async def _discard_file(self, relative_path: str) -> None:
@@ -665,7 +665,7 @@ class FSResourcesHandler(FSHandler):
                 # sibling lands never leaves the old image being served.
                 await self._discard_webp_sibling(dest_path)
                 await self.copy_file(resolved, dest_path, allow_link=True)
-                await self._maybe_convert_to_webp(dest_path, force=True)
+                await self._refresh_webp_sibling(dest_path)
                 return True
             except Exception as exc:
                 log.error(f"Unable to copy screenshot file {url_screenhot}: {str(exc)}")
@@ -700,7 +700,7 @@ class FSResourcesHandler(FSHandler):
                 return False
 
             if downloaded:
-                await self._maybe_convert_to_webp(dest_path, force=True)
+                await self._refresh_webp_sibling(dest_path)
                 return True
 
         return False
@@ -894,7 +894,7 @@ class FSResourcesHandler(FSHandler):
             log.error(f"Unable to write achievement image for {url}: {str(exc)}")
 
         if downloaded:
-            await self._maybe_convert_to_webp(path, force=True)
+            await self._refresh_webp_sibling(path)
 
     async def store_ra_badges(self, achievements: Iterable[dict[str, Any]]) -> None:
         """Fetch the normal and locked badge of every achievement."""
@@ -1096,10 +1096,9 @@ class FSResourcesHandler(FSHandler):
                 else:
                     # A later disc shares its type's folder with other
                     # providers' files, so only the disc's own file goes.
-                    await self.remove_file(media.path)
-                    await self._discard_webp_sibling(media.path)
+                    await self._remove_media_file(media.path)
             except FileNotFoundError:
-                await self._discard_webp_sibling(media.path)
+                pass
 
     async def remove_stale_media(
         self,
@@ -1143,11 +1142,7 @@ class FSResourcesHandler(FSHandler):
             )
         ]
         for path in stale:
-            try:
-                await self.remove_file(path)
-            except FileNotFoundError:
-                pass
-            await self._discard_webp_sibling(path)
+            await self._remove_media_file(path)
 
     async def store_metadata_media(
         self,
@@ -1180,12 +1175,12 @@ class FSResourcesHandler(FSHandler):
                 stored = existed
             # Also runs for logos already on disk, trimming them on rescan.
             trimmed = (
-                await self._trim_logo(media_path)
-                if stored and media_type == MetadataMediaType.LOGO
-                else False
+                stored
+                and media_type == MetadataMediaType.LOGO
+                and await self._trim_logo(media_path)
             )
             if stored and (not existed or trimmed):
-                await self._maybe_convert_to_webp(media_path, force=True)
+                await self._refresh_webp_sibling(media_path)
             return stored
 
         targets = self.recorded_media(metadata, media_types)

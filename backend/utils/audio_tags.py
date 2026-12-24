@@ -15,6 +15,7 @@ from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 
 from logger.logger import log
+from utils.images import is_convertible_image_path, remove_webp_sibling
 from utils.media_types import IMAGE_EXT_BY_MIME_TYPE
 
 ALLOWED_AUDIO_EXTENSIONS = frozenset(
@@ -342,6 +343,14 @@ def _is_cover_current(cover_path: Path, webp_path: Path, data: bytes) -> bool:
         return False
 
 
+def _discard_webp_cover(cover_path: str) -> None:
+    """Delete a cover's `.webp` copy, logging rather than raising."""
+    try:
+        remove_webp_sibling(cover_path)
+    except OSError as exc:
+        log.warning(f"[audio_tags] webp cover delete failed for {cover_path}: {exc}")
+
+
 def persist_embedded_cover(
     audio_full_path: str,
     platform_id: int,
@@ -355,10 +364,7 @@ def persist_embedded_cover(
         ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP,
         RESOURCES_BASE_PATH,
     )
-    from tasks.scheduled.convert_images_to_webp import (
-        ImageConverter,
-        is_convertible_image_path,
-    )
+    from tasks.scheduled.convert_images_to_webp import ImageConverter
 
     try:
         cover = extract_embedded_cover(audio_full_path)
@@ -390,17 +396,10 @@ def persist_embedded_cover(
         log.warning(f"[audio_tags] cover write failed for {abs_path}: {exc}")
         return None
 
-    if is_convertible_image_path(abs_path):
-        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP:
-            ImageConverter().convert_to_webp(Path(abs_path), force=True)
-        else:
-            webp_path = Path(abs_path).with_suffix(".webp")
-            try:
-                webp_path.unlink(missing_ok=True)
-            except OSError as exc:
-                log.warning(
-                    f"[audio_tags] stale webp cover delete failed for {webp_path}: {exc}"
-                )
+    if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and is_convertible_image_path(abs_path):
+        ImageConverter().convert_to_webp(Path(abs_path), force=True)
+    else:
+        _discard_webp_cover(abs_path)
 
     return rel_path
 
@@ -415,7 +414,6 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
     if not cover_path:
         return True
     from config import RESOURCES_BASE_PATH
-    from tasks.scheduled.convert_images_to_webp import is_convertible_image_path
 
     abs_path = os.path.join(RESOURCES_BASE_PATH, cover_path)
     try:
@@ -426,15 +424,7 @@ def remove_persisted_cover(cover_path: str | None) -> bool:
         log.warning(f"[audio_tags] cover delete failed for {abs_path}: {exc}")
         return False
 
-    if is_convertible_image_path(abs_path):
-        webp_path = Path(abs_path).with_suffix(".webp")
-        try:
-            os.unlink(webp_path)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            log.warning(f"[audio_tags] webp cover delete failed for {webp_path}: {exc}")
-
+    _discard_webp_cover(abs_path)
     return True
 
 

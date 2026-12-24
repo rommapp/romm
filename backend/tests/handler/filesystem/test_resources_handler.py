@@ -2930,6 +2930,15 @@ class TestNonCoverWebpSiblings:
         return buf.getvalue()
 
     @staticmethod
+    def _padded_logo_bytes() -> bytes:
+        """A 20x20 transparent PNG with a 6x4 opaque block."""
+        logo = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
+        logo.paste((255, 0, 0, 255), (5, 6, 11, 10))
+        buf = BytesIO()
+        logo.save(buf, format="PNG")
+        return buf.getvalue()
+
+    @staticmethod
     def _jpg_bytes(size: tuple[int, int] = (8, 8)) -> bytes:
         buf = BytesIO()
         Image.new("RGB", size, (0, 128, 255)).save(buf, format="JPEG")
@@ -2992,7 +3001,7 @@ class TestNonCoverWebpSiblings:
         with (
             patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
             patch.object(
-                handler, "_maybe_convert_to_webp", side_effect=asyncio.CancelledError
+                handler, "_refresh_webp_sibling", side_effect=asyncio.CancelledError
             ),
         ):
             mock_ctx.get.return_value = self._stream_client(body, "image/jpeg")
@@ -3043,13 +3052,7 @@ class TestNonCoverWebpSiblings:
         logo_path = "roms/1/1/logo/logo.png"
         full_path = tmp_path / logo_path
         full_path.parent.mkdir(parents=True)
-        padded = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
-        for x in range(5, 11):
-            for y in range(6, 10):
-                padded.putpixel((x, y), (255, 0, 0, 255))
-        buf = BytesIO()
-        padded.save(buf, format="PNG")
-        client = self._stream_client(buf.getvalue(), "image/png")
+        client = self._stream_client(self._padded_logo_bytes(), "image/png")
 
         with (
             patch(
@@ -3090,11 +3093,7 @@ class TestNonCoverWebpSiblings:
         logo_path = "roms/1/1/logo/logo.png"
         full_logo = tmp_path / logo_path
         full_logo.parent.mkdir(parents=True)
-        padded = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
-        for x in range(5, 11):
-            for y in range(6, 10):
-                padded.putpixel((x, y), (255, 0, 0, 255))
-        padded.save(full_logo, format="PNG")
+        full_logo.write_bytes(self._padded_logo_bytes())
         full_logo.with_suffix(".webp").write_bytes(b"stale")
 
         # Uploaded cover art with WebP disabled drops stale cover .webp siblings.

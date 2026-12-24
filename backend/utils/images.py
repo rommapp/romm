@@ -1,8 +1,11 @@
 from collections.abc import Callable
+from pathlib import Path
+from typing import Final
 
 from PIL import Image, ImageSequence
 
 import utils.jxl  # noqa: F401  # registers the size-checked JPEG XL decoder
+from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
 
 # Multi-frame formats browsers play as animations (MPO/TIFF pages are not)
 ANIMATED_FORMATS = frozenset({"GIF", "PNG", "WEBP", "AVIF"})
@@ -22,12 +25,28 @@ WEBP_QUALITY = 95
 # Re-encoding an already-lossy JPEG at 95 bloats output without adding detail.
 WEBP_JPEG_QUALITY = 80
 
+CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
+    ".webp",
+    ".avif",
+}
+
 # Largest loop count a WebP animation can store
 _MAX_WEBP_LOOP = 0xFFFF
 
 # What Pillow raises for an undecodable image: a broken PNG chunk is a
 # SyntaxError, and an oversized canvas is refused before any pixel is read.
 IMAGE_DECODE_ERRORS = (OSError, SyntaxError, ValueError, Image.DecompressionBombError)
+
+
+def is_convertible_image_path(path: Path | str) -> bool:
+    """Whether `path` has a raster image extension that converts to WebP."""
+    return Path(path).suffix.lower() in CONVERTIBLE_IMAGE_EXTENSIONS
+
+
+def remove_webp_sibling(path: Path | str) -> None:
+    """Delete the `.webp` copy beside a convertible image, if there is one."""
+    if is_convertible_image_path(path):
+        Path(path).with_suffix(".webp").unlink(missing_ok=True)
 
 
 def is_animated(img: Image.Image) -> bool:

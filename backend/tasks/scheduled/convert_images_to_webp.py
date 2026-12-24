@@ -22,26 +22,17 @@ from utils.images import (
     WEBP_JPEG_QUALITY,
     WEBP_QUALITY,
     frame_durations,
+    is_convertible_image_path,
     is_oversized_animation,
     is_oversized_cover,
     rgb_icc_profile,
     webp_loop,
 )
-from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
 
-CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {
-    ".webp",
-    ".avif",
-}
 # Compact formats whose pixels are exact, so a lossless copy can be smaller.
 LOSSLESS_SOURCE_FORMATS: Final[frozenset[str]] = frozenset({"PNG", "GIF"})
 # Only walk artwork subtrees; resources/ also holds metadata/ dumps and tmp/ uploads.
 CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
-
-
-def is_convertible_image_path(path: Path | str) -> bool:
-    """Whether `path` has a raster image extension that converts to WebP."""
-    return Path(path).suffix.lower() in CONVERTIBLE_IMAGE_EXTENSIONS
 
 
 def _is_requested_as_webp(path: Path) -> bool:
