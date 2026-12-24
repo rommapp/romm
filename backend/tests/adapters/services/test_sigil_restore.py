@@ -604,7 +604,7 @@ def signed_halo(binding: ModuleType) -> SigilGame:
 
 @pytest.mark.asyncio
 async def test_an_xbox_save_is_signed_again_for_xbased(binding, tmp_path: Path):
-    """xbased signs every game's saves with a key of zeros, and a unit holds them signed with the disc's key."""
+    """xbased signs with a key of zeros, while a unit's saves are signed with the disc's key."""
     halo = signed_halo(binding)
     data = b"checkpoint" * 50
     save = data + hmac.digest(bytes(16), data, "sha1")

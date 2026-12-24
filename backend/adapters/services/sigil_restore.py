@@ -255,7 +255,7 @@ def _restore(
         )
     except binding.SigilError as exc:
         raise _refusal(exc, companions) from exc
-    # Sigil restores these as the game's own, which on a card replaces its saves.
+    # Sigil writes the other game's saves as this game's, replacing its own on a card.
     if restored.other_ids:
         ids = ", ".join(other.id for other in restored.other_ids)
         raise SigilRefusal(
