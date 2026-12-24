@@ -548,7 +548,7 @@ const listOffsetShift = computed(() =>
 );
 
 // ── Toolbar ─────────────────────────────────────────────────────────
-const scrollTopNow = computed(() => scrollerRef.value?.scrollStart ?? 0);
+const scrollTopNow = computed(() => scrollerRef.value?.scrollStartPx ?? 0);
 const { toolbarHeight, pinDistance, pinned, bindToolbar, bindSentinel } =
   usePinnedToolbar();
 // The floating dock leaves no toolbar to pin, so a sentinel above the column
@@ -662,7 +662,7 @@ watchEffect(() => {
     viewportFirst: vr.first,
     viewportLast: vr.last,
     overscan,
-    scrollTop: scrollerRef.value?.scrollStart ?? 0,
+    scrollTop: scrollerRef.value?.scrollStartPx ?? 0,
   });
 });
 
@@ -821,7 +821,7 @@ function scrollToLetter(letter: string) {
   jumpDeadline = Date.now() + LETTER_JUMP_MAX_MS;
   anchorLetter(letter, true);
   // The viewport-driven fetch sync handles the destination; once the
-  // smooth scroll settles, `update:viewportItems` fires and the windows at
+  // smooth scroll settles, `update:viewportBounds` fires and the windows at
   // the landing zone start loading via `syncFetches` (both layouts). No
   // manual prefetch needed.
 }
@@ -907,7 +907,7 @@ async function applyRestoredScroll() {
 
 function saveCurrentScroll(routeFullPath: string) {
   const scroller = scrollerRef.value;
-  if (scroller) scrollRestoration.save(routeFullPath, scroller.scrollStart);
+  if (scroller) scrollRestoration.save(routeFullPath, scroller.scrollStartPx);
 }
 
 onBeforeRouteUpdate((to, from) => {
@@ -1103,8 +1103,8 @@ defineExpose({
       @wheel.passive="endLetterJump"
       @pointerdown.passive="endLetterJump"
       @keydown="endLetterJump"
-      @update:viewport-items="onViewportRangeChange"
-      @update:visible-items="onVisibleRangeChange"
+      @update:viewport-bounds="onViewportRangeChange"
+      @update:visible-bounds="onVisibleRangeChange"
     >
       <!-- HEADER (Section 1) + TOOLBAR (Section 2). The header scrolls
            away under the top bar, and the toolbar pins right below it as a

@@ -431,7 +431,7 @@ onBeforeUnmount(() => {
         :overscan="25"
         :body-attrs="smAndDown ? gridAttrs : undefined"
         class="r-missing__scroller"
-        @update:viewport-items="onViewportRange"
+        @update:viewport-bounds="onViewportRange"
       >
         <template #default="{ item, index }">
           <GameListRow

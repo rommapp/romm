@@ -35,13 +35,13 @@ const ScrollerStub = {
     startInsetPx: { type: Number, default: 0 },
     endInsetPx: { type: Number, default: 0 },
   },
-  emits: ["update:viewportItems", "update:visibleItems"],
+  emits: ["update:viewportBounds", "update:visibleBounds"],
   setup(_: unknown, { slots, expose }: SetupContext) {
     expose({
       scrollToIndex: vi.fn(),
       scrollTo: vi.fn(),
       containerEl: null,
-      scrollStart: 0,
+      scrollStartPx: 0,
       listStartPx: 0,
     });
     return () => h("div", [slots.prepend?.(), slots.sticky?.()]);
@@ -90,8 +90,8 @@ async function mountShell() {
       await flushPromises();
     },
     show: async (first: number, last: number, visibleLast = last) => {
-      scroller.vm.$emit("update:viewportItems", { first, last });
-      scroller.vm.$emit("update:visibleItems", { first, last: visibleLast });
+      scroller.vm.$emit("update:viewportBounds", { first, last });
+      scroller.vm.$emit("update:visibleBounds", { first, last: visibleLast });
       await flushPromises();
     },
     userScroll: async () => {
@@ -166,7 +166,7 @@ describe("GalleryShell jump menu letter", () => {
     expect(shell.current()).toBe("T");
 
     // Row 10, the first T row, is now behind the bottom nav: it is in
-    // viewportItems but not in visibleItems.
+    // viewportBounds but not in visibleBounds.
     await shell.userScroll();
     await shell.show(6, 10, 9);
 

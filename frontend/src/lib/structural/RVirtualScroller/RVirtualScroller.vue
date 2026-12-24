@@ -11,9 +11,9 @@
 //   * `renderedBounds` = items in the DOM = viewport ± overscan. Drives
 //     the slot rendering.
 //   * `viewportBounds` = items whose pixel rect actually intersects the
-//     viewport. Emitted as `update:viewportItems`.
+//     viewport. Emitted as `update:viewportBounds`.
 //   * `visibleBounds` = `viewportBounds` without the items fully behind
-//     `startInsetPx` or `endInsetPx`. Emitted as `update:visibleItems`.
+//     `startInsetPx` or `endInsetPx`. Emitted as `update:visibleBounds`.
 //
 // Two extension slots sit alongside the virtualised list inside the
 // scrolling container so they share its scrollbar:
@@ -38,7 +38,7 @@
 //     The container has `height: <total>px` so the native scrollbar
 //     reflects total content, but only ~viewport+overscan items live in
 //     the DOM at any time.
-//   * Computeds re-evaluate only when `scrollStart`, `containerSizePx` or
+//   * Computeds re-evaluate only when `scrollStartPx`, `containerSizePx` or
 //     `items` changes. Binary searches make per-scroll work O(log n).
 import { useEventListener, useResizeObserver } from "@vueuse/core";
 import {
@@ -93,14 +93,14 @@ interface Props {
    *  `#prepend` band. */
   bodyAttrs?: Record<string, string | number | boolean | undefined> | undefined;
   /** Follow the document's scroll instead of scrolling itself: the list
-   *  grows to its full height in the page flow, and `scrollStart`, `scrollTo`
+   *  grows to its full height in the page flow, and `scrollStartPx`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. */
   pageScroll?: boolean;
   /** Pixels of chrome over the viewport's start edge, such as a pinned
-   *  toolbar, that only `visibleItems` leaves out. */
+   *  toolbar, that only `visibleBounds` leaves out. */
   startInsetPx?: number;
   /** Pixels of fixed chrome over the viewport's end edge, such as a
-   *  phone bottom nav, that only `visibleItems` leaves out. */
+   *  phone bottom nav, that only `visibleBounds` leaves out. */
   endInsetPx?: number;
 }
 
@@ -120,9 +120,9 @@ const emit = defineEmits<{
   /** Fires whenever the bounds of the items in the viewport change (on
    * scroll, resize or items change). `last` is inclusive, and empty bounds
    * are `{ first: 0, last: -1 }`. */
-  (e: "update:viewportItems", bounds: Bounds): void;
+  (e: "update:viewportBounds", bounds: Bounds): void;
   /** Fires whenever the bounds of the items not hidden by an inset change. */
-  (e: "update:visibleItems", bounds: Bounds): void;
+  (e: "update:visibleBounds", bounds: Bounds): void;
 }>();
 
 defineSlots<{
@@ -137,7 +137,7 @@ defineSlots<{
 
 const containerEl = ref<HTMLElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
-const scrollStart = ref(0);
+const scrollStartPx = ref(0);
 const containerSizePx = ref(0);
 
 // trackStartsPx[i] = start of track i. trackStartsPx[N] = totalSizePx.
@@ -213,7 +213,7 @@ function boundsWithin(startPx: number, sizePx: number): Bounds {
 }
 
 // The viewport start relative to the list's start edge.
-const viewStartPx = computed(() => scrollStart.value - listStartPx.value);
+const viewStartPx = computed(() => scrollStartPx.value - listStartPx.value);
 
 const viewportBounds = computed<Bounds>(() =>
   boundsWithin(viewStartPx.value, containerSizePx.value),
@@ -265,22 +265,22 @@ const renderedTracks = computed<RenderedTrack[]>(() => {
   return out;
 });
 
-// Scroll handling: passive listener; updates `scrollStart` and lets Vue's
+// Scroll handling: passive listener; updates `scrollStartPx` and lets Vue's
 // reactivity batch downstream computeds into the next microtask.
 function onScroll(e: Event) {
   if (props.pageScroll) return;
-  scrollStart.value = (e.target as HTMLElement).scrollTop;
+  scrollStartPx.value = (e.target as HTMLElement).scrollTop;
 }
 
 function readScroll() {
   if (props.pageScroll) {
-    scrollStart.value = window.scrollY;
+    scrollStartPx.value = window.scrollY;
     containerSizePx.value = window.innerHeight;
     return;
   }
   const container = containerEl.value;
   if (!container) return;
-  scrollStart.value = container.scrollTop;
+  scrollStartPx.value = container.scrollTop;
   containerSizePx.value = container.clientHeight;
 }
 
@@ -303,7 +303,7 @@ useEventListener(
   window,
   "scroll",
   () => {
-    if (props.pageScroll) scrollStart.value = window.scrollY;
+    if (props.pageScroll) scrollStartPx.value = window.scrollY;
   },
   { passive: true },
 );
@@ -350,9 +350,9 @@ function onBoundsChange(
   );
 }
 onBoundsChange(viewportBounds, (bounds) =>
-  emit("update:viewportItems", bounds),
+  emit("update:viewportBounds", bounds),
 );
-onBoundsChange(visibleBounds, (bounds) => emit("update:visibleItems", bounds));
+onBoundsChange(visibleBounds, (bounds) => emit("update:visibleBounds", bounds));
 
 const SMOOTH_SCROLL_MAX_VIEWPORTS = 3;
 
@@ -380,7 +380,10 @@ function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
   // A long smooth scroll mounts every row it passes, which crashes the
   // iOS Safari tab deep into a large gallery.
   const maxSmoothPx = SMOOTH_SCROLL_MAX_VIEWPORTS * containerSizePx.value;
-  if (options.smooth && Math.abs(targetPx - scrollStart.value) <= maxSmoothPx) {
+  if (
+    options.smooth &&
+    Math.abs(targetPx - scrollStartPx.value) <= maxSmoothPx
+  ) {
     scrollTarget()?.scrollTo({ top: targetPx, behavior: "smooth" });
   } else {
     scrollTo(targetPx);
@@ -392,13 +395,13 @@ function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
 function scrollTo(startPx: number) {
   if (props.pageScroll) {
     window.scrollTo({ top: startPx, behavior: "instant" });
-    scrollStart.value = window.scrollY;
+    scrollStartPx.value = window.scrollY;
     return;
   }
   const root = containerEl.value;
   if (!root) return;
   root.scrollTop = startPx;
-  scrollStart.value = root.scrollTop;
+  scrollStartPx.value = root.scrollTop;
 }
 
 function scrollTarget(): HTMLElement | Window | null {
@@ -409,7 +412,7 @@ defineExpose({
   scrollToIndex,
   scrollTo,
   containerEl,
-  scrollStart,
+  scrollStartPx,
   listStartPx,
 });
 

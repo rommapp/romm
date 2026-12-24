@@ -169,8 +169,8 @@ describe("MissingGamesSection", () => {
       await flushPromises();
       sync.mockClear();
       const scroller = wrapper.findComponent({ name: "RVirtualScroller" });
-      scroller.vm.$emit("update:viewport-items", range);
-      scroller.vm.$emit("update:viewport-items", range);
+      scroller.vm.$emit("update:viewport-bounds", range);
+      scroller.vm.$emit("update:viewport-bounds", range);
       return { wrapper, sync };
     }
 
