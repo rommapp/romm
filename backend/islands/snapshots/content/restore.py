@@ -116,8 +116,8 @@ def _channel_file(save: Save) -> RomFile | None:
 
 
 def _unit_name(save: Save) -> str:
-    """The name sigil reads the save's byte order from: a `.sra` or `.fla` is
-    word-swapped to it, which Gopher64's own files aren't."""
+    """The name that tells sigil the save's byte order. Sigil reads any `.sra` or
+    `.fla` as word-swapped, which Gopher64's own files aren't."""
     name = _BUS_ORDER_NAMES.get(Path(save.file_name).suffix.lower())
     if name and (
         _GOPHER64 in (save.emulator, save.core) or _GOPHER64_NAME.search(save.file_name)
