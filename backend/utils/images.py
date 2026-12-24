@@ -40,6 +40,15 @@ def is_animated(img: Image.Image) -> bool:
     )
 
 
+def is_oversized_animation(img: Image.Image) -> bool:
+    """True for an animation past MAX_ANIMATION_PIXELS, which re-encodes to a still."""
+    return (
+        img.format in ANIMATED_FORMATS
+        and getattr(img, "n_frames", 1) > 1
+        and not is_animated(img)
+    )
+
+
 def is_oversized_cover(img: Image.Image) -> bool:
     """True when the header declares more pixels than a cover may decode."""
     return img.width * img.height > MAX_COVER_PIXELS
@@ -77,6 +86,13 @@ def frame_durations(
     finally:
         img.seek(0)
     return durations
+
+
+def rgb_icc_profile(img: Image.Image) -> bytes | None:
+    """The embedded colour profile, when it still describes the image as RGB."""
+    profile = img.info.get("icc_profile")
+    # Bytes 16-20 of an ICC header name the colour space the profile applies to
+    return profile if profile and profile[16:20] == b"RGB " else None
 
 
 def webp_loop(img: Image.Image) -> int:

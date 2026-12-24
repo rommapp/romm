@@ -2978,6 +2978,31 @@ class TestNonCoverWebpSiblings:
         assert not (shot_dir / "0.webp").exists()
 
     @pytest.mark.asyncio
+    async def test_a_scan_killed_before_encoding_leaves_no_stale_webp(
+        self, handler: FSResourcesHandler, tmp_path: Path
+    ):
+        rom = Mock(spec=Rom)
+        rom.fs_resources_path = "roms/1/1"
+        shot_dir = tmp_path / "roms/1/1/screenshots"
+        shot_dir.mkdir(parents=True)
+        (shot_dir / "0.jpg").write_bytes(b"old")
+        (shot_dir / "0.webp").write_bytes(b"old")
+        body = self._jpg_bytes()
+
+        with (
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+            patch.object(
+                handler, "_maybe_convert_to_webp", side_effect=asyncio.CancelledError
+            ),
+        ):
+            mock_ctx.get.return_value = self._stream_client(body, "image/jpeg")
+            with pytest.raises(asyncio.CancelledError):
+                await handler._store_screenshot(rom, "http://x/0.jpg", 0)
+
+        assert (shot_dir / "0.jpg").read_bytes() == body
+        assert not (shot_dir / "0.webp").exists()
+
+    @pytest.mark.asyncio
     async def test_store_metadata_media_creates_webp_for_images_and_skips_videos(
         self, handler: FSResourcesHandler, tmp_path: Path
     ):

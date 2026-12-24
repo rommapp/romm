@@ -331,6 +331,17 @@ def soundtrack_cover_dir(platform_id: int, rom_id: int) -> str:
     return f"roms/{platform_id}/{rom_id}/soundtracks"
 
 
+def _is_cover_current(cover_path: Path, webp_path: Path, data: bytes) -> bool:
+    """Whether `cover_path` holds `data` and its WebP sibling was built from it."""
+    try:
+        return (
+            webp_path.stat().st_mtime_ns >= cover_path.stat().st_mtime_ns
+            and cover_path.read_bytes() == data
+        )
+    except OSError:
+        return False
+
+
 def persist_embedded_cover(
     audio_full_path: str,
     platform_id: int,
@@ -362,6 +373,14 @@ def persist_embedded_cover(
     rel_path = f"{rel_dir}/{file_id}.{_ext_for_mime(mime)}"
     abs_dir = os.path.join(RESOURCES_BASE_PATH, rel_dir)
     abs_path = os.path.join(RESOURCES_BASE_PATH, rel_path)
+
+    # Every rescan persists every track again, and encoding is the slow part.
+    if (
+        ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP
+        and is_convertible_image_path(abs_path)
+        and _is_cover_current(Path(abs_path), Path(abs_path).with_suffix(".webp"), data)
+    ):
+        return rel_path
 
     try:
         os.makedirs(abs_dir, exist_ok=True)

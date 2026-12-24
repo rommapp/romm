@@ -661,6 +661,9 @@ class FSResourcesHandler(FSHandler):
                 if resolved is None or not await AnyioPath(resolved).exists():
                     log.warning(f"Screenshot file not found: {url_screenhot}")
                     return False
+                # Dropped before the write, so a scan killed before the new
+                # sibling lands never leaves the old image being served.
+                await self._discard_webp_sibling(dest_path)
                 await self.copy_file(resolved, dest_path, allow_link=True)
                 await self._maybe_convert_to_webp(dest_path, force=True)
                 return True
@@ -684,6 +687,7 @@ class FSResourcesHandler(FSHandler):
                         if not _check_content_type(response, ("image/",), "screenshot"):
                             return False
 
+                        await self._discard_webp_sibling(dest_path)
                         await self._write_response(
                             response, screenshot_path, f"{idx}.jpg", decode_gzip=True
                         )
@@ -1021,6 +1025,7 @@ class FSResourcesHandler(FSHandler):
             trimmed = await asyncio.to_thread(_trim_transparent_border, full_path)
             if trimmed is None:
                 return False
+            await self._discard_webp_sibling(relative_path)
             # Saved to a temp file and swapped in, so a failed save keeps the
             # logo intact and a hardlinked source image is never cropped.
             try:

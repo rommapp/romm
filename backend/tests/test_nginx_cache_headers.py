@@ -404,3 +404,21 @@ def test_non_convertible_resources_skip_webp_negotiation(config, url):
 
     vary_in, vary_entries = maps["resources_vary"]
     assert _eval_map(vary_in, vary_entries, url, maps) == ""
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/assets/romm/resources/roms/1/1/cover/notes.txt",
+        "/assets/romm/resources/roms/1/1/cover/big.png",
+    ],
+)
+def test_accept_header_never_reaches_the_served_path(config, path: str):
+    _, maps = config
+    webp_in, webp_entries = maps["resources_webp_uri"]
+
+    served = _eval_map(
+        webp_in, webp_entries, path, maps, accept="image/webp|/etc/secret"
+    )
+
+    assert served in (path, path.replace(".png", ".webp"))

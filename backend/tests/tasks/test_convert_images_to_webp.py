@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
+from PIL import ExifTags, Image, ImageCms
 from pytest_mock import MockerFixture
 from rq.timeouts import JobTimeoutException
 from tests.utils.test_images import (
@@ -156,6 +156,100 @@ class TestImageConverter:
             pixel = img.getpixel((0, 0))
         assert isinstance(pixel, tuple)
         assert pixel[3] == 0
+
+    @pytest.mark.parametrize(
+        ("mode", "transparency"), [("RGB", (0, 0, 0)), ("L", 0), ("I;16", 0)]
+    )
+    def test_keeps_a_colour_key_image_transparent(
+        self,
+        converter: ImageConverter,
+        tmp_path: Path,
+        mode: str,
+        transparency: int | tuple[int, ...],
+    ):
+        source = tmp_path / "logo.png"
+        Image.new(mode, (4, 4)).save(source, transparency=transparency)
+
+        assert converter.convert_to_webp(source)
+
+        with Image.open(tmp_path / "logo.webp") as img:
+            assert img.convert("RGBA").getpixel((0, 0))[3] == 0  # type: ignore[index]
+
+    def test_applies_the_exif_rotation(self, converter: ImageConverter, tmp_path: Path):
+        source = tmp_path / "0.jpg"
+        exif = Image.Exif()
+        exif[ExifTags.Base.Orientation] = 6
+        Image.new("RGB", (40, 20), "red").save(source, exif=exif)
+
+        assert converter.convert_to_webp(source)
+
+        with Image.open(tmp_path / "0.webp") as img:
+            assert img.size == (20, 40)
+
+    def test_scales_sixteen_bit_samples(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        source = tmp_path / "0.png"
+        Image.new("I;16", (4, 4), 128 * 256).save(source)
+
+        assert converter.convert_to_webp(source)
+
+        with Image.open(tmp_path / "0.webp") as img:
+            assert img.convert("L").getpixel((0, 0)) == pytest.approx(128, abs=3)
+
+    def test_keeps_only_an_rgb_color_profile(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        rgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        gray = rgb[:16] + b"GRAY" + rgb[20:]
+        Image.new("RGB", (4, 4)).save(tmp_path / "rgb.png", icc_profile=rgb)
+        Image.new("L", (4, 4)).save(tmp_path / "gray.png", icc_profile=gray)
+
+        assert converter.convert_to_webp(tmp_path / "rgb.png")
+        assert converter.convert_to_webp(tmp_path / "gray.png")
+
+        with Image.open(tmp_path / "rgb.webp") as img:
+            assert img.info["icc_profile"] == rgb
+        with Image.open(tmp_path / "gray.webp") as img:
+            assert "icc_profile" not in img.info
+
+    def test_pixel_art_never_outgrows_its_source(
+        self, converter: ImageConverter, tmp_path: Path
+    ):
+        source = tmp_path / "0.png"
+        art = Image.new("RGB", (128, 128), "red")
+        for x in range(128):
+            for y in range(128):
+                if (x ^ y) & 3 == 0:
+                    art.putpixel((x, y), (0, 0, 255))
+        art.save(source)
+
+        assert converter.convert_to_webp(source)
+
+        assert (tmp_path / "0.webp").stat().st_size <= source.stat().st_size
+        with Image.open(tmp_path / "0.webp") as img:
+            assert img.convert("RGB").tobytes() == art.tobytes()
+
+    @pytest.mark.parametrize(
+        ("name", "converted"),
+        [("title_screen/title_screen.png", False), ("cover/big.png", True)],
+    )
+    def test_only_a_cover_freezes_an_oversized_animation(
+        self,
+        converter: ImageConverter,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        name: str,
+        converted: bool,
+    ):
+        source = tmp_path / name
+        source.parent.mkdir()
+        source.write_bytes(animated_image_bytes("PNG"))
+        mocker.patch("utils.images.MAX_ANIMATION_PIXELS", 1)
+
+        assert converter.convert_to_webp(source) is converted
+
+        assert source.with_suffix(".webp").exists() is converted
 
     def test_leaves_an_existing_webp_alone(
         self, converter: ImageConverter, tmp_path: Path

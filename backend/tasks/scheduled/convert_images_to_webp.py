@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, List
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from rq.timeouts import JobTimeoutException
 
 from config import (
@@ -22,7 +22,9 @@ from utils.images import (
     WEBP_JPEG_QUALITY,
     WEBP_QUALITY,
     frame_durations,
+    is_oversized_animation,
     is_oversized_cover,
+    rgb_icc_profile,
     webp_loop,
 )
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS
@@ -31,6 +33,8 @@ CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS -
     ".webp",
     ".avif",
 }
+# Compact formats whose pixels are exact, so a lossless copy can be smaller.
+LOSSLESS_SOURCE_FORMATS: Final[frozenset[str]] = frozenset({"PNG", "GIF"})
 # Only walk artwork subtrees; resources/ also holds metadata/ dumps and tmp/ uploads.
 CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
 
@@ -38,6 +42,15 @@ CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
 def is_convertible_image_path(path: Path | str) -> bool:
     """Whether `path` has a raster image extension that converts to WebP."""
     return Path(path).suffix.lower() in CONVERTIBLE_IMAGE_EXTENSIONS
+
+
+def _is_requested_as_webp(path: Path) -> bool:
+    """Whether the frontend asks for the `.webp` itself, with no fallback to `path`."""
+    return path.parent.name == "cover" and path.suffix.lower() in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+    }
 
 
 def _file_identity(path: Path) -> tuple[int, int, int, int] | None:
@@ -88,6 +101,19 @@ class ImageConverter:
         Returns:
             Converted PIL Image object
         """
+        # WebP output carries no EXIF, so the rotation has to be in the pixels
+        ImageOps.exif_transpose(img, in_place=True)
+
+        if img.mode.startswith("I;16"):
+            # Pillow clips 16-bit samples to white instead of scaling them
+            transparency = img.info.get("transparency")
+            img = img.point(lambda value: value / 256).convert("L")
+            if transparency is not None:
+                img.info["transparency"] = transparency // 256
+
+        # A colour-key image (tRNS) is transparent without an alpha band
+        if img.has_transparency_data:
+            return img if img.mode == "RGBA" else img.convert("RGBA")
         if img.mode in ("RGB", "RGBA"):
             return img
 
@@ -131,6 +157,16 @@ class ImageConverter:
                     log.info(f"Created WebP version: {webp_path}")
                     return True
 
+                if (
+                    img.format != "WEBP"
+                    and is_oversized_animation(img)
+                    and not _is_requested_as_webp(image_path)
+                ):
+                    log.warning(
+                        f"Skipping oversized animation for WebP conversion: {image_path}"
+                    )
+                    return False
+
                 fd, tmp_name = tempfile.mkstemp(
                     dir=webp_path.parent,
                     prefix=TEMP_FILE_PREFIX,
@@ -149,11 +185,25 @@ class ImageConverter:
                         duration=durations,
                         loop=webp_loop(img),
                         quality=self.quality,
+                        icc_profile=rgb_icc_profile(img),
                     )
                 else:
-                    self._convert_image_mode(img).save(
-                        tmp_path, "WEBP", quality=self._quality_for(img)
+                    converted = self._convert_image_mode(img)
+                    icc_profile = rgb_icc_profile(img)
+                    converted.save(
+                        tmp_path,
+                        "WEBP",
+                        quality=self._quality_for(img),
+                        icc_profile=icc_profile,
                     )
+                    # Lossy WebP outgrows a flat or pixel-art source, and blurs it
+                    if (
+                        img.format in LOSSLESS_SOURCE_FORMATS
+                        and tmp_path.stat().st_size > image_path.stat().st_size
+                    ):
+                        converted.save(
+                            tmp_path, "WEBP", lossless=True, icc_profile=icc_profile
+                        )
 
             os.chmod(tmp_path, SERVED_FILE_MODE)
 
