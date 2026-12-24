@@ -11,6 +11,8 @@
   "age-limit-inherit": "グループと同じ ({setting})",
   "age-limit-none": "制限なし",
   "age-limit-option": "{age}歳以下",
+  "app-launch": "インストール済みアプリで開く",
+  "app-launch-desc": "このデバイスにインストールされたネイティブアプリでゲームを開くアクションを表示します。このブラウザにのみ適用されます。",
   "appdata": "アプリデータ",
   "appdata-choose-file": "ファイルを選択",
   "appdata-delete-body": "{name} を削除しますか？保存したアプリは元に戻せません。",

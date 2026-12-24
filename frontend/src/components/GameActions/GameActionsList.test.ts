@@ -8,6 +8,7 @@ vi.mock("vue-i18n");
 type Flags = {
   canPlayInBrowser: boolean;
   canPlayStream: boolean;
+  canPlayInApp: boolean;
   canShareQR: boolean;
   canOpenInFlashpoint: boolean;
   canOpenInSteam: boolean;
@@ -31,6 +32,7 @@ let streamActionLabel = "";
 const flags: Flags = {
   canPlayInBrowser: true,
   canPlayStream: false,
+  canPlayInApp: false,
   canDownload: true,
   canShareQR: false,
   canOpenInFlashpoint: false,
@@ -200,6 +202,17 @@ describe("GameActionsList: installing on a device", () => {
   it("hides it otherwise", () => {
     const shown = labels(mountList({ canInstallOnDevice: false }));
     expect(shown).not.toContain("rom.install-on-device");
+  });
+});
+
+describe("GameActionsList: playing in an installed app", () => {
+  it("follows the composable's gate", () => {
+    expect(labels(mountList({ canPlayInApp: true }))).toContain(
+      "rom.open-in-app",
+    );
+    expect(labels(mountList({ canPlayInApp: false }))).not.toContain(
+      "rom.open-in-app",
+    );
   });
 });
 

@@ -8,7 +8,7 @@
 //   4. Gallery           (toggle grid + boxart RSelect prefix-label +
 //                         advanced per-page boxart overrides)
 //   5. Jukebox           (resume-after-reload toggle)
-//   6. Gameplay          (launch-confirmation toggle)
+//   6. Gameplay          (launch-confirmation + installed-app toggles)
 //   7. Virtual collections (RSelect prefix-label)
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -20,6 +20,7 @@ import SettingsToggleRow from "@/components/Settings/SettingsToggleRow.vue";
 import ThemeAccentPicker from "@/components/Settings/ThemeAccentPicker.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
 import LanguageSelector from "@/components/shared/LanguageSelector.vue";
+import { useAppLaunch } from "@/composables/useAppLaunch";
 import { isBoxartStyle } from "@/composables/useCoverArt";
 import { useCrtMode } from "@/composables/useCrtMode";
 import { useDebugMode } from "@/composables/useDebugMode";
@@ -30,6 +31,7 @@ import storeCollections from "@/stores/collections";
 
 const { t } = useI18n();
 const { enabled: debugEnabled } = useDebugMode();
+const { enabled: appLaunchEnabled } = useAppLaunch();
 const collectionsStore = storeCollections();
 
 const {
@@ -470,6 +472,11 @@ function onVirtualCollectionTypeChange(value: unknown) {
           v-model="confirmProtectedLaunch"
           :title="t('settings.confirm-protected-launch')"
           :description="t('settings.confirm-protected-launch-desc')"
+        />
+        <SettingsToggleRow
+          v-model="appLaunchEnabled"
+          :title="t('settings.app-launch')"
+          :description="t('settings.app-launch-desc')"
         />
       </div>
     </SettingsSection>

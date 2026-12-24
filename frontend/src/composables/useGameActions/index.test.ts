@@ -25,6 +25,7 @@ const canPlayPico8 = { value: false };
 const canPlayEasyRpg = { value: false };
 const canPlayParchment = { value: false };
 const canPlayRuffle = { value: false };
+const canPlayInApp = { value: false };
 const streamContainer = { value: null as object | null };
 const joinableSession = {
   value: null as { host_username: string | null; container?: string } | null,
@@ -119,6 +120,7 @@ vi.mock("@/composables/useCanPlay", () => ({
     canPlayEasyRpg,
     canPlayParchment,
     canPlayRuffle,
+    canPlayInApp,
     canReachStream: {
       // `watch` only accepts a ref, so the mock says it is one.
       __v_isRef: true,
@@ -193,6 +195,7 @@ beforeEach(() => {
   canPlayEasyRpg.value = false;
   canPlayParchment.value = false;
   canPlayRuffle.value = false;
+  canPlayInApp.value = false;
   streamContainer.value = null;
   joinableSession.value = null;
   grantedActions.value = null;
@@ -294,6 +297,38 @@ describe("useGameActions: Open in Steam", () => {
     await actions.openInSteam();
     expect(confirmFn).toHaveBeenCalledTimes(1);
     expect(opened).toEqual(["steam://run/220"]);
+  });
+});
+
+describe("useGameActions: Play in an installed app", () => {
+  let opened: string[];
+
+  beforeEach(() => {
+    canPlayInApp.value = true;
+    opened = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      opened.push(this.href);
+    });
+  });
+
+  it("hands the rom to the app", async () => {
+    await useGameActions(() => romFixture({ id: 123 })).playInApp();
+    expect(opened).toEqual(["romm://play/123"]);
+  });
+
+  it("does nothing when the app route is unavailable", async () => {
+    canPlayInApp.value = false;
+    await useGameActions(() => romFixture()).playInApp();
+    expect(opened).toEqual([]);
+  });
+
+  it("asks before launching a shelved game and aborts on cancel", async () => {
+    confirmFn.mockResolvedValue(false);
+    await useGameActions(() => romWithStatus("retired")).playInApp();
+    expect(confirmFn).toHaveBeenCalledTimes(1);
+    expect(opened).toEqual([]);
   });
 });
 
