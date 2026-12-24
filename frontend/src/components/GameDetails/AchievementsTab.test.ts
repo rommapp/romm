@@ -86,7 +86,7 @@ describe("AchievementsTab", () => {
     ).toEqual([true, false]);
   });
 
-  it("leaves out the hardcore count when nothing was earned in it", () => {
+  it("leaves out the hardcore count when nothing was earned in hardcore mode", () => {
     const wrapper = mount(AchievementsTab, { props: { sources: [steam] } });
 
     expect(wrapper.text()).not.toContain("rom.achievements-hardcore");

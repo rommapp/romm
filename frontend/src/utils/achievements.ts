@@ -13,7 +13,7 @@ export interface AchievementRow {
   /** Image URL for the row's current state, or empty when there is none. */
   icon: string;
   earned: boolean;
-  /** Earned in RetroAchievements' hardcore mode. */
+  /** True when the achievement was earned in RetroAchievements' hardcore mode. */
   hardcore: boolean;
   /** Seconds since the epoch, when the provider reports when it was earned. */
   unlockedAt: number | null;
