@@ -178,7 +178,7 @@ onMounted(() => {
             {{ vstats.viewportFirst }}–{{ vstats.viewportLast }}
           </template>
           <template v-else>—</template>
-          · ov{{ vstats.overscan }}
+          · ov{{ vstats.overscanLines }}
         </span>
       </div>
     </template>

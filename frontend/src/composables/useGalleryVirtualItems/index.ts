@@ -27,7 +27,7 @@
 //
 // The jump strip is index-based: `letterToIndex` maps each
 // available letter to the index of its first item in `virtualItems`,
-// fed straight into `RVirtualScroller.scrollToIndex(idx, { stickyOffset })`.
+// fed straight into `RVirtualScroller.scrollToIndex(idx)`.
 // `availableLetters` derives from the server's `charIndex` so every
 // letter that exists in the gallery is clickable, even if its window
 // hasn't been fetched yet.
@@ -244,6 +244,19 @@ export function lettersInRange(
     else if (it.kind === "list-row") set.add(it.letter);
   }
   return set;
+}
+
+export function itemIndexAtPosition(
+  items: readonly GalleryItem[],
+  position: number,
+): number {
+  return items.findIndex(
+    (it) =>
+      (it.kind === "row" &&
+        position >= it.startPosition &&
+        position < it.endPosition) ||
+      (it.kind === "list-row" && it.position === position),
+  );
 }
 
 /** A letter picked in the jump menu, and whether it has reached the screen. */

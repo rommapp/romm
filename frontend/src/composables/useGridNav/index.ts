@@ -391,6 +391,7 @@ export function useGridNav(
       await nextFrame();
       await nextFrame();
       for (let i = 0; i < 120 && !edgeLoaded(edge); i++) await nextFrame();
+      if (!edgeLoaded(edge)) return;
     }
     focusEdge(edge);
   }

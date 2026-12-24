@@ -75,6 +75,7 @@ import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput
 import { useGalleryViewModeUrl } from "@/composables/useGalleryViewModeUrl";
 import {
   currentLetterIn,
+  itemIndexAtPosition,
   lettersInRange,
   settleLetterPick,
   useGalleryVirtualItems,
@@ -92,7 +93,14 @@ import {
 import { useUISettings } from "@/composables/useUISettings";
 import { useVirtualScrollDebug } from "@/composables/useVirtualScrollDebug";
 import { useWebpSupport } from "@/composables/useWebpSupport";
-import { REmptyState, RLetterHeading, RVirtualScroller } from "@/lib";
+import {
+  EMPTY_RANGE,
+  type ItemRange,
+  REmptyState,
+  RLetterHeading,
+  RVirtualScroller,
+  type ScrollToIndexOptions,
+} from "@/lib";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import storeGalleryRoms, {
   DEFAULT_ORDER_BY,
@@ -456,7 +464,9 @@ watch(
 // Virtualised rows past the overscan window simply aren't in the DOM, so
 // nav clamps at the boundary; scrolling past mounts more rows.
 function revealEdge(edge: "first" | "last") {
-  scrollToItem(edge === "first" ? 0 : virtualItems.value.length - 1, false);
+  scrollerRef.value?.scrollToIndex(
+    edge === "first" ? 0 : virtualItems.value.length - 1,
+  );
 }
 useGridNav(sectionEl, {
   rowSelector: ".r-shell__row",
@@ -591,21 +601,36 @@ if (!supportsScrollTimeline) {
 }
 
 // ── Viewport range / jump strip / dwell prefetch ────────────────────
-const viewportRange = ref<{ first: number; last: number }>({
-  first: 0,
-  last: -1,
-});
-const visibleRange = ref<{ first: number; last: number }>({
-  first: 0,
-  last: -1,
-});
-function onViewportRangeChange(range: { first: number; last: number }) {
+const viewportRange = ref<ItemRange>({ ...EMPTY_RANGE });
+const visibleRange = ref<ItemRange>({ ...EMPTY_RANGE });
+const renderedRange = ref<ItemRange>({ ...EMPTY_RANGE });
+function onViewportRangeChange(range: ItemRange) {
   viewportRange.value = range;
   void scheduleFetchSync(range);
 }
-function onVisibleRangeChange(range: { first: number; last: number }) {
+function onVisibleRangeChange(range: ItemRange) {
   visibleRange.value = range;
 }
+function onRenderedRangeChange(range: ItemRange) {
+  renderedRange.value = range;
+}
+
+const focusedPosition = ref<number | null>(null);
+function onScrollerFocusIn(event: FocusEvent) {
+  const cell =
+    event.target instanceof Element
+      ? event.target.closest("[data-position]")
+      : null;
+  focusedPosition.value = cell
+    ? Number(cell.getAttribute("data-position"))
+    : null;
+}
+useEventListener(sectionEl, "focusin", onScrollerFocusIn);
+const keptItem = computed(() => {
+  if (focusedPosition.value === null) return null;
+  const index = itemIndexAtPosition(virtualItems.value, focusedPosition.value);
+  return index === -1 ? null : index;
+});
 
 // A budget in cards, not rows: every mounted card is restyled each frame, so a
 // row count would cost far more on wide screens than on phones.
@@ -638,12 +663,8 @@ watchEffect(() => {
     return;
   }
   const items = virtualItems.value;
-  const total = items.length;
   const vr = viewportRange.value;
-  const empty = total === 0 || vr.last < vr.first;
-  const overscan = virtualOverscan.value;
-  const first = empty ? 0 : Math.max(0, vr.first - overscan);
-  const last = empty ? -1 : Math.min(total - 1, vr.last + overscan);
+  const { first, last } = renderedRange.value;
   // Count the cards actually mounted in the rendered window; grid rows fan
   // out into many cards, so this is the real DOM weight (not just row count).
   let renderedCards = 0;
@@ -656,12 +677,12 @@ watchEffect(() => {
   }
   virtualDebug.publish({
     label: layout.value === "list" ? "gallery·list" : "gallery·grid",
-    total,
-    renderedRows: empty ? 0 : last - first + 1,
+    total: items.length,
+    renderedRows: Math.max(0, last - first + 1),
     renderedCards,
     viewportFirst: vr.first,
     viewportLast: vr.last,
-    overscan,
+    overscanLines: virtualOverscan.value,
     scrollTop: scrollerRef.value?.scrollTop ?? 0,
   });
 });
@@ -766,29 +787,19 @@ watch(jumpLetter, (letter) => {
   }
 });
 
-function anchorLetter(letter: string, smooth: boolean) {
+function anchorLetter(letter: string, options?: ScrollToIndexOptions) {
   const idx = letterToIndex.value.get(letter);
   if (idx == null) return;
-  scrollToItem(idx, smooth);
+  scrollerRef.value?.scrollToIndex(idx, options);
 }
 
 // Rows land below the top bar, in either dock.
-function stickyOffset(): number {
-  return (
+const scrollerTopInset = computed(
+  () =>
     navHeight.value +
     toolbarHeight.value +
-    (layout.value === "list" ? LIST_HEADER_HEIGHT_PX : 0)
-  );
-}
-
-function scrollToItem(idx: number, smooth: boolean) {
-  scrollerRef.value?.scrollToIndex(idx, {
-    smooth,
-    stickyOffset: stickyOffset(),
-  });
-}
-
-const scrollerTopInset = computed(stickyOffset);
+    (layout.value === "list" ? LIST_HEADER_HEIGHT_PX : 0),
+);
 
 // Content scrolls under the phone bottom nav, which only renders below md.
 const bottomChromeHeight = useCssLength(
@@ -800,7 +811,7 @@ const scrollerBottomInset = computed(() =>
 
 const resultsTransition = useResultsTransition({
   container: () => scrollerRef.value?.containerEl ?? null,
-  visibleTop: stickyOffset,
+  visibleTop: () => scrollerTopInset.value,
   visibleBottom: () => window.innerHeight - scrollerBottomInset.value,
   rows: () => layout.value === "list",
 });
@@ -819,7 +830,7 @@ function scrollToLetter(letter: string) {
   letterPick.value = { letter, shown: visibleLettersSet.value.has(letter) };
   jumpLetter.value = letter;
   jumpDeadline = Date.now() + LETTER_JUMP_MAX_MS;
-  anchorLetter(letter, true);
+  anchorLetter(letter, { behavior: "smooth", jumpBeyond: 1 });
   // The viewport-driven fetch sync handles the destination; once the
   // smooth scroll settles, `update:viewportRange` fires and the windows at
   // the landing zone start loading via `syncFetches` (both layouts). No
@@ -847,7 +858,7 @@ function pendingJumpLetter(): string | null {
 // settle onto the letter once the animation stops.
 function reanchorToJump() {
   const letter = pendingJumpLetter();
-  if (letter) anchorLetter(letter, false);
+  if (letter) anchorLetter(letter);
 }
 useEventListener(document, "scrollend", reanchorToJump);
 
@@ -1091,7 +1102,8 @@ defineExpose({
       :get-item-height="getItemHeight"
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
-      :overscan="virtualOverscan"
+      :overscan-lines="virtualOverscan"
+      :keep-mounted="keptItem"
       :top-inset="scrollerTopInset"
       :bottom-inset="scrollerBottomInset"
       :min-content-width="
@@ -1105,6 +1117,7 @@ defineExpose({
       @keydown="endLetterJump"
       @update:viewport-range="onViewportRangeChange"
       @update:visible-range="onVisibleRangeChange"
+      @update:rendered-range="onRenderedRangeChange"
     >
       <!-- HEADER (Section 1) + TOOLBAR (Section 2). The header scrolls
            away under the top bar, and the toolbar pins right below it as a
@@ -1240,6 +1253,7 @@ defineExpose({
               :key="`${p}-${getRomAt(p)?.id ?? 'sk'}`"
               role="gridcell"
               class="r-shell__cell"
+              :data-position="p"
               :aria-selected="getRomAt(p) ? isRomSelected(p) : undefined"
             >
               <GameCard
