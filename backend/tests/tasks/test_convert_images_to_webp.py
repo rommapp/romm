@@ -210,7 +210,7 @@ class TestImageConverter:
         source.write_bytes(animated_image_bytes("PNG"))
         mocker.patch("utils.images.MAX_ANIMATION_PIXELS", 1)
 
-        assert not converter.convert_to_webp(source)
+        assert converter.convert_to_webp(source)
 
         assert not (tmp_path / "big.webp").exists()
 
@@ -501,6 +501,22 @@ class TestConvertImagesToWebPTask:
         assert result == {"processed": 0, "errors": 1, "total": 1}
         assert task.errors == [f"Conversion failed: {cover}"]
         assert job_meta == [{"conversion_stats": result}]
+
+    async def test_run_does_not_count_a_skipped_animation_as_an_error(
+        self,
+        task: ConvertImagesToWebPTask,
+        tmp_path: Path,
+        mocker: MockerFixture,
+    ):
+        cover = _cover(tmp_path, "zelda")
+        cover.write_bytes(animated_image_bytes("PNG"))
+        mocker.patch("utils.images.MAX_ANIMATION_PIXELS", 1)
+
+        result = await task.run()
+
+        assert result == {"processed": 1, "errors": 0, "total": 1}
+        assert task.errors == []
+        assert not cover.with_suffix(".webp").exists()
 
     async def test_run_counts_an_unexpected_error(
         self,

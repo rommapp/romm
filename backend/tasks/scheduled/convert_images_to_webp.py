@@ -106,7 +106,7 @@ class ImageConverter:
             image_path: Path to the source image
             force: Replace an existing WebP, and remove it if conversion fails
         Returns:
-            True if conversion was successful, False otherwise
+            True if the image was converted or is served without a WebP copy, False otherwise
         """
         webp_path = image_path.with_suffix(".webp")
 
@@ -142,7 +142,7 @@ class ImageConverter:
                     log.warning(
                         f"Skipping oversized animation for WebP conversion: {image_path}"
                     )
-                    return False
+                    return True
 
                 fd, tmp_name = tempfile.mkstemp(
                     dir=webp_path.parent,
