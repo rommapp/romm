@@ -22,6 +22,7 @@ from logger.logger import log
 from models.collection import Collection
 from models.rom import Rom, steam_achievement_icon_path
 from tasks.scheduled.convert_images_to_webp import ImageConverter
+from utils.audio_tags import extract_embedded_cover
 from utils.concurrency import gather_all
 from utils.context import ctx_httpx_client
 from utils.images import (
@@ -35,7 +36,7 @@ from utils.images import (
     remove_webp_sibling,
     webp_loop,
 )
-from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS
+from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS, IMAGE_EXT_BY_MIME_TYPE
 from utils.rate_limiter import ConcurrencyLimiter
 
 from .base_handler import CoverSize, FSHandler
@@ -216,6 +217,18 @@ class _PathClaim(NamedTuple):
     media_type: MetadataMediaType
 
 
+def _is_cover_current(cover_path: Path, data: bytes) -> bool:
+    """Whether `cover_path` holds `data` and its WebP sibling was built from it."""
+    try:
+        return (
+            cover_path.with_suffix(".webp").stat().st_mtime_ns
+            >= cover_path.stat().st_mtime_ns
+            and cover_path.read_bytes() == data
+        )
+    except OSError:
+        return False
+
+
 class FSResourcesHandler(FSHandler):
     def __init__(self) -> None:
         super().__init__(base_path=RESOURCES_BASE_PATH)
@@ -316,6 +329,57 @@ class FSResourcesHandler(FSHandler):
         except FileNotFoundError:
             pass
         await self._discard_webp_sibling(relative_path)
+
+    async def store_soundtrack_cover(
+        self, audio_path: Path, rom: Rom, file_id: int
+    ) -> str | None:
+        """Store the cover embedded in a soundtrack file.
+
+        Returns:
+            Its path relative to the resources folder, or None if the file has
+            no cover or it couldn't be stored.
+        """
+        try:
+            cover = await asyncio.to_thread(extract_embedded_cover, str(audio_path))
+        except Exception as exc:
+            log.error(f"Unable to read the cover embedded in {audio_path}: {exc}")
+            return None
+        if cover is None:
+            return None
+
+        data, mime_type = cover
+        directory = f"{rom.fs_resources_path}/soundtracks"
+        filename = f"{file_id}.{IMAGE_EXT_BY_MIME_TYPE[mime_type]}"
+        cover_path = f"{directory}/{filename}"
+
+        # Every rescan stores every track again, and encoding is the slow part.
+        if ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP and await asyncio.to_thread(
+            _is_cover_current, self.validate_path(cover_path), data
+        ):
+            return cover_path
+
+        try:
+            await self.write_file(data, directory, filename)
+        except OSError as exc:
+            log.warning(f"Unable to write soundtrack cover {cover_path}: {exc}")
+            return None
+
+        await self._refresh_webp_sibling(cover_path)
+        return cover_path
+
+    async def remove_soundtrack_cover(self, cover_path: str) -> bool:
+        """Remove a stored soundtrack cover.
+
+        Returns:
+            Whether the file is gone, so a caller about to drop the only
+            reference to it can keep that reference and retry later instead.
+        """
+        try:
+            await self._remove_media_file(cover_path)
+        except OSError as exc:
+            log.warning(f"Unable to remove soundtrack cover {cover_path}: {exc}")
+            return False
+        return True
 
     async def _discard_if_chroma_key(self, relative_path: str) -> bool:
         """Remove a just-downloaded image if it's a chroma-key placeholder.

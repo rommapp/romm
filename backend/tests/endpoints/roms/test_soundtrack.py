@@ -1,14 +1,13 @@
 from pathlib import Path
-from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer
 
-from endpoints.roms import soundtrack as soundtrack_endpoint
-from handler import scan_handler
 from handler.database import db_rom_handler
+from handler.filesystem import fs_resource_handler
 from models.rom import Rom, RomFile, RomFileCategory, TrackMeta
 from utils import audio_tags
 from utils.audio_tags import AudioTags, track_meta_columns
@@ -298,11 +297,12 @@ def test_upload_soundtrack_extracts_audio_meta(
     }
     monkeypatch.setattr(audio_tags, "extract_audio_meta", lambda _path: fake_meta)
     monkeypatch.setattr(
-        scan_handler,
-        "persist_embedded_cover",
-        lambda **kw: (
-            f"roms/{kw['platform_id']}/{kw['rom_id']}"
-            f"/soundtracks/{kw['file_id']}.jpg"
+        fs_resource_handler,
+        "store_soundtrack_cover",
+        AsyncMock(
+            side_effect=lambda _path, rom, file_id: (
+                f"{rom.fs_resources_path}/soundtracks/{file_id}.jpg"
+            )
         ),
     )
 
@@ -345,12 +345,8 @@ def test_upload_soundtrack_no_cover_leaves_cover_path_unset(
     monkeypatch.setattr(
         audio_tags, "extract_audio_meta", lambda _path: {"has_embedded_cover": False}
     )
-    cover_calls: list[dict[str, Any]] = []
-
-    def _record_cover_call(**kw: object) -> None:
-        cover_calls.append(kw)
-
-    monkeypatch.setattr(scan_handler, "persist_embedded_cover", _record_cover_call)
+    store_cover = AsyncMock()
+    monkeypatch.setattr(fs_resource_handler, "store_soundtrack_cover", store_cover)
 
     response = client.post(
         f"/api/roms/{game_folder_rom.id}/soundtracks",
@@ -358,7 +354,7 @@ def test_upload_soundtrack_no_cover_leaves_cover_path_unset(
         files={"track1.mp3": ("track1.mp3", MP3_BYTES, "audio/mpeg")},
     )
     assert response.status_code == status.HTTP_201_CREATED
-    assert cover_calls == []  # never called when has_embedded_cover is False
+    store_cover.assert_not_called()
 
     rom_after = db_rom_handler.get_rom(game_folder_rom.id)
     assert rom_after is not None
@@ -638,20 +634,16 @@ def test_delete_soundtrack_removes_persisted_cover(
             ),
         )
     )
-    removed: list[str] = []
-    monkeypatch.setattr(
-        soundtrack_endpoint,
-        "remove_persisted_cover",
-        lambda p: removed.append(p),
-    )
+    remove_cover = AsyncMock(return_value=True)
+    monkeypatch.setattr(fs_resource_handler, "remove_soundtrack_cover", remove_cover)
 
     response = client.delete(
         f"/api/roms/{game_folder_rom.id}/soundtracks/{track.id}",
         headers=bearer(access_token),
     )
     assert response.status_code == status.HTTP_200_OK
-    assert removed == [
+    remove_cover.assert_awaited_once_with(
         f"roms/{game_folder_rom.platform_id}/{game_folder_rom.id}"
         "/soundtracks/9999.jpg"
-    ]
+    )
     assert db_rom_handler.get_rom_file_by_id(track.id) is None

@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image, ImageFile, ImageSequence
 from PIL.PngImagePlugin import Blend
+from pytest_mock import MockerFixture
 from tests.concurrency_stubs import InFlight
 from tests.utils.test_images import (
     DURATIONS,
@@ -27,6 +28,7 @@ from tests.utils.test_images import (
 )
 
 import adapters.services.screenscraper as ss_module
+import handler.filesystem.resources_handler as resources_module
 from adapters.services.screenscraper import (
     SS_DEFAULT_MAX_THREADS,
     SS_DEFAULT_MEDIA_TIMEOUT,
@@ -3163,3 +3165,132 @@ class TestNonCoverWebpSiblings:
 
         assert (tmp_path / badge_path).is_file()
         assert (tmp_path / badge_path).with_suffix(".webp").is_file()
+
+
+class TestSoundtrackCovers:
+    COVER_PATH = "roms/4/7/soundtracks/12.png"
+
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
+        handler = FSResourcesHandler()
+        handler.base_path = tmp_path / "resources"
+        return handler
+
+    @pytest.fixture
+    def rom(self) -> Rom:
+        return Rom(id=7, platform_id=4)
+
+    @pytest.fixture(autouse=True)
+    def embedded_cover(self, mocker: MockerFixture) -> Mock:
+        return mocker.patch.object(
+            resources_module,
+            "extract_embedded_cover",
+            return_value=(_png_bytes((8, 8)), "image/png"),
+        )
+
+    @pytest.fixture
+    def webp_enabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            resources_module, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", True
+        )
+
+    @pytest.fixture
+    def webp_disabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            resources_module, "ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP", False
+        )
+
+    @staticmethod
+    async def _store(handler: FSResourcesHandler, rom: Rom) -> str | None:
+        return await handler.store_soundtrack_cover(Path("/audio/track.mp3"), rom, 12)
+
+    async def test_writes_the_cover_under_the_rom(
+        self, handler: FSResourcesHandler, rom: Rom, embedded_cover: Mock
+    ):
+        embedded_cover.return_value = (b"jpeg bytes", "image/jpeg")
+
+        cover_path = await self._store(handler, rom)
+
+        assert cover_path == "roms/4/7/soundtracks/12.jpg"
+        assert (handler.base_path / cover_path).read_bytes() == b"jpeg bytes"
+
+    async def test_writes_nothing_without_a_cover(
+        self, handler: FSResourcesHandler, rom: Rom, embedded_cover: Mock
+    ):
+        embedded_cover.return_value = None
+
+        assert await self._store(handler, rom) is None
+        assert not (handler.base_path / "roms").exists()
+
+    async def test_an_unreadable_cover_is_none(
+        self, handler: FSResourcesHandler, rom: Rom, embedded_cover: Mock
+    ):
+        embedded_cover.side_effect = ValueError("embedded cover is not JPEG or PNG")
+
+        assert await self._store(handler, rom) is None
+        assert not (handler.base_path / "roms").exists()
+
+    async def test_a_failed_write_is_none(self, handler: FSResourcesHandler, rom: Rom):
+        handler.base_path.mkdir()
+        (handler.base_path / "roms").write_text("a file where the folder should be")
+
+        assert await self._store(handler, rom) is None
+
+    @pytest.mark.usefixtures("webp_enabled")
+    async def test_stores_and_removes_the_webp_sibling(
+        self, handler: FSResourcesHandler, rom: Rom
+    ):
+        assert await self._store(handler, rom) == self.COVER_PATH
+        cover = handler.base_path / self.COVER_PATH
+        assert cover.with_suffix(".webp").is_file()
+
+        assert await handler.remove_soundtrack_cover(self.COVER_PATH)
+        assert not cover.exists()
+        assert not cover.with_suffix(".webp").exists()
+
+    @pytest.mark.usefixtures("webp_enabled")
+    async def test_encodes_an_unchanged_cover_once(
+        self, handler: FSResourcesHandler, rom: Rom, mocker: MockerFixture
+    ):
+        convert = mocker.spy(handler.image_converter, "convert_to_webp")
+
+        await self._store(handler, rom)
+        assert await self._store(handler, rom) == self.COVER_PATH
+        assert convert.call_count == 1
+
+        # A source newer than its sibling means the sibling may be stale.
+        os.utime((handler.base_path / self.COVER_PATH).with_suffix(".webp"), (0, 0))
+        assert await self._store(handler, rom) == self.COVER_PATH
+        assert convert.call_count == 2
+
+    @pytest.mark.usefixtures("webp_disabled")
+    async def test_overwrite_drops_a_stale_webp_when_disabled(
+        self, handler: FSResourcesHandler, rom: Rom
+    ):
+        stale = (handler.base_path / self.COVER_PATH).with_suffix(".webp")
+        stale.parent.mkdir(parents=True)
+        stale.write_bytes(b"stale")
+
+        assert await self._store(handler, rom) == self.COVER_PATH
+        assert not stale.exists()
+
+    @pytest.mark.usefixtures("webp_disabled")
+    async def test_overwrite_survives_an_unremovable_webp_when_disabled(
+        self, handler: FSResourcesHandler, rom: Rom
+    ):
+        stale = (handler.base_path / self.COVER_PATH).with_suffix(".webp")
+        stale.mkdir(parents=True)
+
+        assert await self._store(handler, rom) == self.COVER_PATH
+
+    async def test_a_missing_cover_counts_as_removed(self, handler: FSResourcesHandler):
+        assert await handler.remove_soundtrack_cover(self.COVER_PATH)
+
+    async def test_a_cover_that_cannot_be_removed_is_reported(
+        self, handler: FSResourcesHandler
+    ):
+        stuck = handler.base_path / self.COVER_PATH
+        stuck.mkdir(parents=True)
+
+        assert not await handler.remove_soundtrack_cover(self.COVER_PATH)
+        assert stuck.exists()

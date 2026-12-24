@@ -87,7 +87,6 @@ from models.rom import (
 )
 from models.user import User
 from utils import emoji
-from utils.audio_tags import persist_embedded_cover, remove_persisted_cover
 from utils.concurrency import gather_all
 from utils.filesystem import sanitize_filename
 from utils.platform_aliases import (
@@ -121,7 +120,7 @@ def build_hashless_fs_rom(fs_name: str, fs_path: str, *, flat: bool) -> FSRom:
     return build_empty_fs_rom(fs_name, fs_path, flat=flat)
 
 
-def persist_soundtrack_cover(rom_file: RomFile, rom: Rom) -> None:
+async def persist_soundtrack_cover(rom_file: RomFile, rom: Rom) -> None:
     """Persist a scanned soundtrack file's embedded cover and record its path on
     the track_meta row. No-op for non-soundtrack files or ones without a cover."""
     track_meta = rom_file.track_meta
@@ -132,16 +131,15 @@ def persist_soundtrack_cover(rom_file: RomFile, rom: Rom) -> None:
         # The cover was stripped from the file since the last scan. Keep the
         # path when the unlink fails, so the next scan retries it rather than
         # stranding the file with nothing pointing at it.
-        if track_meta.cover_path and remove_persisted_cover(track_meta.cover_path):
+        if track_meta.cover_path and await fs_resource_handler.remove_soundtrack_cover(
+            track_meta.cover_path
+        ):
             db_rom_handler.upsert_track_meta(rom_file.id, rom.id, {"cover_path": None})
         return
 
     abs_audio_path = fs_rom_handler.validate_path(rom_file.full_path)
-    cover_path = persist_embedded_cover(
-        audio_full_path=str(abs_audio_path),
-        platform_id=rom.platform_id,
-        rom_id=rom.id,
-        file_id=rom_file.id,
+    cover_path = await fs_resource_handler.store_soundtrack_cover(
+        abs_audio_path, rom, rom_file.id
     )
     if cover_path:
         db_rom_handler.upsert_track_meta(
