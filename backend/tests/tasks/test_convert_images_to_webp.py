@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import ExifTags, Image, ImageCms
+from PIL import ExifTags, Image
 from pytest_mock import MockerFixture
 from rq.timeouts import JobTimeoutException
 from tests.utils.test_images import (
@@ -159,9 +159,7 @@ class TestImageConverter:
         assert isinstance(pixel, tuple)
         assert pixel[3] == 0
 
-    @pytest.mark.parametrize(
-        ("mode", "transparency"), [("RGB", (0, 0, 0)), ("L", 0), ("I;16", 0)]
-    )
+    @pytest.mark.parametrize(("mode", "transparency"), [("RGB", (0, 0, 0)), ("L", 0)])
     def test_keeps_a_colour_key_image_transparent(
         self,
         converter: ImageConverter,
@@ -187,33 +185,6 @@ class TestImageConverter:
 
         with Image.open(tmp_path / "0.webp") as img:
             assert img.size == (20, 40)
-
-    def test_scales_sixteen_bit_samples(
-        self, converter: ImageConverter, tmp_path: Path
-    ):
-        source = tmp_path / "0.png"
-        Image.new("I;16", (4, 4), 128 * 256).save(source)
-
-        assert converter.convert_to_webp(source)
-
-        with Image.open(tmp_path / "0.webp") as img:
-            assert img.convert("L").getpixel((0, 0)) == pytest.approx(128, abs=3)
-
-    def test_keeps_only_an_rgb_color_profile(
-        self, converter: ImageConverter, tmp_path: Path
-    ):
-        rgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-        gray = rgb[:16] + b"GRAY" + rgb[20:]
-        Image.new("RGB", (4, 4)).save(tmp_path / "rgb.png", icc_profile=rgb)
-        Image.new("L", (4, 4)).save(tmp_path / "gray.png", icc_profile=gray)
-
-        assert converter.convert_to_webp(tmp_path / "rgb.png")
-        assert converter.convert_to_webp(tmp_path / "gray.png")
-
-        with Image.open(tmp_path / "rgb.webp") as img:
-            assert img.info["icc_profile"] == rgb
-        with Image.open(tmp_path / "gray.webp") as img:
-            assert "icc_profile" not in img.info
 
     def test_pixel_art_never_outgrows_its_source(
         self, converter: ImageConverter, tmp_path: Path

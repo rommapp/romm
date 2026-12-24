@@ -107,13 +107,6 @@ def frame_durations(
     return durations
 
 
-def rgb_icc_profile(img: Image.Image) -> bytes | None:
-    """The embedded colour profile, when it still describes the image as RGB."""
-    profile = img.info.get("icc_profile")
-    # Bytes 16-20 of an ICC header name the colour space the profile applies to
-    return profile if profile and profile[16:20] == b"RGB " else None
-
-
 def webp_loop(img: Image.Image) -> int:
     """WebP loop count (0 is forever) that plays img as often as browsers do."""
     loop = img.info.get("loop")

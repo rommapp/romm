@@ -27,7 +27,6 @@ from utils.images import (
     is_convertible_image_path,
     is_oversized_animation,
     is_oversized_cover,
-    rgb_icc_profile,
     webp_loop,
 )
 
@@ -100,13 +99,6 @@ class ImageConverter:
         """
         # WebP output carries no EXIF, so the rotation has to be in the pixels
         ImageOps.exif_transpose(img, in_place=True)
-
-        if img.mode.startswith("I;16"):
-            # Pillow clips 16-bit samples to white instead of scaling them
-            transparency = img.info.get("transparency")
-            img = img.point(lambda value: value / 256).convert("L")
-            if transparency is not None:
-                img.info["transparency"] = transparency // 256
 
         # A colour-key image (tRNS) is transparent without an alpha band
         if img.has_transparency_data:
@@ -183,25 +175,20 @@ class ImageConverter:
                         duration=durations,
                         loop=webp_loop(img),
                         quality=self.quality,
-                        icc_profile=rgb_icc_profile(img),
                     )
                 else:
                     converted = self._convert_image_mode(img)
-                    icc_profile = rgb_icc_profile(img)
                     converted.save(
                         tmp_path,
                         "WEBP",
                         quality=self._quality_for(img),
-                        icc_profile=icc_profile,
                     )
                     # Lossy WebP outgrows a flat or pixel-art source, and blurs it
                     if (
                         img.format in LOSSLESS_SOURCE_FORMATS
                         and tmp_path.stat().st_size > image_path.stat().st_size
                     ):
-                        converted.save(
-                            tmp_path, "WEBP", lossless=True, icc_profile=icc_profile
-                        )
+                        converted.save(tmp_path, "WEBP", lossless=True)
 
             os.chmod(tmp_path, SERVED_FILE_MODE)
 
