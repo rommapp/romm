@@ -548,7 +548,7 @@ const listOffsetShift = computed(() =>
 );
 
 // ── Toolbar ─────────────────────────────────────────────────────────
-const scrollTopNow = computed(() => scrollerRef.value?.scrollTop ?? 0);
+const scrollTopNow = computed(() => scrollerRef.value?.scrollStart ?? 0);
 const { toolbarHeight, pinDistance, pinned, bindToolbar, bindSentinel } =
   usePinnedToolbar();
 // The floating dock leaves no toolbar to pin, so a sentinel above the column
@@ -662,7 +662,7 @@ watchEffect(() => {
     viewportFirst: vr.first,
     viewportLast: vr.last,
     overscan,
-    scrollTop: scrollerRef.value?.scrollTop ?? 0,
+    scrollTop: scrollerRef.value?.scrollStart ?? 0,
   });
 });
 
@@ -784,7 +784,7 @@ function stickyOffset(): number {
 function scrollToItem(idx: number, smooth: boolean) {
   scrollerRef.value?.scrollToIndex(idx, {
     smooth,
-    stickyOffset: stickyOffset(),
+    stickyOffsetPx: stickyOffset(),
   });
 }
 
@@ -821,7 +821,7 @@ function scrollToLetter(letter: string) {
   jumpDeadline = Date.now() + LETTER_JUMP_MAX_MS;
   anchorLetter(letter, true);
   // The viewport-driven fetch sync handles the destination; once the
-  // smooth scroll settles, `update:viewportRange` fires and the windows at
+  // smooth scroll settles, `update:viewportItems` fires and the windows at
   // the landing zone start loading via `syncFetches` (both layouts). No
   // manual prefetch needed.
 }
@@ -858,7 +858,7 @@ useEventListener(document, "scrollend", reanchorToJump);
 watch(
   [
     virtualItems,
-    () => scrollerRef.value?.innerOffsetTop ?? 0,
+    () => scrollerRef.value?.listStartPx ?? 0,
     () => galleryRoms.loadedWindows.size,
   ],
   reanchorToJump,
@@ -907,7 +907,7 @@ async function applyRestoredScroll() {
 
 function saveCurrentScroll(routeFullPath: string) {
   const scroller = scrollerRef.value;
-  if (scroller) scrollRestoration.save(routeFullPath, scroller.scrollTop);
+  if (scroller) scrollRestoration.save(routeFullPath, scroller.scrollStart);
 }
 
 onBeforeRouteUpdate((to, from) => {
@@ -1088,12 +1088,12 @@ defineExpose({
       ref="scrollerRef"
       page-scroll
       :items="virtualItems"
-      :get-item-height="getItemHeight"
+      :get-item-thickness-px="getItemHeight"
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
       :overscan="virtualOverscan"
-      :top-inset="scrollerTopInset"
-      :bottom-inset="scrollerBottomInset"
+      :start-inset-px="scrollerTopInset"
+      :end-inset-px="scrollerBottomInset"
       :min-content-width="
         layout === 'list' && !smAndDown ? listMinWidth : undefined
       "
@@ -1103,8 +1103,8 @@ defineExpose({
       @wheel.passive="endLetterJump"
       @pointerdown.passive="endLetterJump"
       @keydown="endLetterJump"
-      @update:viewport-range="onViewportRangeChange"
-      @update:visible-range="onVisibleRangeChange"
+      @update:viewport-items="onViewportRangeChange"
+      @update:visible-items="onVisibleRangeChange"
     >
       <!-- HEADER (Section 1) + TOOLBAR (Section 2). The header scrolls
            away under the top bar, and the toolbar pins right below it as a

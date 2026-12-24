@@ -27,7 +27,7 @@
 //
 // The jump strip is index-based: `letterToIndex` maps each
 // available letter to the index of its first item in `virtualItems`,
-// fed straight into `RVirtualScroller.scrollToIndex(idx, { stickyOffset })`.
+// fed straight into `RVirtualScroller.scrollToIndex(idx, { stickyOffsetPx })`.
 // `availableLetters` derives from the server's `charIndex` so every
 // letter that exists in the gallery is clickable, even if its window
 // hasn't been fetched yet.

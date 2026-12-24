@@ -104,7 +104,7 @@ function getItemKey(item: unknown) {
     <RVirtualScroller
       v-else
       :items="platform.roms"
-      :get-item-height="getItemHeight"
+      :get-item-thickness-px="getItemHeight"
       :get-item-key="getItemKey"
       :height="viewportHeight"
       :overscan="10"

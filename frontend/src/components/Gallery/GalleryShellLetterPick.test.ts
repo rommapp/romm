@@ -32,17 +32,17 @@ vi.mock("@/composables/useBreakpoint", () => ({
 const ScrollerStub = {
   name: "RVirtualScroller",
   props: {
-    topInset: { type: Number, default: 0 },
-    bottomInset: { type: Number, default: 0 },
+    startInsetPx: { type: Number, default: 0 },
+    endInsetPx: { type: Number, default: 0 },
   },
-  emits: ["update:viewportRange", "update:visibleRange"],
+  emits: ["update:viewportItems", "update:visibleItems"],
   setup(_: unknown, { slots, expose }: SetupContext) {
     expose({
       scrollToIndex: vi.fn(),
       scrollTo: vi.fn(),
       containerEl: null,
-      scrollTop: 0,
-      innerOffsetTop: 0,
+      scrollStart: 0,
+      listStartPx: 0,
     });
     return () => h("div", [slots.prepend?.(), slots.sticky?.()]);
   },
@@ -90,8 +90,8 @@ async function mountShell() {
       await flushPromises();
     },
     show: async (first: number, last: number, visibleLast = last) => {
-      scroller.vm.$emit("update:viewportRange", { first, last });
-      scroller.vm.$emit("update:visibleRange", { first, last: visibleLast });
+      scroller.vm.$emit("update:viewportItems", { first, last });
+      scroller.vm.$emit("update:visibleItems", { first, last: visibleLast });
       await flushPromises();
     },
     userScroll: async () => {
@@ -166,7 +166,7 @@ describe("GalleryShell jump menu letter", () => {
     expect(shell.current()).toBe("T");
 
     // Row 10, the first T row, is now behind the bottom nav: it is in
-    // viewportRange but not in visibleRange.
+    // viewportItems but not in visibleItems.
     await shell.userScroll();
     await shell.show(6, 10, 9);
 
@@ -186,7 +186,7 @@ describe("GalleryShell jump menu letter", () => {
     resize(probe!, 0, 114);
     await flushPromises();
 
-    expect(shell.scroller.props("bottomInset")).toBe(114);
+    expect(shell.scroller.props("endInsetPx")).toBe(114);
   });
 
   it("hands the top bar and list header height to the scroller as its top inset", async () => {
@@ -202,6 +202,8 @@ describe("GalleryShell jump menu letter", () => {
     resize(probe!, 0, 56);
     await flushPromises();
 
-    expect(shell.scroller.props("topInset")).toBe(56 + LIST_HEADER_HEIGHT_PX);
+    expect(shell.scroller.props("startInsetPx")).toBe(
+      56 + LIST_HEADER_HEIGHT_PX,
+    );
   });
 });

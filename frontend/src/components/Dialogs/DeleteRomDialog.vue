@@ -228,7 +228,7 @@ function closeDialog() {
     <template #content>
       <RVirtualScroller
         :items="roms"
-        :get-item-height="rowHeight"
+        :get-item-thickness-px="rowHeight"
         :get-item-key="rowKey"
         :height="listHeight"
         role="list"

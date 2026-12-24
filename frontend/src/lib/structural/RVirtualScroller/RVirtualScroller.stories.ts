@@ -26,7 +26,7 @@ const longList = Array.from({ length: 5000 }, (_, i) => ({
 export const FiveThousandRows: Story = {
   args: {
     items: longList,
-    getItemHeight: () => 44,
+    getItemThicknessPx: () => 44,
     overscan: 25,
     height: 480,
   },
@@ -55,7 +55,7 @@ export const FiveThousandRows: Story = {
 export const PrependAndStickyToolbar: Story = {
   args: {
     items: longList,
-    getItemHeight: () => 44,
+    getItemThicknessPx: () => 44,
     overscan: 25,
     height: 480,
   },
@@ -98,7 +98,7 @@ const variableList = Array.from({ length: 1000 }, (_, i) => ({
 export const VariableHeights: Story = {
   args: {
     items: variableList,
-    getItemHeight: (item: unknown) =>
+    getItemThicknessPx: (item: unknown) =>
       (item as { size: string }).size === "tall" ? 80 : 32,
     overscan: 12,
     height: 480,
