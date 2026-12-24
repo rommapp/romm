@@ -8,6 +8,7 @@ import { useClipboard } from "@/composables/useClipboard";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useSocketEvent } from "@/composables/useSocketEvent";
 import {
+  type Bounds,
   RButton,
   RSelect,
   RTextField,
@@ -191,7 +192,7 @@ onBeforeMount(async () => {
   }
 });
 
-function onViewportRange(range: { first: number; last: number }) {
+function onViewportRange(range: Bounds) {
   // Following while the newest line is in view; scrolling down off it stops.
   autoTail.value = range.first === 0;
 }

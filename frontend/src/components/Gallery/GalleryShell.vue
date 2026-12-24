@@ -93,7 +93,13 @@ import {
 import { useUISettings } from "@/composables/useUISettings";
 import { useVirtualScrollDebug } from "@/composables/useVirtualScrollDebug";
 import { useWebpSupport } from "@/composables/useWebpSupport";
-import { REmptyState, RLetterHeading, RVirtualScroller } from "@/lib";
+import {
+  type Bounds,
+  EMPTY_BOUNDS,
+  REmptyState,
+  RLetterHeading,
+  RVirtualScroller,
+} from "@/lib";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import storeGalleryRoms, {
   DEFAULT_ORDER_BY,
@@ -592,26 +598,17 @@ if (!supportsScrollTimeline) {
 }
 
 // ── Viewport range / jump strip / dwell prefetch ────────────────────
-const viewportRange = ref<{ first: number; last: number }>({
-  first: 0,
-  last: -1,
-});
-const visibleRange = ref<{ first: number; last: number }>({
-  first: 0,
-  last: -1,
-});
-function onViewportRangeChange(range: { first: number; last: number }) {
+const viewportRange = ref<Bounds>({ ...EMPTY_BOUNDS });
+const visibleRange = ref<Bounds>({ ...EMPTY_BOUNDS });
+function onViewportRangeChange(range: Bounds) {
   viewportRange.value = range;
   void scheduleFetchSync(range);
 }
-function onVisibleRangeChange(range: { first: number; last: number }) {
+function onVisibleRangeChange(range: Bounds) {
   visibleRange.value = range;
 }
-const renderedRange = ref<{ first: number; last: number }>({
-  first: 0,
-  last: -1,
-});
-function onRenderedRangeChange(range: { first: number; last: number }) {
+const renderedRange = ref<Bounds>({ ...EMPTY_BOUNDS });
+function onRenderedRangeChange(range: Bounds) {
   renderedRange.value = range;
 }
 
@@ -732,7 +729,7 @@ function collectVisiblePositions(range: {
   return out;
 }
 
-function syncFetches(range: { first: number; last: number }) {
+function syncFetches(range: Bounds) {
   galleryRoms.syncVisibleWindows(collectVisiblePositions(range));
 }
 

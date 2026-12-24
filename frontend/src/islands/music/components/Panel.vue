@@ -22,6 +22,7 @@ import {
   type PanelTrack,
 } from "@/islands/music/utils/soundtrackTracks";
 import {
+  type Bounds,
   RButton,
   REmptyState,
   RIcon,
@@ -202,7 +203,7 @@ const headerCaption = computed(() =>
   nowPlayingCaption(headerTrack.value?.meta),
 );
 
-function onViewportRange(range: { first: number; last: number }) {
+function onViewportRange(range: Bounds) {
   emit("reached", range.last);
 }
 
