@@ -128,7 +128,7 @@ describe("RVirtualScroller resize", () => {
         items: many,
         getItemThicknessPx: () => ROW_H,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanTracks: 0,
       } satisfies ScrollerProps,
       slots: {
         prepend: `<div class="toolbar" />`,
@@ -224,7 +224,7 @@ describe("RVirtualScroller pageScroll", () => {
       props: {
         items: many,
         getItemThicknessPx: () => ROW_H,
-        overscan: 0,
+        overscanTracks: 0,
         pageScroll: true,
         startInsetPx,
         endInsetPx,
@@ -526,7 +526,7 @@ describe("RVirtualScroller row updates", () => {
         items: Array.from({ length: 50 }, (_, id) => ({ id })),
         getItemThicknessPx: () => ROW_H,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanTracks: 0,
       } satisfies ScrollerProps,
       slots: {
         default: ({ index }: { index: number }) =>
@@ -549,6 +549,72 @@ describe("RVirtualScroller row updates", () => {
   });
 });
 
+describe("RVirtualScroller renderedItems", () => {
+  const many = Array.from({ length: 50 }, (_, id) => ({ id }));
+
+  async function mountOverscan(list: readonly { id: number }[]) {
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: list,
+        getItemThicknessPx: () => ROW_H,
+        height: VIEWPORT_H,
+        overscanTracks: 2,
+      } satisfies ScrollerProps,
+      slots: { default: `<div class="row" />` },
+    });
+    await nextTick();
+    return wrapper;
+  }
+
+  type Overscanned = Awaited<ReturnType<typeof mountOverscan>>;
+
+  function lastRendered(wrapper: Overscanned) {
+    return wrapper.emitted("update:renderedItems")?.at(-1)?.[0];
+  }
+
+  function lastViewport(wrapper: Overscanned) {
+    return wrapper.emitted("update:viewportItems")?.at(-1)?.[0];
+  }
+
+  it("widens the viewport items by the overscan tracks on each side", async () => {
+    const wrapper = await mountOverscan(many);
+
+    wrapper.element.scrollTop = 1000;
+    await wrapper.trigger("scroll");
+
+    expect(lastViewport(wrapper)).toEqual({ first: 10, last: 14 });
+    expect(lastRendered(wrapper)).toEqual({ first: 8, last: 16 });
+    wrapper.unmount();
+  });
+
+  it("clamps the rendered items at the first item", async () => {
+    const wrapper = await mountOverscan(many);
+
+    expect(lastViewport(wrapper)).toEqual({ first: 0, last: 4 });
+    expect(lastRendered(wrapper)).toEqual({ first: 0, last: 6 });
+    wrapper.unmount();
+  });
+
+  it("clamps the rendered items at the last item", async () => {
+    const wrapper = await mountOverscan(many);
+
+    wrapper.element.scrollTop = many.length * ROW_H - VIEWPORT_H;
+    await wrapper.trigger("scroll");
+
+    expect(lastViewport(wrapper)).toEqual({ first: 45, last: 49 });
+    expect(lastRendered(wrapper)).toEqual({ first: 43, last: 49 });
+    wrapper.unmount();
+  });
+
+  it("reports no rendered items for an empty list", async () => {
+    const wrapper = await mountOverscan([]);
+
+    expect(lastRendered(wrapper)).toEqual({ first: 0, last: -1 });
+    wrapper.unmount();
+  });
+});
+
 describe("RVirtualScroller track search", () => {
   async function mountTracks(
     count: number,
@@ -560,7 +626,7 @@ describe("RVirtualScroller track search", () => {
         items: Array.from({ length: count }, (_, id) => ({ id })),
         getItemThicknessPx,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanTracks: 0,
       } satisfies ScrollerProps,
       slots: { default: `<div class="row" />` },
     });

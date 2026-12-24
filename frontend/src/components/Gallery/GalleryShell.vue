@@ -607,6 +607,13 @@ function onViewportRangeChange(range: { first: number; last: number }) {
 function onVisibleRangeChange(range: { first: number; last: number }) {
   visibleRange.value = range;
 }
+const renderedRange = ref<{ first: number; last: number }>({
+  first: 0,
+  last: -1,
+});
+function onRenderedRangeChange(range: { first: number; last: number }) {
+  renderedRange.value = range;
+}
 
 // A budget in cards, not rows: every mounted card is restyled each frame, so a
 // row count would cost far more on wide screens than on phones.
@@ -643,8 +650,7 @@ watchEffect(() => {
   const vr = viewportRange.value;
   const empty = total === 0 || vr.last < vr.first;
   const overscan = virtualOverscan.value;
-  const first = empty ? 0 : Math.max(0, vr.first - overscan);
-  const last = empty ? -1 : Math.min(total - 1, vr.last + overscan);
+  const { first, last } = renderedRange.value;
   // Count the cards actually mounted in the rendered window; grid rows fan
   // out into many cards, so this is the real DOM weight (not just row count).
   let renderedCards = 0;
@@ -1081,7 +1087,7 @@ defineExpose({
       :get-item-thickness-px="getItemHeight"
       :get-item-key="galleryItemKey"
       :offset-shift="listOffsetShift"
-      :overscan="virtualOverscan"
+      :overscan-tracks="virtualOverscan"
       :start-inset-px="scrollerTopInset"
       :end-inset-px="scrollerBottomInset"
       :min-content-width="
@@ -1095,6 +1101,7 @@ defineExpose({
       @keydown="endLetterJump"
       @update:viewport-items="onViewportRangeChange"
       @update:visible-items="onVisibleRangeChange"
+      @update:rendered-items="onRenderedRangeChange"
     >
       <!-- HEADER (Section 1) + TOOLBAR (Section 2). The header scrolls
            away under the top bar, and the toolbar pins right below it as a

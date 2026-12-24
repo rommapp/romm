@@ -107,7 +107,7 @@ function getItemKey(item: SimpleRom) {
       :get-item-thickness-px="getItemHeight"
       :get-item-key="getItemKey"
       :height="viewportHeight"
-      :overscan="10"
+      :overscan-tracks="10"
       class="r-scan-platform__virtual"
     >
       <template #default="{ item }">
