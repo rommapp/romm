@@ -481,6 +481,8 @@ class TestGetWithCore:
             (RefusalCode.NO_TARGET, status.HTTP_400_BAD_REQUEST),
             (RefusalCode.AMBIGUOUS, status.HTTP_400_BAD_REQUEST),
             (RefusalCode.INVALID_ARG, status.HTTP_400_BAD_REQUEST),
+            (RefusalCode.NEEDS_KEY, status.HTTP_400_BAD_REQUEST),
+            (RefusalCode.CRYPTO, status.HTTP_422_UNPROCESSABLE_CONTENT),
             (RefusalCode.IO, status.HTTP_500_INTERNAL_SERVER_ERROR),
             (RefusalCode.OTHER, status.HTTP_500_INTERNAL_SERVER_ERROR),
         ],

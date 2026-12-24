@@ -722,13 +722,15 @@ class TestSyncRomFiles:
     @pytest.mark.parametrize(
         ("size", "kept"), [(200, True), (300, False)], ids=["unchanged", "changed"]
     )
-    def test_the_n64_and_playlist_reads_track_content(
-        self, rom: Rom, size: int, kept: bool
-    ):
+    def test_the_sigil_reads_track_content(self, rom: Rom, size: int, kept: bool):
         read = {
             "n64_header": "1080 SNOWBOARDING",
             "n64_md5": "FA27089C425DBAB99F19245C5C997613",
             "n64_md5_n64": "10C93DD78B695CD32B6938534ED0EDD5",
+            "n64_sha256": "5C" * 32,
+            "n64_gopher64_name": "1080 SNOWBOARDING",
+            "xbox_signature_key": "00112233445566778899AABBCCDDEEFF",
+            "header_title": "STREET FIGHTER ALPHA3",
             "playlist_title_ids": ["SLUS-00892", "SLUS-00908"],
         }
         scanned = _scanned_file(rom, "game.z64", size=200, sha1=None)

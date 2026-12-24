@@ -753,6 +753,23 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
+def test_the_sigil_save_keys_revision_reverses_and_replays():
+    migration = _load_migration("0176_sigil_save_keys.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "rom_files")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            for column in migration.COLUMNS:
+                assert not has_column(connection, "rom_files", column)
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "rom_files") == before
+
+
 def test_the_save_channels_revision_links_under_another_default_collation():
     """Channel tables created under another server default still link to devices and channels."""
     migration = _load_migration("0161_save_channels.py")

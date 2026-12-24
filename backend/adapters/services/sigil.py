@@ -84,6 +84,10 @@ _SIGIL_RESULT_COLUMNS: Final[dict[str, str]] = {
     "n64_header": "n64_header",
     "n64_md5": "n64_md5",
     "n64_md5_n64": "n64_md5_n64",
+    "n64_sha256": "n64_sha256",
+    "n64_gopher64_name": "n64_gopher64_name",
+    "xbox_signature_key": "xbox_signature_key",
+    "header_title": "header_title",
 }
 # Every RomFile column a sigil read sets.
 SIGIL_FILE_COLUMNS: Final = (*_SIGIL_RESULT_COLUMNS, "playlist_title_ids")
@@ -129,6 +133,10 @@ class SigilExtractionResult:
     n64_header: str = ""
     n64_md5: str = ""
     n64_md5_n64: str = ""
+    n64_sha256: str = ""
+    n64_gopher64_name: str = ""
+    xbox_signature_key: str = ""
+    header_title: str = ""
     # Each listed disc's title id, disc 1 first, when the file read is a playlist.
     playlist_title_ids: tuple[str, ...] | None = None
 
