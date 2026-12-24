@@ -183,7 +183,7 @@ const verified = computed(() =>
 const coverPath = computed(() => {
   const r = currentRom.value;
   if (!r) return null;
-  return r.path_cover_large ?? r.path_cover_small ?? null;
+  return r.path_cover_large || r.path_cover_small || null;
 });
 
 const coverFallback = computed(() => currentRom.value?.url_cover ?? null);
