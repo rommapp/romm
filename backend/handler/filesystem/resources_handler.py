@@ -1029,9 +1029,18 @@ class FSResourcesHandler(FSHandler):
             rom.platform_id, rom.id, MetadataMediaType.HERO
         )
         path = f"{folder}/hero.png"
+        fetch = overwrite or not await self.file_exists(path)
+        if fetch:
+            # Dropped before the write, so a scan killed before the new sibling
+            # lands never leaves the old hero being served.
+            await self._discard_webp_sibling(path)
         # A failed download keeps the hero that is already stored.
         await self.store_media_file(url_hero, path, overwrite=overwrite)
-        return path if await self.file_exists(path) else None
+        if not await self.file_exists(path):
+            return None
+        if fetch:
+            await self._refresh_webp_sibling(path)
+        return path
 
     async def replace_matched_hero(self, rom: Rom, url_hero: str) -> dict[str, str]:
         """Swap the hero after the rom was matched to another game.

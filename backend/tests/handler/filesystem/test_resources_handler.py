@@ -3327,6 +3327,37 @@ class TestGetHero:
         content = await AnyioPath(stored).read_bytes()
         assert (content == b"old hero") is not overwrite
 
+    @pytest.mark.parametrize("convert", [True, False])
+    async def test_a_replaced_hero_drops_the_old_webp_copy(
+        self, handler: FSResourcesHandler, stored: Path, convert: bool
+    ):
+        sibling = stored.with_suffix(".webp")
+        sibling.write_bytes(b"old webp")
+        buf = BytesIO()
+        Image.new("RGB", (8, 4), (0, 128, 255)).save(buf, format="PNG")
+        client = _FakeHttpxClient(
+            _chunked_response([buf.getvalue()], {"content-type": "image/png"})
+        )
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                convert,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            path = await handler.get_hero(
+                Rom(id=7, platform_id=1, path_hero=self.PATH),
+                True,
+                "http://example.com/h.png",
+            )
+
+        assert path == self.PATH
+        assert await AnyioPath(sibling).exists() is convert
+        if convert:
+            assert await AnyioPath(sibling).read_bytes() != b"old webp"
+
     async def test_no_url_keeps_the_stored_hero(
         self, handler: FSResourcesHandler, stored: Path
     ):
