@@ -60,12 +60,33 @@ describe("raAchievementRows", () => {
         { ...achievement(1, "a"), ...badges },
         { ...achievement(2, "b"), ...badges },
       ],
-      earnedAchievementKeys([{ id: "a", ra_id: 1, date: "2026-01-01" }]),
+      [{ id: "a", ra_id: 1, date: "2026-01-01" }],
     );
 
     expect(rows.map((r) => [r.earned, r.icon])).toEqual([
       [true, "/earned.png"],
       [false, "/locked.png"],
+    ]);
+  });
+
+  it("marks only the achievements earned in hardcore mode", () => {
+    const rows = raAchievementRows(
+      [achievement(1, "a"), achievement(2, "a"), achievement(3, "b")],
+      [
+        {
+          id: "a",
+          ra_id: 1,
+          date: "2026-01-01",
+          date_hardcore: "2026-01-01",
+        },
+        { id: "a", ra_id: 2, date: "2026-01-01" },
+      ],
+    );
+
+    expect(rows.map((r) => [r.earned, r.hardcore])).toEqual([
+      [true, true],
+      [true, false],
+      [false, false],
     ]);
   });
 });

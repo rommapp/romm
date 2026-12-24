@@ -66,6 +66,9 @@ const missableCount = computed(
 const earnedCount = computed(
   () => achievements.value.filter((a) => a.earned).length,
 );
+const hardcoreCount = computed(
+  () => achievements.value.filter((a) => a.hardcore).length,
+);
 const completion = computed(() =>
   achievements.value.length
     ? Math.floor((earnedCount.value / achievements.value.length) * 100)
@@ -169,6 +172,14 @@ function achievementTypeLabel(type: string | null | undefined): string {
           </div>
           <div class="r-det-ach__stat-lbl">{{ t("rom.achievements") }}</div>
         </div>
+        <div v-if="hardcoreCount" class="r-det-ach__stat">
+          <div class="r-det-ach__stat-val r-det-ach__stat-val--hardcore">
+            {{ hardcoreCount }}
+          </div>
+          <div class="r-det-ach__stat-lbl">
+            {{ t("rom.achievements-hardcore") }}
+          </div>
+        </div>
         <div v-if="hasPoints" class="r-det-ach__stat">
           <div class="r-det-ach__stat-val">
             {{ totalPoints }}
@@ -248,7 +259,10 @@ function achievementTypeLabel(type: string | null | undefined): string {
           v-for="a in filtered"
           :key="a.key"
           class="r-det-ach__row"
-          :class="{ 'r-det-ach__row--locked': !a.earned }"
+          :class="{
+            'r-det-ach__row--locked': !a.earned,
+            'r-det-ach__row--hardcore': a.hardcore,
+          }"
         >
           <div class="r-det-ach__badge">
             <img
@@ -288,6 +302,12 @@ function achievementTypeLabel(type: string | null | undefined): string {
               {{ globalPercent(a.globalPercent) }}
             </div>
             <span
+              v-if="a.hardcore"
+              class="r-det-ach__type r-det-ach__type--hardcore"
+            >
+              {{ t("rom.achievements-hardcore") }}
+            </span>
+            <span
               v-if="a.type"
               class="r-det-ach__type"
               :class="`r-det-ach__type--${a.type}`"
@@ -314,7 +334,8 @@ function achievementTypeLabel(type: string | null | undefined): string {
 /* ── Summary ─────────────────────────────────────────── */
 .r-det-ach__summary {
   display: flex;
-  gap: 0;
+  flex-wrap: wrap;
+  gap: 14px 0;
   background: var(--r-color-bg-elevated);
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-lg);
@@ -337,6 +358,9 @@ function achievementTypeLabel(type: string | null | undefined): string {
   font-weight: var(--r-font-weight-bold);
   color: var(--r-color-fg);
   font-variant-numeric: tabular-nums;
+}
+.r-det-ach__stat-val--hardcore {
+  color: var(--r-color-romm-gold);
 }
 .r-det-ach__stat-val--missable {
   color: var(--r-color-warning);
@@ -462,6 +486,10 @@ function achievementTypeLabel(type: string | null | undefined): string {
   display: block;
 }
 
+.r-det-ach__row--hardcore .r-det-ach__badge {
+  box-shadow: 0 0 0 2px var(--r-color-romm-gold);
+}
+
 .r-det-ach__title {
   font-size: 13px;
   font-weight: var(--r-font-weight-semibold);
@@ -501,6 +529,10 @@ function achievementTypeLabel(type: string | null | undefined): string {
   border-radius: 8px;
   background: var(--r-color-surface);
   color: var(--r-color-fg-secondary);
+}
+.r-det-ach__type--hardcore {
+  background: color-mix(in srgb, var(--r-color-romm-gold) 24%, transparent);
+  color: var(--r-color-fg);
 }
 .r-det-ach__type--progression {
   background: color-mix(in srgb, var(--r-color-provider-igdb) 18%, transparent);
