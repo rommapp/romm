@@ -10,7 +10,6 @@ defineOptions({ inheritAttrs: false });
 
 defineProps<{
   items: SimilarRomSchema[];
-  webp?: boolean;
 }>();
 </script>
 
@@ -21,7 +20,7 @@ defineProps<{
       :key="`sim-${item.rom.id}`"
       class="similar-games__item"
     >
-      <GameCard :rom="item.rom" :webp="webp" />
+      <GameCard :rom="item.rom" />
       <RecommendationReason :reasons="item.reasons" />
     </div>
   </div>

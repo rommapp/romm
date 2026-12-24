@@ -35,7 +35,6 @@ import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/composables/useTileSearchUrl";
 import { useUISettings } from "@/composables/useUISettings";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { REmptyState, RLetterHeading, RSkeletonBlock, RIcon } from "@/lib";
 import storeCollections, {
   type Collection,
@@ -61,7 +60,6 @@ type CollectionTileEntry = {
 
 const { t } = useI18n();
 const collectionsStore = storeCollections();
-const { toWebp } = useWebpSupport();
 const { showVirtualCollections, virtualCollectionType } = useUISettings();
 const {
   allCollections,
@@ -220,10 +218,6 @@ onMounted(() => {
   }
 });
 
-function coversFor(c: AnyCollection): string[] {
-  return collectionCoverList(c, toWebp);
-}
-
 const tiles = computed<CollectionTileEntry[]>(() => {
   const out: CollectionTileEntry[] = [];
   for (const c of allCollections.value) {
@@ -231,7 +225,7 @@ const tiles = computed<CollectionTileEntry[]>(() => {
       id: c.id,
       name: c.name,
       rom_count: c.rom_count,
-      covers: coversFor(c),
+      covers: collectionCoverList(c),
       link: `/collection/${c.id}`,
       kind: "regular",
       isPublic: c.is_public ?? false,
@@ -242,7 +236,7 @@ const tiles = computed<CollectionTileEntry[]>(() => {
       id: c.id,
       name: c.name,
       rom_count: c.rom_count,
-      covers: coversFor(c),
+      covers: collectionCoverList(c),
       link: `/collection/smart/${c.id}`,
       kind: "smart",
       isPublic: c.is_public ?? false,
@@ -254,7 +248,7 @@ const tiles = computed<CollectionTileEntry[]>(() => {
         id: c.id,
         name: c.name,
         rom_count: c.rom_count,
-        covers: coversFor(c),
+        covers: collectionCoverList(c),
         link: `/collection/virtual/${c.id}`,
         kind: "virtual",
       });

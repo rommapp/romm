@@ -30,7 +30,6 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { userStorage } from "@/composables/useUserLocalStorage";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import type { RTabNavItem } from "@/lib";
 import { ROUTES } from "@/plugins/router";
 import collectionApi from "@/services/api/collection";
@@ -54,7 +53,6 @@ const confirm = useConfirm();
 const snackbar = useSnackbar();
 const collectionsStore = storeCollections();
 const galleryRoms = storeGalleryRoms();
-const { toWebp } = useWebpSupport();
 
 const notFound = ref(false);
 const loading = ref(true);
@@ -136,7 +134,7 @@ const mosaicCovers = computed<string[]>(() => {
     path_covers_small?: string[];
   } | null;
   if (!c) return [];
-  return collectionCoverList(c, toWebp);
+  return collectionCoverList(c);
 });
 
 const description = computed(

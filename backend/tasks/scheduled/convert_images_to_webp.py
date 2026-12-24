@@ -40,15 +40,6 @@ TASK_NAME: Final = "convert_images_to_webp"
 SLICE_SECONDS: Final = 4 * 60
 
 
-def _is_requested_as_webp(path: Path) -> bool:
-    """Whether the frontend asks for the `.webp` itself, with no fallback to `path`."""
-    return path.parent.name == "cover" and path.suffix.lower() in {
-        ".png",
-        ".jpg",
-        ".jpeg",
-    }
-
-
 def _file_identity(path: Path) -> tuple[int, int, int, int] | None:
     """Return values that identify the file at `path`, or None if it can't be found."""
     try:
@@ -147,11 +138,7 @@ class ImageConverter:
                     log.info(f"Created WebP version: {webp_path}")
                     return True
 
-                if (
-                    img.format != "WEBP"
-                    and is_oversized_animation(img)
-                    and not _is_requested_as_webp(image_path)
-                ):
+                if img.format != "WEBP" and is_oversized_animation(img):
                     log.warning(
                         f"Skipping oversized animation for WebP conversion: {image_path}"
                     )

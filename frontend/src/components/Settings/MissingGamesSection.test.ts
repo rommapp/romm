@@ -38,10 +38,6 @@ const RMenuStub = {
   name: "RMenu",
   template: '<div><slot name="activator" :props="{}" /><slot /></div>',
 };
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({ supportsWebp: { value: true } }),
-}));
-
 function mountSection() {
   return mount(MissingGamesSection, {
     global: {
