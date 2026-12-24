@@ -129,7 +129,7 @@ describe("computeCoverArt — cover_path", () => {
 });
 
 describe("computeCoverArt — box3d_path", () => {
-  it("prefixes the alt path, uses contain + 3/4", () => {
+  it("shows the alt art with contain + 3/4", () => {
     const r = rom({
       media_urls: { box3d: `${RES}/ss/box3d.png` },
       path_cover_large: "covers/l.png",
