@@ -4,6 +4,7 @@ import asyncio
 import os
 import shutil
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, List
@@ -14,8 +15,9 @@ from rq.timeouts import JobTimeoutException
 from config import (
     RESOURCES_BASE_PATH,
 )
+from handler.redis_handler import low_prio_queue
 from logger.logger import log
-from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC
+from tasks.registry import CONVERT_IMAGES_TO_WEBP_SPEC, enqueue_task
 from tasks.tasks import JobMetaStats, PeriodicTask
 from utils.filesystem import LINK_FALLBACK_ERRNOS, SERVED_FILE_MODE, TEMP_FILE_PREFIX
 from utils.images import (
@@ -33,6 +35,10 @@ from utils.images import (
 LOSSLESS_SOURCE_FORMATS: Final[frozenset[str]] = frozenset({"PNG", "GIF"})
 # Only walk artwork subtrees; resources/ also holds metadata/ dumps and tmp/ uploads.
 CONVERTIBLE_RESOURCE_ROOTS: Final[tuple[str, ...]] = ("roms", "collections")
+
+TASK_NAME: Final = "convert_images_to_webp"
+# One worker serves every general queue, so a long backfill yields it this often.
+SLICE_SECONDS: Final = 4 * 60
 
 
 def _is_requested_as_webp(path: Path) -> bool:
@@ -346,8 +352,20 @@ class ConvertImagesToWebPTask(PeriodicTask):
         """Get current progress message."""
         return f"Processed: {self.processed_count}, Errors: {self.error_count}"
 
-    async def run(self) -> dict[str, Any]:
-        """Run the image conversion task.
+    def _enqueue_next_slice(self, last_image: Path) -> None:
+        """Queue the images after `last_image`, unless another pass is waiting."""
+        # A waiting pass covers them: it is either a full one or further along.
+        if any(
+            job.meta.get("task_key") == TASK_NAME for job in low_prio_queue.get_jobs()
+        ):
+            log.info("Another WebP conversion pass is queued, leaving the rest to it")
+            return
+        enqueue_task(TASK_NAME, task_kwargs={"after": str(last_image)})
+
+    async def run(self, after: str | None = None) -> dict[str, Any]:
+        """Convert images for up to SLICE_SECONDS, then queue the rest.
+        Args:
+            after: Path of the last image the previous slice handled.
         Returns:
             Dictionary with task results
         """
@@ -356,6 +374,8 @@ class ConvertImagesToWebPTask(PeriodicTask):
         # Find all convertible images
         conversion_stats = ConversionStats()
         image_files = self._find_convertible_images()
+        if after is not None:
+            image_files = [path for path in image_files if path > Path(after)]
         total_files = len(image_files)
 
         if total_files == 0:
@@ -369,6 +389,7 @@ class ConvertImagesToWebPTask(PeriodicTask):
         self._reset_counters()
 
         # Process images
+        deadline = time.monotonic() + SLICE_SECONDS
         for i, image_file in enumerate(image_files, 1):
             self._process_single_image(image_file)
             conversion_stats.update(
@@ -382,6 +403,11 @@ class ConvertImagesToWebPTask(PeriodicTask):
                 log.info(
                     f"Progress: {i}/{total_files} - {self._get_progress_message()}"
                 )
+
+            if i < total_files and time.monotonic() >= deadline:
+                log.info(f"Pausing WebP conversion with {total_files - i} images left")
+                self._enqueue_next_slice(image_file)
+                return conversion_stats.to_dict()
 
             # Yield control to prevent blocking
             if i % 10 == 0:

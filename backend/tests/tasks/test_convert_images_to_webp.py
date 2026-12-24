@@ -13,6 +13,8 @@ from tests.utils.test_images import (
     truncated_animation_bytes,
 )
 
+import tasks.scheduled.convert_images_to_webp as webp_module
+from handler.redis_handler import low_prio_queue
 from tasks import tasks as tasks_module
 from tasks.scheduled.convert_images_to_webp import (
     ConvertImagesToWebPTask,
@@ -556,6 +558,49 @@ class TestConvertImagesToWebPTask:
         assert result == {"processed": 0, "errors": 1, "total": 1}
         assert task.errors == [f"Unexpected error: {cover} - boom"]
         assert job_meta == [{"conversion_stats": result}]
+
+    async def test_slices_cover_every_image_once_and_then_stop(
+        self,
+        task: ConvertImagesToWebPTask,
+        tmp_path: Path,
+        job_meta: list[dict[str, Any]],
+        mocker: MockerFixture,
+    ):
+        broken = _cover(tmp_path, "a")
+        broken.write_bytes(b"not an image")
+        covers = [_cover(tmp_path, rom) for rom in ("b", "c")]
+        mocker.patch.object(webp_module, "SLICE_SECONDS", 0)
+        mocker.patch.object(low_prio_queue, "get_jobs", return_value=[])
+        enqueue = mocker.patch.object(webp_module, "enqueue_task")
+
+        results = [await task.run()]
+        while enqueue.call_count == len(results):
+            results.append(await task.run(**enqueue.call_args.kwargs["task_kwargs"]))
+
+        assert results == [
+            {"processed": 0, "errors": 1, "total": 3},
+            {"processed": 1, "errors": 0, "total": 2},
+            {"processed": 1, "errors": 0, "total": 1},
+        ]
+        assert all(cover.with_suffix(".webp").exists() for cover in covers)
+
+    async def test_a_slice_leaves_the_rest_to_a_pass_already_queued(
+        self,
+        task: ConvertImagesToWebPTask,
+        tmp_path: Path,
+        job_meta: list[dict[str, Any]],
+        mocker: MockerFixture,
+    ):
+        _cover(tmp_path, "a")
+        _cover(tmp_path, "b")
+        mocker.patch.object(webp_module, "SLICE_SECONDS", 0)
+        waiting = mocker.Mock(meta={"task_key": webp_module.TASK_NAME})
+        mocker.patch.object(low_prio_queue, "get_jobs", return_value=[waiting])
+        enqueue = mocker.patch.object(webp_module, "enqueue_task")
+
+        await task.run()
+
+        enqueue.assert_not_called()
 
     async def test_run_does_not_swallow_job_timeout(
         self,

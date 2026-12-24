@@ -123,9 +123,8 @@ CONVERT_IMAGES_TO_WEBP_SPEC: Final = TaskSpec(
     manual_run=True,
     single_instance=True,
     cron_string=SCHEDULED_CONVERT_IMAGES_TO_WEBP_CRON,
-    # Backfilling every ROM and collection artwork asset takes far longer than
-    # the default five-minute task timeout.
-    timeout=max(TASK_TIMEOUT, SCAN_TIMEOUT),
+    # A run stops itself after a few minutes, but the image it is on can overrun.
+    timeout=max(TASK_TIMEOUT, 15 * 60),
 )
 
 CLEANUP_ZIP_CACHE_SPEC: Final = TaskSpec(

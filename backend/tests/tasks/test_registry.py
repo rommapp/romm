@@ -200,13 +200,13 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
         ({"TASK_TIMEOUT": "300"}, "build_recommendations", "timeout", 60 * 60),
         ({"TASK_TIMEOUT": "7200"}, "build_recommendations", "timeout", 7200),
         (
-            {"TASK_TIMEOUT": "300", "SCAN_TIMEOUT": "14400"},
+            {"TASK_TIMEOUT": "300"},
             "convert_images_to_webp",
             "timeout",
-            14400,
+            15 * 60,
         ),
         (
-            {"TASK_TIMEOUT": "20000", "SCAN_TIMEOUT": "14400"},
+            {"TASK_TIMEOUT": "20000"},
             "convert_images_to_webp",
             "timeout",
             20000,
