@@ -352,6 +352,24 @@ def _selecting_options(
     return options
 
 
+def _refuse_without_own_saves(
+    unit: bytes,
+    game: SigilGame,
+    target: RestoreTarget,
+    companions: Sequence[RestoreCompanion],
+) -> None:
+    """Refuse a unit that holds none of the game's saves.
+
+    Raises:
+        SigilRefusal: with `NOT_FOUND`.
+    """
+    try:
+        _check_restore(unit, game, target, companions)
+    except SigilRefusal as refusal:
+        if refusal.code is RefusalCode.NOT_FOUND:
+            raise
+
+
 def _merge(
     unit: bytes,
     game: SigilGame,
@@ -386,7 +404,13 @@ def _merge(
                 overwrite_local=True,
             )
         else:
-            _restore(unit, game, target, root, companions, overwrite_local=True)
+            try:
+                _restore(unit, game, target, root, companions, overwrite_local=True)
+            except SigilRefusal as refusal:
+                # A full card is refused before sigil says whose saves the unit holds.
+                if refusal.code is RefusalCode.NO_SPACE:
+                    _refuse_without_own_saves(unit, game, target, companions)
+                raise
     except binding.SigilError as exc:
         raise _refusal(exc, companions) from exc
     return located
@@ -459,9 +483,14 @@ async def restore_per_game(
     return await asyncio.to_thread(_restore_per_game, unit, game, target, companions)
 
 
-def _check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:
+def _check_restore(
+    unit: bytes,
+    game: SigilGame,
+    target: RestoreTarget,
+    companions: Sequence[RestoreCompanion] = (),
+) -> None:
     with tempfile.TemporaryDirectory(prefix="romm-restore-check-") as tmp:
-        _restore(unit, game, target, Path(tmp), ())
+        _restore(unit, game, target, Path(tmp), companions)
 
 
 async def check_restore(unit: bytes, game: SigilGame, target: RestoreTarget) -> None:

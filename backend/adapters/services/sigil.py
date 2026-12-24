@@ -262,9 +262,15 @@ class SigilService:
         )
 
     @staticmethod
-    def stored_game(rom: Rom, rom_files: Iterable[RomFile]) -> SigilGame | None:
-        """The game sigil identified at scan time, from the columns of the file
+    def stored_game(
+        rom: Rom, rom_files: Iterable[RomFile], content_file: RomFile | None = None
+    ) -> SigilGame | None:
+        """The game sigil identified at scan time, from the columns of a file
         holding the ROM's title id; None without the binding or a restorable platform.
+
+        Args:
+            content_file: the file the emulator loads, read first, since revisions
+                in one folder share a title id but not their hashes.
         """
         sigil_slug = SIGIL_RESTORE_PLATFORM_SLUGS.get(rom.platform_slug)
         if sigil is None or sigil_slug is None:
@@ -277,7 +283,7 @@ class SigilService:
         source = next(
             (
                 f
-                for f in own_files
+                for f in (*((content_file,) if content_file else ()), *own_files)
                 if f.sigil_features is not None
                 and (f.title_id or None) == (rom.title_id or None)
             ),

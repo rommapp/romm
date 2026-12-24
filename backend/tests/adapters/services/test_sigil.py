@@ -591,6 +591,30 @@ class TestStoredGame:
             **n64,
         }
 
+    def test_a_revision_sharing_the_title_id_keeps_its_own_hash(self, fake_sigil):
+        files = [
+            make_disc(name, "NZLE", features=0, n64_sha256=sha256)
+            for name, sha256 in (("Zelda (Rev 1).z64", "BB"), ("Zelda.z64", "AA"))
+        ]
+        rom = make_rom(UPS.N64, "NZLE", "NZLE")
+
+        for file in files:
+            game = SigilService.stored_game(rom, files, file)
+
+            assert game is not None
+            assert game.result["n64_sha256"] == file.n64_sha256
+
+    def test_a_content_file_of_another_title_id_names_no_game(self, fake_sigil):
+        files = [
+            make_disc("Disc 1.cue", "SLUS-00892", "SLUS_008.92", 1),
+            make_disc("Disc 2.cue", "SLUS-00908", "SLUS_009.08", 1),
+        ]
+
+        game = SigilService.stored_game(make_rom(), files, files[1])
+
+        assert game is not None
+        assert game.result["raw_serial"] == "SLUS_008.92"
+
     def test_carries_the_disc_header_title(self, fake_sigil):
         files = [
             make_disc(

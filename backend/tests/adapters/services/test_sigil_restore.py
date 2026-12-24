@@ -383,6 +383,36 @@ async def test_a_merge_of_another_games_save_is_refused(binding, tmp_path: Path)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("own_unit", "code"),
+    [(False, RefusalCode.NOT_FOUND), (True, RefusalCode.NO_SPACE)],
+    ids=["another game's save", "the game's save"],
+)
+async def test_a_merge_into_a_full_card_says_what_is_wrong(
+    binding, tmp_path: Path, own_unit: bool, code: RefusalCode
+):
+    game = cross(binding)
+    if own_unit:
+        card = ps1_card([("BASLUSP01041CROSS", 2)])
+        unit = collected(
+            binding, game, "pcsx_rearmed", "Cross.cue", {"Cross.srm": card}, tmp_path
+        )
+    else:
+        unit = other_game_unit(binding, tmp_path)
+
+    with pytest.raises(SigilRefusal) as excinfo:
+        await merge_into_container(
+            unit,
+            game,
+            target("pcsx_rearmed", "Cross.cue", pcsx_rearmed_memcard1="shared"),
+            "pcsx-card1.mcd",
+            ps1_card([("BASLUS-00099FULL", 15)]),
+        )
+
+    assert excinfo.value.code is code
+
+
+@pytest.mark.asyncio
 async def test_a_download_of_another_games_save_is_refused(binding, tmp_path: Path):
     unit = other_game_unit(binding, tmp_path)
 
