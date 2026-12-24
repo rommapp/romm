@@ -12,7 +12,7 @@
 //     the slot rendering.
 //   * `viewportBounds` = items whose pixel rect actually intersects the
 //     viewport. Emitted as `update:viewportItems`.
-//   * `visibleBounds` = `viewportBounds` minus the items fully behind
+//   * `visibleBounds` = `viewportBounds` without the items fully behind
 //     `startInsetPx` or `endInsetPx`. Emitted as `update:visibleItems`.
 //
 // Two extension slots sit alongside the virtualised list inside the
@@ -38,8 +38,8 @@
 //     The container has `height: <total>px` so the native scrollbar
 //     reflects total content, but only ~viewport+overscan items live in
 //     the DOM at any time.
-//   * Computeds re-evaluate only on scrollStart / containerSizePx / items
-//     changes. Binary searches make per-scroll work O(log n).
+//   * Computeds re-evaluate only when `scrollStart`, `containerSizePx` or
+//     `items` changes. Binary searches make per-scroll work O(log n).
 import { useEventListener, useResizeObserver } from "@vueuse/core";
 import {
   type ComputedRef,
@@ -66,9 +66,10 @@ interface Props {
    * depends on dynamic state, bump items by reference to force a recompute. */
   getItemThicknessPx: (item: unknown, index: number) => number;
   /** A pixel shift applied to every item after `fromIndex`, on top of the
-   * offset table. For a row animating towards a thickness `getItemThicknessPx`
-   * already reports settled: the table stays structural and only this scalar
-   * changes per frame, instead of an O(n) rebuild on each one. */
+   * offset table. For a row animating towards the settled thickness that
+   * `getItemThicknessPx` already reports: the table stays structural and
+   * only this scalar changes per frame, instead of an O(n) rebuild on
+   * each one. */
   offsetShift?: { fromIndex: number; px: number } | undefined;
   /** Returns a stable key for an item. Defaults to the array index, which
    * re-patches every row in place when items are inserted at the front:
@@ -264,7 +265,7 @@ const renderedTracks = computed<RenderedTrack[]>(() => {
   return out;
 });
 
-// Scroll handling: passive listener; reads scrollStart and lets Vue's
+// Scroll handling: passive listener; updates `scrollStart` and lets Vue's
 // reactivity batch downstream computeds into the next microtask.
 function onScroll(e: Event) {
   if (props.pageScroll) return;
