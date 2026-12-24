@@ -22,7 +22,7 @@ MAX_COVER_PIXELS = 40_000_000
 
 # Lossy WebP keeps chroma subsampled at any quality.
 WEBP_QUALITY = 95
-# Re-encoding an already-lossy JPEG at 95 bloats output without adding detail.
+# Re-encoding a JPEG at 95 makes the file larger without adding detail.
 WEBP_JPEG_QUALITY = 80
 
 CONVERTIBLE_IMAGE_EXTENSIONS: Final[frozenset[str]] = ALLOWED_IMAGE_EXTENSIONS - {

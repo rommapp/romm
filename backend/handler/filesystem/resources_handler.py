@@ -1019,7 +1019,7 @@ class FSResourcesHandler(FSHandler):
         return await self.file_exists(dest_path)
 
     async def _trim_logo(self, relative_path: str) -> bool:
-        """Crop a stored logo to its visible pixels; return whether it changed."""
+        """Crop a stored logo to its visible pixels and return whether it changed."""
         full_path = self.validate_path(relative_path)
         lock = await self._get_file_lock(str(full_path))
         async with lock:

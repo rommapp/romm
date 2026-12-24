@@ -45,7 +45,7 @@ def _is_requested_as_webp(path: Path) -> bool:
 
 
 def _file_identity(path: Path) -> tuple[int, int, int, int] | None:
-    """Stable identity of the file currently at `path`, or None if gone."""
+    """Return values that identify the file at `path`, or None if it can't be found."""
     try:
         st = path.stat()
     except OSError:
@@ -199,8 +199,8 @@ class ImageConverter:
 
             os.chmod(tmp_path, SERVED_FILE_MODE)
 
-            # Another worker may have replaced or deleted the source while we encoded;
-            # never publish stale bytes over a newer sibling.
+            # Another worker may have replaced or deleted the source during encoding,
+            # so this output must not overwrite a newer sibling.
             if _file_identity(image_path) != source_id:
                 log.debug(
                     f"Source changed during WebP conversion, discarding stale output: {image_path}"
@@ -243,7 +243,7 @@ class ImageConverter:
                     tmp_path.unlink(missing_ok=True)
                 except OSError as exc:
                     log.warning(f"Failed to remove temp file {tmp_path}: {exc}")
-            # On overwrite, drop any stale sibling so nginx falls back to the fresh source.
+            # If an overwrite fails, remove the stale sibling so nginx serves the new source.
             if not keep_existing_webp and force and webp_path != image_path:
                 try:
                     webp_path.unlink(missing_ok=True)

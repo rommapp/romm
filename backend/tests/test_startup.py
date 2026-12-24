@@ -106,7 +106,7 @@ def test_a_missing_job_leaves_nothing_to_free(mocker):
 
 
 def test_enqueue_convert_webp_fires_when_not_queued(mocker, enqueue_task):
-    """No in-flight bootstrap job -> free any finished job and enqueue once."""
+    """With no bootstrap job in flight, any finished job is freed and one is enqueued."""
     free_id = mocker.patch.object(startup, "_free_finished_job_id")
 
     startup._enqueue_convert_images_to_webp()
