@@ -98,21 +98,17 @@ def game_files(files: Iterable[RomFile]) -> dict[str, RomFile]:
     }
 
 
+def is_page(path: str) -> bool:
+    return re.search(HTML5_ENTRY_NAME_PATTERN, path.lower()) is not None
+
+
 def find_entry(paths: Iterable[str]) -> str | None:
     """The page that starts the game: its index, or else its first top-level page."""
-    pages = sorted(
-        path
-        for path in paths
-        if "/" not in path and re.search(HTML5_ENTRY_NAME_PATTERN, path.lower())
-    )
+    pages = sorted(path for path in paths if "/" not in path and is_page(path))
     return next(
         (page for name in INDEX_NAMES for page in pages if page.lower() == name),
         pages[0] if pages else None,
     )
-
-
-def is_page(path: str) -> bool:
-    return re.search(HTML5_ENTRY_NAME_PATTERN, path.lower()) is not None
 
 
 def inject_bridge(html: bytes) -> bytes:
