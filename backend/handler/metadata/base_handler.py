@@ -238,7 +238,7 @@ def strip_sensitive_query_params(
 
 
 def restore_sensitive_query_params(url: str, params: dict[str, str]) -> str:
-    """Add back key/value pairs previously stripped by strip_sensitive_query_params."""
+    """Set query parameters on a URL, replacing the ones it already has."""
     parsed = urlparse(url)
     qsl = parse_qsl(parsed.query, keep_blank_values=True)
 

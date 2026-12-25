@@ -3,7 +3,8 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar, Token
 from functools import partial
-from typing import TYPE_CHECKING, TypeVar
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from typing import TYPE_CHECKING, Final, TypeVar
 
 import httpx2
 
@@ -23,6 +24,15 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 ctx_httpx_client: ContextVar[httpx2.AsyncClient] = ContextVar("httpx_client")
+
+
+# ScreenScraper ties a refused login to its session cookie, and then refuses every
+# later request that sends the cookie back, whatever credentials it carries.
+_COOKIELESS_DOMAINS: Final = ("screenscraper.fr", ".screenscraper.fr")
+
+
+def _cookie_jar() -> CookieJar:
+    return CookieJar(DefaultCookiePolicy(blocked_domains=_COOKIELESS_DOMAINS))
 
 
 def _validate_request_url_sync(request: httpx2.Request) -> None:
@@ -50,6 +60,7 @@ def create_httpx_async_client(
         trust_env=has_proxy_env(),
         verify=verify,
         headers=_default_headers(),
+        cookies=_cookie_jar(),
         mounts=mounts,
         event_hooks={
             "request": [partial(_validate_request_url_async, allowlist=allowlist)]
@@ -63,6 +74,7 @@ def create_httpx_client() -> httpx2.Client:
     client = httpx2.Client(
         trust_env=has_proxy_env(),
         headers=_default_headers(),
+        cookies=_cookie_jar(),
         event_hooks={"request": [_validate_request_url_sync]},
     )
     install_sync_ssrf_protection(client)

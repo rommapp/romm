@@ -1043,7 +1043,46 @@ class TestExtractMediaSensitiveKeyStripping:
 
 
 class TestAddSsAuthToUrl:
-    """Tests for add_ss_auth_to_url — re-attaches user creds at download time."""
+    """Tests for add_ss_auth_to_url, which adds the current credentials at download time."""
+
+    @pytest.fixture(autouse=True)
+    def no_dev_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("handler.metadata.ss_handler.SCREENSCRAPER_DEV_ID", None)
+        monkeypatch.setattr(
+            "handler.metadata.ss_handler.SCREENSCRAPER_DEV_PASSWORD", None
+        )
+
+    @pytest.mark.parametrize("user", ["user1", ""], ids=["with_user", "without_user"])
+    def test_replaces_stale_developer_credentials(
+        self, monkeypatch: pytest.MonkeyPatch, user: str
+    ):
+        module = "handler.metadata.ss_handler"
+        monkeypatch.setattr(f"{module}.SCREENSCRAPER_DEV_ID", "dev")
+        monkeypatch.setattr(f"{module}.SCREENSCRAPER_DEV_PASSWORD", "current")
+        monkeypatch.setattr(f"{module}.SCREENSCRAPER_USER", user)
+        monkeypatch.setattr(f"{module}.SCREENSCRAPER_PASSWORD", "pw1")
+
+        result = add_ss_auth_to_url(
+            "https://neoclone.screenscraper.fr/api2/mediaManuelJeu.php"
+            "?devid=old&devpassword=stale&jeuid=1&media=manuel(us)"
+        )
+
+        query = parse_qs(urlparse(result).query)
+        assert query["devid"] == ["dev"]
+        assert query["devpassword"] == ["current"]
+        assert query["jeuid"] == ["1"]
+        assert query["media"] == ["manuel(us)"]
+        assert query.get("ssid") == ([user] if user else None)
+
+    def test_never_sends_developer_credentials_to_another_host(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        module = "handler.metadata.ss_handler"
+        monkeypatch.setattr(f"{module}.SCREENSCRAPER_DEV_ID", "dev")
+        monkeypatch.setattr(f"{module}.SCREENSCRAPER_DEV_PASSWORD", "current")
+        url = "https://screenscraper.fr.evil.example/img.png"
+
+        assert add_ss_auth_to_url(url) == url
 
     def test_appends_credentials_when_configured(self):
         """With both user and password set, creds are appended to the URL."""
