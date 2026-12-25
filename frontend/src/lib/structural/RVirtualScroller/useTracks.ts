@@ -36,9 +36,8 @@ export function useTracks<T>(options: TracksOptions<T>): Tracks {
     return startsPx;
   });
 
-  /** Start of track `i`, with the transient shift folded in. The shift never
-   *  reorders the table: it only ever pulls the rows below a growing item back
-   *  towards it, by less than that item has already grown. */
+  // The shift pulls later tracks back by less than the growing item has grown,
+  // so starts stay in ascending order for the binary searches.
   function trackStartPx(track: number): number {
     const shift = options.offsetShift();
     const startPx = trackStartsPx.value[track] ?? 0;

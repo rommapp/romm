@@ -19,8 +19,6 @@ export function useScrollTracking({
   // mode) to the list's start edge, past the `#prepend` and `#sticky` bands.
   const listStartPx = ref(0);
 
-  // Scroll handling: passive listener; updates `scrollStartPx` and lets Vue's
-  // reactivity batch downstream computeds into the next microtask.
   function onScroll(e: Event) {
     if (pageScroll()) return;
     scrollStartPx.value = (e.target as HTMLElement).scrollTop;
@@ -38,7 +36,6 @@ export function useScrollTracking({
     containerSizePx.value = container.clientHeight;
   }
 
-  // Container size and list start tracking.
   function syncListStart() {
     const list = listEl.value;
     if (!list) return;

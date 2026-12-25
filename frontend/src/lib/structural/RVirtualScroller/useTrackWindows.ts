@@ -89,10 +89,10 @@ export function useTrackWindows(options: TrackWindowsOptions) {
   );
 
   const visibleTrackBounds = computed<Bounds>(() => {
-    const startPx = options.startInsetPx();
-    const endPx = options.endInsetPx();
-    const startInsetPx = startPx > 0 ? startPx : 0;
-    const endInsetPx = endPx > 0 ? endPx : 0;
+    const rawStartInsetPx = options.startInsetPx();
+    const rawEndInsetPx = options.endInsetPx();
+    const startInsetPx = rawStartInsetPx > 0 ? rawStartInsetPx : 0;
+    const endInsetPx = rawEndInsetPx > 0 ? rawEndInsetPx : 0;
     if (startInsetPx === 0 && endInsetPx === 0)
       return viewportTrackBounds.value;
     return boundsWithin(

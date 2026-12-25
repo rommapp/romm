@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { h, nextTick, reactive, ref } from "vue";
 import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import RVirtualScroller from "./RVirtualScroller.vue";
+import type { OffsetShift } from "./types";
 
 type ScrollerProps = Parameters<typeof RVirtualScroller<{ id: number }>>[0];
 
@@ -28,7 +29,7 @@ afterAll(() => {
 });
 const items = Array.from({ length: 5 }, (_, id) => ({ id }));
 
-async function mountScroller(offsetShift?: { fromIndex: number; px: number }) {
+async function mountScroller(offsetShift?: OffsetShift) {
   const wrapper = mount(RVirtualScroller, {
     attachTo: document.body,
     props: {
@@ -54,6 +55,10 @@ function tops(wrapper: Pick<Scroller, "findAll">): number[] {
     );
     return Number(match?.[1]);
   });
+}
+
+function lastViewport(wrapper: Pick<Scroller, "emitted">) {
+  return wrapper.emitted("update:viewportBounds")?.at(-1)?.[0];
 }
 
 function innerHeight(wrapper: Scroller): number {
@@ -573,10 +578,6 @@ describe("RVirtualScroller renderedBounds", () => {
     return wrapper.emitted("update:renderedBounds")?.at(-1)?.[0];
   }
 
-  function lastViewport(wrapper: Overscanned) {
-    return wrapper.emitted("update:viewportBounds")?.at(-1)?.[0];
-  }
-
   it("widens the viewport items by the overscan tracks on each side", async () => {
     const wrapper = await mountOverscan(many);
 
@@ -634,15 +635,11 @@ describe("RVirtualScroller track search", () => {
     return wrapper;
   }
 
-  type Tracks = Awaited<ReturnType<typeof mountTracks>>;
+  type TracksScroller = Awaited<ReturnType<typeof mountTracks>>;
 
-  async function scrollTo(wrapper: Tracks, startPx: number) {
+  async function scrollTo(wrapper: TracksScroller, startPx: number) {
     wrapper.element.scrollTop = startPx;
     await wrapper.trigger("scroll");
-  }
-
-  function lastViewport(wrapper: Tracks) {
-    return wrapper.emitted("update:viewportBounds")?.at(-1)?.[0];
   }
 
   it("reports no items and renders no rows for an empty list", async () => {
