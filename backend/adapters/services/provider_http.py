@@ -75,7 +75,7 @@ def _rate_limit_delay(
     rate_limits: int,
     body_retry_after: Callable[[httpx2.Response], float | None] | None,
 ) -> float:
-    """The wait the provider asks for, in its Retry-After or its body. Otherwise, a backoff that doubles with each 429."""
+    """The seconds to wait before retrying a 429: what the provider asks for in its Retry-After header or its body, or else a backoff that doubles each time."""
     seconds = _retry_after_seconds(exc.response.headers.get("Retry-After"))
     if seconds is None and body_retry_after is not None:
         seconds = body_retry_after(exc.response)

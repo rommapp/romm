@@ -69,7 +69,7 @@ class HasheousRom(BaseRom):
     hasheous_metadata: NotRequired[HasheousMetadata]
 
 
-# Hasheous limits by the second, so a few short waits outlast a burst of lookups.
+# Hasheous limits requests per second, so a few short waits outlast a burst of lookups.
 RATE_LIMIT_ATTEMPTS: Final = 5
 
 ACCEPTABLE_FILE_EXTENSIONS_BY_PLATFORM_SLUG = {UPS.DC: ["bin", "chd", "cue"]}
@@ -86,7 +86,7 @@ _AMBIGUOUS_COUNTRY_CODES: Final = frozenset({"ch", "as"})
 
 
 def _body_retry_after(response: httpx2.Response) -> float | None:
-    """Seconds Hasheous asks to wait in the body of a 429."""
+    """The seconds to wait that Hasheous gives in the body of a 429, or None without a valid number."""
     try:
         seconds = float(response.json()["retryAfterSeconds"])
     except (ValueError, KeyError, TypeError):
