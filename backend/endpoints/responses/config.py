@@ -42,6 +42,8 @@ class ConfigResponse(TypedDict):
     SCAN_REGION_PRIORITY: list[str]
     SCAN_LANGUAGE_PRIORITY: list[str]
     SCAN_MEDIA: list[str]
+    # The origin of the configured Hasheous server.
+    HASHEOUS_URL: str | None
     GAMELIST_AUTO_EXPORT_ON_SCAN: bool
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
     GAMELIST_MEDIA_IMAGE: MetadataMediaType

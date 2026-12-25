@@ -1,13 +1,9 @@
-import storeHeartbeat from "@/stores/heartbeat";
+import storeConfig from "@/stores/config";
 
 const PUBLIC_HASHEOUS_URL = "https://hasheous.org";
 
-/** The page of a game or platform on the Hasheous server its ID came from. */
-export function hasheousPageUrl(
-  type: "game" | "platform",
-  id: string | number,
-): string {
-  const origin =
-    storeHeartbeat().value.METADATA_SOURCES.HASHEOUS_URL || PUBLIC_HASHEOUS_URL;
-  return `${origin}/index.html?page=dataobjectdetail&type=${type}&id=${id}`;
+/** A game's page on the configured Hasheous server, which issued its ID. */
+export function hasheousGameUrl(id: string | number): string {
+  const origin = storeConfig().config.HASHEOUS_URL || PUBLIC_HASHEOUS_URL;
+  return `${origin}/index.html?page=dataobjectdetail&type=game&id=${id}`;
 }

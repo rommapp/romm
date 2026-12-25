@@ -32,6 +32,7 @@ from handler.audit_handler import AuditTarget, record
 from handler.auth.constants import Scope
 from handler.database import db_rom_handler
 from handler.filesystem import fs_platform_handler
+from handler.metadata import meta_hasheous_handler
 from logger.logger import log
 from models.audit_event import AuditAction, AuditTargetType
 from utils.router import APIRouter
@@ -162,7 +163,7 @@ class ConvertoSettingsPayload(BaseModel):
 
 @router.get("")
 def get_config(request: Request) -> ConfigResponse:
-    """Get RomM's configuration. Anonymous callers get no config parse error and no netplay ICE servers, which can hold a file path or credentials."""
+    """Get RomM's configuration. Anonymous callers get no config parse error, netplay ICE servers or Hasheous URL, which can hold a file path, credentials or an internal address."""
 
     cfg = cm.get_config()
     return ConfigResponse(
@@ -205,6 +206,12 @@ def get_config(request: Request) -> ConfigResponse:
         SCAN_REGION_PRIORITY=cfg.SCAN_REGION_PRIORITY,
         SCAN_LANGUAGE_PRIORITY=cfg.SCAN_LANGUAGE_PRIORITY,
         SCAN_MEDIA=cfg.SCAN_MEDIA,
+        # Can name an internal host, so only send when authenticated
+        HASHEOUS_URL=(
+            meta_hasheous_handler.BASE_ORIGIN or None
+            if request.user.is_authenticated
+            else None
+        ),
         GAMELIST_AUTO_EXPORT_ON_SCAN=cfg.GAMELIST_AUTO_EXPORT_ON_SCAN,
         GAMELIST_MEDIA_THUMBNAIL=cfg.GAMELIST_MEDIA_THUMBNAIL,
         GAMELIST_MEDIA_IMAGE=cfg.GAMELIST_MEDIA_IMAGE,

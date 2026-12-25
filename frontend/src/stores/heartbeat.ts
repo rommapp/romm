@@ -29,7 +29,6 @@ const defaultHeartbeat: Heartbeat = {
     LAUNCHBOX_API_ENABLED: false,
     PLAYMATCH_API_ENABLED: false,
     HASHEOUS_API_ENABLED: false,
-    HASHEOUS_URL: "",
     TGDB_API_ENABLED: false,
     FLASHPOINT_API_ENABLED: false,
     HLTB_API_ENABLED: false,

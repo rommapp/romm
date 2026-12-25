@@ -221,7 +221,7 @@ class HasheousHandler(MetadataHandler):
             self.BASE_ORIGIN = str(yarl.URL(self.BASE_URL).origin())
         except ValueError:
             log.warning(
-                "Invalid HASHEOUS_API_URL %r, cover art and page URLs may be wrong",
+                "Invalid HASHEOUS_API_URL %r, cover art and game page URLs may be wrong",
                 self.BASE_URL,
             )
             self.BASE_ORIGIN = ""

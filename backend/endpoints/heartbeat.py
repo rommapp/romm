@@ -175,7 +175,6 @@ async def heartbeat() -> HeartbeatResponse:
             "RA_API_ENABLED": ra_enabled,
             "LAUNCHBOX_API_ENABLED": launchbox_enabled,
             "HASHEOUS_API_ENABLED": hasheous_enabled,
-            "HASHEOUS_URL": meta_hasheous_handler.BASE_ORIGIN,
             "PLAYMATCH_API_ENABLED": playmatch_enabled,
             "TGDB_API_ENABLED": tgdb_enabled,
             "FLASHPOINT_API_ENABLED": flashpoint_enabled,

@@ -1,38 +1,19 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
-import storeHeartbeat from "@/stores/heartbeat";
-import { hasheousPageUrl } from "./hasheousUrl";
+import storeConfig from "@/stores/config";
+import { hasheousGameUrl } from "./hasheousUrl";
 
-function configure(url: string) {
-  const heartbeat = storeHeartbeat();
-  heartbeat.value = {
-    ...heartbeat.value,
-    METADATA_SOURCES: {
-      ...heartbeat.value.METADATA_SOURCES,
-      HASHEOUS_URL: url,
-    },
-  };
-}
-
-describe("hasheousPageUrl", () => {
+describe("hasheousGameUrl", () => {
   beforeEach(() => setActivePinia(createPinia()));
 
-  it.each(["game", "platform"] as const)(
-    "links a %s on the configured server",
-    (type) => {
-      configure("http://hasheous.lan:8080");
+  it.each([
+    ["http://hasheous.lan:8080", "http://hasheous.lan:8080"],
+    [null, "https://hasheous.org"],
+  ])("with %s configured, links to %s", (configured, origin) => {
+    storeConfig().config.HASHEOUS_URL = configured;
 
-      expect(hasheousPageUrl(type, 42)).toBe(
-        `http://hasheous.lan:8080/index.html?page=dataobjectdetail&type=${type}&id=42`,
-      );
-    },
-  );
-
-  it("links the public server when none is known", () => {
-    configure("");
-
-    expect(hasheousPageUrl("game", 42)).toBe(
-      "https://hasheous.org/index.html?page=dataobjectdetail&type=game&id=42",
+    expect(hasheousGameUrl(42)).toBe(
+      `${origin}/index.html?page=dataobjectdetail&type=game&id=42`,
     );
   });
 });
