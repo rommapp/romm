@@ -5,7 +5,7 @@ description: Building or modifying components in the RomM v2 frontend (frontend/
 
 # RomM Frontend v2: Component Constitution
 
-This governs work inside `frontend/src/`. The legacy v1 UI and console mode have been removed; v2 is the only UI.
+This governs work inside `frontend/src/`. v2 is the only UI.
 
 > Official language for all code, comments, identifiers, `.md`, and commit/PR messages: **English**.
 
