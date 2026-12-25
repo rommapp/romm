@@ -83,6 +83,7 @@ from handler.scan.sources import MetadataSource
 from logger.logger import log
 from utils import get_git_branch, get_version
 from utils.emulatorjs_cores import EJS_CORES_BY_PLATFORM, EJS_NIGHTLY_CORES_BY_PLATFORM
+from utils.filesystem import ARCHIVE_FORMAT_BY_SUFFIX
 from utils.platform_aliases import (
     resolve_builtin_platform_slug,
     resolve_platform_slug,
@@ -232,7 +233,11 @@ async def heartbeat() -> HeartbeatResponse:
             "SNAPSHOT_RETENTION": SNAPSHOT_RETENTION,
             "SNAPSHOT_BRANCH_LIFETIME_DAYS": SNAPSHOT_BRANCH_LIFETIME_DAYS,
         },
-        "ROM_PATCHER": {"SUPPORTED_EXTENSIONS": sorted(SUPPORTED_PATCH_EXTENSIONS)},
+        "ROM_PATCHER": {
+            "SUPPORTED_EXTENSIONS": sorted(SUPPORTED_PATCH_EXTENSIONS),
+            # Longest first, so a client matches `.tar.gz` before `.gz`.
+            "ARCHIVE_EXTENSIONS": [suffix for suffix, _ in ARCHIVE_FORMAT_BY_SUFFIX],
+        },
         "TASKS": {
             "ENABLE_SCHEDULED_RESCAN": ENABLE_SCHEDULED_RESCAN,
             "SCHEDULED_RESCAN_CRON": SCHEDULED_RESCAN_CRON,

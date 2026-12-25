@@ -80,6 +80,6 @@ describe("archiveSuffix", () => {
     ["Game v1.2.rar", ".rar"],
     ["Game.sfc", ""],
   ])("reads %s", (name, suffix) => {
-    expect(archiveSuffix(name)).toBe(suffix);
+    expect(archiveSuffix(name, [".tar.gz", ".7z", ".rar", ".gz"])).toBe(suffix);
   });
 });

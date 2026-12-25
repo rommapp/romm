@@ -4,5 +4,6 @@
 /* eslint-disable */
 export type RomPatcherDict = {
     SUPPORTED_EXTENSIONS: Array<string>;
+    ARCHIVE_EXTENSIONS: Array<string>;
 };
 

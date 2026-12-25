@@ -85,6 +85,7 @@ const defaultHeartbeat: Heartbeat = {
   },
   ROM_PATCHER: {
     SUPPORTED_EXTENSIONS: [],
+    ARCHIVE_EXTENSIONS: [],
   },
   TASKS: {
     ENABLE_SCHEDULED_RESCAN: false,

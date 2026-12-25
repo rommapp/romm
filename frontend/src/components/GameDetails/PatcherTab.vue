@@ -97,7 +97,10 @@ const hasPatch = computed(
 );
 
 const romArchiveSuffix = computed(() =>
-  archiveSuffix(selectedRomFile.value?.file_name ?? ""),
+  archiveSuffix(
+    selectedRomFile.value?.file_name ?? "",
+    heartbeat.value.ROM_PATCHER.ARCHIVE_EXTENSIONS,
+  ),
 );
 
 // An archived ROM comes back as a ZIP, whatever it was packed as.
