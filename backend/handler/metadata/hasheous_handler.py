@@ -1,13 +1,14 @@
 import json
+import math
 from collections.abc import Callable
 from typing import Any, Final, NotRequired, TypedDict
 
 import httpx2
 import pydash
 import yarl
-from fastapi import status
+from fastapi import HTTPException, status
 
-from adapters.services.provider_http import unavailable
+from adapters.services.provider_http import send_request, send_with_retries, unavailable
 from adapters.services.response_validation import parse_response
 from config import DEV_MODE, HASHEOUS_API_ENABLED, HASHEOUS_API_URL
 from handler.filesystem.base_handler import (
@@ -68,6 +69,9 @@ class HasheousRom(BaseRom):
     hasheous_metadata: NotRequired[HasheousMetadata]
 
 
+# Hasheous limits by the second, so a few short waits outlast a burst of lookups.
+RATE_LIMIT_ATTEMPTS: Final = 5
+
 ACCEPTABLE_FILE_EXTENSIONS_BY_PLATFORM_SLUG = {UPS.DC: ["bin", "chd", "cue"]}
 
 # Signature sources whose region data is preferred, as Hasheous spells them.
@@ -79,6 +83,15 @@ PREFERRED_SIGNATURE_SOURCES: Final = ("NoIntros", "Redump")
 # somewhere else: CH is Switzerland here and China in a No-Intro name, AS is
 # American Samoa and Asia. The name printed beside them decides instead.
 _AMBIGUOUS_COUNTRY_CODES: Final = frozenset({"ch", "as"})
+
+
+def _body_retry_after(response: httpx2.Response) -> float | None:
+    """Seconds Hasheous asks to wait in the body of a 429."""
+    try:
+        seconds = float(response.json()["retryAfterSeconds"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 def _country_name(code: str) -> str | None:
@@ -256,14 +269,24 @@ class HasheousHandler(MetadataHandler):
         params: dict[str, Any] | None = None,
         data: dict[str, Any] | list[Any] | None = None,
     ) -> dict[str, Any]:
-        httpx_client = ctx_httpx_client.get()
-
         # Normalize method to uppercase
         method = method.upper()
         if method not in ["GET", "POST"]:
             raise ValueError(f"Unsupported HTTP method: {method}")
 
-        try:
+        request_kwargs: dict[str, Any] = {
+            "params": params,
+            "headers": {
+                "Content-Type": "application/json-patch+json",
+                "X-Client-API-Key": self.app_api_key,
+            },
+            # A redirect would carry the client key to another host.
+            "follow_redirects": False,
+        }
+        if method == "POST":
+            request_kwargs["json"] = data
+
+        async def send() -> dict[str, Any]:
             log.debug(
                 "API request: Method=%s, URL=%s, Params=%s, Data=%s",
                 method,
@@ -271,30 +294,35 @@ class HasheousHandler(MetadataHandler):
                 params,
                 data,
             )
-
-            # Prepare request kwargs
-            request_kwargs: dict[str, Any] = {
-                "url": url,
-                "params": params,
-                "headers": {
-                    "Content-Type": "application/json-patch+json",
-                    "X-Client-API-Key": self.app_api_key,
-                },
-                "timeout": 120,
-            }
-
-            # Add method-specific parameters
-            if method == "POST":
-                request_kwargs["json"] = data
-
-            res = await httpx_client.request(method, **request_kwargs)
+            res = await send_request(method, url, request_timeout=120, **request_kwargs)
             res.raise_for_status()
             return parse_response(dict[str, Any], res.content, source="Hasheous") or {}
+
+        try:
+            return await send_with_retries(
+                send,
+                provider="Hasheous",
+                url=url,
+                attempts=1,
+                rate_limit_attempts=RATE_LIMIT_ATTEMPTS,
+                body_retry_after=_body_retry_after,
+            )
         except httpx2.HTTPStatusError as exc:
             # Check if its a 404 error
             if exc.response.status_code == status.HTTP_404_NOT_FOUND:
                 log.debug("Game not found in Hasheous API")
                 return {}
+
+            if exc.response.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                log.error(
+                    "Hasheous is still rate limiting after %s attempts, skipping URL=%s",
+                    RATE_LIMIT_ATTEMPTS,
+                    url,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Hasheous rate limit reached, try again later",
+                ) from exc
 
             log.error(
                 "Hasheous API returned an error: %s %s",
@@ -302,11 +330,8 @@ class HasheousHandler(MetadataHandler):
                 exc.response.text,
             )
             raise unavailable("Hasheous") from exc
-        except httpx2.TimeoutException as exc:
+        except TimeoutError as exc:
             log.error("Hasheous API timed out: %s", exc)
-            raise unavailable("Hasheous") from exc
-        except httpx2.TransportError as exc:
-            log.critical("Connection error: can't connect to Hasheous")
             raise unavailable("Hasheous") from exc
         except json.decoder.JSONDecodeError as exc:
             # Log the error and return an empty dict if the response is not valid JSON
