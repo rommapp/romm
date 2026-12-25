@@ -42,8 +42,6 @@ class ConfigResponse(TypedDict):
     SCAN_REGION_PRIORITY: list[str]
     SCAN_LANGUAGE_PRIORITY: list[str]
     SCAN_MEDIA: list[str]
-    # The origin of the configured Hasheous server. Null for anonymous callers, or
-    # when the configured URL is invalid.
     HASHEOUS_URL: str | None
     GAMELIST_AUTO_EXPORT_ON_SCAN: bool
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
