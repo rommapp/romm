@@ -163,7 +163,7 @@ class ConvertoSettingsPayload(BaseModel):
 
 @router.get("")
 def get_config(request: Request) -> ConfigResponse:
-    """Get RomM's configuration. The config parse error, the netplay ICE servers and the Hasheous URL are left empty for anonymous callers, because they can reveal a file path, credentials or an internal address."""
+    """Get RomM's configuration. Anonymous callers get no config parse error and no netplay ICE servers, which can hold a file path or credentials."""
 
     cfg = cm.get_config()
     return ConfigResponse(
@@ -206,12 +206,7 @@ def get_config(request: Request) -> ConfigResponse:
         SCAN_REGION_PRIORITY=cfg.SCAN_REGION_PRIORITY,
         SCAN_LANGUAGE_PRIORITY=cfg.SCAN_LANGUAGE_PRIORITY,
         SCAN_MEDIA=cfg.SCAN_MEDIA,
-        # It can name an internal host, so only send it when authenticated
-        HASHEOUS_URL=(
-            meta_hasheous_handler.BASE_ORIGIN or None
-            if request.user.is_authenticated
-            else None
-        ),
+        HASHEOUS_URL=meta_hasheous_handler.BASE_ORIGIN,
         GAMELIST_AUTO_EXPORT_ON_SCAN=cfg.GAMELIST_AUTO_EXPORT_ON_SCAN,
         GAMELIST_MEDIA_THUMBNAIL=cfg.GAMELIST_MEDIA_THUMBNAIL,
         GAMELIST_MEDIA_IMAGE=cfg.GAMELIST_MEDIA_IMAGE,

@@ -89,12 +89,6 @@ async function initializeApp() {
   // messages still in flight it would set the raw key as the tab title.
   await Promise.all([initializeData(), localesReady]);
 
-  // Anonymous callers get an incomplete config, so load it again after a login.
-  watch(
-    () => authStore.user?.id,
-    () => void storeConfig().fetchConfig(),
-  );
-
   // Route-level lazy imports fail outside vite's preload helper, so stale
   // chunks during navigation surface here instead of as vite:preloadError.
   router.onError((error, to) => {

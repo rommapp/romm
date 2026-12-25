@@ -8,8 +8,8 @@ describe("hasheousGameUrl", () => {
 
   it.each([
     ["http://hasheous.lan:8080", "http://hasheous.lan:8080"],
-    [null, "https://hasheous.org"],
-  ])("with %s configured, links to %s", (configured, origin) => {
+    ["", "https://hasheous.org"],
+  ])("with '%s' configured, links to %s", (configured, origin) => {
     storeConfig().config.HASHEOUS_URL = configured;
 
     expect(hasheousGameUrl(42)).toBe(

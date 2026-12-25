@@ -48,7 +48,7 @@ const defaultConfig = {
   SCAN_REGION_PRIORITY: [],
   SCAN_LANGUAGE_PRIORITY: [],
   SCAN_MEDIA: [],
-  HASHEOUS_URL: null,
+  HASHEOUS_URL: "",
   GAMELIST_AUTO_EXPORT_ON_SCAN: false,
   GAMELIST_MEDIA_THUMBNAIL: "box2d",
   GAMELIST_MEDIA_IMAGE: "screenshot",
