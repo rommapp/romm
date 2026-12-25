@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { a11yTodoRules } from "@/utils/storyA11y";
 import Scroller from "./RVirtualScroller.vue";
 
+// A generic component's type doesn't fit Storybook's `component` slot.
 const RVirtualScroller = Scroller as never;
 
 const meta: Meta = {

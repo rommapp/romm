@@ -233,10 +233,8 @@ function closeDialog() {
         :height="listHeight"
         role="list"
       >
-        <template #default="{ item }">
+        <template #default="{ item: rom }">
           <div
-            v-for="rom in [item]"
-            :key="rom.id"
             role="listitem"
             class="r-del-rom__row"
             :class="{ 'r-del-rom__row--fs': fsIds.has(rom.id) }"
