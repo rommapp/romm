@@ -95,13 +95,13 @@ export const METADATA_PROVIDERS: readonly MetadataProvider[] = [
     key: "demozoo_id",
     name: "Demozoo",
     titleKey: "rom.provider-match",
-    logo: "demozoo.png?v=2",
+    logo: "demozoo.png",
   },
   {
     key: "pouet_id",
     name: "Pouët",
     titleKey: "rom.provider-match",
-    logo: "pouet.png?v=2",
+    logo: "pouet.png",
   },
   {
     key: "csdb_id",

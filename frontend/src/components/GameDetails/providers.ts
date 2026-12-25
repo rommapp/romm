@@ -107,14 +107,14 @@ export const PROVIDERS: Provider[] = [
     key: "demozoo_id",
     name: "Demozoo",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrapers/demozoo.png?v=2",
+    logo: "/assets/scrapers/demozoo.png",
     url: (id) => `https://demozoo.org/productions/${id}/`,
   },
   {
     key: "pouet_id",
     name: "Pouët",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrapers/pouet.png?v=2",
+    logo: "/assets/scrapers/pouet.png",
     url: (id) => `https://www.pouet.net/prod.php?which=${id}`,
   },
   {
