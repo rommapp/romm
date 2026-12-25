@@ -139,7 +139,7 @@ def get_html5_file(
             raise _not_found()
         # A page the game fetches is data to it, such as a template it parses.
         fetched = request.headers.get("Sec-Fetch-Dest") == "empty"
-        # No charset, so the page's own declaration decides.
+        # Sent without a charset, so the browser uses the one the page declares.
         response = StreamingResponse(
             html5.stream_page(disk_path, bridged=not fetched),
             headers={**headers, "Vary": "Sec-Fetch-Dest"},

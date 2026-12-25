@@ -19,12 +19,11 @@ TOKEN_TTL_SECONDS: Final = 24 * 60 * 60
 
 INDEX_NAMES: Final = ("index.html", "index.htm")
 
-# Served from the frontend's public folder. Gives a page storage its sandbox denies.
+# Served from the frontend's public folder. Replaces the storage the sandbox denies.
 BRIDGE_TAG: Final = b'<script src="/html5-bridge.js"></script>'
 
-# Without allow-same-origin, so a game can't act as the signed-in user. A page loads
-# only from this server, and the player's own policy keeps its frame here too.
-# No frame-ancestors either: a page the game frames has the opaque game above it.
+# Leaves out allow-same-origin so a game can't act as the signed-in user, and
+# frame-ancestors because it would block the pages a game puts in frames of its own.
 CONTENT_SECURITY_POLICY: Final = "; ".join(
     (
         "sandbox allow-scripts allow-forms allow-modals allow-pointer-lock",
@@ -64,14 +63,14 @@ def _token_key(token: str) -> str:
 
 
 def create_token(launch: Html5Launch) -> str:
-    """A token that reads one game's files as one user."""
+    """Create a token that reads one game's files as one user."""
     token = secrets.token_urlsafe(32)
     sync_cache.set(_token_key(token), json.dumps(launch), ex=TOKEN_TTL_SECONDS)
     return token
 
 
 def resolve_token(token: str) -> Html5Launch | None:
-    """The launch a live token belongs to."""
+    """The launch a token belongs to, or None if it is unknown or expired."""
     value = sync_cache.get(_token_key(token))
     return Html5Launch(*json.loads(as_text(value))) if value else None
 
@@ -112,7 +111,7 @@ def find_entry(paths: Iterable[str]) -> str | None:
 
 
 def inject_bridge(html: bytes) -> bytes:
-    """Add the storage bridge ahead of every script in a page's opening bytes."""
+    """Add the storage bridge to a page's opening bytes, ahead of every script."""
     codec = _UTF16_CODECS.get(html[:2])
     markup = html.decode(codec, "ignore").encode() if codec else html
     preamble = _PREAMBLE.match(markup)

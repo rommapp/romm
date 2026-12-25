@@ -434,7 +434,8 @@ IF_STORY_NAME_PATTERN: Final = (
     "[.](z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$"
 )
 
-# Match lowercase names, under the same rule as `IF_STORY_NAME_PATTERN`.
+# Both match lowercase names. The pattern means the same in Python and in every
+# supported database.
 HTML5_ENTRY_NAME_PATTERN: Final = "[.]html?$"
 FLASH_MOVIE_EXTENSION: Final = ".swf"
 

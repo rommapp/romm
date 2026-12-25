@@ -137,7 +137,7 @@ def test_other_files_are_handed_to_nginx(
     )
 
 
-# Encoded, or the client collapses the dot segments before the route sees them.
+# Encoded because the client collapses plain dot segments before sending them.
 @pytest.mark.parametrize("path", ["missing.js", "%2E%2E/other/index.html"])
 def test_unknown_paths_are_not_found(client: TestClient, headers, game: Rom, path):
     response = _file(client, _launch(client, headers, game), path)

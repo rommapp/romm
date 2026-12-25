@@ -531,7 +531,7 @@ export function isRuffleEmulationSupported(
   return isWebGamePlatform(platformSlug, config);
 }
 
-/** Whether a platform holds browser games, which are Flash or HTML5 file by file. */
+/** Whether a platform holds browser games, each of which is either Flash or HTML5. */
 function isWebGamePlatform(platformSlug: string, config?: Config) {
   const slug = resolvePlatformSlug(platformSlug, config);
   return ["flash", "browser"].includes(slug.toLowerCase());

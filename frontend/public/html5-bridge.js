@@ -1,7 +1,6 @@
-// Runs first in every page of an HTML5 game. The game's frame has no origin of
-// its own, where the browser's storage APIs throw, so this stands in for them and
-// reports localStorage writes to the player, which keeps them as a save.
-// src/utils/html5Storage.ts is the other end.
+// Runs first in every page of an HTML5 game. Storage APIs throw in the sandboxed
+// frame, so this stands in for them and posts localStorage writes to the player,
+// which syncs them as a save. src/utils/html5Storage.ts is the player's end.
 (() => {
   const FRAME_NAME_PREFIX = "romm-html5:";
   const MESSAGE_TYPE = "romm:html5-storage";
@@ -92,10 +91,10 @@
 
   const local = createStorage(heldItems(), (change, items) => {
     if (!synced) return;
-    // The next page the game opens starts from this name. Set on every write, as
-    // a name set while the page is going away is lost.
+    // The next page the game opens reads its saves from this name. It is set on
+    // every write because a name set while the page is unloading is lost.
     window.name = FRAME_NAME_PREFIX + JSON.stringify(Object.fromEntries(items));
-    // The parent's origin is unknown here, and a game's saves are no secret to it.
+    // The parent's origin is unknown here, and it is allowed to read the saves.
     window.parent.postMessage({ type: MESSAGE_TYPE, ...change }, "*");
   });
   const session = createStorage([], () => {});
@@ -129,7 +128,8 @@
     },
   });
 
-  // Absent rather than throwing, so a game's own feature checks pick a fallback.
+  // APIs with no stand-in read as undefined instead of throwing, so a game's own
+  // feature checks pick a fallback.
   for (const [name, value] of Object.entries({
     localStorage: local,
     sessionStorage: session,

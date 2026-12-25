@@ -21,7 +21,7 @@ export function html5FrameName(storage: Html5Storage): string {
  * Apply a message from the game's frame.
  *
  * Returns:
- *   The storage after the write, or null when the message is not one.
+ *   The storage after the write, or null when the message is not a valid write.
  */
 export function applyHtml5Message(
   storage: Html5Storage,
