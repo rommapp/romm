@@ -302,12 +302,6 @@ function achievementTypeLabel(type: string | null | undefined): string {
               {{ globalPercent(a.globalPercent) }}
             </div>
             <span
-              v-if="a.hardcore"
-              class="r-det-ach__type r-det-ach__type--hardcore"
-            >
-              {{ t("rom.achievements-hardcore") }}
-            </span>
-            <span
               v-if="a.type"
               class="r-det-ach__type"
               :class="`r-det-ach__type--${a.type}`"
@@ -529,10 +523,6 @@ function achievementTypeLabel(type: string | null | undefined): string {
   border-radius: 8px;
   background: var(--r-color-surface);
   color: var(--r-color-fg-secondary);
-}
-.r-det-ach__type--hardcore {
-  background: color-mix(in srgb, var(--r-color-romm-gold) 24%, transparent);
-  color: var(--r-color-fg);
 }
 .r-det-ach__type--progression {
   background: color-mix(in srgb, var(--r-color-provider-igdb) 18%, transparent);

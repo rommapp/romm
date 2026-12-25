@@ -68,7 +68,7 @@ describe("AchievementsTab", () => {
     expect(wrapper.text()).not.toContain("rom.achievements-total-points");
   });
 
-  it("counts and tags the achievements earned in hardcore mode", () => {
+  it("counts and highlights the achievements earned in hardcore mode", () => {
     const mixed: AchievementSource = {
       ...ra,
       rows: [
@@ -82,7 +82,7 @@ describe("AchievementsTab", () => {
     expect(
       wrapper
         .findAll(".r-det-ach__row")
-        .map((r) => r.find(".r-det-ach__type--hardcore").exists()),
+        .map((r) => r.classes("r-det-ach__row--hardcore")),
     ).toEqual([true, false]);
   });
 
