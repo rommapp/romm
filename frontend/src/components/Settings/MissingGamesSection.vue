@@ -48,6 +48,8 @@ import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useTaskCompletion } from "@/composables/useTaskCompletion";
 import {
+  type Bounds,
+  EMPTY_BOUNDS,
   RButton,
   REmptyState,
   RIcon,
@@ -226,15 +228,9 @@ function onListSort({ key, dir }: { key: ListSortKey; dir: "asc" | "desc" }) {
 // row's `getRomAt(position)` stays null and the list shows skeletons
 // forever. Mirrors GalleryShell's debounced sync + re-sync-on-items-change.
 const FETCH_DEBOUNCE_MS = 80;
-const viewportRange = ref<{ first: number; last: number }>({
-  first: 0,
-  last: -1,
-});
+const viewportRange = ref<Bounds>({ ...EMPTY_BOUNDS });
 
-function collectVisiblePositions(range: {
-  first: number;
-  last: number;
-}): Set<number> {
+function collectVisiblePositions(range: Bounds): Set<number> {
   const out = new Set<number>();
   if (range.last < range.first) return out;
   const items = virtualItems.value;
@@ -245,13 +241,13 @@ function collectVisiblePositions(range: {
   return out;
 }
 
-function syncFetches(range: { first: number; last: number }) {
+function syncFetches(range: Bounds) {
   galleryRoms.syncVisibleWindows(collectVisiblePositions(range));
 }
 
 const scheduleFetchSync = useDebounceFn(syncFetches, FETCH_DEBOUNCE_MS);
 
-function onViewportRange(range: { first: number; last: number }) {
+function onViewportRange(range: Bounds) {
   viewportRange.value = range;
   void scheduleFetchSync(range);
 }
@@ -427,7 +423,7 @@ onBeforeUnmount(() => {
         :items="virtualItems"
         :get-item-thickness-px="vItemHeight"
         :offset-shift="offsetShift"
-        :overscan="25"
+        :overscan-tracks="25"
         :body-attrs="smAndDown ? gridAttrs : undefined"
         class="r-missing__scroller"
         @update:viewport-bounds="onViewportRange"

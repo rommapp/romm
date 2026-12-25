@@ -1,8 +1,9 @@
 import { mount } from "@vue/test-utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { h, nextTick, reactive, ref } from "vue";
 import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import RVirtualScroller from "./RVirtualScroller.vue";
+import type { OffsetShift } from "./types";
 
 type ScrollerProps = Parameters<typeof RVirtualScroller<{ id: number }>>[0];
 
@@ -28,7 +29,7 @@ afterAll(() => {
 });
 const items = Array.from({ length: 5 }, (_, id) => ({ id }));
 
-async function mountScroller(offsetShift?: { fromIndex: number; px: number }) {
+async function mountScroller(offsetShift?: OffsetShift) {
   const wrapper = mount(RVirtualScroller, {
     attachTo: document.body,
     props: {
@@ -47,13 +48,17 @@ async function mountScroller(offsetShift?: { fromIndex: number; px: number }) {
 type Scroller = Awaited<ReturnType<typeof mountScroller>>;
 
 /** Each rendered row's y, read off the transform the scroller writes. */
-function tops(wrapper: Scroller): number[] {
+function tops(wrapper: Pick<Scroller, "findAll">): number[] {
   return wrapper.findAll(".r-virtual-scroller__item").map((el) => {
     const match = /translateY\((-?[\d.]+)px\)/.exec(
       el.attributes("style") ?? "",
     );
     return Number(match?.[1]);
   });
+}
+
+function lastViewport(wrapper: Pick<Scroller, "emitted">) {
+  return wrapper.emitted("update:viewportBounds")?.at(-1)?.[0];
 }
 
 function innerHeight(wrapper: Scroller): number {
@@ -128,7 +133,7 @@ describe("RVirtualScroller resize", () => {
         items: many,
         getItemThicknessPx: () => ROW_H,
         height: VIEWPORT_H,
-        overscan: 0,
+        overscanTracks: 0,
       } satisfies ScrollerProps,
       slots: {
         prepend: `<div class="toolbar" />`,
@@ -224,7 +229,7 @@ describe("RVirtualScroller pageScroll", () => {
       props: {
         items: many,
         getItemThicknessPx: () => ROW_H,
-        overscan: 0,
+        overscanTracks: 0,
         pageScroll: true,
         startInsetPx,
         endInsetPx,
@@ -431,6 +436,252 @@ describe("RVirtualScroller pageScroll", () => {
       first: 0,
       last: -1,
     });
+    wrapper.unmount();
+  });
+});
+
+describe("RVirtualScroller rows", () => {
+  it("renders one positioned row per item, with the slot content directly inside", async () => {
+    const wrapper = await mountScroller();
+
+    const rows = wrapper.findAll(".r-virtual-scroller__item");
+    expect(rows).toHaveLength(items.length);
+    expect(tops(wrapper)).toEqual(items.map((_, i) => i * ROW_H));
+    for (const row of rows) {
+      expect(row.element.children).toHaveLength(1);
+      expect(row.element.firstElementChild?.classList.contains("row")).toBe(
+        true,
+      );
+    }
+    wrapper.unmount();
+  });
+
+  it("keeps the existing rows' elements when an item is prepended with a stable key", async () => {
+    const wrapper = mount(RVirtualScroller<{ id: number }>, {
+      attachTo: document.body,
+      props: {
+        items,
+        getItemThicknessPx: () => ROW_H,
+        getItemKey: (item) => item.id,
+        height: VIEWPORT_H,
+      } satisfies ScrollerProps,
+      slots: {
+        default: ({ item }: { item: { id: number } }) =>
+          h("div", { class: "row", "data-id": item.id }),
+      },
+    });
+    await nextTick();
+
+    const before = wrapper.get('[data-id="2"]').element;
+    const beforeRow = before.parentElement;
+
+    await wrapper.setProps({ items: [{ id: -1 }, ...items] });
+    await nextTick();
+
+    const after = wrapper.get('[data-id="2"]').element;
+    expect(after).toBe(before);
+    expect(after.parentElement).toBe(beforeRow);
+    expect(tops(wrapper)).toEqual([0, 100, 200, 300, 400, 500]);
+    expect(
+      wrapper.findAll(".row").map((row) => row.attributes("data-id")),
+    ).toEqual(["-1", "0", "1", "2", "3", "4"]);
+    wrapper.unmount();
+  });
+});
+
+describe("RVirtualScroller row updates", () => {
+  it("updates a row when its item is edited in place", async () => {
+    const editable = reactive(
+      Array.from({ length: 5 }, (_, id) => ({ id, done: false })),
+    );
+    const wrapper = mount(RVirtualScroller<{ id: number; done: boolean }>, {
+      attachTo: document.body,
+      props: {
+        items: editable,
+        getItemThicknessPx: () => ROW_H,
+        height: VIEWPORT_H,
+      },
+      slots: {
+        default: ({ item }: { item: { id: number; done: boolean } }) =>
+          h("div", { class: "row" }, `${item.id}:${item.done}`),
+      },
+    });
+    await nextTick();
+
+    for (const row of editable) {
+      if (row.id === 2) row.done = true;
+    }
+    await nextTick();
+
+    expect(wrapper.findAll(".row").map((row) => row.text())).toEqual([
+      "0:false",
+      "1:false",
+      "2:true",
+      "3:false",
+      "4:false",
+    ]);
+    wrapper.unmount();
+  });
+
+  it("updates a row when its slot reads reactive state that changes", async () => {
+    const suffix = ref("");
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: Array.from({ length: 50 }, (_, id) => ({ id })),
+        getItemThicknessPx: () => ROW_H,
+        height: VIEWPORT_H,
+        overscanTracks: 0,
+      } satisfies ScrollerProps,
+      slots: {
+        default: ({ index }: { index: number }) =>
+          h("div", { class: "row" }, `row ${index}${suffix.value}`),
+      },
+    });
+    await nextTick();
+
+    suffix.value = "!";
+    await nextTick();
+
+    expect(wrapper.findAll(".row").map((row) => row.text())).toEqual([
+      "row 0!",
+      "row 1!",
+      "row 2!",
+      "row 3!",
+      "row 4!",
+    ]);
+    wrapper.unmount();
+  });
+});
+
+describe("RVirtualScroller renderedBounds", () => {
+  const many = Array.from({ length: 50 }, (_, id) => ({ id }));
+
+  async function mountOverscan(list: readonly { id: number }[]) {
+    const wrapper = mount(RVirtualScroller, {
+      attachTo: document.body,
+      props: {
+        items: list,
+        getItemThicknessPx: () => ROW_H,
+        height: VIEWPORT_H,
+        overscanTracks: 2,
+      } satisfies ScrollerProps,
+      slots: { default: `<div class="row" />` },
+    });
+    await nextTick();
+    return wrapper;
+  }
+
+  type Overscanned = Awaited<ReturnType<typeof mountOverscan>>;
+
+  function lastRendered(wrapper: Overscanned) {
+    return wrapper.emitted("update:renderedBounds")?.at(-1)?.[0];
+  }
+
+  it("widens the viewport items by the overscan tracks on each side", async () => {
+    const wrapper = await mountOverscan(many);
+
+    wrapper.element.scrollTop = 1000;
+    await wrapper.trigger("scroll");
+
+    expect(lastViewport(wrapper)).toEqual({ first: 10, last: 14 });
+    expect(lastRendered(wrapper)).toEqual({ first: 8, last: 16 });
+    wrapper.unmount();
+  });
+
+  it("clamps the rendered items at the first item", async () => {
+    const wrapper = await mountOverscan(many);
+
+    expect(lastViewport(wrapper)).toEqual({ first: 0, last: 4 });
+    expect(lastRendered(wrapper)).toEqual({ first: 0, last: 6 });
+    wrapper.unmount();
+  });
+
+  it("clamps the rendered items at the last item", async () => {
+    const wrapper = await mountOverscan(many);
+
+    wrapper.element.scrollTop = many.length * ROW_H - VIEWPORT_H;
+    await wrapper.trigger("scroll");
+
+    expect(lastViewport(wrapper)).toEqual({ first: 45, last: 49 });
+    expect(lastRendered(wrapper)).toEqual({ first: 43, last: 49 });
+    wrapper.unmount();
+  });
+
+  it("reports no rendered items for an empty list", async () => {
+    const wrapper = await mountOverscan([]);
+
+    expect(lastRendered(wrapper)).toEqual({ first: 0, last: -1 });
+    wrapper.unmount();
+  });
+});
+
+describe("RVirtualScroller track search", () => {
+  async function mountTracks(
+    count: number,
+    getItemThicknessPx: (item: { id: number }, index: number) => number,
+  ) {
+    const wrapper = mount(RVirtualScroller<{ id: number }>, {
+      attachTo: document.body,
+      props: {
+        items: Array.from({ length: count }, (_, id) => ({ id })),
+        getItemThicknessPx,
+        height: VIEWPORT_H,
+        overscanTracks: 0,
+      } satisfies ScrollerProps,
+      slots: { default: `<div class="row" />` },
+    });
+    await nextTick();
+    return wrapper;
+  }
+
+  type TracksScroller = Awaited<ReturnType<typeof mountTracks>>;
+
+  async function scrollTo(wrapper: TracksScroller, startPx: number) {
+    wrapper.element.scrollTop = startPx;
+    await wrapper.trigger("scroll");
+  }
+
+  it("reports no items and renders no rows for an empty list", async () => {
+    const wrapper = await mountTracks(0, () => ROW_H);
+
+    expect(lastViewport(wrapper)).toEqual({ first: 0, last: -1 });
+    expect(wrapper.findAll(".row")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it("leaves out a track that ends at the view's start or starts at its end", async () => {
+    const wrapper = await mountTracks(50, () => ROW_H);
+
+    await scrollTo(wrapper, 250);
+    expect(lastViewport(wrapper)).toEqual({ first: 2, last: 7 });
+
+    await scrollTo(wrapper, 300);
+    expect(lastViewport(wrapper)).toEqual({ first: 3, last: 7 });
+    wrapper.unmount();
+  });
+
+  it("leaves out zero-thickness tracks that sit on either edge of the view", async () => {
+    const wrapper = await mountTracks(20, (_, i) =>
+      i === 5 || i === 6 ? 0 : ROW_H,
+    );
+
+    expect(lastViewport(wrapper)).toEqual({ first: 0, last: 4 });
+
+    await scrollTo(wrapper, 500);
+    expect(lastViewport(wrapper)).toEqual({ first: 7, last: 11 });
+    wrapper.unmount();
+  });
+
+  it("reports no items for a view past the end of the list", async () => {
+    const wrapper = await mountTracks(5, () => ROW_H);
+
+    await scrollTo(wrapper, 400);
+    expect(lastViewport(wrapper)).toEqual({ first: 4, last: 4 });
+
+    await scrollTo(wrapper, 600);
+    expect(lastViewport(wrapper)).toEqual({ first: 0, last: -1 });
+    expect(wrapper.findAll(".row")).toHaveLength(0);
     wrapper.unmount();
   });
 });

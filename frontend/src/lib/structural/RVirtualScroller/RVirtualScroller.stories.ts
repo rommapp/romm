@@ -42,7 +42,7 @@ export const FiveThousandRows: Story = {
   args: {
     items: longList,
     getItemThicknessPx: () => 44,
-    overscan: 25,
+    overscanTracks: 25,
     height: 480,
   },
   render: (args) => ({
@@ -71,7 +71,7 @@ export const PrependAndStickyToolbar: Story = {
   args: {
     items: longList,
     getItemThicknessPx: () => 44,
-    overscan: 25,
+    overscanTracks: 25,
     height: 480,
   },
   render: (args) => ({
@@ -114,7 +114,7 @@ export const VariableHeights: StoryObj<ScrollerArgs<VariableRow>> = {
   args: {
     items: variableList,
     getItemThicknessPx: (item) => (item.size === "tall" ? 80 : 32),
-    overscan: 12,
+    overscanTracks: 12,
     height: 480,
   },
   render: (args) => ({

@@ -31,6 +31,7 @@ import { useIsAlive } from "@/composables/useIsAlive";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
+  type Bounds,
   RButton,
   RDateField,
   REmptyState,
@@ -396,7 +397,7 @@ function itemKey(item: Item): string | number {
   return item.key;
 }
 
-function onViewportRange({ last }: { first: number; last: number }) {
+function onViewportRange({ last }: Bounds) {
   if (hasMore.value && !moreFailed.value && last >= items.value.length - 20) {
     void showMore();
   }
