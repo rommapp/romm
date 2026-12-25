@@ -10,6 +10,7 @@ export type SourceName =
   | "Screenscraper"
   | "Flashpoint"
   | "Launchbox"
+  | "Demozoo"
   | "Libretro"
   | "Steam"
   | "GOG"
@@ -58,6 +59,11 @@ const SOURCE_DEFS: readonly SourceDef[] = [
     urlKey: "launchbox_url_cover",
     name: "Launchbox",
     logo: "/assets/scrapers/launchbox.png",
+  },
+  {
+    urlKey: "demozoo_url_cover",
+    name: "Demozoo",
+    logo: "/assets/scrapers/demozoo.png",
   },
   {
     urlKey: "libretro_url_cover",
@@ -116,6 +122,7 @@ export function firstAvailableCover(r: SearchRom): string | null {
     r.sgdb_url_cover,
     r.flashpoint_url_cover,
     r.launchbox_url_cover,
+    r.demozoo_url_cover,
     r.libretro_url_cover,
     r.steam_url_cover,
     r.gog_url_cover,
