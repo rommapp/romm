@@ -11,6 +11,8 @@
   "age-limit-inherit": "Giống nhóm ({setting})",
   "age-limit-none": "Không giới hạn",
   "age-limit-option": "{age} trở xuống",
+  "app-launch": "Mở trong ứng dụng đã cài đặt",
+  "app-launch-desc": "Hiển thị thao tác mở trò chơi trong ứng dụng gốc đã cài trên máy này. Chỉ áp dụng cho trình duyệt này.",
   "appdata": "Dữ liệu ứng dụng",
   "appdata-choose-file": "Chọn tệp",
   "appdata-delete-body": "Xóa {name}? Ứng dụng đã lưu nó sẽ không thể lấy lại.",

@@ -12,37 +12,33 @@ export function useScrollTracking({
   listEl,
   pageScroll,
 }: ScrollTrackingOptions) {
-  const scrollStart = ref(0);
+  const scrollStartPx = ref(0);
   const containerSizePx = ref(0);
 
-  // `listStartPx`: distance from the scroller's content start (the document's,
-  // in page-scroll mode) to the virtualised inner's start edge. Captures any space taken by the
-  // `#prepend` and `#sticky` slots above the inner. Tracked via a
-  // ResizeObserver and a one-shot read on each scroll so the jump strip /
-  // `scrollToIndex` math stays correct as the prepend's height changes
-  // (e.g. the platform InfoPanel reflowing on viewport resize).
+  // Distance from the scroller's content start (the document's, in page-scroll
+  // mode) to the list's start edge, past the `#prepend` and `#sticky` bands.
   const listStartPx = ref(0);
 
-  // Scroll handling: passive listener; reads scrollStart and lets Vue's
+  // Scroll handling: passive listener; updates `scrollStartPx` and lets Vue's
   // reactivity batch downstream computeds into the next microtask.
   function onScroll(e: Event) {
     if (pageScroll()) return;
-    scrollStart.value = (e.target as HTMLElement).scrollTop;
+    scrollStartPx.value = (e.target as HTMLElement).scrollTop;
   }
 
   function readScroll() {
     if (pageScroll()) {
-      scrollStart.value = window.scrollY;
+      scrollStartPx.value = window.scrollY;
       containerSizePx.value = window.innerHeight;
       return;
     }
     const container = containerEl.value;
     if (!container) return;
-    scrollStart.value = container.scrollTop;
+    scrollStartPx.value = container.scrollTop;
     containerSizePx.value = container.clientHeight;
   }
 
-  // Container size + inner offset tracking.
+  // Container size and list start tracking.
   function syncListStart() {
     const list = listEl.value;
     if (!list) return;
@@ -61,7 +57,7 @@ export function useScrollTracking({
     window,
     "scroll",
     () => {
-      if (pageScroll()) scrollStart.value = window.scrollY;
+      if (pageScroll()) scrollStartPx.value = window.scrollY;
     },
     { passive: true },
   );
@@ -75,7 +71,7 @@ export function useScrollTracking({
     syncListStart,
   );
 
-  // The siblings above the inner and the body: their height shifts `listStartPx`.
+  // The siblings above the list and the body: their height shifts `listStartPx`.
   const bandEls = shallowRef<HTMLElement[]>([]);
   useResizeObserver(bandEls, syncListStart);
 
@@ -96,5 +92,5 @@ export function useScrollTracking({
     bandEls.value = bands;
   });
 
-  return { scrollStart, containerSizePx, listStartPx, onScroll };
+  return { scrollStartPx, containerSizePx, listStartPx, onScroll };
 }

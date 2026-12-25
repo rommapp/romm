@@ -8,6 +8,7 @@
 //   play        → launch the in-browser player; an `<a href>` to it with
 //                 `link`, so it opens in a new tab like any link
 //   stream      → launch the streaming player; same `link` treatment
+//   app         → open in the RomM app installed on this machine
 //   download    → direct download link click
 //   copy-link   → copy the API download URL to clipboard; falls back to
 //                 a dialog that shows the link when clipboard is denied
@@ -68,6 +69,7 @@ export type GameAction =
   | "play"
   | "stream"
   | "join"
+  | "app"
   | "download"
   | "copy-link"
   | "qr"
@@ -194,6 +196,15 @@ const preset = computed<Preset>(() => {
       label: actions.joinActionLabel.value,
       activeIcon: null,
       onClick: () => void actions.joinStream(),
+      active: false,
+    };
+  }
+  if (props.action === "app") {
+    return {
+      icon: "mdi-laptop",
+      label: t("rom.open-in-app"),
+      activeIcon: null,
+      onClick: () => void actions.playInApp(),
       active: false,
     };
   }

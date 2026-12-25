@@ -18,7 +18,7 @@ export interface Cell<T> {
   key: ItemKey;
 }
 
-export interface DrawnTrack<T> {
+export interface RenderedTrack<T> {
   key: ItemKey;
   startPx: number;
   cells: Cell<T>[];

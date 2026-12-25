@@ -4,9 +4,6 @@ import { romFixture } from "@/utils/rom.fixtures";
 import ScanPlatformRow from "./ScanPlatformRow.vue";
 
 vi.mock("vue-i18n");
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({ toWebp: (src: string) => src }),
-}));
 
 const RTooltip = {
   props: { text: { type: String, default: "" } },

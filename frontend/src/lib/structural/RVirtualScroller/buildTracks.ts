@@ -1,14 +1,14 @@
-import type { Bounds, DrawnTrack, ItemKey } from "./types";
+import type { Bounds, RenderedTrack, ItemKey } from "./types";
 import type { Tracks } from "./useTracks";
 
 export function buildTracks<T>(
   tracks: Tracks,
   items: readonly T[],
   getItemKey: ((item: T, index: number) => ItemKey) | undefined,
-  rendered: Bounds,
-): DrawnTrack<T>[] {
-  const drawn: DrawnTrack<T>[] = [];
-  for (let track = rendered.first; track <= rendered.last; track++) {
+  bounds: Bounds,
+): RenderedTrack<T>[] {
+  const rendered: RenderedTrack<T>[] = [];
+  for (let track = bounds.first; track <= bounds.last; track++) {
     const first = tracks.firstIndexOf(track);
     const cells = items
       .slice(first, tracks.firstIndexOf(track + 1))
@@ -22,12 +22,12 @@ export function buildTracks<T>(
       });
     const [head] = cells;
     if (head) {
-      drawn.push({
+      rendered.push({
         key: head.key,
-        startPx: tracks.trackStartAtPx(track),
+        startPx: tracks.trackStartPx(track),
         cells,
       });
     }
   }
-  return drawn;
+  return rendered;
 }

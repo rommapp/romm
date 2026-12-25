@@ -11,6 +11,8 @@
   "age-limit-inherit": "与分组相同（{setting}）",
   "age-limit-none": "无限制",
   "age-limit-option": "{age} 岁及以下",
+  "app-launch": "在已安装的应用中打开",
+  "app-launch-desc": "显示一个操作，用于在此设备上安装的原生应用中打开游戏。仅对此浏览器生效。",
   "appdata": "应用数据",
   "appdata-choose-file": "选择文件",
   "appdata-delete-body": "删除 {name}？保存它的应用将无法恢复。",

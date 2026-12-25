@@ -15,12 +15,12 @@ function tracksFor(offsetShift?: OffsetShift) {
 
 describe("buildTracks", () => {
   it("draws one track per item in the bounds, keyed by getItemKey", () => {
-    const drawn = buildTracks(tracksFor(), items, (item) => item.id, {
+    const rendered = buildTracks(tracksFor(), items, (item) => item.id, {
       first: 0,
       last: 3,
     });
 
-    expect(drawn).toEqual([
+    expect(rendered).toEqual([
       { key: "a", startPx: 0, cells: [{ item: items[0], index: 0, key: "a" }] },
       {
         key: "b",
@@ -41,28 +41,27 @@ describe("buildTracks", () => {
   });
 
   it("keys by index without getItemKey", () => {
-    const drawn = buildTracks(tracksFor(), items, undefined, {
+    const rendered = buildTracks(tracksFor(), items, undefined, {
       first: 1,
       last: 2,
     });
 
-    expect(drawn.map((track) => track.key)).toEqual([1, 2]);
-    expect(drawn.map((track) => track.cells.map((cell) => cell.key))).toEqual([
-      [1],
-      [2],
-    ]);
+    expect(rendered.map((track) => track.key)).toEqual([1, 2]);
+    expect(
+      rendered.map((track) => track.cells.map((cell) => cell.key)),
+    ).toEqual([[1], [2]]);
   });
 
   it("draws only the tracks inside the bounds, with their own indexes", () => {
-    const drawn = buildTracks(tracksFor(), items, (item) => item.id, {
+    const rendered = buildTracks(tracksFor(), items, (item) => item.id, {
       first: 2,
       last: 3,
     });
 
-    expect(drawn.map((track) => track.startPx)).toEqual([30, 60]);
-    expect(drawn.map((track) => track.cells.map((cell) => cell.index))).toEqual(
-      [[2], [3]],
-    );
+    expect(rendered.map((track) => track.startPx)).toEqual([30, 60]);
+    expect(
+      rendered.map((track) => track.cells.map((cell) => cell.index)),
+    ).toEqual([[2], [3]]);
   });
 
   it("draws nothing for empty bounds", () => {
@@ -72,13 +71,13 @@ describe("buildTracks", () => {
   });
 
   it("moves the tracks after the offset shift", () => {
-    const drawn = buildTracks(
+    const rendered = buildTracks(
       tracksFor({ fromIndex: 1, px: -5 }),
       items,
       (item) => item.id,
       { first: 0, last: 3 },
     );
 
-    expect(drawn.map((track) => track.startPx)).toEqual([0, 10, 25, 55]);
+    expect(rendered.map((track) => track.startPx)).toEqual([0, 10, 25, 55]);
   });
 });

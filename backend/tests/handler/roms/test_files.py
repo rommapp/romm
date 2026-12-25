@@ -364,6 +364,27 @@ async def test_a_serial_read_off_a_reused_row_is_persisted(
     assert stored.playlist_title_ids == ["SLUS-20001"]
 
 
+@pytest.mark.parametrize(
+    "column",
+    ["n64_sha256", "n64_gopher64_name", "xbox_signature_key", "header_title"],
+)
+async def test_a_sigil_value_read_off_a_reused_row_is_persisted(
+    platform, admin_user, library, column: str
+):
+    rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
+
+    async def read_key(*_args, **_kwargs) -> ParsedRomFiles:
+        parsed = _unchanged_parse(rom, RomIdentity())
+        setattr(parsed.rom_files[0], column, "0011AABB")
+        return parsed
+
+    with patch.object(fs_rom_handler, "get_rom_files", read_key):
+        result = await refresh_rom_files(rom)
+
+    assert result.updated_files == 1
+    assert getattr(_files_by_name(rom.id)["game.bin"], column) == "0011AABB"
+
+
 async def test_a_read_that_confirms_a_reused_rows_title_id_is_persisted(
     platform, admin_user, library
 ):

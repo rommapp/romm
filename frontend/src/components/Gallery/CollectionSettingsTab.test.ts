@@ -20,9 +20,6 @@ vi.mock("@/services/api/collection", () => ({
 vi.mock("@/composables/useSnackbar", () => ({
   useSnackbar: () => ({ success: vi.fn(), error: snackbarError }),
 }));
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({ toWebp: (url: string) => url }),
-}));
 
 const stored = collectionFixture({ id: 8, rom_ids: [1, 2], rom_count: 2 });
 

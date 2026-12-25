@@ -3,18 +3,18 @@ from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
 
+from adapters.services.sigil import SIGIL_FILE_COLUMNS
 from config.config_manager import Config
 from config.config_manager import config_manager as cm
 from exceptions.fs_exceptions import RomAlreadyExistsException
 from handler.database import db_rom_handler
-from handler.filesystem import fs_rom_handler
+from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.roms_handler import RomFileKey, rom_file_key
 from handler.redis_handler import redis_lock
 from handler.scan_handler import persist_soundtrack_cover
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import Rom, RomFile, RomIdentity
-from utils.audio_tags import remove_persisted_cover
 
 ROM_LEVEL_HASH_COLUMNS = ("crc_hash", "md5_hash", "sha1_hash", "ra_hash")
 
@@ -49,12 +49,7 @@ def _extracted_state(rom_file: RomFile) -> tuple[Any, ...]:
         rom_file.title_id,
         rom_file.title_version,
         rom_file.converto_read_at,
-        rom_file.raw_serial,
-        rom_file.sigil_features,
-        rom_file.n64_header,
-        rom_file.n64_md5,
-        rom_file.n64_md5_n64,
-        rom_file.playlist_title_ids,
+        *(getattr(rom_file, column) for column in SIGIL_FILE_COLUMNS),
     )
 
 
@@ -136,10 +131,10 @@ async def _refresh(rom: Rom, cnfg: Config, rom_hashes: bool) -> RomFilesRefresh:
     if new_keys or updated_keys or removed_keys:
         synced = db_rom_handler.sync_rom_files(rom.id, parsed.rom_files)
         for cover_path in synced.orphaned_cover_paths:
-            remove_persisted_cover(cover_path)
+            await fs_resource_handler.remove_soundtrack_cover(cover_path)
         for saved in synced.files:
             if rom_file_key(saved) in new_keys or rom_file_key(saved) in updated_keys:
-                persist_soundtrack_cover(saved, rom)
+                await persist_soundtrack_cover(saved, rom)
 
     rom_updates: dict[str, Any] = {}
     fs_size_bytes = sum(f.file_size_bytes for f in parsed.rom_files)

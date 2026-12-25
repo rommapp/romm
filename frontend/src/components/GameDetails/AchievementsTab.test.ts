@@ -13,6 +13,7 @@ function row(overrides: Partial<AchievementRow>): AchievementRow {
     description: "Description",
     icon: "",
     earned: false,
+    hardcore: false,
     unlockedAt: null,
     hidden: false,
     points: null,
@@ -65,6 +66,30 @@ describe("AchievementsTab", () => {
 
     expect(wrapper.text()).toContain("rom.achievements-completion");
     expect(wrapper.text()).not.toContain("rom.achievements-total-points");
+  });
+
+  it("counts and highlights the achievements earned in hardcore mode", () => {
+    const mixed: AchievementSource = {
+      ...ra,
+      rows: [
+        row({ key: "ra:1", earned: true, hardcore: true }),
+        row({ key: "ra:2", earned: true }),
+      ],
+    };
+    const wrapper = mount(AchievementsTab, { props: { sources: [mixed] } });
+
+    expect(wrapper.find(".r-det-ach__stat-val--hardcore").text()).toBe("1");
+    expect(
+      wrapper
+        .findAll(".r-det-ach__row")
+        .map((r) => r.classes("r-det-ach__row--hardcore")),
+    ).toEqual([true, false]);
+  });
+
+  it("leaves out the hardcore count when nothing was earned in hardcore mode", () => {
+    const wrapper = mount(AchievementsTab, { props: { sources: [steam] } });
+
+    expect(wrapper.text()).not.toContain("rom.achievements-hardcore");
   });
 
   it("keeps a locked hidden achievement's text secret", () => {

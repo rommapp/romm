@@ -11,6 +11,8 @@
   "age-limit-inherit": "與群組相同（{setting}）",
   "age-limit-none": "無限制",
   "age-limit-option": "{age} 歲以下",
+  "app-launch": "在已安裝的應用程式中開啟",
+  "app-launch-desc": "顯示一個動作，用於在此裝置上安裝的原生應用程式中開啟遊戲。僅對此瀏覽器生效。",
   "appdata": "應用程式資料",
   "appdata-choose-file": "選擇檔案",
   "appdata-delete-body": "刪除 {name}？儲存它的應用程式將無法復原。",

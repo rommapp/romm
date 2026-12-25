@@ -563,6 +563,18 @@ class RomFile(BaseModel):
     )
     n64_md5: Mapped[str | None] = mapped_column(String(100), default=None)
     n64_md5_n64: Mapped[str | None] = mapped_column(String(100), default=None)
+    n64_sha256: Mapped[str | None] = mapped_column(String(100), default=None)
+    n64_gopher64_name: Mapped[str | None] = mapped_column(String(100), default=None)
+    xbox_signature_key: Mapped[str | None] = mapped_column(
+        String(100),
+        default=None,
+        doc="The key from the disc that an Xbox game signs its saves with, in hex",
+    )
+    header_title: Mapped[str | None] = mapped_column(
+        String(128),
+        default=None,
+        doc="The game's name in a Sega disc header, which tells apart games sharing a title id",
+    )
     playlist_title_ids: Mapped[list[str] | None] = mapped_column(
         CustomJSON(),
         default=None,

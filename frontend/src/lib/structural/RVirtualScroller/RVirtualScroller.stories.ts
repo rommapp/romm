@@ -2,17 +2,22 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { a11yTodoRules } from "@/utils/storyA11y";
 import Scroller from "./RVirtualScroller.vue";
 
+// A generic component with required slots doesn't fit Storybook's `component`
+// slot, so it's cast here; `ScrollerArgs` types the args instead.
+const RVirtualScroller = Scroller as never;
+
+type ScrollerArgs<T> = Parameters<typeof Scroller<T>>[0];
+
 interface Row {
   id: number;
   label: string;
-  size?: string;
 }
 
-type ScrollerProps = Parameters<typeof Scroller<Row>>[0];
+interface VariableRow extends Row {
+  size: "tall" | "short";
+}
 
-const RVirtualScroller = Scroller as never;
-
-const meta: Meta<ScrollerProps> = {
+const meta: Meta = {
   title: "Structural/RVirtualScroller",
   component: RVirtualScroller,
   // The scroll viewport isn't focusable, so keyboard users can't scroll it.
@@ -26,7 +31,7 @@ const meta: Meta<ScrollerProps> = {
 
 export default meta;
 
-type Story = StoryObj<ScrollerProps>;
+type Story = StoryObj<ScrollerArgs<Row>>;
 
 const longList = Array.from({ length: 5000 }, (_, i) => ({
   id: i,
@@ -99,13 +104,13 @@ export const PrependAndStickyToolbar: Story = {
 };
 
 // Variable per-row heights: exercises binary search and exact offsets.
-const variableList = Array.from({ length: 1000 }, (_, i) => ({
+const variableList = Array.from({ length: 1000 }, (_, i): VariableRow => ({
   id: i,
   label: `Row ${i + 1}`,
   size: i % 5 === 0 ? "tall" : "short",
 }));
 
-export const VariableHeights: Story = {
+export const VariableHeights: StoryObj<ScrollerArgs<VariableRow>> = {
   args: {
     items: variableList,
     getItemThicknessPx: (item) => (item.size === "tall" ? 80 : 32),

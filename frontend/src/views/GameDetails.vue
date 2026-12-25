@@ -35,7 +35,6 @@ import { useRomScanRefresh } from "@/composables/useRomScanRefresh";
 import { romIdFromRoute, useRouteRom } from "@/composables/useRouteRom";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useUISettings } from "@/composables/useUISettings";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { saveDataCounts } from "@/islands/snapshots/utils";
 import { useStreamingStore } from "@/islands/streaming/store";
 import { RTabNav, type RTabNavItem } from "@/lib";
@@ -44,11 +43,7 @@ import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
 import { toBrowserLocale } from "@/utils";
-import {
-  earnedAchievementKeys,
-  raAchievementRows,
-  steamAchievementRows,
-} from "@/utils/achievements";
+import { raAchievementRows, steamAchievementRows } from "@/utils/achievements";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { isRomVerified } from "@/utils/romVerification";
 import { patchQuery } from "@/utils/routeQuery";
@@ -60,7 +55,6 @@ const romsStore = storeRoms();
 const authStore = storeAuth();
 const streamingStore = useStreamingStore();
 const currentRom = useRouteRom();
-const { toWebp } = useWebpSupport();
 const { showRecommendations } = useUISettings();
 const { locale, t } = useI18n();
 const { smAndDown } = useBreakpoint();
@@ -185,8 +179,7 @@ const verified = computed(() =>
 const coverPath = computed(() => {
   const r = currentRom.value;
   if (!r) return null;
-  const path = r.path_cover_large ?? r.path_cover_small ?? null;
-  return path ? toWebp(path) : null;
+  return r.path_cover_large || r.path_cover_small || null;
 });
 
 const coverFallback = computed(() => currentRom.value?.url_cover ?? null);
@@ -283,7 +276,7 @@ const achievementSources = computed<AchievementSource[]>(() => {
       name: providerName("ra_id"),
       rows: raAchievementRows(
         raAchievements,
-        earnedAchievementKeys(progression?.earned_achievements ?? []),
+        progression?.earned_achievements ?? [],
       ),
     });
   }

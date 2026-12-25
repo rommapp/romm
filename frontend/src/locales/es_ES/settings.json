@@ -11,6 +11,8 @@
   "age-limit-inherit": "Igual que el grupo ({setting})",
   "age-limit-none": "Sin límite",
   "age-limit-option": "Hasta {age} años",
+  "app-launch": "Abrir en una aplicación instalada",
+  "app-launch-desc": "Mostrar una acción para abrir los juegos en una aplicación nativa instalada en este dispositivo. Solo se aplica a este navegador.",
   "appdata": "Datos de aplicaciones",
   "appdata-choose-file": "Elige un archivo",
   "appdata-delete-body": "¿Eliminar {name}? La aplicación que lo guardó no podrá recuperarlo.",

@@ -38,9 +38,6 @@ const RMenuStub = {
   name: "RMenu",
   template: '<div><slot name="activator" :props="{}" /><slot /></div>',
 };
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({ supportsWebp: { value: true } }),
-}));
 
 function mountSection() {
   return mount(MissingGamesSection, {
@@ -169,8 +166,8 @@ describe("MissingGamesSection", () => {
       await flushPromises();
       sync.mockClear();
       const scroller = wrapper.findComponent({ name: "RVirtualScroller" });
-      scroller.vm.$emit("update:viewport-items", range);
-      scroller.vm.$emit("update:viewport-items", range);
+      scroller.vm.$emit("update:viewport-bounds", range);
+      scroller.vm.$emit("update:viewport-bounds", range);
       return { wrapper, sync };
     }
 

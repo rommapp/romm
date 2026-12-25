@@ -730,6 +730,7 @@ class TestSigilIdentityOfAFlatFile:
                     n64_header="1080 SNOWBOARDING",
                     n64_md5="FA27089C425DBAB99F19245C5C997613",
                     n64_md5_n64="10C93DD78B695CD32B6938534ED0EDD5",
+                    n64_sha256="5C" * 32,
                 )
             ),
         )
@@ -750,6 +751,37 @@ class TestSigilIdentityOfAFlatFile:
         assert first.identity.title_id == "NTEA"
         # An empty identity leaves the stored one standing; see scan_handler.
         assert rescan.identity.title_id is None
+
+    @pytest.mark.asyncio
+    async def test_an_n64_row_without_a_sha256_is_read_again(self, flat_env, mocker):
+        extract_title_id = mocker.patch(
+            "adapters.services.sigil.SigilService.extract_title_id",
+            mocker.AsyncMock(
+                return_value=SigilExtractionResult(
+                    title_id="NTEA",
+                    save_target="NTEA",
+                    usage="file-prefix",
+                    n64_md5="FA27089C425DBAB99F19245C5C997613",
+                    n64_sha256="5C" * 32,
+                    n64_gopher64_name="1080 SNOWBOARDING",
+                )
+            ),
+        )
+        rom = flat_env.flat_rom("n64", "1080.z64")
+        first = await flat_env.handler.get_rom_files(rom, calculate_hashes=False)
+        first.rom_files[0].n64_sha256 = None
+        first.rom_files[0].n64_gopher64_name = None
+
+        rescan = await flat_env.handler.get_rom_files(
+            rom, calculate_hashes=False, existing_files=first.rom_files
+        )
+
+        (row,) = rescan.rom_files
+        assert extract_title_id.await_count == 2
+        assert (row.n64_sha256, row.n64_gopher64_name) == (
+            "5C" * 32,
+            "1080 SNOWBOARDING",
+        )
 
     @pytest.mark.asyncio
     async def test_a_playlist_stores_every_discs_title_id(self, flat_env, mocker):

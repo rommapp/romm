@@ -471,7 +471,7 @@ function downloadTrack(track: PanelTrack) {
           :items="displayedTracks"
           :get-item-thickness-px="getItemHeight"
           :get-item-key="getItemKey"
-          @update:viewport-items="onViewportRange"
+          @update:viewport-bounds="onViewportRange"
         >
           <template #default="{ item, index }">
             <TrackRow

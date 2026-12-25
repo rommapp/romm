@@ -1,6 +1,7 @@
 import asyncio
 import ftplib
 import ipaddress
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -9,8 +10,10 @@ from tests.handler.sync.retroarch.test_psp import _build_fake_sfo
 
 from handler.sync.push_pull import consoles
 from handler.sync.push_pull.consoles import (
+    CONSOLE_PROFILES,
     PS3,
     PS4,
+    ConsoleClient,
     ConsoleLocation,
     ConsoleProbe,
     ConsoleSyncConfig,
@@ -63,6 +66,10 @@ class TestTitleIds:
 
     def test_normalize_drops_the_dash(self):
         assert normalize_title_id("bles-01138") == "BLES01138"
+
+
+def test_every_console_client_has_a_profile():
+    assert set(CONSOLE_PROFILES) == set(get_args(ConsoleClient))
 
 
 class TestConsoleSyncConfig:

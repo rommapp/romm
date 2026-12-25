@@ -1,11 +1,12 @@
 """Restores through the real sigil binding; every test skips where it isn't built."""
 
+import hmac
 import io
 import struct
 import zipfile
 from dataclasses import replace
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from tests._zipfile_shim import reload_zipfile
@@ -195,7 +196,9 @@ def collected(
     source = tmp_path / "source"
     source.mkdir(parents=True)
     for name, data in files.items():
-        (source / name).write_bytes(data)
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
     unit = binding.collect(game.result, core, content_path, source, **kwargs).data
     assert isinstance(unit, bytes)
     return unit
@@ -350,6 +353,97 @@ async def test_a_ps1_shared_card_merge_keeps_another_games_save(
     }
 
 
+def other_game_unit(binding: ModuleType, tmp_path: Path) -> bytes:
+    """A unit holding only the saves of SLUS-00067."""
+    other = SigilGame(
+        result=binding.SigilResult.persisted("psx", "SLUS-00067", "SLUS-00067", 0),
+        game_ids=("SLUS-00067",),
+    )
+    card = ps1_card([("BASLUS-00067OTHER", 1)], {1: 0x33})
+    return collected(
+        binding, other, "pcsx_rearmed", "Other.cue", {"Other.srm": card}, tmp_path
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_merge_of_another_games_save_is_refused(binding, tmp_path: Path):
+    unit = other_game_unit(binding, tmp_path)
+    sent = ps1_card([("BASLUSP01041CROSS", 2)], {1: 0x22, 2: 0x22})
+
+    with pytest.raises(SigilRefusal, match="SLUS-00067") as excinfo:
+        await merge_into_container(
+            unit,
+            cross(binding),
+            target("pcsx_rearmed", "Cross.cue", pcsx_rearmed_memcard1="shared"),
+            "pcsx-card1.mcd",
+            sent,
+        )
+
+    assert excinfo.value.code is RefusalCode.NOT_FOUND
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("own_unit", "code"),
+    [(False, RefusalCode.NOT_FOUND), (True, RefusalCode.NO_SPACE)],
+    ids=["another game's save", "the game's save"],
+)
+async def test_a_merge_into_a_full_card_says_what_is_wrong(
+    binding, tmp_path: Path, own_unit: bool, code: RefusalCode
+):
+    game = cross(binding)
+    if own_unit:
+        card = ps1_card([("BASLUSP01041CROSS", 2)])
+        unit = collected(
+            binding, game, "pcsx_rearmed", "Cross.cue", {"Cross.srm": card}, tmp_path
+        )
+    else:
+        unit = other_game_unit(binding, tmp_path)
+
+    with pytest.raises(SigilRefusal) as excinfo:
+        await merge_into_container(
+            unit,
+            game,
+            target("pcsx_rearmed", "Cross.cue", pcsx_rearmed_memcard1="shared"),
+            "pcsx-card1.mcd",
+            ps1_card([("BASLUS-00099FULL", 15)]),
+        )
+
+    assert excinfo.value.code is code
+
+
+@pytest.mark.asyncio
+async def test_a_download_of_another_games_save_is_refused(binding, tmp_path: Path):
+    unit = other_game_unit(binding, tmp_path)
+
+    with pytest.raises(SigilRefusal, match="SLUS-00067") as excinfo:
+        await restore_per_game(
+            unit,
+            cross(binding),
+            target("duckstation", "Cross.cue", Card1Type="PerGame"),
+        )
+
+    assert excinfo.value.code is RefusalCode.NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_a_restore_sigil_credits_to_other_ids_is_refused(monkeypatch):
+    """Runs without the binding, on the result sigil gives for such a unit."""
+    fake = SimpleNamespace(
+        SigilError=ValueError,
+        restore=lambda *_args, **_kwargs: SimpleNamespace(
+            other_ids=(SimpleNamespace(id="SLUS-00067", saves=1),)
+        ),
+    )
+    monkeypatch.setattr("adapters.services.sigil_restore.sigil_binding", lambda: fake)
+    game = SigilGame(result=None, game_ids=("SLUS-01041",))
+
+    with pytest.raises(SigilRefusal, match="SLUS-00067") as excinfo:
+        await check_restore(b"unit", game, target("pcsx_rearmed", "Cross.cue"))
+
+    assert excinfo.value.code is RefusalCode.NOT_FOUND
+
+
 def halo_game(binding: ModuleType) -> SigilGame:
     return rom_game(binding, UPS.XBOX, "MS-004", "4D530004")
 
@@ -497,6 +591,103 @@ async def test_a_file_that_is_no_xbox_drive_is_refused_as_damaged(binding):
 
     assert excinfo.value.code is RefusalCode.DAMAGED
     assert excinfo.value.problem == "xbox_hdd.qcow2"
+
+
+XBASED_SAVE = "Partition1/UDATA/4d530004/0a1b2c3d4e5f/blam.sav"
+
+
+def signed_halo(binding: ModuleType) -> SigilGame:
+    halo = halo_game(binding)
+    key = "00112233445566778899AABBCCDDEEFF"
+    return replace(halo, result=replace(halo.result, xbox_signature_key=key))
+
+
+@pytest.mark.asyncio
+async def test_an_xbox_save_is_signed_again_for_xbased(binding, tmp_path: Path):
+    """xbased signs with a key of zeros, while a unit's saves are signed with the disc's key."""
+    halo = signed_halo(binding)
+    data = b"checkpoint" * 50
+    save = data + hmac.digest(bytes(16), data, "sha1")
+    unit = collected(
+        binding, halo, "xbased", "Halo (USA).iso", {XBASED_SAVE: save}, tmp_path
+    )
+    with zipfile.ZipFile(io.BytesIO(unit)) as archive:
+        (stored,) = (archive.read(name) for name in archive.namelist())
+
+    restored = await restore_per_game(unit, halo, target("xbased", "Halo (USA).iso"))
+
+    assert stored[: len(data)] == data
+    assert stored != save
+    assert restored == {XBASED_SAVE: save}
+
+
+@pytest.mark.asyncio
+async def test_an_xbox_save_for_xbased_needs_the_discs_signature_key(binding):
+    unit = xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint"})
+
+    with pytest.raises(SigilRefusal) as excinfo:
+        await restore_per_game(
+            unit, halo_game(binding), target("xbased", "Halo (USA).iso")
+        )
+
+    assert excinfo.value.code is RefusalCode.NEEDS_KEY
+    assert excinfo.value.problem == "xbox_signature_key"
+    assert "recalculating its hashes" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_a_console_locked_xbox_save_for_xemu_needs_the_eeprom(binding):
+    unit = io.BytesIO(xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint"}))
+    with zipfile.ZipFile(unit, "a") as archive:
+        archive.comment = b"sigil xbox-locked-zero"
+
+    with pytest.raises(SigilRefusal) as excinfo:
+        await merge_into_container(
+            unit.getvalue(),
+            signed_halo(binding),
+            target("xemu", "Halo (USA).iso"),
+            "xbox_hdd.qcow2",
+            xbox_drive(),
+        )
+
+    assert excinfo.value.code is RefusalCode.NEEDS_KEY
+    assert excinfo.value.problem == "eeprom_path"
+    assert "EEPROM" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_an_xbox_save_sigil_cannot_sign_again_is_refused(binding):
+    unit = xbox_unit("4D530004", {"0A1B2C3D4E5F/blam.sav": b"checkpoint" * 50})
+
+    with pytest.raises(SigilRefusal) as excinfo:
+        await restore_per_game(
+            unit, signed_halo(binding), target("xbased", "Halo (USA).iso")
+        )
+
+    assert excinfo.value.code is RefusalCode.CRYPTO
+    assert excinfo.value.problem == "UDATA/4d530004/0A1B2C3D4E5F/blam.sav"
+    assert "signed again" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_an_n64_save_restores_under_gopher64s_name(binding):
+    sha256 = "5C" * 32
+    game = SigilGame(
+        result=binding.SigilResult.persisted(
+            "n64", "NZTE", "NZTE", 0, n64_sha256=sha256, n64_gopher64_name="ZIP TEST"
+        ),
+        game_ids=("NZTE",),
+    )
+    sram = bytes(range(256)) * 128
+
+    restored = await restore_per_game(
+        sram, game, replace(target("gopher64", "Game.z64"), unit_name="Game.sra")
+    )
+
+    assert list(restored) == [f"saves/ZIP TEST-{sha256}.sra"]
+    # A unit's SRAM has each 32-bit word reversed; Gopher64 keeps the N64's order.
+    (written,) = restored.values()
+    assert written == b"".join(sram[i : i + 4][::-1] for i in range(0, len(sram), 4))
 
 
 @pytest.mark.asyncio
@@ -766,6 +957,14 @@ async def test_an_xbox_360_save_restores_under_the_profile_asked(binding):
     with pytest.raises(SigilRefusal) as excinfo:
         await restore_per_game(unit, game, replace(edge, profile=None))
     assert excinfo.value.code is RefusalCode.NO_TARGET
+
+
+@pytest.mark.parametrize(
+    ("platform", "core"),
+    [("n64", "gopher64"), ("dreamcast", "redream"), ("xbox", "xbased")],
+)
+def test_layouts_list_the_standalone_emulator(binding, platform: str, core: str):
+    assert core in {row.id for row in restore_layouts(platform)}
 
 
 def test_layouts_name_the_region_option(binding):

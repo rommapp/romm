@@ -24,13 +24,6 @@ vi.mock("@/stores/collections", () => ({
   default: () => ({ allCollections: [], smartCollections: [] }),
 }));
 
-vi.mock("@/composables/useWebpSupport", () => ({
-  useWebpSupport: () => ({
-    supportsWebp: ref(false),
-    toWebp: (url: string) => url,
-  }),
-}));
-
 const pinnedMedia = ref<MediaShelfItem[]>([]);
 const isCustomized = ref(false);
 const resetPins = vi.fn();

@@ -6,30 +6,30 @@
 // change, and `scrollToIndex` is `containerEl.scrollTop = ...`: no
 // estimation, no drift, lands exactly on target items.
 //
-// Three windows are exposed:
-//   * `renderedTracks` = items in the DOM = viewport ± overscan. Drives
-//     the slot rendering.
-//   * `viewportTracks` = items whose pixel rect actually intersects the
-//     viewport. Drives dwell-debounced prefetch.
-//   * `visibleTracks` = `viewportTracks` minus the items fully behind
-//     `startInsetPx` or `endInsetPx`. Drives "what the user is looking at
-//     right now", such as a jump bar's highlight.
+// A track is the strip one item takes up along the scroll axis: track `i`
+// holds item `i`. Three bounds (first and last item index) are computed:
+//   * `renderedBounds` = items in the DOM = viewport ± overscan. Emitted
+//     as `update:renderedBounds`.
+//   * `viewportBounds` = items whose pixel rect actually intersects the
+//     viewport. Emitted as `update:viewportBounds`.
+//   * `visibleBounds` = `viewportBounds` without the items fully behind
+//     `startInsetPx` or `endInsetPx`. Emitted as `update:visibleBounds`.
 //
 // Two extension slots sit alongside the virtualised list inside the
 // scrolling container so they share its scrollbar:
 //
-//   * `#prepend`: flow content rendered ABOVE the virtualised inner.
+//   * `#prepend`: flow content rendered ABOVE the virtualised list.
 //                  Use this for headers / hero panels that should
 //                  scroll naturally with the rest of the content.
 //   * `#sticky`  - flow content rendered BETWEEN `#prepend` and the
-//                  virtualised inner, with `position: sticky; top: 0`.
+//                  virtualised list, with `position: sticky; top: 0`.
 //                  Use this for a toolbar that should pin once the
 //                  user scrolls past the prepend block. Native sticky
 //                  runs on the compositor: zero JS scroll lag, no
 //                  per-frame transform tracking needed.
 //
 // `scrollToIndex(idx, { stickyOffsetPx })` accounts for the prepend and
-// sticky bands automatically (the inner's `offsetTop` is in the math).
+// sticky bands automatically (`listStartPx` is in the math).
 // Pass the sticky band's height as `stickyOffsetPx` so the target item
 // lands just below the pinned sticky element instead of behind it.
 //
@@ -38,8 +38,8 @@
 //     The container has `height: <total>px` so the native scrollbar
 //     reflects total content, but only ~viewport+overscan items live in
 //     the DOM at any time.
-//   * Computeds re-evaluate only on scrollStart / containerSizePx / items
-//     changes. Binary searches make per-scroll work O(log n).
+//   * Computeds re-evaluate only when `scrollStartPx`, `containerSizePx` or
+//     `items` changes. Binary searches make per-scroll work O(log n).
 import { type ComputedRef, computed, ref, watch } from "vue";
 import { buildTracks } from "./buildTracks";
 import type { Bounds, ItemKey, OffsetShift } from "./types";
@@ -49,18 +49,24 @@ import { useTracks } from "./useTracks";
 
 defineOptions({ inheritAttrs: false });
 
+interface Bounds {
+  first: number;
+  last: number;
+}
+
 interface Props {
   /** Array of items to virtualise. The slot receives `{ item, index }`. */
   items: readonly T[];
-  /** Returns the item's thickness in pixels. Called once per item per
-   * structural change (items array swap or items.length change). Thicknesses
-   * are cached in an offset table; if a thickness depends on dynamic
-   * state, bump items by reference to force a recompute. */
+  /** Returns the item's size along the scroll axis, in pixels. Called
+   * once per item per structural change (items array swap or items.length
+   * change). Thicknesses are cached in an offset table; if a thickness
+   * depends on dynamic state, bump items by reference to force a recompute. */
   getItemThicknessPx: (item: T, index: number) => number;
   /** A pixel shift applied to every item after `fromIndex`, on top of the
-   * offset table. For a row animating towards a thickness `getItemThicknessPx`
-   * already reports settled: the table stays structural and only this scalar
-   * changes per frame, instead of an O(n) rebuild on each one. */
+   * offset table. For a row animating towards the settled thickness that
+   * `getItemThicknessPx` already reports: the table stays structural and
+   * only this scalar changes per frame, instead of an O(n) rebuild on
+   * each one. */
   offsetShift?: OffsetShift | undefined;
   /** Returns a stable key for an item. Defaults to the array index, which
    * re-patches every row in place when items are inserted at the front:
@@ -76,7 +82,7 @@ interface Props {
   height?: number | string | undefined;
   /** Natural min width of the content (rows). When the viewport is narrower
    * than this the scroller scrolls HORIZONTALLY (rows keep their full width
-   * instead of squashing / clipping). The virtualised inner gets this as
+   * instead of squashing / clipping). The virtualised list gets this as
    * `min-width` and the container gets `overflow-x: auto`. Number = px. */
   minContentWidth?: number | string | undefined;
   /** Attributes for the element wrapping `#head` and the items, e.g. a
@@ -84,14 +90,14 @@ interface Props {
    *  `#prepend` band. */
   bodyAttrs?: Record<string, string | number | boolean | undefined> | undefined;
   /** Follow the document's scroll instead of scrolling itself: the list
-   *  grows to its full height in the page flow, and `scrollStart`, `scrollTo`
+   *  grows to its full height in the page flow, and `scrollStartPx`, `scrollTo`
    *  and `scrollToIndex` speak in document offsets. */
   pageScroll?: boolean;
   /** Pixels of chrome over the viewport's start edge, such as a pinned
-   *  toolbar, that only `visibleItems` leaves out. */
+   *  toolbar, that only `visibleBounds` leaves out. */
   startInsetPx?: number;
   /** Pixels of fixed chrome over the viewport's end edge, such as a
-   *  phone bottom nav, that only `visibleItems` leaves out. */
+   *  phone bottom nav, that only `visibleBounds` leaves out. */
   endInsetPx?: number;
 }
 
@@ -108,20 +114,21 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const emit = defineEmits<{
-  /** Fires whenever the viewport items change (after scroll
-   * settles, on resize, on items change). `last` is inclusive, and an
-   * empty bounds are `{ first: 0, last: -1 }`. */
-  (e: "update:viewportItems", bounds: Bounds): void;
-  /** Fires whenever the items not hidden by an inset change. */
-  (e: "update:visibleItems", bounds: Bounds): void;
-  (e: "update:renderedItems", bounds: Bounds): void;
+  /** Fires whenever the bounds of the items in the viewport change (on
+   * scroll, resize or items change). `last` is inclusive, and empty bounds
+   * are `{ first: 0, last: -1 }`. */
+  (e: "update:viewportBounds", bounds: Bounds): void;
+  /** Fires whenever the bounds of the items not hidden by an inset change. */
+  (e: "update:visibleBounds", bounds: Bounds): void;
+  /** Fires whenever the bounds of the items in the DOM change. */
+  (e: "update:renderedBounds", bounds: Bounds): void;
 }>();
 
 defineSlots<{
   default(props: { item: T; index: number }): unknown;
-  /** Flow content above the virtualised inner: scrolls with the list. */
+  /** Flow content above the virtualised list: scrolls with the list. */
   prepend(): unknown;
-  /** Flow content between `#prepend` and the inner, position: sticky. */
+  /** Flow content between `#prepend` and the list, position: sticky. */
   sticky(): unknown;
   /** Flow content right above the items, inside the `bodyAttrs` element. */
   head(): unknown;
@@ -130,7 +137,7 @@ defineSlots<{
 const containerEl = ref<HTMLElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
 
-const { scrollStart, containerSizePx, listStartPx, onScroll } =
+const { scrollStartPx, containerSizePx, listStartPx, onScroll } =
   useScrollTracking({
     containerEl,
     listEl,
@@ -143,10 +150,10 @@ const tracks = useTracks({
   offsetShift: () => props.offsetShift,
 });
 
-const { renderedTracks, viewportItems, visibleItems, renderedItems } =
+const { renderedTrackBounds, viewportBounds, visibleBounds, renderedBounds } =
   useTrackWindows({
     tracks,
-    scrollStart,
+    scrollStartPx,
     containerSizePx,
     listStartPx,
     startInsetPx: () => props.startInsetPx,
@@ -154,8 +161,8 @@ const { renderedTracks, viewportItems, visibleItems, renderedItems } =
     overscanTracks: () => props.overscanTracks,
   });
 
-const drawnTracks = computed(() =>
-  buildTracks(tracks, props.items, props.getItemKey, renderedTracks.value),
+const renderedTracks = computed(() =>
+  buildTracks(tracks, props.items, props.getItemKey, renderedTrackBounds.value),
 );
 
 // Watch first and last, not the object: each computed run returns a fresh one.
@@ -169,9 +176,13 @@ function onBoundsChange(
     { immediate: true },
   );
 }
-onBoundsChange(viewportItems, (bounds) => emit("update:viewportItems", bounds));
-onBoundsChange(visibleItems, (bounds) => emit("update:visibleItems", bounds));
-onBoundsChange(renderedItems, (bounds) => emit("update:renderedItems", bounds));
+onBoundsChange(viewportBounds, (bounds) =>
+  emit("update:viewportBounds", bounds),
+);
+onBoundsChange(visibleBounds, (bounds) => emit("update:visibleBounds", bounds));
+onBoundsChange(renderedBounds, (bounds) =>
+  emit("update:renderedBounds", bounds),
+);
 
 const SMOOTH_SCROLL_MAX_VIEWPORTS = 3;
 
@@ -186,34 +197,40 @@ interface ScrollToIndexOptions {
 function scrollToIndex(index: number, options: ScrollToIndexOptions = {}) {
   if (!containerEl.value) return;
   if (index < 0 || index >= props.items.length) return;
-  const itemStartPx = tracks.trackStartAtPx(tracks.trackOf(index));
+  const itemStartPx = tracks.trackStartPx(tracks.trackOf(index));
   if (!Number.isFinite(itemStartPx)) return;
   const stickyOffsetPx = options.stickyOffsetPx ?? 0;
   // The item's flow start in the scroller is `listStartPx + itemStartPx`.
   // Subtract the sticky band so the row lands below it.
-  const target = Math.max(0, listStartPx.value + itemStartPx - stickyOffsetPx);
+  const targetPx = Math.max(
+    0,
+    listStartPx.value + itemStartPx - stickyOffsetPx,
+  );
   // A long smooth scroll mounts every row it passes, which crashes the
   // iOS Safari tab deep into a large gallery.
-  const maxSmooth = SMOOTH_SCROLL_MAX_VIEWPORTS * containerSizePx.value;
-  if (options.smooth && Math.abs(target - scrollStart.value) <= maxSmooth) {
-    scrollTarget()?.scrollTo({ top: target, behavior: "smooth" });
+  const maxSmoothPx = SMOOTH_SCROLL_MAX_VIEWPORTS * containerSizePx.value;
+  if (
+    options.smooth &&
+    Math.abs(targetPx - scrollStartPx.value) <= maxSmoothPx
+  ) {
+    scrollTarget()?.scrollTo({ top: targetPx, behavior: "smooth" });
   } else {
-    scrollTo(target);
+    scrollTo(targetPx);
   }
 }
 
-/** Jumps to `startPx` and updates the rendered window in the same tick, without
+/** Jumps to `startPx` and updates the rendered items in the same tick, without
  *  waiting for the scroll event. */
 function scrollTo(startPx: number) {
   if (props.pageScroll) {
     window.scrollTo({ top: startPx, behavior: "instant" });
-    scrollStart.value = window.scrollY;
+    scrollStartPx.value = window.scrollY;
     return;
   }
   const root = containerEl.value;
   if (!root) return;
   root.scrollTop = startPx;
-  scrollStart.value = root.scrollTop;
+  scrollStartPx.value = root.scrollTop;
 }
 
 function scrollTarget(): HTMLElement | Window | null {
@@ -224,7 +241,7 @@ defineExpose({
   scrollToIndex,
   scrollTo,
   containerEl,
-  scrollStart,
+  scrollStartPx,
   listStartPx,
 });
 
@@ -281,7 +298,7 @@ const listStyle = computed(() => {
       <slot name="head" />
       <div ref="listEl" class="r-virtual-scroller__inner" :style="listStyle">
         <div
-          v-for="track in drawnTracks"
+          v-for="track in renderedTracks"
           :key="track.key"
           class="r-virtual-scroller__item"
           :style="{ transform: `translateY(${track.startPx}px)` }"

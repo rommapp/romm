@@ -12,8 +12,8 @@ export interface Tracks {
   totalSizePx: ComputedRef<number>;
   trackOf: (index: number) => number;
   firstIndexOf: (track: number) => number;
-  trackStartAtPx: (track: number) => number;
-  trackEndAtPx: (track: number) => number;
+  trackStartPx: (track: number) => number;
+  trackEndPx: (track: number) => number;
 }
 
 export function useTracks<T>(options: TracksOptions<T>): Tracks {
@@ -39,22 +39,22 @@ export function useTracks<T>(options: TracksOptions<T>): Tracks {
   /** Start of track `i`, with the transient shift folded in. The shift never
    *  reorders the table: it only ever pulls the rows below a growing item back
    *  towards it, by less than that item has already grown. */
-  function trackStartAtPx(track: number): number {
+  function trackStartPx(track: number): number {
     const shift = options.offsetShift();
     const startPx = trackStartsPx.value[track] ?? 0;
     return startPx + (shift && track > shift.fromIndex ? shift.px : 0);
   }
 
-  const trackEndAtPx = (track: number) => trackStartAtPx(track + 1);
+  const trackEndPx = (track: number) => trackStartPx(track + 1);
 
-  const totalSizePx = computed(() => trackStartAtPx(trackCount.value));
+  const totalSizePx = computed(() => trackStartPx(trackCount.value));
 
   return {
     trackCount,
     totalSizePx,
     trackOf,
     firstIndexOf,
-    trackStartAtPx,
-    trackEndAtPx,
+    trackStartPx,
+    trackEndPx,
   };
 }

@@ -2,11 +2,10 @@
 // (front / back / spine) for a rom, and reports whether the full set is
 // available.
 //
-//   * front  - the `box2d` slot, falling back to the rom's own cover chain
-//              (webp-rewritten like everywhere else). The stored front comes
-//              from the same scan set as the back and spine, so preferring
-//              it keeps the three faces visually consistent even when
-//              another provider won the cover.
+//   * front  - the `box2d` slot, falling back to the rom's own cover chain.
+//              The stored front comes from the same scan set as the back
+//              and spine, so preferring it keeps the three faces visually
+//              consistent even when another provider won the cover.
 //   * back   - the `box2d_back` slot
 //   * spine  - the `box2d_side` slot
 //
@@ -22,7 +21,6 @@ import {
   type ComputedRef,
   type MaybeRefOrGetter,
 } from "vue";
-import { toWebpUrl, useWebpSupport } from "@/composables/useWebpSupport";
 import type { SimpleRom } from "@/stores/roms";
 
 /** The face-relevant slice of a rom: satisfied by both `SimpleRom` and
@@ -41,14 +39,12 @@ export interface BoxFaces {
 }
 
 /** Pure resolution core: no Vue, exported for unit tests. */
-export function computeBoxFaces(
-  rom: BoxFacesRom,
-  supportsWebp: boolean,
-): BoxFaces {
-  const localCover = rom.path_cover_large ?? rom.path_cover_small ?? null;
-  const cover = localCover ? toWebpUrl(localCover, supportsWebp) : localCover;
-
-  const front = rom.media_urls.box2d ?? cover;
+export function computeBoxFaces(rom: BoxFacesRom): BoxFaces {
+  const front =
+    rom.media_urls.box2d ??
+    rom.path_cover_large ??
+    rom.path_cover_small ??
+    null;
   const back = rom.media_urls.box2d_back ?? null;
   const spine = rom.media_urls.box2d_side ?? null;
 
@@ -63,10 +59,9 @@ export function computeBoxFaces(
 export function useBoxFaces(
   rom: MaybeRefOrGetter<BoxFacesRom | null | undefined>,
 ): ComputedRef<BoxFaces> {
-  const { supportsWebp } = useWebpSupport();
   return computed(() => {
     const r = toValue(rom);
     if (!r) return { front: null, back: null, spine: null, complete: false };
-    return computeBoxFaces(r, supportsWebp.value);
+    return computeBoxFaces(r);
   });
 }

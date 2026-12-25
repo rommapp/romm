@@ -43,7 +43,7 @@ export const CoverForScreenDensity: Story = {
   render: () => ({
     components: { GameCover },
     setup: () => ({ rom }),
-    template: `<div style="width:160px"><GameCover :rom="rom" title="Chrono Trigger" :webp="false" responsive /></div>`,
+    template: `<div style="width:160px"><GameCover :rom="rom" title="Chrono Trigger" responsive /></div>`,
   }),
   play: async ({ canvasElement }) => {
     await waitFor(() =>
@@ -65,7 +65,7 @@ export const LargeCoverByDefault: Story = {
   render: () => ({
     components: { GameCover },
     setup: () => ({ rom }),
-    template: `<div style="width:160px"><GameCover :rom="rom" title="Chrono Trigger" :webp="false" /></div>`,
+    template: `<div style="width:160px"><GameCover :rom="rom" title="Chrono Trigger" /></div>`,
   }),
   play: async ({ canvasElement }) => {
     await waitFor(() =>
