@@ -841,6 +841,39 @@ def list_archive_members(file_path: Path) -> list[str]:
     raise ArchiveReadError(f"Unsupported archive: {file_path}")
 
 
+def open_archive(
+    file_path: Path,
+) -> tuple[list[str], Iterator[tuple[str, int, Iterator[bytes]]]]:
+    """List a non-ZIP archive's members and stream them.
+
+    Args:
+        file_path: A tar, 7z, RAR, gzip, bz2 or xz file, told apart by suffix.
+
+    Returns:
+        The member names, and a lazy `(name, size, chunks)` stream of them.
+        A single-stream file has one member, of unknown size (0).
+    """
+    archive_format = _format_by_suffix(file_path)
+    if archive_format in ("gzip", "bz2", "xz"):
+        if tarball := _open_tarball(file_path):
+            tarball.close()
+            archive_format = "tar"
+        else:
+            name = file_path.stem
+            reader = LARGEST_MEMBER_READERS[archive_format]
+            return [name], ((name, 0, chunks) for chunks in reader(file_path))
+
+    if archive_format == "tar":
+        read_members = read_tar_archive_files
+    elif archive_format == "7z":
+        read_members = read_7z_archive_files
+    elif archive_format == "rar":
+        read_members = read_rar_archive_files
+    else:
+        raise ArchiveReadError(f"Unsupported archive: {file_path}")
+    return list_archive_members(file_path), read_members(file_path, [], [])
+
+
 def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
     """Read at most `limit` bytes from one member, raising ArchiveReadError on failure."""
     archive_format = _format_by_suffix(file_path)

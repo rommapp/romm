@@ -37,6 +37,16 @@ COMPRESSED_FILE_EXTENSIONS: frozenset[str] = frozenset(
 # str.endswith takes a tuple, never a set, so it is built once here.
 COMPRESSED_FILE_SUFFIXES: tuple[str, ...] = tuple(COMPRESSED_FILE_EXTENSIONS)
 
+
+def archive_suffix(file_name: str) -> str | None:
+    """The archive extension a file name ends in, such as `.tar.gz`, or None."""
+    lower = file_name.lower()
+    return next(
+        (suffix for suffix, _ in ARCHIVE_FORMAT_BY_SUFFIX if lower.endswith(suffix)),
+        None,
+    )
+
+
 # tempfile.mkstemp creates files 0600, too narrow for the nginx user to read.
 SERVED_FILE_MODE = 0o644
 

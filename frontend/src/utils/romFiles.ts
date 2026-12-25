@@ -7,6 +7,30 @@ export function fileExtension(name: string): string {
   return dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
+// Mirrors ARCHIVE_FORMAT_BY_SUFFIX in the backend, longest suffix first.
+const ARCHIVE_SUFFIXES = [
+  ".tar.gz",
+  ".tar.bz2",
+  ".tar.xz",
+  ".tgz",
+  ".tbz2",
+  ".txz",
+  ".tar",
+  ".zip",
+  ".gz",
+  ".bz2",
+  ".xz",
+  ".7z",
+  ".rar",
+];
+
+/** The archive extension a file name ends in, as written, or "" when it has none. */
+export function archiveSuffix(name: string): string {
+  const lower = name.toLowerCase();
+  const suffix = ARCHIVE_SUFFIXES.find((s) => lower.endsWith(s));
+  return suffix ? name.slice(-suffix.length) : "";
+}
+
 export function romFileUrl(fileId: number, fileName: string): string {
   return `/api/roms/${fileId}/files/content/${encodeURIComponent(fileName)}`;
 }

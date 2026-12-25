@@ -1,7 +1,12 @@
+import bz2
+import gzip
+import io
 import json
+import lzma
 import os
 import shutil
 import struct
+import tarfile
 import zipfile
 import zlib
 from collections.abc import Awaitable, Callable, Iterator
@@ -368,19 +373,101 @@ async def test_apply_patch_rejects_encrypted_zip(tmp_path: Path):
         await apply_patch(source, tmp_path / "patch.bps", tmp_path / "patched.zip")
 
 
+def _write_tar(path: Path, members: dict[str, bytes]) -> None:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, content in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+
+
+def _zip_contents(path: Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
 @pytest.mark.asyncio
-async def test_apply_patch_rejects_unsupported_archive_format(tmp_path: Path):
-    with pytest.raises(PatcherInputError, match="not supported"):
-        await apply_patch(
-            tmp_path / "game.7z",
-            tmp_path / "patch.bps",
-            tmp_path / "patched.7z",
-        )
+async def test_apply_patch_repacks_a_tarball_as_zip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "game.tar.gz"
+    output = tmp_path / "patched.zip"
+    _write_tar(source, {"readme.txt": b"hi", "roms/game.sfc": b"source"})
+    monkeypatch.setattr(
+        rom_patcher, "_apply_binary_patch", _fake_patcher(b"source", b"patched")
+    )
+
+    await apply_patch(source, tmp_path / "patch.bps", output, "roms/game.sfc")
+
+    assert _zip_contents(output) == {"readme.txt": b"hi", "roms/game.sfc": b"patched"}
+    left = [p.name async for p in AnyioPath(tmp_path).iterdir()]
+    assert sorted(left) == ["game.tar.gz", "patched.zip"]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "compress"),
+    [(".gz", gzip.compress), (".bz2", bz2.compress), (".xz", lzma.compress)],
+)
+@pytest.mark.asyncio
+async def test_apply_patch_repacks_a_compressed_rom_as_zip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+    compress: Callable[[bytes], bytes],
+):
+    source = tmp_path / f"game.sfc{suffix}"
+    output = tmp_path / "patched.zip"
+    source.write_bytes(compress(b"source"))
+    monkeypatch.setattr(
+        rom_patcher, "_apply_binary_patch", _fake_patcher(b"source", b"patched")
+    )
+
+    await apply_patch(source, tmp_path / "patch.bps", output)
+
+    assert _zip_contents(output) == {"game.sfc": b"patched"}
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_keeps_repacked_member_paths_inside_the_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "game.tar.gz"
+    output = tmp_path / "patched.zip"
+    _write_tar(source, {"../../escape.txt": b"hi", "/abs/game.sfc": b"source"})
+    monkeypatch.setattr(
+        rom_patcher, "_apply_binary_patch", _fake_patcher(b"source", b"patched")
+    )
+
+    await apply_patch(source, tmp_path / "patch.bps", output, "/abs/game.sfc")
+
+    assert _zip_contents(output) == {"escape.txt": b"hi", "abs/game.sfc": b"patched"}
+
+
+@pytest.mark.parametrize("name", ["game.tar.gz", "game.gz", "game.xz"])
+@pytest.mark.asyncio
+async def test_apply_patch_rejects_a_corrupt_archive(tmp_path: Path, name: str):
+    source = tmp_path / name
+    source.write_bytes(b"not an archive")
+
+    with pytest.raises(PatcherInputError, match="could not be read"):
+        await apply_patch(source, tmp_path / "patch.bps", tmp_path / "patched.zip")
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_rejects_a_repacked_archive_too_large(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "game.sfc.gz"
+    source.write_bytes(gzip.compress(b"x" * 65))
+    monkeypatch.setattr(rom_patcher, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 64)
+
+    with pytest.raises(PatcherInputError, match="too large"):
+        await apply_patch(source, tmp_path / "patch.bps", tmp_path / "patched.zip")
 
 
 @pytest.mark.asyncio
 async def test_apply_patch_rejects_a_member_name_for_a_raw_rom(tmp_path: Path):
-    with pytest.raises(PatcherInputError, match="requires a ZIP"):
+    with pytest.raises(PatcherInputError, match="requires an archive"):
         await apply_patch(
             tmp_path / "game.sfc",
             tmp_path / "patch.bps",
