@@ -37,6 +37,7 @@ export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
   [ROUTES.PICO8]: () => import("@/views/Player/Pico8.vue"),
   [ROUTES.EASYRPG]: () => import("@/views/Player/EasyRpg.vue"),
   [ROUTES.PARCHMENT]: () => import("@/views/Player/Parchment.vue"),
+  [ROUTES.HTML5]: () => import("@/views/Player/Html5.vue"),
   [ROUTES.RUFFLE]: () => import("@/views/Player/Ruffle.vue"),
   [ROUTES.STREAM]: () => import("@/islands/streaming/views/Stream.vue"),
   [ROUTES.STREAM_DESKTOP]: () => import("@/views/Player/Desktop.vue"),

@@ -57,6 +57,8 @@
   "exit-without-saving": "保存せずに終了",
   "full-screen": "全画面",
   "hide-older-versions": "古いバージョンを非表示",
+  "html5-load-failed": "ゲームを開始できませんでした。",
+  "html5-screen": "HTML5 のゲーム画面",
   "https-required": "HTTPS で実行する必要があります。サイト管理者に連絡してください。",
   "import-refusals-truncated": "他に{count}件の問題は表示されていません | 他に{count}件の問題は表示されていません",
   "join-closed": "このセッションは他のプレイヤーに開放されていません。",

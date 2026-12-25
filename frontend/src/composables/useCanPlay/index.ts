@@ -18,6 +18,8 @@ import {
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
   isEJSEmulationSupported,
+  isHtml5Game,
+  isHtml5Supported,
   isJsDosEmulationSupported,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
@@ -32,6 +34,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
   canPlayPico8: ComputedRef<boolean>;
   canPlayEasyRpg: ComputedRef<boolean>;
   canPlayParchment: ComputedRef<boolean>;
+  canPlayHtml5: ComputedRef<boolean>;
   canPlayRuffle: ComputedRef<boolean>;
   canReachStream: ComputedRef<boolean>;
   canPlayStream: ComputedRef<boolean>;
@@ -53,7 +56,6 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     });
 
   const canPlayEJS = supportedBy(isEJSEmulationSupported);
-  const canPlayRuffle = supportedBy(isRuffleEmulationSupported);
 
   // js-dos boots only its own `.jsdos` bundle, so the platform alone would
   // offer Play on files the player panics on.
@@ -75,6 +77,17 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
   const onParchmentPlatform = supportedBy(isParchmentEmulationSupported);
   const canPlayParchment = computed(
     () => onParchmentPlatform.value && hasParchmentStory(getRom()),
+  );
+
+  const onHtml5Platform = supportedBy(isHtml5Supported);
+  const canPlayHtml5 = computed(
+    () => onHtml5Platform.value && isHtml5Game(getRom()),
+  );
+
+  // Flash and HTML5 games share their platforms, and Ruffle can't run a page.
+  const onRufflePlatform = supportedBy(isRuffleEmulationSupported);
+  const canPlayRuffle = computed(
+    () => onRufflePlatform.value && !isHtml5Game(getRom()),
   );
 
   // The broker is handed the ROM file, so a physical game or one missing
@@ -102,6 +115,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
       canPlayPico8.value ||
       canPlayEasyRpg.value ||
       canPlayParchment.value ||
+      canPlayHtml5.value ||
       canPlayRuffle.value ||
       canPlayStream.value,
   );
@@ -113,6 +127,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     canPlayPico8,
     canPlayEasyRpg,
     canPlayParchment,
+    canPlayHtml5,
     canPlayRuffle,
     canReachStream,
     canPlayStream,

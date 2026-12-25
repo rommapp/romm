@@ -62,6 +62,7 @@ def test_heartbeat(client):
     assert isinstance(emulation["DISABLE_PICO8"], bool)
     assert isinstance(emulation["DISABLE_EASYRPG"], bool)
     assert isinstance(emulation["DISABLE_PARCHMENT"], bool)
+    assert isinstance(emulation["DISABLE_HTML5"], bool)
     assert emulation["EJS_CORES"]["psx"] == ["pcsx_rearmed", "mednafen_psx_hw"]
     assert "azahar" in emulation["EJS_NIGHTLY_CORES"]["3ds"]
 

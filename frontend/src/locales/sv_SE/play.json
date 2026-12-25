@@ -57,6 +57,8 @@
   "exit-without-saving": "Avsluta utan att spara",
   "full-screen": "Helskärm",
   "hide-older-versions": "Dölj äldre versioner",
+  "html5-load-failed": "Kunde inte starta spelet.",
+  "html5-screen": "HTML5-spelskärm",
   "https-required": "Måste köras över HTTPS. Kontakta webbplatsägaren.",
   "import-refusals-truncated": "{count} ytterligare problem visas inte | {count} ytterligare problem visas inte",
   "join-closed": "Sessionen är inte längre öppen för andra spelare.",

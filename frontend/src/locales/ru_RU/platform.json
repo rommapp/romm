@@ -75,6 +75,7 @@
   "playable-browser-dosbox": "Запускается в браузере через DOSBox",
   "playable-browser-easyrpg": "Запускается в браузере через EasyRPG",
   "playable-browser-emulatorjs": "Запускается в браузере через EmulatorJS",
+  "playable-browser-html5": "Запускается в браузере через HTML5",
   "playable-browser-jsdos": "Запускается в браузере через js-dos",
   "playable-browser-parchment": "Запускается в браузере через Parchment",
   "playable-browser-pico8": "Запускается в браузере через PICO-8",

@@ -434,6 +434,10 @@ IF_STORY_NAME_PATTERN: Final = (
     "[.](z[1-8]|zlb|zblorb|ulx|glb|gblorb|blb|blorb|hex|gam|t3)$"
 )
 
+# Match lowercase names, under the same rule as `IF_STORY_NAME_PATTERN`.
+HTML5_ENTRY_NAME_PATTERN: Final = "[.]html?$"
+FLASH_MOVIE_EXTENSION: Final = ".swf"
+
 
 class RomIdentityKey(BaseModel):
     """One row per (ROM, provider it has a match id for), scoped to a platform.
@@ -1477,6 +1481,7 @@ class Rom(BaseModel):
         is_easyrpg_game: Mapped[bool]
         has_jsdos_bundle: Mapped[bool]
         has_if_story: Mapped[bool]
+        is_html5_game: Mapped[bool]
 
     @property
     def has_simple_single_file(self) -> bool:
@@ -1715,6 +1720,23 @@ Rom.has_if_story = column_property(
     deferred=True,
 )
 
+# A page beside a movie is the movie's wrapper, which needs a Flash plugin to run.
+Rom.is_html5_game = column_property(
+    and_(
+        _rom_has_present_file(
+            TOP_LEVEL_FILE_CLAUSE,
+            func.lower(RomFile.file_name).regexp_match(HTML5_ENTRY_NAME_PATTERN),
+        ),
+        not_(
+            _rom_has_present_file(
+                TOP_LEVEL_FILE_CLAUSE,
+                func.lower(RomFile.file_name).like(f"%{FLASH_MOVIE_EXTENSION}"),
+            )
+        ),
+    ),
+    deferred=True,
+)
+
 
 def rom_without_file() -> ColumnElement[bool]:
     """Matches rows that never had a file: physical games and metadata-only ones."""
@@ -1765,6 +1787,13 @@ def apply_file_stats(rom: Rom, files: Sequence[RomFile]) -> None:
             and not f.missing_from_fs
             for f in top_level
         ),
+    )
+    top_level_names = [f.file_name.lower() for f in top_level if not f.missing_from_fs]
+    set_committed_value(
+        rom,
+        "is_html5_game",
+        any(re.search(HTML5_ENTRY_NAME_PATTERN, name) for name in top_level_names)
+        and not any(name.endswith(FLASH_MOVIE_EXTENSION) for name in top_level_names),
     )
 
 

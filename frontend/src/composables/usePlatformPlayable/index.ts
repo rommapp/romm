@@ -9,7 +9,7 @@
 // slugs at once (sort comparators, group-by buckets in PlatformsIndex).
 //
 // `emulator` resolves to the in-browser engine that actually drives the
-// platform: "ruffle" for Flash, "jsdos" for Windows 3.x/9x, "dosbox" when
+// platform: "ruffle" for Flash ("html5" when Ruffle is off), "jsdos" for Windows 3.x/9x, "dosbox" when
 // the EJS catalogue picks the dosbox_pure core (DOS is wrapped by EJS but
 // distinctive enough to surface by name in the UI), "emulatorjs" for
 // everything else playable, and `null` when no in-browser engine can run it
@@ -30,6 +30,7 @@ import {
   getSupportedEJSCores,
   isEasyRpgEmulationSupported,
   isEJSEmulationSupported,
+  isHtml5Supported,
   isJsDosEmulationSupported,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
@@ -44,6 +45,7 @@ export type PlatformEmulator =
   | "pico8"
   | "easyrpg"
   | "parchment"
+  | "html5"
   | "dosbox"
   | null;
 
@@ -71,6 +73,7 @@ function resolveEmulator(
   if (isEasyRpgEmulationSupported(slug, heartbeat, config)) return "easyrpg";
   if (isParchmentEmulationSupported(slug, heartbeat, config))
     return "parchment";
+  if (isHtml5Supported(slug, heartbeat, config)) return "html5";
   if (!isEJSEmulationSupported(slug, heartbeat, config)) return null;
   const cores = getSupportedEJSCores(
     resolvePlatformSlug(slug, config),
@@ -184,6 +187,8 @@ export function playTooltip(
           return t("platform.playable-browser-easyrpg");
         case "parchment":
           return t("platform.playable-browser-parchment");
+        case "html5":
+          return t("platform.playable-browser-html5");
         case "dosbox":
           return t("platform.playable-browser-dosbox");
         default:

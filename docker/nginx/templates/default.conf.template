@@ -180,6 +180,8 @@ server {
     location /library/ {
         internal;
         alias "${ROMM_BASE_PATH}/library/";
+        # Only HTML5 game files carry one; an empty value makes add_header skip it.
+        add_header Access-Control-Allow-Origin $upstream_http_access_control_allow_origin;
         add_header X-Content-Type-Options nosniff;
         add_header Content-Security-Policy $resources_csp;
     }

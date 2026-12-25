@@ -57,6 +57,8 @@
   "exit-without-saving": "Sair sem salvar",
   "full-screen": "Tela cheia",
   "hide-older-versions": "Ocultar versões anteriores",
+  "html5-load-failed": "Não foi possível iniciar o jogo.",
+  "html5-screen": "Tela de jogo do HTML5",
   "https-required": "Deve ser executado via HTTPS. Entre em contato com o proprietário do site.",
   "import-refusals-truncated": "{count} problema a mais não exibido | {count} problemas a mais não exibidos",
   "join-closed": "Essa sessão não está mais aberta a outros jogadores.",

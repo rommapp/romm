@@ -54,6 +54,7 @@ const defaultHeartbeat: Heartbeat = {
     DISABLE_PICO8: false,
     DISABLE_EASYRPG: false,
     DISABLE_PARCHMENT: false,
+    DISABLE_HTML5: false,
     EJS_CORES: {},
     EJS_NIGHTLY_CORES: {},
   },

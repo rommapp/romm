@@ -17,7 +17,9 @@ Two layers apply to every request:
 
 Most entities line up with a scope; `streaming` and `emulation` have none. A `read` grant shows streaming and lets the user join someone else's session, while an "own items only" `read` shows streaming but doesn't let them join. Starting a session takes `read` and `write`. A user who loses the grant keeps control of a session they already hold.
 
-`emulation` covers the in-browser players (EmulatorJS, Ruffle, js-dos, PICO-8, EasyRPG, Parchment). A `read` grant lets the user play in the browser and join someone else's netplay room, and an "own items only" `read` lets them play but not join. Hosting a room takes `read` and `write`. A password room admits anyone with the password, so the invite stands in for the grant. ROM files are also served for downloads, so the grant hides the players in the UI and is enforced on the netplay sockets, the room list and the EasyRPG file route.
+`emulation` covers the in-browser players (EmulatorJS, Ruffle, js-dos, PICO-8, EasyRPG, Parchment, HTML5). A `read` grant lets the user play in the browser and join someone else's netplay room, and an "own items only" `read` lets them play but not join. Hosting a room takes `read` and `write`. A password room admits anyone with the password, so the invite stands in for the grant. ROM files are also served for downloads, so the grant hides the players in the UI and is enforced on the netplay sockets, the room list, the EasyRPG file route and the HTML5 launch.
+
+An HTML5 game runs in a sandboxed frame that never sends the session cookie. `POST /api/roms/{id}/html5` hands out a Redis token for one user and one ROM, and the file route takes that token in its path instead of a sign-in. It checks the user, the grant and the ROM's visibility again on every file.
 
 ## Visibility is access control
 

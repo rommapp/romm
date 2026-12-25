@@ -11,6 +11,8 @@ import {
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
   isJsDosEmulationSupported,
+  isHtml5Game,
+  isHtml5Supported,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
   isPico8Rom,
@@ -31,6 +33,7 @@ function makeHeartbeat(
       DISABLE_PICO8: false,
       DISABLE_EASYRPG: false,
       DISABLE_PARCHMENT: false,
+      DISABLE_HTML5: false,
       ...ejsCoresFixture(),
       ...emulation,
     },
@@ -203,6 +206,28 @@ describe("Parchment support", () => {
     );
     expect(hasParchmentStory(romFixture({ fs_extension: "pdf" }))).toBe(false);
     expect(hasParchmentStory(null)).toBe(false);
+  });
+});
+
+describe("HTML5 support", () => {
+  it("covers the platforms browser games live on", () => {
+    expect(isHtml5Supported("browser", makeHeartbeat())).toBe(true);
+    expect(
+      isHtml5Supported("web", makeHeartbeat(), makeConfig({ web: "browser" })),
+    ).toBe(true);
+    expect(isHtml5Supported("snes", makeHeartbeat())).toBe(false);
+  });
+
+  it("respects the DISABLE_HTML5 admin toggle", () => {
+    expect(
+      isHtml5Supported("browser", makeHeartbeat({ DISABLE_HTML5: true })),
+    ).toBe(false);
+  });
+
+  it("goes by the flag the server sets", () => {
+    expect(isHtml5Game(romFixture({ is_html5_game: true }))).toBe(true);
+    expect(isHtml5Game(romFixture({ is_html5_game: false }))).toBe(false);
+    expect(isHtml5Game(null)).toBe(false);
   });
 });
 

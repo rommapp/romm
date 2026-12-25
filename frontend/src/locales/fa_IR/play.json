@@ -57,6 +57,8 @@
   "exit-without-saving": "خروج بدون ذخیره",
   "full-screen": "تمام‌صفحه",
   "hide-older-versions": "پنهان کردن نسخه‌های قدیمی‌تر",
+  "html5-load-failed": "شروع بازی ممکن نشد.",
+  "html5-screen": "صفحه بازی HTML5",
   "https-required": "اجرا باید از طریق HTTPS باشد. با مدیر سایت تماس بگیرید.",
   "import-refusals-truncated": "{count} مشکل دیگر نمایش داده نشده است | {count} مشکل دیگر نمایش داده نشده است",
   "join-closed": "این نشست دیگر پذیرای بازیکنان دیگر نیست.",
