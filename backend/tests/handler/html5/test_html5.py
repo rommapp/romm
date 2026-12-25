@@ -1,5 +1,4 @@
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -91,7 +90,7 @@ def test_reading_a_token_does_not_extend_it():
 
     html5.resolve_token(token)
 
-    assert 0 < cast(int, sync_cache.ttl(key)) <= 60
+    assert 0 < sync_cache.ttl(key) <= 60
 
 
 def test_the_sandbox_keeps_the_game_off_this_origin():

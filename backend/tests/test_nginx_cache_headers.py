@@ -465,7 +465,7 @@ def test_the_library_location_uses_those_maps(config):
 
 def test_html5_tokens_are_not_logged():
     text = (NGINX_TEMPLATE.parents[1] / "default.conf").read_text()
-    config = ([], _parse_maps(text))
+    config: NginxConfig = ([], _parse_maps(text))
 
     assert "$request_uri" not in text.partition("log_format")[2].partition(";")[0]
     assert (

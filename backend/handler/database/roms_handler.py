@@ -3726,7 +3726,7 @@ class DBRomsHandler(DBBaseHandler):
                 missing_from_fs=False,
             )
             .options(load_only(RomFile.file_path, RomFile.file_name))
-        )
+        ).all()
         # The database may ignore case, where the disk does not.
         return next((file for file in files if file.full_path == full_path), None)
 
