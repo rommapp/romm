@@ -131,7 +131,7 @@ function coverFor(rom: SimpleRom): string {
               }"
             >
               <img
-                :src="`/assets/scrappers/${provider.logo}`"
+                :src="`/assets/scrapers/${provider.logo}`"
                 :alt="t(provider.titleKey, { provider: provider.name })"
                 width="16"
                 height="16"

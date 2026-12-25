@@ -238,7 +238,7 @@ const preset = computed<Preset>(() => {
   if (props.action === "flashpoint") {
     return {
       icon: "mdi-rocket-launch-outline",
-      image: "/assets/scrappers/flashpoint.png",
+      image: "/assets/scrapers/flashpoint.png",
       label: t("rom.open-in-flashpoint"),
       activeIcon: null,
       onClick: () => void actions.openInFlashpoint(),
@@ -248,7 +248,7 @@ const preset = computed<Preset>(() => {
   if (props.action === "steam") {
     return {
       icon: "mdi-steam",
-      image: "/assets/scrappers/steam.png",
+      image: "/assets/scrapers/steam.png",
       label: t("rom.open-in-steam"),
       activeIcon: null,
       onClick: () => void actions.openInSteam(),

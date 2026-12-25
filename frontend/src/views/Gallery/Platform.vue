@@ -184,7 +184,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "igdb",
       label: String(p.igdb_id),
       href: `https://www.igdb.com/platforms/${p.igdb_slug}`,
-      asset: "/assets/scrappers/igdb.png",
+      asset: "/assets/scrapers/igdb.png",
       title: "IGDB",
     });
   }
@@ -193,7 +193,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "ss",
       label: String(p.ss_id),
       href: `https://www.screenscraper.fr/gamesinfos.php?plateforme=${p.ss_id}`,
-      asset: "/assets/scrappers/ss.png",
+      asset: "/assets/scrapers/ss.png",
       title: "ScreenScraper",
     });
   }
@@ -202,7 +202,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "moby",
       label: p.moby_id != null ? String(p.moby_id) : p.moby_slug,
       href: `https://www.mobygames.com/platform/${p.moby_slug}`,
-      asset: "/assets/scrappers/moby.png",
+      asset: "/assets/scrapers/moby.png",
       title: "MobyGames",
     });
   }
@@ -211,7 +211,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "ra",
       label: String(p.ra_id),
       href: `https://retroachievements.org/system/${p.ra_id}/games`,
-      asset: "/assets/scrappers/ra.png",
+      asset: "/assets/scrapers/ra.png",
       title: "RetroAchievements",
     });
   }
@@ -220,7 +220,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "launchbox",
       label: String(p.launchbox_id),
       href: `https://gamesdb.launchbox-app.com/platforms/games/${p.launchbox_id}`,
-      asset: "/assets/scrappers/launchbox.png",
+      asset: "/assets/scrapers/launchbox.png",
       title: "LaunchBox",
     });
   }
@@ -229,7 +229,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "hasheous",
       label: String(p.hasheous_id),
       href: `https://hasheous.org/index.html?page=dataobjectdetail&type=platform&id=${p.hasheous_id}`,
-      asset: "/assets/scrappers/hasheous.png",
+      asset: "/assets/scrapers/hasheous.png",
       title: "Hasheous",
     });
   }
@@ -238,7 +238,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "tgdb",
       label: String(p.tgdb_id),
       href: `https://thegamesdb.net/platform.php?id=${p.tgdb_id}`,
-      asset: "/assets/scrappers/tgdb.png",
+      asset: "/assets/scrapers/tgdb.png",
       title: "TheGamesDB",
     });
   }
@@ -247,7 +247,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "flashpoint",
       label: "",
       href: null,
-      asset: "/assets/scrappers/flashpoint.png",
+      asset: "/assets/scrapers/flashpoint.png",
       title: "Flashpoint",
     });
   }
@@ -256,7 +256,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "hltb",
       label: "",
       href: null,
-      asset: "/assets/scrappers/hltb.png",
+      asset: "/assets/scrapers/hltb.png",
       title: "HowLongToBeat",
     });
   }
@@ -265,7 +265,7 @@ const providerChips = computed<ProviderChip[]>(() => {
       key: "libretro",
       label: "",
       href: null,
-      asset: "/assets/scrappers/libretro.png",
+      asset: "/assets/scrapers/libretro.png",
       title: "Libretro",
     });
   }
