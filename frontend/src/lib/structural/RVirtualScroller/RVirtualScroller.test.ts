@@ -523,7 +523,7 @@ describe("RVirtualScroller row updates", () => {
     wrapper.unmount();
   });
 
-  it("still updates a row when state its slot reads changes", async () => {
+  it("updates a row when its slot reads reactive state that changes", async () => {
     const suffix = ref("");
     const wrapper = mount(RVirtualScroller, {
       attachTo: document.body,

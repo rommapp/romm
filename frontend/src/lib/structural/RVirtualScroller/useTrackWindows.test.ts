@@ -56,7 +56,7 @@ describe("binarySearchFirstTrackIndex", () => {
     );
   });
 
-  it("returns the last track for a start past the end", () => {
+  it("returns the last track for a start past the end of the list", () => {
     expect(binarySearchFirstTrackIndex(even.count, even.trackEndPx, 500)).toBe(
       4,
     );
@@ -109,7 +109,7 @@ describe("binarySearchLastTrackIndex", () => {
     );
   });
 
-  it("returns the last track for an end past the end", () => {
+  it("returns the last track for an end past the end of the list", () => {
     expect(binarySearchLastTrackIndex(even.count, even.trackStartPx, 500)).toBe(
       4,
     );

@@ -69,8 +69,8 @@ interface Props {
    * genuinely-new row and existing rows keep their DOM (and their mount
    * animations don't replay). */
   getItemKey?: ((item: T, index: number) => ItemKey) | undefined;
-  /** Tracks kept rendered above/below the visible viewport for smooth
-   * scrolling. Default 25 → ~50 extra rendered + visible. */
+  /** How many tracks stay rendered on each side of the viewport, for smooth
+   * scrolling. Defaults to 25, so up to 50 extra tracks are in the DOM. */
   overscanTracks?: number;
   /** Viewport height. Number = px, string = any CSS length, undefined =
    * fill parent (the wrapper element gets `height: 100%`). */

@@ -70,7 +70,7 @@ describe("buildTracks", () => {
     ).toEqual([]);
   });
 
-  it("moves the tracks after the offset shift", () => {
+  it("applies the offset shift to the tracks after its fromIndex", () => {
     const rendered = buildTracks(
       tracksFor({ fromIndex: 1, px: -5 }),
       items,
