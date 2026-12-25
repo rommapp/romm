@@ -4,6 +4,7 @@ from urllib.parse import quote
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests.auth_helpers import hide
 from tests.factories import make_rom
 
@@ -61,7 +62,7 @@ def _launch(client: TestClient, headers: dict[str, str], rom: Rom) -> str:
     return url
 
 
-def _file(client: TestClient, url: str, path: str):
+def _file(client: TestClient, url: str, path: str) -> Response:
     return client.get(f"{url.rpartition('/')[0]}/{path}")
 
 

@@ -27,8 +27,6 @@ from utils.router import APIRouter, RomIdPath
 
 router = APIRouter()
 
-_OCTET_STREAM = "application/octet-stream"
-
 
 def _not_found(detail: str = "File not found") -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
@@ -41,7 +39,7 @@ def _can_play(perms: ResolvedPermissions) -> bool:
 def _media_type(file_name: str) -> str:
     # Not guess_type, which reads a name such as "a:b.html#c.pdf" as a URL.
     media_type, encoding = mimetypes.guess_file_type(file_name)
-    return media_type if media_type and not encoding else _OCTET_STREAM
+    return media_type if media_type and not encoding else "application/octet-stream"
 
 
 @protected_route(
