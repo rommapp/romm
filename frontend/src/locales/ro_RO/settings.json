@@ -11,6 +11,8 @@
   "age-limit-inherit": "La fel ca grupul ({setting})",
   "age-limit-none": "Fără limită",
   "age-limit-option": "Până la {age} ani",
+  "app-launch": "Deschide într-o aplicație instalată",
+  "app-launch-desc": "Afișează o acțiune pentru a deschide jocurile într-o aplicație nativă instalată pe acest dispozitiv. Se aplică doar acestui browser.",
   "appdata": "Date aplicații",
   "appdata-choose-file": "Alege un fișier",
   "appdata-delete-body": "Ștergi {name}? Aplicația care l-a salvat nu îl va mai putea recupera.",

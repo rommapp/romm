@@ -38,7 +38,6 @@ import DangerZone from "@/components/shared/DangerZone.vue";
 import VisibilitySwitch from "@/components/shared/VisibilitySwitch.vue";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RButton, RChip, RIcon, RTag, RTextField } from "@/lib";
 import collectionApi, {
   type UpdatedCollection,
@@ -79,7 +78,6 @@ const collectionsStore = storeCollections();
 const galleryRoms = storeGalleryRoms();
 const platformsStore = storePlatforms();
 const { allPlatforms } = storeToRefs(platformsStore);
-const { toWebp } = useWebpSupport();
 
 // ── Edit form state ─────────────────────────────────────────────
 // Mirror v1: name and description are editable. Pending cover
@@ -168,11 +166,11 @@ const coverSrc = computed<string | null>(() => {
   if (artworkUrl.value) return artworkUrl.value;
   if (pendingUrlCover.value) return pendingUrlCover.value;
   const c = props.collection as { path_cover_small?: string | null };
-  return c.path_cover_small ? toWebp(c.path_cover_small) : null;
+  return c.path_cover_small ?? null;
 });
 const mosaicFallback = computed<string[]>(() => {
   const c = props.collection as { path_covers_small?: string[] };
-  return (c.path_covers_small ?? []).slice(0, 4).map(toWebp);
+  return (c.path_covers_small ?? []).slice(0, 4);
 });
 
 // Smart-collection filter criteria: read-only display. The summary

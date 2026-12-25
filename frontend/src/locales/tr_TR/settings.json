@@ -11,6 +11,8 @@
   "age-limit-inherit": "Grupla aynı ({setting})",
   "age-limit-none": "Sınır yok",
   "age-limit-option": "{age} yaşa kadar",
+  "app-launch": "Yüklü bir uygulamada aç",
+  "app-launch-desc": "Oyunları bu cihazda yüklü yerel bir uygulamada açmak için bir eylem göster. Yalnızca bu tarayıcı için geçerlidir.",
   "appdata": "Uygulama verileri",
   "appdata-choose-file": "Bir dosya seçin",
   "appdata-delete-body": "{name} silinsin mi? Onu kaydeden uygulama geri alamaz.",

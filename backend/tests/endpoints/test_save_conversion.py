@@ -193,6 +193,35 @@ class TestGetWithCore:
         assert target.unit_name == psx_save.file_name
         assert [c.game_ids for c in companions] == [GAME.game_ids] * 2
 
+    @pytest.mark.parametrize(
+        ("file_name", "emulator", "unit_name"),
+        [
+            (f"ZELDA-{'5C' * 32}.sra", None, "sram"),
+            (f"ZELDA-{'5C' * 32} [2026-12-24_10-00-00].fla", None, "flash"),
+            ("Zelda.sra", "gopher64", "sram"),
+            (f"ZELDA-{'5C' * 32}.eep", "gopher64", f"ZELDA-{'5C' * 32}.eep"),
+            ("ZELDA-5C5C5C5C.sra", "mupen64plus", "ZELDA-5C5C5C5C.sra"),
+        ],
+    )
+    def test_gopher64s_own_save_is_read_in_its_byte_order(
+        self,
+        client,
+        headers,
+        admin_user: User,
+        stored_game,
+        restore,
+        file_name: str,
+        emulator: str | None,
+        unit_name: str,
+    ):
+        rom = _rom_on("n64", "Zelda", admin_user)
+        save = _stored(make_save(rom, admin_user, file_name, emulator=emulator))
+
+        response = _get(client, save, headers, "core=mupen64plus_next")
+
+        assert response.status_code == status.HTTP_200_OK
+        assert _awaited_args(restore)[2].unit_name == unit_name
+
     @pytest.mark.parametrize("option", ["Card1Type", ":PerGame"])
     def test_an_option_without_a_key_and_value_is_refused(
         self, client, headers, psx_save: Save, stored_game, restore, option: str
@@ -283,6 +312,7 @@ class TestGetWithCore:
         _get(client, psx_save, headers, "core=duckstation")
 
         assert _awaited_args(restore)[2].content_path == "Chrono Cross (USA).bin"
+        assert stored_game.call_args.args[2].file_name == "Chrono Cross (USA).bin"
 
     @pytest.mark.parametrize("slug", ["nes", "snes"])
     def test_a_platform_without_a_converter_serves_the_stored_file(
@@ -481,6 +511,8 @@ class TestGetWithCore:
             (RefusalCode.NO_TARGET, status.HTTP_400_BAD_REQUEST),
             (RefusalCode.AMBIGUOUS, status.HTTP_400_BAD_REQUEST),
             (RefusalCode.INVALID_ARG, status.HTTP_400_BAD_REQUEST),
+            (RefusalCode.NEEDS_KEY, status.HTTP_400_BAD_REQUEST),
+            (RefusalCode.CRYPTO, status.HTTP_422_UNPROCESSABLE_CONTENT),
             (RefusalCode.IO, status.HTTP_500_INTERNAL_SERVER_ERROR),
             (RefusalCode.OTHER, status.HTTP_500_INTERNAL_SERVER_ERROR),
         ],

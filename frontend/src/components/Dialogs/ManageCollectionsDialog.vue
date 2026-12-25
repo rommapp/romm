@@ -28,13 +28,9 @@ import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RDialog, RDivider } from "@/lib";
 import collectionApi from "@/services/api/collection";
-import storeCollections, {
-  type Collection,
-  type CollectionType,
-} from "@/stores/collections";
+import storeCollections, { type Collection } from "@/stores/collections";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import type { SimpleRom } from "@/stores/roms";
 import type { Events } from "@/types/emitter";
@@ -50,11 +46,6 @@ const galleryRomsStore = storeGalleryRoms();
 const emitter = inject<Emitter<Events>>("emitter");
 const snackbar = useSnackbar();
 const { removeCachedRoms } = useRomSync();
-const { toWebp } = useWebpSupport();
-
-function coversFor(collection: CollectionType): string[] {
-  return collectionCoverList(collection, toWebp);
-}
 
 const roms = ref<SimpleRom[]>([]);
 
@@ -275,7 +266,7 @@ function closeDialog() {
           <CollectionPickerRow
             :name="collection.name"
             :count="collection.rom_count"
-            :covers="coversFor(collection)"
+            :covers="collectionCoverList(collection)"
             :state="membershipState(collection)"
             :is-public="collection.is_public"
             :busy="pendingCollections.has(collection.id)"

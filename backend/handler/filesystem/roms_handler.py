@@ -897,7 +897,7 @@ class FSRomsHandler(FSHandler):
             if (
                 sigil_platform
                 and _may_hold_title_id(path, rom_file.category)
-                and not rom_file.n64_md5
+                and not rom_file.n64_sha256
                 and not (
                     is_switch and switch.is_extracted_content(path.relative_to(rom_dir))
                 )

@@ -47,7 +47,6 @@ import { useListExpansion } from "@/composables/useListExpansion";
 import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useTaskCompletion } from "@/composables/useTaskCompletion";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import {
   RButton,
   REmptyState,
@@ -80,7 +79,6 @@ const platformsStore = storePlatforms();
 const snackbar = useSnackbar();
 const confirm = useConfirm();
 const { awaitTask } = useTaskCompletion();
-const { supportsWebp } = useWebpSupport();
 
 const { allPlatforms } = storeToRefs(platformsStore);
 const { total, initialFetching, metadataLoaded, orderBy, orderDir } =
@@ -432,14 +430,13 @@ onBeforeUnmount(() => {
         :overscan="25"
         :body-attrs="smAndDown ? gridAttrs : undefined"
         class="r-missing__scroller"
-        @update:viewport-items="onViewportRange"
+        @update:viewport-bounds="onViewportRange"
       >
         <template #default="{ item, index }">
           <GameListRow
             v-if="isListRow(item)"
             :aria-rowindex="index + (smAndDown ? 1 : 2)"
             :position="item.position"
-            :webp="supportsWebp"
             expandable
             :expanded="listExpansion.isExpanded(item.position)"
             :detail-height="listExpansion.panelHeight(item.position)"

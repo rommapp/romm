@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEntry } from "@/services/api/activity";
-import storeHeartbeat from "@/stores/heartbeat";
 import { FRONTEND_RESOURCES_PATH } from "@/utils";
 import { themedArt } from "@/utils/themedArt";
 import { useActivityImages } from ".";
@@ -29,22 +28,6 @@ describe("useActivityImages", () => {
 
     expect(coverArtSrc(entry())).toBe(
       `${FRONTEND_RESOURCES_PATH}/roms/1/1/cover/big.png`,
-    );
-  });
-
-  it("points the cover at its webp sibling when the server converts covers", () => {
-    const heartbeat = storeHeartbeat();
-    heartbeat.value = {
-      ...heartbeat.value,
-      TASKS: {
-        ...heartbeat.value.TASKS,
-        ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP: true,
-      },
-    };
-    const { coverArtSrc } = useActivityImages();
-
-    expect(coverArtSrc(entry())).toBe(
-      `${FRONTEND_RESOURCES_PATH}/roms/1/1/cover/big.webp`,
     );
   });
 

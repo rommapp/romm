@@ -139,10 +139,10 @@ describe("RVirtualScroller resize", () => {
     return { ro, wrapper };
   }
 
-  function lastRange(
+  function lastBounds(
     wrapper: Awaited<ReturnType<typeof mountObserved>>["wrapper"],
   ) {
-    return wrapper.emitted("update:viewportItems")?.at(-1)?.[0];
+    return wrapper.emitted("update:viewportBounds")?.at(-1)?.[0];
   }
 
   it("re-measures the viewport when the container resizes", async () => {
@@ -157,18 +157,18 @@ describe("RVirtualScroller resize", () => {
     wrapper.unmount();
   });
 
-  it("re-reads the inner offset when a band above it resizes", async () => {
+  it("re-reads the list start when a band above it resizes", async () => {
     const { ro, wrapper } = await mountObserved();
     const inner = wrapper.get(".r-virtual-scroller__inner").element;
     wrapper.element.scrollTop = 300;
     await wrapper.trigger("scroll");
-    expect(lastRange(wrapper)).toEqual({ first: 3, last: 7 });
+    expect(lastBounds(wrapper)).toEqual({ first: 3, last: 7 });
 
     Object.defineProperty(inner, "offsetTop", { value: 300 });
     ro.resize(wrapper.get(".r-virtual-scroller__prepend").element, 0, 300);
     await nextTick();
 
-    expect(lastRange(wrapper)).toEqual({ first: 0, last: 4 });
+    expect(lastBounds(wrapper)).toEqual({ first: 0, last: 4 });
     wrapper.unmount();
   });
 
@@ -191,12 +191,12 @@ describe("RVirtualScroller scrollTo", () => {
     const wrapper = await mountScroller();
     wrapper.element.scrollTop = 300;
     wrapper.element.dispatchEvent(new Event("scroll"));
-    expect(wrapper.vm.scrollStart).toBe(300);
+    expect(wrapper.vm.scrollStartPx).toBe(300);
 
     wrapper.vm.scrollTo(0);
 
     expect(wrapper.element.scrollTop).toBe(0);
-    expect(wrapper.vm.scrollStart).toBe(0);
+    expect(wrapper.vm.scrollStartPx).toBe(0);
     wrapper.unmount();
   });
 });
@@ -243,7 +243,7 @@ describe("RVirtualScroller pageScroll", () => {
     window.dispatchEvent(new Event("scroll"));
     await nextTick();
 
-    expect(wrapper.vm.scrollStart).toBe(2000);
+    expect(wrapper.vm.scrollStartPx).toBe(2000);
     expect(tops(wrapper)[0]).toBe(2000);
     wrapper.unmount();
   });
@@ -313,7 +313,7 @@ describe("RVirtualScroller pageScroll", () => {
     ro.resize(document.body, 0, 6000);
     await nextTick();
     expect(tops(wrapper)).toEqual([]);
-    expect(wrapper.emitted("update:viewportItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:viewportBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: -1,
     });
@@ -329,7 +329,7 @@ describe("RVirtualScroller pageScroll", () => {
 
     wrapper.vm.scrollTo(700);
     expect(scrollTo).toHaveBeenCalledWith({ top: 700, behavior: "instant" });
-    expect(wrapper.vm.scrollStart).toBe(700);
+    expect(wrapper.vm.scrollStartPx).toBe(700);
 
     wrapper.vm.scrollToIndex(10, { smooth: true, stickyOffsetPx: 50 });
     expect(scrollTo).toHaveBeenLastCalledWith({
@@ -353,35 +353,35 @@ describe("RVirtualScroller pageScroll", () => {
       top: 3000,
       behavior: "instant",
     });
-    expect(wrapper.vm.scrollStart).toBe(3000);
+    expect(wrapper.vm.scrollStartPx).toBe(3000);
     scrollTo.mockRestore();
     wrapper.unmount();
   });
 
-  it("leaves rows behind the end inset out of visibleItems only", async () => {
+  it("leaves rows behind the end inset out of visibleBounds only", async () => {
     const wrapper = await mountPage(100);
 
     // The bottom 100px of the 500px viewport hides row 4.
-    expect(wrapper.emitted("update:viewportItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:viewportBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
     });
-    expect(wrapper.emitted("update:visibleItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:visibleBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 3,
     });
-    // Rendering still follows viewportItems.
+    // Rendering still follows viewportBounds.
     expect(tops(wrapper)).toEqual([0, 100, 200, 300, 400]);
 
-    // Row 10 starts exactly where the inset begins, so visibleItems leaves it out.
+    // Row 10 starts exactly where the inset begins, so visibleBounds leaves it out.
     setPageScroll(600);
     window.dispatchEvent(new Event("scroll"));
     await nextTick();
-    expect(wrapper.emitted("update:viewportItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:viewportBounds")?.at(-1)?.[0]).toEqual({
       first: 6,
       last: 10,
     });
-    expect(wrapper.emitted("update:visibleItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:visibleBounds")?.at(-1)?.[0]).toEqual({
       first: 6,
       last: 9,
     });
@@ -392,7 +392,7 @@ describe("RVirtualScroller pageScroll", () => {
     const wrapper = await mountPage(60);
 
     // Row 4 starts at 400px, so 40px of it shows above the 60px inset.
-    expect(wrapper.emitted("update:visibleItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:visibleBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
     });
@@ -400,26 +400,26 @@ describe("RVirtualScroller pageScroll", () => {
     // An inset covering the whole viewport leaves no visible rows.
     await wrapper.setProps({ endInsetPx: VIEWPORT_H });
     await nextTick();
-    expect(wrapper.emitted("update:visibleItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:visibleBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: -1,
     });
-    expect(wrapper.emitted("update:viewportItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:viewportBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
     });
     wrapper.unmount();
   });
 
-  it("leaves rows behind the start inset out of visibleItems only", async () => {
+  it("leaves rows behind the start inset out of visibleBounds only", async () => {
     // The top 150px hides row 0 and half of row 1, the bottom 100px row 4.
     const wrapper = await mountPage(100, 150);
 
-    expect(wrapper.emitted("update:viewportItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:viewportBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: 4,
     });
-    expect(wrapper.emitted("update:visibleItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:visibleBounds")?.at(-1)?.[0]).toEqual({
       first: 1,
       last: 3,
     });
@@ -427,7 +427,7 @@ describe("RVirtualScroller pageScroll", () => {
     // Insets that meet leave no visible rows.
     await wrapper.setProps({ startInsetPx: VIEWPORT_H - 100 });
     await nextTick();
-    expect(wrapper.emitted("update:visibleItems")?.at(-1)?.[0]).toEqual({
+    expect(wrapper.emitted("update:visibleBounds")?.at(-1)?.[0]).toEqual({
       first: 0,
       last: -1,
     });

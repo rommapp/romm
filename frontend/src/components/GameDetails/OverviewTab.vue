@@ -41,7 +41,6 @@ import SimilarGamesGrid from "@/components/GameDetails/SimilarGamesGrid.vue";
 import { PROVIDERS, providerId } from "@/components/GameDetails/providers";
 import { usePinnedMedia } from "@/composables/usePinnedMedia";
 import { useUISettings } from "@/composables/useUISettings";
-import { useWebpSupport } from "@/composables/useWebpSupport";
 import { RButton, RIcon, RSegmentedControl } from "@/lib";
 import storeCollections from "@/stores/collections";
 import type { DetailedRom } from "@/stores/roms";
@@ -120,7 +119,6 @@ const hasHltb = computed(() => {
 // the AppLayout fetch resolves).
 const { t } = useI18n();
 const collectionsStore = storeCollections();
-const { supportsWebp, toWebp } = useWebpSupport();
 
 const pinnedMedia = computed(() => resolvePinnedMedia(props.rom));
 const { canPin, isPinned, isCustomized, togglePin, resetPins } = usePinnedMedia(
@@ -149,7 +147,7 @@ const userCollectionTiles = computed<CollectionTileEntry[]>(() =>
       key: c.is_smart ? `smart-${c.id}` : `regular-${c.id}`,
       name: full?.name ?? c.name,
       rom_count: full?.rom_count ?? 0,
-      covers: full ? collectionCoverList(full, toWebp) : [],
+      covers: full ? collectionCoverList(full) : [],
       link: c.is_smart ? `/collection/smart/${c.id}` : `/collection/${c.id}`,
       kind: c.is_smart ? "smart" : "regular",
       isPublic: full?.is_public ?? false,
@@ -401,7 +399,6 @@ const coverSource = computed(() => {
           <SimilarGamesGrid
             v-if="visibleSimilarRoms.length"
             :items="visibleSimilarRoms"
-            :webp="supportsWebp"
           />
           <p v-else class="overview-tab__empty">{{ t("common.no-results") }}</p>
         </template>

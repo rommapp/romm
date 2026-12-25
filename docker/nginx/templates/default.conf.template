@@ -54,6 +54,33 @@ map $uri $resources_csp {
     "~*\.pdf$" "";
 }
 
+# Maps a raster image under roms/ or collections/ to its .webp sibling, and any
+# other path to an empty string.
+map $uri $resources_webp_target {
+    default "";
+    "~*^(?<stem>/assets/romm/resources/(?:roms|collections)/.+)\.(?:png|jpe?g|gif|tiff?|bmp|jxl)$" $stem.webp;
+}
+
+# Whether the client accepts WebP. Kept apart from the path below, so that no part
+# of the header can end up in the file name try_files looks for.
+map $http_accept $resources_accepts_webp {
+    default "";
+    "~*image/webp(?!\s*;\s*q=0(?:\.0+)?(?:\s*,|\s*$))" 1;
+}
+
+# Serve the .webp sibling if the client accepts WebP and the file exists,
+# or else the original image.
+map "$resources_accepts_webp$resources_webp_target" $resources_webp_uri {
+    default $uri;
+    "~^1(?<webp>/.+)$" $webp;
+}
+
+# Vary: Accept is only sent for images that can have a .webp sibling.
+map $resources_webp_target $resources_vary {
+    default "Accept";
+    ""      "";
+}
+
 server {
     root /var/www/html;
     listen ${ROMM_PORT};
@@ -94,7 +121,8 @@ server {
         add_header Cache-Control $resources_cache_control;
         add_header X-Content-Type-Options nosniff;
         add_header Content-Security-Policy $resources_csp;
-        try_files $uri $uri/ =404;
+        add_header Vary $resources_vary;
+        try_files $resources_webp_uri $uri $uri/ =404;
     }
 
     # Metadata dumps the backend reads in place; they are not library resources.

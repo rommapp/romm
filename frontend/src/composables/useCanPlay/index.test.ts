@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
+import { useAppLaunch } from "@/composables/useAppLaunch";
 import type { SimpleRom } from "@/stores/roms";
 import { romFixture } from "@/utils/rom.fixtures";
 import { useCanPlay } from "./index";
@@ -78,6 +79,7 @@ beforeEach(() => {
   streamContainer.value = null;
   canStartStream.value = true;
   canPlayInBrowser.value = true;
+  useAppLaunch().enabled.value = false;
 });
 
 describe("useCanPlay", () => {
@@ -256,5 +258,29 @@ describe("useCanPlay", () => {
 
     rom.value = playableRom();
     expect(canPlay.value).toBe(true);
+  });
+});
+
+describe("useCanPlay: an installed app", () => {
+  beforeEach(() => {
+    useAppLaunch().enabled.value = true;
+  });
+
+  it("is offered on its own flag without making the rom playable", () => {
+    const { canPlay, canPlayInApp } = useCanPlay(() => playableRom());
+    expect(canPlayInApp.value).toBe(true);
+    expect(canPlay.value).toBe(false);
+  });
+
+  it("stays off until the user opts in", () => {
+    useAppLaunch().enabled.value = false;
+    expect(useCanPlay(() => playableRom()).canPlayInApp.value).toBe(false);
+  });
+
+  it("needs a file for the app to download", () => {
+    const { canPlayInApp } = useCanPlay(() =>
+      playableRom({ has_file_on_disk: false }),
+    );
+    expect(canPlayInApp.value).toBe(false);
   });
 });

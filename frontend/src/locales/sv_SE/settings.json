@@ -11,6 +11,8 @@
   "age-limit-inherit": "Samma som gruppen ({setting})",
   "age-limit-none": "Ingen gräns",
   "age-limit-option": "{age} år eller yngre",
+  "app-launch": "Öppna i en installerad app",
+  "app-launch-desc": "Visa en åtgärd för att öppna spel i en native-app som är installerad på den här enheten. Gäller endast den här webbläsaren.",
   "appdata": "Appdata",
   "appdata-choose-file": "Välj en fil",
   "appdata-delete-body": "Ta bort {name}? Appen som sparade den kan inte få tillbaka den.",

@@ -261,7 +261,7 @@ function downloadLogs() {
       :get-item-thickness-px="getItemHeight"
       :get-item-key="getItemKey"
       :min-content-width="contentWidth"
-      @update:viewport-items="onViewportRange"
+      @update:viewport-bounds="onViewportRange"
     >
       <template #prepend>
         <div class="r-logs__toolbar">

@@ -3,6 +3,7 @@ import { computed, inject, type InjectionKey, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import type { RomUserData, RomUserStatus } from "@/__generated__";
+import { appPlayLink } from "@/composables/useAppLaunch";
 import { useCan } from "@/composables/useCan";
 import { useCanPlay } from "@/composables/useCanPlay";
 import { useClipboard } from "@/composables/useClipboard";
@@ -101,6 +102,7 @@ export function useGameActions(
     canPlayRuffle,
     canReachStream,
     canPlayStream,
+    canPlayInApp,
   } = useCanPlay(getRom);
   const streamingStore = useStreamingStore();
 
@@ -534,6 +536,13 @@ export function useGameActions(
     clickLink(`steam://run/${rom.steam_id}`);
   }
 
+  async function playInApp() {
+    const rom = getRom();
+    if (!rom || !canPlayInApp.value) return;
+    if (!(await confirmLaunch())) return;
+    clickLink(appPlayLink(rom.id));
+  }
+
   // Copies the API download URL (origin + /api/roms/.../content/...) so
   // the user can paste it into another device or share it. v1 used this
   // for handhelds that can ingest a direct download URL. Falls back to a
@@ -650,6 +659,7 @@ export function useGameActions(
     canPlay,
     canPlayStream,
     canPlayInBrowser,
+    canPlayInApp,
     streamLabel,
     streamActionLabel,
     canJoinStream,
@@ -668,6 +678,7 @@ export function useGameActions(
     needsLaunchConfirm,
     play,
     playPath,
+    playInApp,
     goToPlatform,
     platformPath,
     download,

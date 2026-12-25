@@ -11,6 +11,8 @@
   "age-limit-inherit": "Stejné jako skupina ({setting})",
   "age-limit-none": "Bez limitu",
   "age-limit-option": "Do {age} let",
+  "app-launch": "Otevřít v nainstalované aplikaci",
+  "app-launch-desc": "Zobrazit akci pro otevření her v nativní aplikaci nainstalované na tomto zařízení. Platí jen pro tento prohlížeč.",
   "appdata": "Data aplikací",
   "appdata-choose-file": "Vyberte soubor",
   "appdata-delete-body": "Smazat {name}? Aplikace, která je uložila, je nebude moci obnovit.",

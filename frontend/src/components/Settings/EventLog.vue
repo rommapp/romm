@@ -434,7 +434,7 @@ useEventListener(document.fonts, "loadingdone", (event) => {
       :items="items"
       :get-item-thickness-px="itemHeight"
       :get-item-key="itemKey"
-      @update:viewport-items="onViewportRange"
+      @update:viewport-bounds="onViewportRange"
     >
       <template #prepend>
         <div class="r-audit__toolbar">

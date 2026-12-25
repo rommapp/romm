@@ -6,6 +6,7 @@
 // The individual flags let the play action pick the right route.
 import { storeToRefs } from "pinia";
 import { computed, type ComputedRef } from "vue";
+import { useAppLaunch } from "@/composables/useAppLaunch";
 import { useCan } from "@/composables/useCan";
 import { useStreamingStore } from "@/islands/streaming/store";
 import storeConfig from "@/stores/config";
@@ -34,11 +35,13 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
   canPlayRuffle: ComputedRef<boolean>;
   canReachStream: ComputedRef<boolean>;
   canPlayStream: ComputedRef<boolean>;
+  canPlayInApp: ComputedRef<boolean>;
 } {
   const heartbeatStore = storeHeartbeat();
   const configStore = storeConfig();
   const streamingStore = useStreamingStore();
   const { value: heartbeat } = storeToRefs(heartbeatStore);
+  const { enabled: appLaunchEnabled } = useAppLaunch();
 
   // The emulation read grant covers every in-browser engine.
   const canPlayInBrowser = useCan("rom.play");
@@ -87,6 +90,11 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     () => canReachStream.value && canStartStream.value,
   );
 
+  // Left out of `canPlay`: nothing confirms an app is there to take the link.
+  const canPlayInApp = computed(
+    () => appLaunchEnabled.value && Boolean(getRom()?.has_file_on_disk),
+  );
+
   const canPlay = computed(
     () =>
       canPlayEJS.value ||
@@ -108,5 +116,6 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     canPlayRuffle,
     canReachStream,
     canPlayStream,
+    canPlayInApp,
   };
 }

@@ -11,13 +11,12 @@ from endpoints.roms.upload import ROM_FILE_UPLOAD_RESPONSES, receive_rom_file
 from handler.auth.constants import Scope
 from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
-from handler.filesystem import fs_rom_handler
+from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.roms.upload import CATEGORY_UPLOAD_FOLDERS
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import RomFileCategory
-from utils.audio_tags import remove_persisted_cover
 from utils.router import APIRouter, RomIdPath
 
 router = APIRouter()
@@ -145,7 +144,9 @@ async def delete_rom_soundtrack(
         ) from exc
 
     if rom_file.track_meta and rom_file.track_meta.cover_path:
-        remove_persisted_cover(rom_file.track_meta.cover_path)
+        await fs_resource_handler.remove_soundtrack_cover(
+            rom_file.track_meta.cover_path
+        )
 
     db_rom_handler.delete_rom_file(file_id)
 
