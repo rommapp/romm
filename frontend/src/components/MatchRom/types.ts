@@ -63,7 +63,7 @@ const SOURCE_DEFS: readonly SourceDef[] = [
   {
     urlKey: "demozoo_url_cover",
     name: "Demozoo",
-    logo: "/assets/scrappers/demozoo.png?v=2",
+    logo: "/assets/scrapers/demozoo.png?v=2",
   },
   {
     urlKey: "libretro_url_cover",

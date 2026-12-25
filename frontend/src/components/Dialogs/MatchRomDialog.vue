@@ -146,7 +146,7 @@ const sourceFilters = computed<SourceFilter[]>(() => [
   {
     name: "Demozoo",
     label: "Demozoo",
-    logo: "/assets/scrappers/demozoo.png?v=2",
+    logo: "/assets/scrapers/demozoo.png?v=2",
     enabled: !!heartbeat.value.METADATA_SOURCES.DEMOZOO_API_ENABLED,
     active: isDemozooFiltered.value,
   },
