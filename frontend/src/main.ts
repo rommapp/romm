@@ -89,7 +89,7 @@ async function initializeApp() {
   // messages still in flight it would set the raw key as the tab title.
   await Promise.all([initializeData(), localesReady]);
 
-  // The server leaves some config out for anonymous callers.
+  // Anonymous callers get an incomplete config, so load it again after a login.
   watch(
     () => authStore.user?.id,
     () => void storeConfig().fetchConfig(),
