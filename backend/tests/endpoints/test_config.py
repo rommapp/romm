@@ -13,6 +13,7 @@ from config.config_manager import (
     ExclusionType,
 )
 from config.config_manager import config_manager as cm
+from handler.metadata.hasheous_handler import HasheousHandler
 
 
 def test_config(client):
@@ -65,6 +66,19 @@ def test_config_parse_error_gated_by_auth(client, access_token: str):
             auth.json().get("CONFIG_FILE_PARSE_ERROR")
             == 'in "/data/config.yml", line 2'
         )
+
+
+def test_config_names_the_hasheous_server(client):
+    with (
+        patch(
+            "handler.metadata.hasheous_handler.HASHEOUS_API_URL",
+            "http://hasheous.lan:8080/api/v1",
+        ),
+        patch("endpoints.configs.meta_hasheous_handler", HasheousHandler()),
+    ):
+        response = client.get("/api/config")
+
+    assert response.json()["HASHEOUS_URL"] == "http://hasheous.lan:8080"
 
 
 SHADER_PRESET = {

@@ -229,12 +229,12 @@ def extract_metadata_from_igdb_rom(rom: dict[str, Any]) -> IGDBMetadata:
 class HasheousHandler(MetadataHandler):
     def __init__(self) -> None:
         self.BASE_URL = HASHEOUS_API_URL
-        # Cover art is linked relative to the site root, not the API path.
+        # Cover art and game pages sit under the site root, not the API path.
         try:
             self.BASE_ORIGIN = str(yarl.URL(self.BASE_URL).origin())
         except ValueError:
             log.warning(
-                "Invalid HASHEOUS_API_URL %r, cover art URLs may be wrong",
+                "Invalid HASHEOUS_API_URL %r, cover art and game page URLs may be wrong",
                 self.BASE_URL,
             )
             self.BASE_ORIGIN = ""
