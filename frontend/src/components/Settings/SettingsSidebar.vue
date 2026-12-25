@@ -33,6 +33,7 @@ const { t } = useI18n();
 const auth = storeAuth();
 const { user, scopes } = storeToRefs(auth);
 const isAdmin = useCan("app.admin");
+const canScan = useCan("library.scan");
 const heartbeat = storeHeartbeat();
 const { unreadCount } = storeToRefs(storeNotificationInbox());
 interface Entry {
@@ -90,7 +91,7 @@ const groups = computed<Group[]>(() => {
           icon: "mdi-radar",
           label: t("scan.scan"),
           to: { name: ROUTES.SCAN },
-          visible: scopes.value.includes("platforms.write"),
+          visible: canScan.value,
         },
         {
           icon: "mdi-cloud-upload-outline",

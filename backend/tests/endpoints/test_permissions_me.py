@@ -78,6 +78,25 @@ def test_editor_adds_write_actions(client, editor_access_token):
     assert not {a for a in actions if a.startswith("user.")}
 
 
+def test_running_tasks_unlocks_the_library_scan(
+    client, viewer_user, viewer_access_token
+):
+    with sync_session.begin() as s:
+        s.add(
+            UserPermissionOverride(
+                user_id=viewer_user.id,
+                entity=PermEntity.TASKS,
+                action=PermAction.WRITE,
+                granted=True,
+            )
+        )
+    body = client.get(
+        "/api/permissions/me",
+        headers={"Authorization": f"Bearer {viewer_access_token}"},
+    ).json()
+    assert _actions(body) == VIEWER_ACTIONS | {"library.scan"}
+
+
 def test_hidden_entities_reported(client, viewer_user, viewer_access_token):
     with sync_session.begin() as s:
         s.add(

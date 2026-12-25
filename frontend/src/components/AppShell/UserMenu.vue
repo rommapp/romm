@@ -63,14 +63,14 @@ const avatarSrc = computed(() =>
 );
 
 const isAdmin = useCan("app.admin");
-// `library.scan` is an editor-up capability, so it stands in for
+// `platform.edit` is an editor-up capability, so it stands in for
 // "editor or admin" without an inline role check (see the `frontend-patterns` skill).
-const canSeeChangelog = useCan("library.scan");
+const canSeeChangelog = useCan("platform.edit");
 
 const canSeeProfile = computed(
   () => !!user.value?.id && scopes.value.includes("me.write"),
 );
-const canScan = computed(() => scopes.value.includes("platforms.write"));
+const canScan = useCan("library.scan");
 const canUpload = computed(() => scopes.value.includes("roms.write"));
 const canSeeLibraryMgmt = computed(() =>
   scopes.value.includes("platforms.write"),

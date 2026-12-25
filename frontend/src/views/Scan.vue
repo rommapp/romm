@@ -37,6 +37,7 @@ import ScanProviderSelect from "@/components/Scan/ScanProviderSelect.vue";
 import ScanTypeSelect from "@/components/Scan/ScanTypeSelect.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
+import { useCan } from "@/composables/useCan";
 import { useScanProviders } from "@/composables/useScanProviders";
 import { useScanTrigger } from "@/composables/useScanTrigger";
 import { useScanTypeOptions } from "@/composables/useScanTypeOptions";
@@ -48,6 +49,7 @@ import storeScanning from "@/stores/scanning";
 import { scanNeedsMetadataSource, type ScanType } from "@/types/scan";
 
 const { t } = useI18n();
+const canManageLibrary = useCan("platform.edit");
 
 // The tooltip's paragraph breaks arrive as `<br>` in every locale, and that is
 // the only markup in it, so split on them rather than render the string as
@@ -363,6 +365,7 @@ function stopScan() {
         </RButton>
 
         <RButton
+          v-if="canManageLibrary"
           class="r-scan-card__library"
           variant="outlined"
           prepend-icon="mdi-table-cog"
