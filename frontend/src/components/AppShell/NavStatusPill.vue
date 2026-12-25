@@ -38,7 +38,9 @@ const tag = computed<Component | string>(() =>
         class="r-nav-status-pill__icon"
         aria-hidden="true"
       />
-      <span v-if="counter">{{ counter }}</span>
+      <span v-if="counter" class="r-nav-status-pill__counter">{{
+        counter
+      }}</span>
     </span>
 
     <RProgressLinear
@@ -99,7 +101,8 @@ const tag = computed<Component | string>(() =>
   padding-bottom: 2px;
 }
 
-.r-nav-status-pill__label {
+.r-nav-status-pill__label,
+.r-nav-status-pill__counter {
   white-space: nowrap;
 }
 

@@ -72,8 +72,9 @@ const scrolled = computed(
         class="r-nav__title"
         :class="{ 'r-nav__title--visible': collapsedTitle }"
         aria-hidden="true"
-        >{{ collapsedTitle }}</span
       >
+        <span class="r-nav__title-text">{{ collapsedTitle }}</span>
+      </span>
 
       <div class="r-nav__center">
         <RSegmentedControl
@@ -160,6 +161,7 @@ const scrolled = computed(
   align-items: center;
   padding: 0 var(--r-row-pad);
   gap: 0;
+  container: r-nav / inline-size;
 }
 
 .r-nav__logo {
@@ -220,6 +222,13 @@ html[data-bp~="sm-and-down"] .r-nav {
 html[data-bp~="sm-and-down"] .r-nav__center {
   display: none;
 }
+/* Explicit columns, so a hidden logo doesn't shift its neighbours. */
+html[data-bp~="sm-and-down"] .r-nav__title {
+  grid-column: 2;
+}
+html[data-bp~="sm-and-down"] .r-nav__right {
+  grid-column: 3;
+}
 
 /* The wordmark stays on the tablet range but drops on the tightest
    phones so the isotipo + user cluster have room. */
@@ -233,8 +242,7 @@ html[data-bp~="xs"] .r-nav__right {
 .r-nav__title {
   min-width: 0;
   padding: 0 var(--r-space-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  container-type: inline-size;
   white-space: nowrap;
   text-align: center;
   color: var(--r-color-fg-heading);
@@ -245,6 +253,48 @@ html[data-bp~="xs"] .r-nav__right {
 }
 .r-nav__title--visible {
   opacity: 1;
+}
+.r-nav__title-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Too narrow to read: show nothing rather than a clipped letter. */
+@container (width < 48px) {
+  .r-nav__title-text {
+    visibility: hidden;
+  }
+}
+
+/* The mini player beside status pills: drop decoration before controls.
+   Widths are the nav's content box. */
+@container r-nav (width < 800px) {
+  .r-nav__right:has(.r-np-pill):has(.r-nav-status) :deep(.r-user) {
+    padding: 3px !important;
+  }
+  .r-nav__right:has(.r-np-pill):has(.r-nav-status) :deep(.r-user__name),
+  .r-nav__right:has(.r-np-pill):has(.r-nav-status) :deep(.r-user__chevron) {
+    display: none;
+  }
+  .r-nav:has(.r-np-pill):has(.r-nav-status) .r-nav__logo-word {
+    display: none;
+  }
+}
+@container r-nav (width < 440px) {
+  .r-nav__right:has(.r-np-pill):has(.r-nav-status ~ .r-nav-status)
+    :deep(.r-nav-status-pill__counter) {
+    display: none;
+  }
+}
+@container r-nav (width < 380px) {
+  .r-nav__right:has(.r-np-pill) :deep(.r-nav-status-pill__counter) {
+    display: none;
+  }
+}
+@container r-nav (width < 320px) {
+  .r-nav:has(.r-np-pill):has(.r-nav-status ~ .r-nav-status) .r-nav__logo {
+    display: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .r-nav__title {
