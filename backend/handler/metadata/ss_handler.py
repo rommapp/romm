@@ -171,12 +171,7 @@ def log_scan_summary() -> None:
 
 
 def add_ss_auth_to_url(url: str | None) -> str:
-    """Give a media URL the current SS credentials at download time.
-
-    A stored URL holds no user credentials, and its developer ones are those of
-    the scan that found it. Only screenscraper.fr URLs change, so credentials
-    never reach another host.
-    """
+    """Give a screenscraper.fr media URL the current credentials, as a stored one may carry an earlier scan's, and return any other URL unchanged."""
     if not url or not is_screenscraper_url(url):
         return url or ""
 
