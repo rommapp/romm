@@ -1,7 +1,14 @@
 <script setup lang="ts">
 // Plays HTML5 games in a sandboxed frame that can't act as the signed-in user.
 import { useEventListener } from "@vueuse/core";
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import PlayerShell from "@/components/Player/PlayerShell.vue";
@@ -47,7 +54,10 @@ const quitting = ref(false);
 const frame = ref<HTMLIFrameElement | null>(null);
 // The sandboxed frame the game runs in, inside the page that `frame` holds.
 const gameFrame = shallowRef<HTMLIFrameElement | null>(null);
-const { enter: enterFullscreen } = usePlayerFullscreen(frame);
+// The stage and not the frame, so Quit stays in reach: a phone has no Escape key.
+const stage = computed(() => frame.value?.parentElement);
+const { enter: enterFullscreen, exit: exitFullscreen } =
+  usePlayerFullscreen(stage);
 
 // A sandbox lets a game send its own frame to another site, with its saves. Only
 // the policy of the page holding it can stop that, and RomM's own page also embeds
@@ -165,7 +175,13 @@ async function leavePlayer(destination: string) {
   if (quitting.value) return;
   quitting.value = true;
 
-  if (!(await saveSync.flush())) {
+  // Or the fullscreen stage would cover the dialog below.
+  await exitFullscreen();
+
+  // The game runs on during the upload, so what it stored meanwhile goes too.
+  const synced =
+    (await saveSync.flush()) && (!unsaved || (await saveSync.flush()));
+  if (!synced) {
     if (!(await saveSync.confirmDiscard())) {
       quitting.value = false;
       return;

@@ -234,6 +234,21 @@ describe("Html5", () => {
     wrapper.unmount();
   });
 
+  it("saves what the game stored while leaving", async () => {
+    const wrapper = await launch();
+    saveSyncMocks.push.mockImplementationOnce(() => {
+      store("level", "5");
+      return Promise.resolve(true);
+    });
+
+    await leave();
+
+    expect(saveSyncMocks.capture).toHaveBeenLastCalledWith([
+      expect.objectContaining({ bytes: encodeHtml5Storage({ level: "5" }) }),
+    ]);
+    wrapper.unmount();
+  });
+
   it("ignores messages from any other window", async () => {
     const wrapper = await launch();
     store("level", "99", window);
