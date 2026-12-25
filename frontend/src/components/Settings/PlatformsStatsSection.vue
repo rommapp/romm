@@ -274,7 +274,7 @@ function onRowClick(e: MouseEvent, platformId: number): void {
               >
                 <img
                   v-if="METADATA_SOURCE_INFO.has(item.source)"
-                  :src="`/assets/scrappers/${METADATA_SOURCE_INFO.get(item.source)?.logo}`"
+                  :src="`/assets/scrapers/${METADATA_SOURCE_INFO.get(item.source)?.logo}`"
                   class="r-plat-stats__coverage-logo"
                   alt=""
                 />

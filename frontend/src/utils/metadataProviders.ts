@@ -34,7 +34,7 @@ export interface MetadataProvider {
   name: string;
   /** Tooltip and chip `alt` text, translated with `name` as `provider`. */
   titleKey: "rom.provider-match" | "rom.verified-with";
-  /** File under `/assets/scrappers/`. */
+  /** File under `/assets/scrapers/`. */
   logo: string;
   /** Brand background tint when the logo needs one to read on the chip
    * (LaunchBox ships a white isotype that disappears on a light chip). */

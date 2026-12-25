@@ -200,7 +200,7 @@ export function useScanProviders(): UseScanProviders {
     const matchers: Record<HashMatcherKey, Omit<HashMatcher, "value">> = {
       hasheous: {
         name: "Hasheous",
-        logo: "/assets/scrappers/hasheous.png",
+        logo: "/assets/scrapers/hasheous.png",
         blockedReason: !hasheousAdmin
           ? t("scan.disabled-by-admin")
           : noHashes
@@ -210,7 +210,7 @@ export function useScanProviders(): UseScanProviders {
       },
       playmatch: {
         name: "Playmatch",
-        logo: "/assets/scrappers/playmatch.png",
+        logo: "/assets/scrapers/playmatch.png",
         blockedReason: !playmatchAdmin
           ? t("scan.disabled-by-admin")
           : noHashes

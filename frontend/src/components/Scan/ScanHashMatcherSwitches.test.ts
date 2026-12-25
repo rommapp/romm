@@ -8,14 +8,14 @@ vi.mock("vue-i18n");
 const HASHEOUS: HashMatcher = {
   value: "hasheous",
   name: "Hasheous",
-  logo: "/assets/scrappers/hasheous.png",
+  logo: "/assets/scrapers/hasheous.png",
   blockedReason: null,
   switchEnabled: true,
 };
 const PLAYMATCH: HashMatcher = {
   value: "playmatch",
   name: "Playmatch",
-  logo: "/assets/scrappers/playmatch.png",
+  logo: "/assets/scrapers/playmatch.png",
   blockedReason: "Requires IGDB",
   switchEnabled: false,
 };
