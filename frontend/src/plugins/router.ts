@@ -419,8 +419,8 @@ function checkRoutePermissions(route: string, user: User | null): boolean {
   // No user, no access
   if (!user) return false;
 
-  const requiredScopes = ROUTE_SCOPES[route as RouteName] ?? [];
-  return requiredScopes.every((scope) => user.oauth_scopes.includes(scope));
+  const scopes = ROUTE_SCOPES[route as RouteName];
+  return !scopes || scopes.some((scope) => user.oauth_scopes.includes(scope));
 }
 
 // `meta.title` holds an i18n key, translated per navigation rather than when

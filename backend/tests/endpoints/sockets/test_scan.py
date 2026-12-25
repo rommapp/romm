@@ -1234,7 +1234,7 @@ class TestIdentifyRomTagReparse:
 
 
 class TestScanAuthorization:
-    """The scan/scan:stop socket handlers must require the TASKS_RUN scope."""
+    """The `scan` and `scan:stop` socket handlers must require one of the scan scopes."""
 
     @pytest.fixture
     def emit(self, mocker):
@@ -1254,17 +1254,18 @@ class TestScanAuthorization:
         assert await authorize_scan("sid") is None
         emit.assert_awaited_once()
 
-    async def test_reject_user_without_tasks_run(self, mocker, emit):
+    async def test_reject_user_without_a_scan_scope(self, mocker, emit):
         mocker.patch.object(
             scan_module,
             "get_authenticated_user",
-            AsyncMock(return_value=self._user(Scope.ROMS_READ)),
+            AsyncMock(return_value=self._user(Scope.ROMS_WRITE, Scope.PLATFORMS_READ)),
         )
         assert await authorize_scan("sid") is None
         emit.assert_awaited_once()
 
-    async def test_allow_user_with_tasks_run(self, mocker, emit):
-        user = self._user(Scope.TASKS_RUN)
+    @pytest.mark.parametrize("scope", [Scope.TASKS_RUN, Scope.PLATFORMS_WRITE])
+    async def test_allow_user_with_a_scan_scope(self, mocker, emit, scope):
+        user = self._user(scope)
         mocker.patch.object(
             scan_module, "get_authenticated_user", AsyncMock(return_value=user)
         )

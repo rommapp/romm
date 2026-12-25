@@ -101,6 +101,7 @@ _ENTITY_ACTION_KEYS: dict[tuple[PermEntity, PermAction], tuple[ActionKey, ...]] 
     (PermEntity.STREAMING, PermAction.WRITE): (ActionKey.STREAM_START,),
     (PermEntity.EMULATION, PermAction.READ): (ActionKey.ROM_PLAY,),
     (PermEntity.EMULATION, PermAction.WRITE): (ActionKey.NETPLAY_HOST,),
+    (PermEntity.TASKS, PermAction.WRITE): (ActionKey.LIBRARY_SCAN,),
     (PermEntity.USERS, PermAction.READ): (ActionKey.USER_VIEW,),
     (PermEntity.USERS, PermAction.WRITE): (
         ActionKey.USER_CREATE,

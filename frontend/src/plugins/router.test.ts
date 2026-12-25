@@ -23,6 +23,8 @@ vi.mock("@/layouts/AppLayout.vue", stubView);
 vi.mock("@/views/GameDetails.vue", stubView);
 vi.mock("@/views/Home.vue", stubView);
 vi.mock("@/views/PlatformsIndex.vue", stubView);
+vi.mock("@/views/Scan.vue", stubView);
+vi.mock("@/views/NotFound.vue", stubView);
 
 describe("route titles", () => {
   beforeAll(async () => {
@@ -125,5 +127,28 @@ describe("the rom route", () => {
     expect(getRom).toHaveBeenCalledWith({ romId: 9 });
     expect(roms.currentRom?.name).toBe("after the session");
     expect(roms.getDetailedRom(9)?.name).toBe("after the session");
+  });
+});
+
+describe("the scan route", () => {
+  beforeAll(async () => {
+    await localesReady;
+  });
+
+  beforeEach(async () => {
+    storeAuth().setCurrentUser(userFixture({ id: 1 }));
+    await router.push({ name: ROUTES.HOME });
+  });
+
+  it.each([
+    [["tasks.run"], ROUTES.SCAN],
+    [["platforms.write"], ROUTES.SCAN],
+    [["platforms.read"], ROUTES.NOT_FOUND],
+  ])("takes a user holding %j to %s", async (scopes, destination) => {
+    storeAuth().setCurrentUser(userFixture({ id: 1, oauth_scopes: scopes }));
+
+    await router.push({ name: ROUTES.SCAN });
+
+    expect(router.currentRoute.value.name).toBe(destination);
   });
 });
