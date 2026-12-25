@@ -60,21 +60,22 @@
 
     // Games also read and write entries as plain properties.
     const storage = new Proxy(/** @type {Record<string, unknown>} */ ({}), {
-      get(_target, key) {
-        if (typeof key === "symbol") return undefined;
+      get(target, key) {
         if (key === "length") return items.size;
         if (Object.hasOwn(methods, key)) return Reflect.get(methods, key);
-        return items.get(key);
+        // The target holds what every object inherits, such as hasOwnProperty.
+        return items.get(String(key)) ?? Reflect.get(target, key);
       },
       set(_target, key, value) {
         if (typeof key === "symbol") return false;
         methods.setItem(key, value);
         return true;
       },
-      has: (_target, key) =>
+      has: (target, key) =>
         key === "length" ||
         Object.hasOwn(methods, key) ||
-        items.has(String(key)),
+        items.has(String(key)) ||
+        Reflect.has(target, key),
       deleteProperty(_target, key) {
         methods.removeItem(key);
         return true;
@@ -101,13 +102,30 @@
 
   /** @type {Map<string, string>} */
   const cookies = new Map();
+  // A page deletes a cookie by setting it already expired.
+  function isExpired(/** @type {string[]} */ attributes) {
+    const held = new Map(
+      attributes.map((attribute) => {
+        const [name = "", ...value] = attribute.split("=");
+        return [name.trim().toLowerCase(), value.join("=").trim()];
+      }),
+    );
+    const maxAge = held.get("max-age");
+    if (maxAge) return Number(maxAge) <= 0;
+    return Date.parse(held.get("expires") ?? "") <= Date.now();
+  }
   Object.defineProperty(document, "cookie", {
     configurable: true,
-    get: () => [...cookies].map(([key, value]) => `${key}=${value}`).join("; "),
+    get: () =>
+      [...cookies]
+        .map(([key, value]) => (key ? `${key}=${value}` : value))
+        .join("; "),
     set: (cookie) => {
-      const [pair = ""] = String(cookie).split(";");
+      const [pair = "", ...attributes] = String(cookie).split(";");
       const at = pair.indexOf("=");
-      cookies.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+      const name = pair.slice(0, Math.max(at, 0)).trim();
+      if (isExpired(attributes)) cookies.delete(name);
+      else cookies.set(name, pair.slice(at + 1).trim());
     },
   });
 
@@ -121,4 +139,32 @@
     Object.defineProperty(window, name, { configurable: true, value });
   }
   Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
+
+  // The game's own files are cross-origin to its frame, and a canvas, WebGL or
+  // Web Audio only takes media that was loaded with CORS.
+  for (const { prototype } of [HTMLImageElement, HTMLMediaElement]) {
+    const src = Object.getOwnPropertyDescriptor(prototype, "src");
+    if (!src?.set) continue;
+    const setSrc = src.set;
+    Object.defineProperty(prototype, "src", {
+      ...src,
+      set(value) {
+        this.crossOrigin = "anonymous";
+        setSrc.call(this, value);
+      },
+    });
+  }
+  // An image written in the markup is loaded again once it asks for CORS.
+  new MutationObserver((records) => {
+    for (const { addedNodes } of records) {
+      for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        const images = [node, ...node.querySelectorAll("img")];
+        for (const image of images) {
+          if (image instanceof HTMLImageElement && !image.crossOrigin)
+            image.crossOrigin = "anonymous";
+        }
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
 })();

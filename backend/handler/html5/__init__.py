@@ -21,15 +21,15 @@ INDEX_NAMES: Final = ("index.html", "index.htm")
 # Served from the frontend's public folder. Gives a page storage its sandbox denies.
 BRIDGE_TAG: Final = b'<script src="/html5-bridge.js"></script>'
 
-# Without allow-same-origin, so a game can't act as the signed-in user. Only this
-# server is reachable, which keeps a game from reporting home or probing the LAN.
+# Without allow-same-origin, so a game can't act as the signed-in user. A page loads
+# only from this server, but no directive stops it moving its own frame elsewhere.
+# No frame-ancestors either: a page the game frames has the opaque game above it.
 CONTENT_SECURITY_POLICY: Final = "; ".join(
     (
         "sandbox allow-scripts allow-forms allow-modals allow-pointer-lock",
         "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'",
         "object-src 'none'",
         "form-action 'none'",
-        "frame-ancestors 'self'",
     )
 )
 
@@ -38,9 +38,11 @@ _CHUNK_SIZE: Final = 1024 * 1024
 # markup allows without pushing the page into quirks mode.
 _HEAD_TAG: Final = re.compile(rb"<head(?:\s[^>]*)?>", re.IGNORECASE)
 _PREAMBLE: Final = re.compile(
-    rb"\A(?:\xef\xbb\xbf)?(?:\s+|<!--.*?-->|<!doctype[^>]*>|<html(?:\s[^>]*)?>)*",
+    rb"\A(?:\xef\xbb\xbf)?"
+    rb"(?:\s+|<!--.*?-->|<\?[^>]*>|<!doctype[^>]*>|<html(?:\s[^>]*)?>)*",
     re.IGNORECASE | re.DOTALL,
 )
+_UTF16_CODECS: Final = {b"\xff\xfe": "utf-16-le", b"\xfe\xff": "utf-16-be"}
 
 
 class Html5Launch(NamedTuple):
@@ -104,16 +106,27 @@ def is_page(path: str) -> bool:
 
 def inject_bridge(html: bytes) -> bytes:
     """Add the storage bridge ahead of every script in a page's opening bytes."""
-    preamble = _PREAMBLE.match(html)
+    codec = _UTF16_CODECS.get(html[:2])
+    markup = html.decode(codec, "ignore").encode() if codec else html
+    preamble = _PREAMBLE.match(markup)
     at = preamble.end() if preamble else 0
-    if head := _HEAD_TAG.match(html, at):
+    if head := _HEAD_TAG.match(markup, at):
         at = head.end()
-    return html[:at] + BRIDGE_TAG + html[at:]
+    if codec is None:
+        return html[:at] + BRIDGE_TAG + html[at:]
+
+    at = len(markup[:at].decode().encode(codec))
+    return html[:at] + BRIDGE_TAG.decode().encode(codec) + html[at:]
 
 
-def stream_page(disk_path: str | Path) -> Iterator[bytes]:
-    """A page's bytes with the bridge added, for games that inline all their assets."""
+def stream_page(disk_path: str | Path, *, bridged: bool = True) -> Iterator[bytes]:
+    """A page's bytes in chunks, for games that inline all their assets.
+
+    Args:
+        bridged: Whether to add the storage bridge.
+    """
     with open(disk_path, "rb") as page:
-        yield inject_bridge(page.read(_CHUNK_SIZE))
+        opening = page.read(_CHUNK_SIZE)
+        yield inject_bridge(opening) if bridged else opening
         while chunk := page.read(_CHUNK_SIZE):
             yield chunk

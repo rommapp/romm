@@ -1,4 +1,5 @@
 import mimetypes
+import re
 from pathlib import PurePosixPath
 from typing import Annotated
 from urllib.parse import quote
@@ -89,6 +90,7 @@ def launch_html5_game(request: Request, id: RomIdPath) -> Html5LaunchSchema:
     },
 )
 def get_html5_file(
+    request: Request,
     id: RomIdPath,
     token: Annotated[str, PathVar(description="The token of the launch.")],
     path: Annotated[str, PathVar(description="File path inside the game folder.")],
@@ -107,9 +109,13 @@ def get_html5_file(
     if not _can_play(perms) or not perms.rom_visibility.allows(rom):
         raise _not_found()
 
+    # Games join paths carelessly, and a web server reads repeated slashes as one.
+    path = re.sub("/{2,}", "/", path).lstrip("/")
+    files = html5.game_files(db_rom_handler.present_rom_file_paths(id))
     if not path or path.endswith("/"):
-        path += html5.INDEX_NAMES[0]
-    file = html5.game_files(db_rom_handler.present_rom_file_paths(id)).get(path)
+        indexes = (path + name for name in html5.INDEX_NAMES)
+        path = next((index for index in indexes if index in files), path)
+    file = files.get(path)
     if file is None:
         raise _not_found()
 
@@ -125,17 +131,26 @@ def get_html5_file(
     if html5.is_page(path):
         if not disk_path.is_file():
             raise _not_found()
+        # A page the game fetches is data to it, such as a template it parses.
+        fetched = request.headers.get("Sec-Fetch-Dest") == "empty"
         # No charset, so the page's own declaration decides.
-        response = StreamingResponse(html5.stream_page(disk_path), headers=headers)
+        response = StreamingResponse(
+            html5.stream_page(disk_path, bridged=not fetched),
+            headers={**headers, "Vary": "Sec-Fetch-Dest"},
+        )
         response.headers["Content-Type"] = "text/html"
         return response
 
     media_type = _media_type(path)
+    served: Response
     if DEV_MODE:
-        return FileResponse(path=disk_path, media_type=media_type, headers=headers)
-    return FileRedirectResponse(
-        download_path=PurePosixPath("/library", file.full_path),
-        disposition="inline",
-        media_type=media_type,
-        headers=headers,
-    )
+        served = FileResponse(path=disk_path, headers=headers)
+    else:
+        served = FileRedirectResponse(
+            download_path=PurePosixPath("/library", file.full_path),
+            disposition="inline",
+            headers=headers,
+        )
+    # Set last, as a response adds a UTF-8 charset that overrides the page's own.
+    served.headers["Content-Type"] = media_type
+    return served

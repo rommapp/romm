@@ -38,16 +38,37 @@ function openGame(name: string) {
       return {};
     }
   }
+  class FakeImage {
+    crossOrigin: string | null = null;
+    loaded: [string, string | null][] = [];
+    set src(value: string) {
+      this.loaded.push([value, this.crossOrigin]);
+    }
+  }
   // eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs the shipped script
-  new Function("window", "document", "Navigator", BRIDGE)(
+  new Function(
+    "window",
+    "document",
+    "Navigator",
+    "HTMLImageElement",
+    "HTMLMediaElement",
+    "MutationObserver",
+    BRIDGE,
+  )(
     game,
     page,
     FakeNavigator,
+    FakeImage,
+    class {},
+    class {
+      observe = vi.fn();
+    },
   );
   return {
     game,
     page,
     navigator: new FakeNavigator(),
+    image: new FakeImage(),
     postMessage,
     saved: () => storage,
   };
@@ -77,6 +98,15 @@ describe("HTML5 storage bridge", () => {
 
     game.localStorage.clear();
     expect(saved()).toEqual({});
+  });
+
+  it("answers what every object inherits", () => {
+    const { game } = openGame(html5FrameName({ level: "3" }));
+
+    // eslint-disable-next-line no-prototype-builtins -- how games call it
+    expect(game.localStorage.hasOwnProperty("level")).toBe(true);
+    // eslint-disable-next-line no-prototype-builtins -- how games call it
+    expect(game.localStorage.hasOwnProperty("missing")).toBe(false);
   });
 
   it("does not report a write that changes nothing", () => {
@@ -117,6 +147,14 @@ describe("HTML5 storage bridge", () => {
     expect(outer.postMessage).not.toHaveBeenCalled();
   });
 
+  it("loads images with CORS, so a canvas can read them", () => {
+    const { image } = openGame(html5FrameName({}));
+
+    image.src = "sprite.png";
+
+    expect(image.loaded).toEqual([["sprite.png", "anonymous"]]);
+  });
+
   it("replaces the other APIs that throw in the sandbox", () => {
     const { game, page, navigator } = openGame(html5FrameName({}));
 
@@ -124,6 +162,11 @@ describe("HTML5 storage bridge", () => {
     page.cookie = "lang=en";
 
     expect(page.cookie).toBe("seen=1; lang=en");
+
+    page.cookie = "seen=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+    page.cookie = "lang=; Max-Age=0";
+    page.cookie = "level=2; expires=Fri, 31 Dec 9999 23:59:59 GMT";
+    expect(page.cookie).toBe("level=2");
     expect(game.indexedDB).toBeUndefined();
     expect("serviceWorker" in navigator).toBe(false);
   });

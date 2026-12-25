@@ -45,6 +45,7 @@ def game(real_library: Path, platform: Platform) -> Rom:
         "Hex GL",
         "index.html",
         "levels/index.html",
+        "help/index.htm",
         "js/game.js",
         "data/level 1.json",
         "data/pack.js.gz",
@@ -87,11 +88,29 @@ def test_the_page_is_served_sandboxed_without_a_sign_in(
     assert response.content == html5.inject_bridge(PAGE)
 
 
-def test_a_folder_path_serves_its_index(client: TestClient, headers, game: Rom):
-    response = _file(client, _launch(client, headers, game), "levels/")
+@pytest.mark.parametrize("folder", ["levels/", "help/"])
+def test_a_folder_path_serves_its_index(
+    client: TestClient, headers, game: Rom, folder: str
+):
+    response = _file(client, _launch(client, headers, game), folder)
 
     assert response.status_code == status.HTTP_200_OK
     assert html5.BRIDGE_TAG in response.content
+
+
+def test_a_fetched_page_is_served_unchanged(client: TestClient, headers, game: Rom):
+    response = client.get(
+        _launch(client, headers, game), headers={"Sec-Fetch-Dest": "empty"}
+    )
+
+    assert response.content == PAGE
+    assert "Sec-Fetch-Dest" in response.headers["vary"]
+
+
+def test_repeated_slashes_read_as_one(client: TestClient, headers, game: Rom):
+    response = _file(client, _launch(client, headers, game), "/js//game.js")
+
+    assert response.status_code == status.HTTP_200_OK
 
 
 @pytest.mark.parametrize(
@@ -108,7 +127,8 @@ def test_other_files_are_handed_to_nginx(
     response = _file(client, _launch(client, headers, game), path)
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.headers["content-type"].split(";")[0] == media_type
+    # Without a charset, which would override the one the game's page declares.
+    assert response.headers["content-type"] == media_type
     assert response.headers["access-control-allow-origin"] == "*"
     assert response.headers["x-accel-redirect"] == (
         f"/library/{game.full_path}/{path}".replace(" ", "%20")

@@ -33,10 +33,23 @@ TAG = html5.BRIDGE_TAG
         (b"<header>", TAG + b"<header>"),
         (b"\xef\xbb\xbf<html><body>", b"\xef\xbb\xbf<html>" + TAG + b"<body>"),
         (b"", TAG),
+        (
+            b'<?xml version="1.0"?>\n<!DOCTYPE html><html><head>',
+            b'<?xml version="1.0"?>\n<!DOCTYPE html><html><head>' + TAG,
+        ),
     ],
 )
 def test_the_bridge_precedes_every_script(page: bytes, expected: bytes):
     assert html5.inject_bridge(page) == expected
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
+def test_a_utf16_page_keeps_its_encoding(codec: str):
+    page = "\ufeff<!doctype html><head><title>é</title>".encode(codec)
+
+    assert html5.inject_bridge(page).decode(codec) == (
+        f"\ufeff<!doctype html><head>{TAG.decode()}<title>é</title>"
+    )
 
 
 def test_a_large_page_is_streamed_whole(tmp_path: Path):
@@ -70,3 +83,7 @@ def test_a_token_names_its_launch():
 def test_the_sandbox_keeps_the_game_off_this_origin():
     assert "allow-same-origin" not in html5.CONTENT_SECURITY_POLICY
     assert "allow-top-navigation" not in html5.CONTENT_SECURITY_POLICY
+
+
+def test_the_policy_lets_a_game_frame_its_own_pages():
+    assert "frame-ancestors" not in html5.CONTENT_SECURITY_POLICY
