@@ -2,16 +2,23 @@
 the request's error mapping, the heartbeat, the IGDB proxy, and matches whose
 shape Hasheous did not promise."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, call
 
 import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException, status
 
+from adapters.services import provider_http
 from handler.metadata import hasheous_handler
-from handler.metadata.hasheous_handler import HasheousHandler, HasheousRom
+from handler.metadata.hasheous_handler import (
+    RATE_LIMIT_ATTEMPTS,
+    HasheousHandler,
+    HasheousRom,
+)
 from models.rom import RomFile
 from utils.context import ctx_httpx_client
 
@@ -134,6 +141,74 @@ class TestRequest:
             await handler._request(handler.games_endpoint)
 
         assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+
+def _rate_limited(
+    body: object = None, headers: dict[str, str] | None = None
+) -> httpx2.Response:
+    return httpx2.Response(429, json=body, headers=headers)
+
+
+class TestRateLimit:
+    @pytest.fixture(autouse=True)
+    def sleep(self, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+        sleep = AsyncMock()
+        monkeypatch.setattr(
+            provider_http, "asyncio", MagicMock(wraps=asyncio, sleep=sleep)
+        )
+        return sleep
+
+    @pytest.mark.parametrize(
+        ("reply", "waits"),
+        [
+            (_rate_limited({"retryAfterSeconds": 1}), 1),
+            (_rate_limited({"retryAfterSeconds": 1}, {"Retry-After": "3"}), 3),
+            (_rate_limited({"retryAfterSeconds": 86400}), 60),
+            (_rate_limited({"retryAfterSeconds": "soon"}), 2),
+            (_rate_limited({"retryAfterSeconds": -1}), 2),
+            (_rate_limited({"error": "Rate limit exceeded."}), 2),
+            (_rate_limited(["busy"]), 2),
+            (httpx2.Response(429, content=b"<html>"), 2),
+        ],
+        ids=[
+            "body",
+            "header_wins",
+            "capped",
+            "not_a_number",
+            "negative",
+            "no_wait_given",
+            "not_an_object",
+            "not_json",
+        ],
+    )
+    async def test_waits_then_asks_again(
+        self,
+        hasheous: tuple[HasheousHandler, HasheousStub],
+        sleep: AsyncMock,
+        reply: httpx2.Response,
+        waits: float,
+    ):
+        handler, stub = hasheous
+        stub.replies = [reply, _json({"id": 1})]
+
+        assert await handler._request(handler.games_endpoint) == {"id": 1}
+        sleep.assert_awaited_once_with(waits)
+
+    async def test_gives_up_as_a_rate_limit(
+        self, hasheous: tuple[HasheousHandler, HasheousStub], sleep: AsyncMock
+    ):
+        handler, stub = hasheous
+        stub.replies = [
+            _rate_limited({"retryAfterSeconds": 1}) for _ in range(RATE_LIMIT_ATTEMPTS)
+        ]
+
+        with pytest.raises(HTTPException) as exc:
+            await handler._request(handler.games_endpoint)
+
+        assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert "rate limit" in exc.value.detail
+        assert len(stub.requests) == RATE_LIMIT_ATTEMPTS
+        assert sleep.await_args_list == [call(1)] * (RATE_LIMIT_ATTEMPTS - 1)
 
 
 class TestHeartbeat:

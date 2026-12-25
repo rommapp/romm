@@ -139,7 +139,7 @@ async def test_request_propagates_an_unreachable_hasheous(failure: Exception):
     client.request = AsyncMock(side_effect=failure)
 
     with (
-        patch("handler.metadata.hasheous_handler.ctx_httpx_client") as ctx,
+        patch("adapters.services.provider_http.ctx_httpx_client") as ctx,
         pytest.raises(HTTPException),
     ):
         ctx.get.return_value = client

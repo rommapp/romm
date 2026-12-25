@@ -70,10 +70,15 @@ def _retry_after_seconds(value: str | None) -> float | None:
 
 
 def _rate_limit_delay(
-    exc: httpx2.HTTPStatusError, backoff: float, rate_limits: int
+    exc: httpx2.HTTPStatusError,
+    backoff: float,
+    rate_limits: int,
+    body_retry_after: Callable[[httpx2.Response], float | None] | None,
 ) -> float:
-    """The provider's Retry-After when it sends one. Otherwise, a backoff that doubles with each 429."""
+    """The seconds to wait before retrying a 429: what the provider asks for in its Retry-After header or its body, or else a backoff that doubles each time."""
     seconds = _retry_after_seconds(exc.response.headers.get("Retry-After"))
+    if seconds is None and body_retry_after is not None:
+        seconds = body_retry_after(exc.response)
     if seconds is not None:
         return min(seconds, MAX_RETRY_AFTER_SECONDS)
     return backoff * 2.0 ** (rate_limits - 1)
@@ -89,6 +94,7 @@ async def send_with_retries[T](
     backoff: float = RATE_LIMIT_BACKOFF_SECONDS,
     retry_on_status: Callable[[httpx2.HTTPStatusError], Awaitable[bool]] | None = None,
     on_rate_limit: Callable[[float], None] | None = None,
+    body_retry_after: Callable[[httpx2.Response], float | None] | None = None,
 ) -> T:
     """Send a request, retrying a timeout or a 429 (after its Retry-After or a doubling backoff).
 
@@ -97,6 +103,7 @@ async def send_with_retries[T](
         rate_limit_attempts: Sends allowed against 429s, `attempts` by default.
         retry_on_status: Decides whether another error status earns a retry.
         on_rate_limit: Told how long a 429 waits before it is retried.
+        body_retry_after: Reads the seconds to wait from a 429 without a Retry-After.
 
     Raises:
         HTTPException: A 503 when the provider can't be reached.
@@ -126,7 +133,7 @@ async def send_with_retries[T](
                 rate_limits += 1
                 if rate_limits >= rate_limit_attempts:
                     raise
-                delay = _rate_limit_delay(exc, backoff, rate_limits)
+                delay = _rate_limit_delay(exc, backoff, rate_limits, body_retry_after)
                 log.warning("%s: rate limit hit, retrying after %ss", provider, delay)
                 if on_rate_limit is not None:
                     on_rate_limit(delay)
