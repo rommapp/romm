@@ -38,8 +38,9 @@ def _can_play(perms: ResolvedPermissions) -> bool:
     return perms.allows(PermEntity.EMULATION, PermAction.READ, owned=True)
 
 
-def _media_type(path: str) -> str:
-    media_type, encoding = mimetypes.guess_type(path)
+def _media_type(file_name: str) -> str:
+    # Not guess_type, which reads a name such as "a:b.html#c.pdf" as a URL.
+    media_type, encoding = mimetypes.guess_file_type(file_name)
     return media_type if media_type and not encoding else _OCTET_STREAM
 
 
@@ -71,7 +72,14 @@ def launch_html5_game(request: Request, id: RomIdPath) -> Html5LaunchSchema:
     if entry is None:
         raise _not_found("Not an HTML5 game")
 
-    token = html5.create_token(html5.Html5Launch(request.user.id, id))
+    token = html5.create_token(
+        html5.Html5Launch(
+            user_id=request.user.id,
+            rom_id=id,
+            folder=files[entry].file_path,
+            credential=html5.credential_of(request.user),
+        )
+    )
     record(
         AuditAction.ROM_PLAYER_LOAD,
         request,
@@ -101,7 +109,7 @@ def get_html5_file(
         raise _not_found()
 
     # Checked on every file, so a revoked user or a hidden rom ends a running game.
-    user = html5.launch_user(launch.user_id)
+    user = html5.launch_user(launch)
     rom = db_rom_handler.get_rom_visibility(id)
     if user is None or rom is None:
         raise _not_found()
@@ -111,12 +119,12 @@ def get_html5_file(
 
     # Games join paths carelessly, and a web server reads repeated slashes as one.
     path = re.sub("/{2,}", "/", path).lstrip("/")
-    files = html5.game_files(db_rom_handler.present_rom_file_paths(id))
-    if not path or path.endswith("/"):
-        indexes = (path + name for name in html5.INDEX_NAMES)
-        path = next((index for index in indexes if index in files), path)
-    file = files.get(path)
-    if file is None:
+    is_folder = not path or path.endswith("/")
+    for name in html5.INDEX_NAMES if is_folder else ("",):
+        file = db_rom_handler.present_rom_file_at(id, f"{launch.folder}/{path}{name}")
+        if file is not None:
+            break
+    else:
         raise _not_found()
 
     disk_path = fs_rom_handler.validate_path(file.full_path)
@@ -128,7 +136,7 @@ def get_html5_file(
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
     }
-    if html5.is_page(path):
+    if html5.is_page(file.file_name):
         if not disk_path.is_file():
             raise _not_found()
         # A page the game fetches is data to it, such as a template it parses.
@@ -141,7 +149,7 @@ def get_html5_file(
         response.headers["Content-Type"] = "text/html"
         return response
 
-    media_type = _media_type(path)
+    media_type = _media_type(file.file_name)
     served: Response
     if DEV_MODE:
         served = FileResponse(path=disk_path, headers=headers)

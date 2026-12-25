@@ -1,8 +1,10 @@
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from handler import html5
+from handler.redis_handler import sync_cache
 
 TAG = html5.BRIDGE_TAG
 
@@ -74,10 +76,22 @@ def test_finds_the_page_that_starts_the_game(paths: list[str], entry: str | None
 
 
 def test_a_token_names_its_launch():
-    launch = html5.Html5Launch(user_id=3, rom_id=9)
+    launch = html5.Html5Launch(
+        user_id=3, rom_id=9, folder="browser/roms/HexGL", credential="abc"
+    )
 
     assert html5.resolve_token(html5.create_token(launch)) == launch
     assert html5.resolve_token("unknown") is None
+
+
+def test_reading_a_token_does_not_extend_it():
+    token = html5.create_token(html5.Html5Launch(3, 9, "browser/roms/HexGL", "abc"))
+    key = f"html5-launch:{token}"
+    sync_cache.expire(key, 60)
+
+    html5.resolve_token(token)
+
+    assert 0 < cast(int, sync_cache.ttl(key)) <= 60
 
 
 def test_the_sandbox_keeps_the_game_off_this_origin():

@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi import status
@@ -231,6 +232,30 @@ def test_disabling_the_user_ends_a_launch(
     db_user_handler.update_user(editor_user.id, {"enabled": False})
 
     assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_changing_the_password_ends_a_launch(
+    client: TestClient, editor_headers, editor_user: User, game: Rom
+):
+    url = _launch(client, editor_headers, game)
+    db_user_handler.update_user(editor_user.id, {"hashed_password": "changed"})
+
+    assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+
+# Read as URLs, these names are HTML, and nginx exempts a PDF from its sandbox.
+@pytest.mark.parametrize(
+    "path", ["data:text/html,x.pdf", "ab:c.html?x.pdf", "ab:c.html#x.pdf"]
+)
+def test_a_name_that_reads_as_a_url_keeps_its_own_type(
+    client: TestClient, headers, real_library: Path, platform: Platform, path: str
+):
+    rom = _make_game(real_library, platform, "Trick", "index.html", path)
+
+    response = _file(client, _launch(client, headers, rom), quote(path))
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers["content-type"] == "application/pdf"
 
 
 def test_is_not_found_while_disabled(mocker, client: TestClient, headers, game: Rom):

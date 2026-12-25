@@ -3709,6 +3709,28 @@ class DBRomsHandler(DBBaseHandler):
         )
 
     @begin_session
+    def present_rom_file_at(
+        self,
+        rom_id: int,
+        full_path: str,
+        session: Session = INJECTED_SESSION,
+    ) -> RomFile | None:
+        """The ROM's file on disk at a library path, loading only its path."""
+        file_path, _, file_name = full_path.rpartition("/")
+        files = session.scalars(
+            select(RomFile)
+            .filter_by(
+                rom_id=rom_id,
+                file_path=file_path,
+                file_name=file_name,
+                missing_from_fs=False,
+            )
+            .options(load_only(RomFile.file_path, RomFile.file_name))
+        )
+        # The database may ignore case, where the disk does not.
+        return next((file for file in files if file.full_path == full_path), None)
+
+    @begin_session
     def rom_files_for_rom_id(
         self,
         rom_id: int,

@@ -45,12 +45,22 @@ usePlayingWhile(gameRunning);
 const preparing = ref(false);
 const quitting = ref(false);
 const frame = ref<HTMLIFrameElement | null>(null);
+// The sandboxed frame the game runs in, inside the page that `frame` holds.
+const gameFrame = shallowRef<HTMLIFrameElement | null>(null);
 const { enter: enterFullscreen } = usePlayerFullscreen(frame);
-// Set once at launch: a new address would restart the game, and the browser reads
-// the name only as it creates the frame.
-const frameUrl = ref("");
-const frameName = ref("");
 
+// A sandbox lets a game send its own frame to another site, with its saves. Only
+// the policy of the page holding it can stop that, and RomM's own page also embeds
+// trailers and streams, so the game gets a page to itself.
+const HOLDER_PAGE = `<!doctype html>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'self'">
+<style>
+  html, body { height: 100%; margin: 0; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; background: Canvas; }
+</style>`;
+const FRAME_PERMISSIONS = "autoplay; fullscreen; gamepad";
+
+let gameUrl = "";
 let storage: Html5Storage = {};
 let unsaved = false;
 
@@ -77,14 +87,35 @@ const saveSync = useDeviceSaveSync({
   readOnUnload: changedSaveFiles,
 });
 
-useEventListener(window, "message", (event: MessageEvent<unknown>) => {
+function onMessage(event: MessageEvent<unknown>) {
   // The frame's origin is opaque, so its window is what identifies it.
-  if (!frame.value || event.source !== frame.value.contentWindow) return;
+  if (!gameFrame.value || event.source !== gameFrame.value.contentWindow)
+    return;
   const next = applyHtml5Message(storage, event.data);
   if (!next) return;
   storage = next;
   unsaved = true;
-});
+}
+
+function onHolderLoad() {
+  const holder = frame.value?.contentDocument;
+  if (!holder) return;
+  holder.defaultView?.addEventListener("message", onMessage);
+
+  const game = holder.createElement("iframe");
+  // The browser reads the name only as it creates the frame.
+  game.name = html5FrameName(storage);
+  game.title = t("play.html5-screen");
+  game.setAttribute(
+    "sandbox",
+    "allow-scripts allow-forms allow-modals allow-pointer-lock",
+  );
+  game.allow = FRAME_PERMISSIONS;
+  game.addEventListener("load", onGameLoad);
+  game.src = gameUrl;
+  gameFrame.value = game;
+  holder.body.append(game);
+}
 
 async function onPlay() {
   const currentRom = rom.value;
@@ -98,8 +129,7 @@ async function onPlay() {
     if (!alive.value) return;
     storage = held ? decodeHtml5Storage(held.bytes) : {};
     unsaved = false;
-    frameName.value = html5FrameName(storage);
-    frameUrl.value = data.url;
+    gameUrl = data.url;
   } catch (error) {
     if (!alive.value) return;
     console.error("[HTML5] Launch failed", error);
@@ -117,13 +147,13 @@ async function onPlay() {
 }
 
 // Also fires for each page a game moves on to within its frame.
-function onFrameLoad() {
+function onGameLoad() {
   if (preparing.value && rom.value) {
     preparing.value = false;
     playSession.start(rom.value);
   }
   // Browsers deliver keyboard input only to the focused frame.
-  focusFromInput(frame.value);
+  focusFromInput(gameFrame.value);
 }
 
 function teardown() {
@@ -191,12 +221,10 @@ onBeforeUnmount(teardown);
         v-if="gameRunning"
         ref="frame"
         class="r-html5__frame"
-        :name="frameName"
-        :src="frameUrl"
+        :srcdoc="HOLDER_PAGE"
         :title="t('play.html5-screen')"
-        sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"
-        allow="autoplay; fullscreen; gamepad"
-        @load="onFrameLoad"
+        :allow="FRAME_PERMISSIONS"
+        @load="onHolderLoad"
       />
       <div v-if="preparing" class="r-html5__loading">
         <RSpinner />
@@ -211,8 +239,6 @@ onBeforeUnmount(teardown);
   width: 100%;
   height: 100%;
   border: 0;
-  /* The browser's own page colour, which a game that sets none expects. */
-  background: Canvas;
 }
 /* A game can be any colour behind Quit, so the button brings its own contrast. */
 :deep(.r-player__quit.r-button.r-button--translucent) {

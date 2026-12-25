@@ -1,4 +1,9 @@
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+  DOMWrapper,
+  flushPromises,
+  mount,
+  type VueWrapper,
+} from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { saveSyncMocks } from "@/test-utils/deviceSaveSync";
 import { encodeHtml5Storage, html5FrameName } from "@/utils/html5Storage";
@@ -102,7 +107,21 @@ const rom = detailedRomFixture({
 // Stands in for the frame's window, which a message must come from.
 const gameWindow = { focus: vi.fn() } as unknown as Window;
 
+// Stands in for the page that holds the game's frame, which happy-dom does not load.
+let holder: Document;
+
+function gameFrame() {
+  return new DOMWrapper(holder.body).get("iframe");
+}
+
 beforeEach(() => {
+  holder = document.implementation.createHTMLDocument();
+  vi.spyOn(holder, "defaultView", "get").mockReturnValue(window);
+  vi.spyOn(
+    HTMLIFrameElement.prototype,
+    "contentDocument",
+    "get",
+  ).mockReturnValue(holder);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue(
     gameWindow,
@@ -135,6 +154,9 @@ async function launch(): Promise<VueWrapper> {
   await flushPromises();
   await wrapper.get(".r-player__play").trigger("click");
   await flushPromises();
+  if (wrapper.find("iframe").exists()) {
+    await wrapper.get("iframe").trigger("load");
+  }
   return wrapper;
 }
 
@@ -154,12 +176,21 @@ async function leave() {
 describe("Html5", () => {
   it("opens the game in a frame without this origin's access", async () => {
     const wrapper = await launch();
-    const frame = wrapper.get("iframe");
+    const frame = gameFrame();
 
     expect(mocks.launch).toHaveBeenCalledWith({ romId: 1 });
     expect(frame.attributes("src")).toBe(GAME_URL);
     expect(frame.attributes("sandbox")).toContain("allow-scripts");
     expect(frame.attributes("sandbox")).not.toContain("allow-same-origin");
+    wrapper.unmount();
+  });
+
+  it("keeps the game from sending its frame to another site", async () => {
+    const wrapper = await launch();
+
+    expect(wrapper.get("iframe").attributes("srcdoc")).toContain(
+      `http-equiv="Content-Security-Policy" content="frame-src 'self'"`,
+    );
     wrapper.unmount();
   });
 
@@ -171,9 +202,7 @@ describe("Html5", () => {
     const wrapper = await launch();
 
     expect(saveSyncMocks.args).toEqual([rom, 7, "html5"]);
-    expect(wrapper.get("iframe").attributes("name")).toBe(
-      html5FrameName({ level: "3" }),
-    );
+    expect(gameFrame().attributes("name")).toBe(html5FrameName({ level: "3" }));
     wrapper.unmount();
   });
 
@@ -181,8 +210,8 @@ describe("Html5", () => {
     const wrapper = await launch();
     expect(mocks.playSessionStart).not.toHaveBeenCalled();
 
-    await wrapper.get("iframe").trigger("load");
-    await wrapper.get("iframe").trigger("load");
+    await gameFrame().trigger("load");
+    await gameFrame().trigger("load");
 
     expect(mocks.playSessionStart).toHaveBeenCalledExactlyOnceWith(rom);
     wrapper.unmount();

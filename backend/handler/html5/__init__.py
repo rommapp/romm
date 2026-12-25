@@ -1,5 +1,6 @@
 """Serves HTML5 games to a sandboxed frame, which can't send the session cookie."""
 
+import hashlib
 import json
 import re
 import secrets
@@ -13,8 +14,8 @@ from handler.redis_handler import as_text, sync_cache
 from models.rom import HTML5_ENTRY_NAME_PATTERN, RomFile
 from models.user import KIOSK_USER_ID, User
 
-# Each file the game loads renews its token, so this bounds an idle game.
-TOKEN_TTL_SECONDS: Final = 12 * 60 * 60
+# Never renewed, so a leaked token expires. A game open for longer is relaunched.
+TOKEN_TTL_SECONDS: Final = 24 * 60 * 60
 
 INDEX_NAMES: Final = ("index.html", "index.htm")
 
@@ -22,7 +23,7 @@ INDEX_NAMES: Final = ("index.html", "index.htm")
 BRIDGE_TAG: Final = b'<script src="/html5-bridge.js"></script>'
 
 # Without allow-same-origin, so a game can't act as the signed-in user. A page loads
-# only from this server, but no directive stops it moving its own frame elsewhere.
+# only from this server, and the player's own policy keeps its frame here too.
 # No frame-ancestors either: a page the game frames has the opaque game above it.
 CONTENT_SECURITY_POLICY: Final = "; ".join(
     (
@@ -48,6 +49,14 @@ _UTF16_CODECS: Final = {b"\xff\xfe": "utf-16-le", b"\xfe\xff": "utf-16-be"}
 class Html5Launch(NamedTuple):
     user_id: int
     rom_id: int
+    # The library folder the game's paths are relative to.
+    folder: str
+    # Changes with the user's password, which ends the launch.
+    credential: str
+
+
+def credential_of(user: User) -> str:
+    return hashlib.sha256((user.hashed_password or "").encode()).hexdigest()
 
 
 def _token_key(token: str) -> str:
@@ -62,17 +71,19 @@ def create_token(launch: Html5Launch) -> str:
 
 
 def resolve_token(token: str) -> Html5Launch | None:
-    """The launch a live token belongs to, renewing the token."""
-    value = sync_cache.getex(_token_key(token), ex=TOKEN_TTL_SECONDS)
+    """The launch a live token belongs to."""
+    value = sync_cache.get(_token_key(token))
     return Html5Launch(*json.loads(as_text(value))) if value else None
 
 
-def launch_user(user_id: int) -> User | None:
-    """The user a launch belongs to, or None once they can no longer sign in."""
-    if user_id == KIOSK_USER_ID:
+def launch_user(launch: Html5Launch) -> User | None:
+    """The user of a launch, or None once disabled or their password changed."""
+    if launch.user_id == KIOSK_USER_ID:
         return User.kiosk_mode_user() if KIOSK_MODE else None
-    user = db_user_handler.get_user(user_id)
-    return user if user and user.enabled else None
+    user = db_user_handler.get_user(launch.user_id)
+    if user is None or not user.enabled or credential_of(user) != launch.credential:
+        return None
+    return user
 
 
 def game_files(files: Iterable[RomFile]) -> dict[str, RomFile]:
