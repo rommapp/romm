@@ -1,6 +1,7 @@
 import ssl
 from typing import Any
 
+import httpx2
 import pytest
 
 from config import has_proxy_env
@@ -89,6 +90,40 @@ class TestHttpClientUserAgent:
             assert request.headers["user-agent"] == "Custom/1"
         finally:
             await async_client.aclose()
+
+
+class TestCookies:
+    @pytest.mark.parametrize(
+        ("url", "sent_back"),
+        [
+            ("https://screenscraper.fr/medias/1.mp4", None),
+            ("https://neoclone.screenscraper.fr/api2/mediaJeu.php", None),
+            ("https://example.com/1.mp4", "SESSID=refused"),
+            ("https://notscreenscraper.fr/1.mp4", "SESSID=refused"),
+        ],
+        ids=["screenscraper", "subdomain", "other", "lookalike"],
+    )
+    @pytest.mark.parametrize("domain", ["", "; Domain={host}"], ids=["host", "domain"])
+    async def test_a_screenscraper_session_is_never_sent_back(
+        self, url: str, sent_back: str | None, domain: str
+    ) -> None:
+        host = httpx2.URL(url).host
+        cookie = f"SESSID=refused; Path=/{domain.format(host=host)}"
+        sent: list[str | None] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            sent.append(request.headers.get("cookie"))
+            return httpx2.Response(200, headers={"Set-Cookie": cookie})
+
+        async with create_httpx_async_client() as client:
+            transport = httpx2.MockTransport(answer)
+            client._transport = transport
+            client._mounts = {}
+            client.event_hooks = {}
+            await client.get(url)
+            await client.get(url)
+
+        assert sent == [None, sent_back]
 
 
 class TestSharedClientHLTBRoute:

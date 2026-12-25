@@ -171,24 +171,26 @@ def log_scan_summary() -> None:
 
 
 def add_ss_auth_to_url(url: str | None) -> str:
-    """Re-add SS user credentials to a media URL at download time (never stored).
+    """Give a media URL the current SS credentials at download time.
 
-    Only injects credentials for screenscraper.fr URLs; returns other URLs
-    unchanged to avoid leaking credentials to third-party sources.
+    A stored URL holds no user credentials, and its developer ones are those of
+    the scan that found it. Only screenscraper.fr URLs change, so credentials
+    never reach another host.
     """
     if not url or not is_screenscraper_url(url):
         return url or ""
 
-    if not SCREENSCRAPER_USER or not SCREENSCRAPER_PASSWORD:
+    credentials: dict[str, str] = {}
+    if SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD:
+        credentials["devid"] = SCREENSCRAPER_DEV_ID
+        credentials["devpassword"] = SCREENSCRAPER_DEV_PASSWORD
+    if SCREENSCRAPER_USER and SCREENSCRAPER_PASSWORD:
+        credentials["ssid"] = SCREENSCRAPER_USER
+        credentials["sspassword"] = SCREENSCRAPER_PASSWORD
+    if not credentials:
         return url
 
-    return restore_sensitive_query_params(
-        url,
-        {
-            "ssid": SCREENSCRAPER_USER,
-            "sspassword": SCREENSCRAPER_PASSWORD,
-        },
-    )
+    return restore_sensitive_query_params(url, credentials)
 
 
 def get_preferred_regions(rom: Rom | None = None) -> list[str]:
