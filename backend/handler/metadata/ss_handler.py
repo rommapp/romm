@@ -171,7 +171,7 @@ def log_scan_summary() -> None:
 
 
 def add_ss_auth_to_url(url: str | None) -> str:
-    """Give a screenscraper.fr media URL the current credentials, as a stored one may carry an earlier scan's, and return any other URL unchanged."""
+    """Put the current credentials in a screenscraper.fr media URL, which may have been stored with older developer ones, and return any other URL unchanged."""
     if not url or not is_screenscraper_url(url):
         return url or ""
 

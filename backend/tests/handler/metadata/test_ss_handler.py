@@ -1043,7 +1043,7 @@ class TestExtractMediaSensitiveKeyStripping:
 
 
 class TestAddSsAuthToUrl:
-    """Tests for add_ss_auth_to_url, which attaches current creds at download time."""
+    """Tests for add_ss_auth_to_url, which adds the current credentials at download time."""
 
     @pytest.fixture(autouse=True)
     def no_dev_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
