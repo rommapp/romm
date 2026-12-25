@@ -424,12 +424,12 @@ onBeforeUnmount(() => {
       <RVirtualScroller
         ref="scrollerRef"
         :items="virtualItems"
-        :get-item-height="vItemHeight"
+        :get-item-thickness-px="vItemHeight"
         :offset-shift="offsetShift"
         :overscan="25"
         :body-attrs="smAndDown ? gridAttrs : undefined"
         class="r-missing__scroller"
-        @update:viewport-range="onViewportRange"
+        @update:viewport-bounds="onViewportRange"
       >
         <template #default="{ item, index }">
           <GameListRow

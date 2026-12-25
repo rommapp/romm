@@ -426,9 +426,9 @@ useEventListener(document.fonts, "loadingdone", (event) => {
       ref="scroller"
       class="r-audit__scroller"
       :items="items"
-      :get-item-height="itemHeight"
+      :get-item-thickness-px="itemHeight"
       :get-item-key="itemKey"
-      @update:viewport-range="onViewportRange"
+      @update:viewport-bounds="onViewportRange"
     >
       <template #prepend>
         <div class="r-audit__toolbar">

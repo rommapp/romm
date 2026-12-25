@@ -468,9 +468,9 @@ function downloadTrack(track: PanelTrack) {
           class="r-stp__list"
           :style="rowVars"
           :items="displayedTracks"
-          :get-item-height="getItemHeight"
+          :get-item-thickness-px="getItemHeight"
           :get-item-key="getItemKey"
-          @update:viewport-range="onViewportRange"
+          @update:viewport-bounds="onViewportRange"
         >
           <template #default="{ item, index }">
             <TrackRow
