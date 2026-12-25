@@ -736,7 +736,7 @@ class OpenIDHandler:
         if OIDC_CLAIM_ROLES:
             if not claims_provided:
                 log.warning(
-                    "OIDC provider sent no '%s' claim, so the user has no roles",
+                    "The OIDC provider sent no '%s' claim, so the user has no roles",
                     OIDC_CLAIM_ROLES,
                 )
             # Providers like Keycloak leave the claim out for a user in no group.
