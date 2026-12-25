@@ -732,9 +732,15 @@ class OpenIDHandler:
         # the single `user` kind now (env var names kept to avoid a breaking
         # ops rename). No matching claim -> no access.
         role = Role.USER
-        claims_provided = OIDC_CLAIM_ROLES and OIDC_CLAIM_ROLES in userinfo
-        if claims_provided:
-            claim = userinfo[OIDC_CLAIM_ROLES] or []
+        claims_provided = bool(OIDC_CLAIM_ROLES) and OIDC_CLAIM_ROLES in userinfo
+        if OIDC_CLAIM_ROLES:
+            if not claims_provided:
+                log.warning(
+                    "The OIDC provider sent no '%s' claim, so the user has no roles",
+                    OIDC_CLAIM_ROLES,
+                )
+            # Providers like Keycloak leave the claim out for a user in no group.
+            claim = userinfo.get(OIDC_CLAIM_ROLES) or []
             # A single-valued claim must match whole, not by its characters.
             roles = {claim} if isinstance(claim, str) else set(claim)
             if OIDC_ROLE_ADMIN & roles:
