@@ -1234,7 +1234,7 @@ class TestIdentifyRomTagReparse:
 
 
 class TestScanAuthorization:
-    """The scan/scan:stop socket handlers must require a scan scope."""
+    """The `scan` and `scan:stop` socket handlers must require one of the scan scopes."""
 
     @pytest.fixture
     def emit(self, mocker):

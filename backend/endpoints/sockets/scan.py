@@ -1681,16 +1681,16 @@ async def queue_scan(payload: ScanPayload, *, started_by_user_id: int | None) ->
         return await asyncio.to_thread(_enqueue_scan, payload, started_by_user_id)
 
 
-# Either scope allows a scan: editors manage the library without running other tasks.
+# Either scope is enough, because editors hold `platforms.write` but not `tasks.run`.
 SCAN_SCOPES: Final = frozenset({Scope.PLATFORMS_WRITE, Scope.TASKS_RUN})
 
 
 async def authorize_scan(sid: str) -> User | None:
     """Return the socket's user if they may run scans, else tell the caller and return None.
 
-    Scans are a privileged, destructive operation, so gate them on
-    ``SCAN_SCOPES``, resolved from the server-side session (never from the
-    client payload).
+    Scans are a privileged, destructive operation, so the user must hold one of
+    ``SCAN_SCOPES``. The user comes from the server-side session, never from the
+    client payload.
     """
     user = await get_authenticated_user(sid)
     if user is not None and not SCAN_SCOPES.isdisjoint(user.oauth_scopes):
