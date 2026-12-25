@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import mitt from "mitt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent } from "vue";
+import { defineComponent, h } from "vue";
 import type { SnapshotSchema } from "@/__generated__";
 import AssetPreview from "@/components/Player/AssetPreview.vue";
 import {
@@ -26,6 +26,29 @@ const mocks = vi.hoisted(() => ({
   route: { query: {} as Record<string, string> },
   getSnapshot: vi.fn(),
   snackbarError: vi.fn(),
+  loadPlayerChunk: vi.fn<() => Promise<void>>(),
+  loadScript: vi.fn(),
+}));
+
+vi.mock("@/components/Player/EmulatorJSPlayer.vue", async () => {
+  await mocks.loadPlayerChunk();
+  return {
+    // Vue unwraps an async component's default export only from an ES module.
+    __esModule: true,
+    default: {
+      name: "EmulatorJSPlayer",
+      render: () => h("div", { id: "game" }),
+    },
+  };
+});
+
+vi.mock("@/utils/scriptLoader", () => ({
+  isJsResource: () => Promise.resolve(true),
+  loadScript: mocks.loadScript,
+}));
+
+vi.mock("@/utils/playerShaders", () => ({
+  loadEmulatorJSShaders: () => Promise.resolve(),
 }));
 
 vi.mock("vue-router", async (importOriginal) => ({
@@ -361,5 +384,69 @@ describe("EmulatorJS emitter listeners", () => {
 
     expect(emitter.all.get("saveSelected") ?? []).toHaveLength(0);
     expect(emitter.all.get("stateSelected") ?? []).toHaveLength(0);
+  });
+});
+
+describe("EmulatorJS boot", () => {
+  async function play(): Promise<VueWrapper> {
+    const wrapper = mount(EmulatorJS, {
+      shallow: true,
+      attachTo: document.body,
+      global: {
+        plugins: [createTestRouter()],
+        renderStubDefaultSlot: true,
+        stubs: {
+          GameCover: GameCoverStub,
+          Player: false,
+          EmulatorJSPlayer: false,
+        },
+      },
+    });
+    await flushPromises();
+    await wrapper.find(".r-ejs__play").trigger("click");
+    await flushPromises();
+    return wrapper;
+  }
+
+  beforeEach(() => {
+    mocks.loadScript.mockReset();
+    mocks.loadPlayerChunk.mockReset();
+  });
+
+  it("returns to the launch screen when the player fails to load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.loadPlayerChunk.mockRejectedValue(new Error("offline"));
+
+    const wrapper = await play();
+
+    await vi.waitFor(() =>
+      expect(wrapper.find(".r-ejs__play").exists()).toBe(true),
+    );
+    expect(mocks.loadScript).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("injects the loader only once the player has mounted", async () => {
+    let arrive = () => {};
+    mocks.loadPlayerChunk.mockReturnValue(
+      new Promise<void>((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    let gameWasMounted = false;
+    mocks.loadScript.mockImplementation(() => {
+      gameWasMounted = document.querySelector("#game") !== null;
+      return Promise.resolve();
+    });
+
+    const wrapper = await play();
+    expect(wrapper.find(".r-ejs__stage").exists()).toBe(true);
+    expect(mocks.loadScript).not.toHaveBeenCalled();
+
+    arrive();
+    await vi.waitFor(() => expect(mocks.loadScript).toHaveBeenCalledOnce());
+    expect(gameWasMounted).toBe(true);
+    wrapper.unmount();
   });
 });

@@ -4,7 +4,7 @@
 //   2. Resume: tabs (Saves/States), big <AssetPreview> of the selected
 //      asset, and an <AssetStrip> below to swap between options inline.
 //   3. Setup: disc / core / firmware + fullscreen + clear-cache.
-import { useEventListener } from "@vueuse/core";
+import { until, useEventListener } from "@vueuse/core";
 import type { Emitter } from "mitt";
 import {
   computed,
@@ -130,9 +130,8 @@ import {
   type ResumeSelection,
 } from "./resumeSelection";
 
-const Player = defineAsyncComponent(
-  () => import("@/components/Player/EmulatorJSPlayer.vue"),
-);
+const loadPlayer = () => import("@/components/Player/EmulatorJSPlayer.vue");
+const Player = defineAsyncComponent(loadPlayer);
 
 const { t } = useI18n();
 const snackbar = useSnackbar();
@@ -343,6 +342,10 @@ async function onPlay() {
 
   await loadEmulatorJSShaders();
   try {
+    // The loader reads the EJS_* globals and the #game element as it runs, and
+    // both only exist once the player has mounted.
+    await loadPlayer();
+    await until(playerRef).toBeTruthy();
     try {
       await attemptLoad(EJS_NETPLAY_ENABLED ? CDN_PATH : LOCAL_PATH);
     } catch (e) {
