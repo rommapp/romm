@@ -642,7 +642,6 @@ watchEffect(() => {
   const items = virtualItems.value;
   const total = items.length;
   const vr = viewportRange.value;
-  const empty = total === 0 || vr.last < vr.first;
   const overscan = virtualOverscan.value;
   const { first, last } = renderedRange.value;
   // Count the cards actually mounted in the rendered window; grid rows fan
@@ -658,7 +657,7 @@ watchEffect(() => {
   virtualDebug.publish({
     label: layout.value === "list" ? "gallery·list" : "gallery·grid",
     total,
-    renderedRows: empty ? 0 : last - first + 1,
+    renderedRows: last - first + 1,
     renderedCards,
     viewportFirst: vr.first,
     viewportLast: vr.last,
@@ -705,10 +704,7 @@ watch(
 // list is debounced too (list rows no longer self-fetch on mount).
 const FETCH_DEBOUNCE_MS = 80;
 
-function collectVisiblePositions(range: {
-  first: number;
-  last: number;
-}): Set<number> {
+function collectVisiblePositions(range: Bounds): Set<number> {
   const out = new Set<number>();
   if (range.last < range.first) return out;
   const items = virtualItems.value;

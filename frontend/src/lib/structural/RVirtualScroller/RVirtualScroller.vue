@@ -49,11 +49,6 @@ import { useTracks } from "./useTracks";
 
 defineOptions({ inheritAttrs: false });
 
-interface Bounds {
-  first: number;
-  last: number;
-}
-
 interface Props {
   /** Array of items to virtualise. The slot receives `{ item, index }`. */
   items: readonly T[];
