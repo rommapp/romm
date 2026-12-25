@@ -189,7 +189,7 @@ describe("PlatformsStatsSection", () => {
     );
 
     expect(chip.find("img").attributes("src")).toBe(
-      "/assets/scrappers/tgdb.png",
+      "/assets/scrapers/tgdb.png",
     );
     expect(chip.attributes("title")).toBe("TheGamesDB matches: 2 / 4");
     expect(chip.text()).toBe("50%");
@@ -204,9 +204,9 @@ describe("PlatformsStatsSection", () => {
     ]);
 
     expect(coverageLogos(wrapper)).toEqual([
-      "/assets/scrappers/ss.png",
-      "/assets/scrappers/tgdb.png",
-      "/assets/scrappers/igdb.png",
+      "/assets/scrapers/ss.png",
+      "/assets/scrapers/tgdb.png",
+      "/assets/scrapers/igdb.png",
     ]);
   });
 
@@ -219,9 +219,9 @@ describe("PlatformsStatsSection", () => {
     ]);
 
     expect(coverageLogos(wrapper)).toEqual([
-      "/assets/scrappers/ss.png",
-      "/assets/scrappers/igdb.png",
-      "/assets/scrappers/tgdb.png",
+      "/assets/scrapers/ss.png",
+      "/assets/scrapers/igdb.png",
+      "/assets/scrapers/tgdb.png",
     ]);
   });
 

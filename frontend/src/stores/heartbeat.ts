@@ -160,7 +160,7 @@ export default defineStore("heartbeat", {
         {
           name: "IGDB",
           value: "igdb",
-          logo_path: "/assets/scrappers/igdb.png",
+          logo_path: "/assets/scrapers/igdb.png",
           disabled: !this.value.METADATA_SOURCES?.IGDB_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -168,7 +168,7 @@ export default defineStore("heartbeat", {
         {
           name: "Hasheous",
           value: "hasheous",
-          logo_path: "/assets/scrappers/hasheous.png",
+          logo_path: "/assets/scrapers/hasheous.png",
           disabled: !this.value.METADATA_SOURCES?.HASHEOUS_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -176,7 +176,7 @@ export default defineStore("heartbeat", {
         {
           name: "Playmatch",
           value: "playmatch",
-          logo_path: "/assets/scrappers/playmatch.png",
+          logo_path: "/assets/scrapers/playmatch.png",
           disabled: !this.value.METADATA_SOURCES?.PLAYMATCH_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -184,7 +184,7 @@ export default defineStore("heartbeat", {
         {
           name: "Screenscraper",
           value: "ss",
-          logo_path: "/assets/scrappers/ss.png",
+          logo_path: "/assets/scrapers/ss.png",
           disabled: !this.value.METADATA_SOURCES?.SS_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -192,7 +192,7 @@ export default defineStore("heartbeat", {
         {
           name: "Mobygames",
           value: "moby",
-          logo_path: "/assets/scrappers/moby.png",
+          logo_path: "/assets/scrapers/moby.png",
           disabled: !this.value.METADATA_SOURCES?.MOBY_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -200,7 +200,7 @@ export default defineStore("heartbeat", {
         {
           name: "RetroAchievements",
           value: "ra",
-          logo_path: "/assets/scrappers/ra.png",
+          logo_path: "/assets/scrapers/ra.png",
           disabled: !this.value.METADATA_SOURCES?.RA_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -208,7 +208,7 @@ export default defineStore("heartbeat", {
         {
           name: "Launchbox",
           value: "launchbox",
-          logo_path: "/assets/scrappers/launchbox.png",
+          logo_path: "/assets/scrapers/launchbox.png",
           disabled: !this.value.METADATA_SOURCES?.LAUNCHBOX_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -216,7 +216,7 @@ export default defineStore("heartbeat", {
         {
           name: "Flashpoint",
           value: "flashpoint",
-          logo_path: "/assets/scrappers/flashpoint.png",
+          logo_path: "/assets/scrapers/flashpoint.png",
           disabled: !this.value.METADATA_SOURCES?.FLASHPOINT_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -224,7 +224,7 @@ export default defineStore("heartbeat", {
         {
           name: "HowLongToBeat",
           value: "hltb",
-          logo_path: "/assets/scrappers/hltb.png",
+          logo_path: "/assets/scrapers/hltb.png",
           disabled: !this.value.METADATA_SOURCES?.HLTB_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -232,7 +232,7 @@ export default defineStore("heartbeat", {
         {
           name: "Demozoo",
           value: "demozoo",
-          logo_path: "/assets/scrappers/demozoo.png?v=2",
+          logo_path: "/assets/scrapers/demozoo.png?v=2",
           disabled: !this.value.METADATA_SOURCES?.DEMOZOO_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -240,7 +240,7 @@ export default defineStore("heartbeat", {
         {
           name: "Pouët",
           value: "pouet",
-          logo_path: "/assets/scrappers/pouet.png?v=2",
+          logo_path: "/assets/scrapers/pouet.png?v=2",
           disabled: !this.value.METADATA_SOURCES?.POUET_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -248,7 +248,7 @@ export default defineStore("heartbeat", {
         {
           name: "CSDb",
           value: "csdb",
-          logo_path: "/assets/scrappers/csdb.png",
+          logo_path: "/assets/scrapers/csdb.png",
           disabled: !this.value.METADATA_SOURCES?.CSDB_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -256,7 +256,7 @@ export default defineStore("heartbeat", {
         {
           name: "Steam",
           value: "steam",
-          logo_path: "/assets/scrappers/steam.png",
+          logo_path: "/assets/scrapers/steam.png",
           disabled: !this.value.METADATA_SOURCES?.STEAM_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -264,7 +264,7 @@ export default defineStore("heartbeat", {
         {
           name: "GOG",
           value: "gog",
-          logo_path: "/assets/scrappers/gog.png",
+          logo_path: "/assets/scrapers/gog.png",
           disabled: !this.value.METADATA_SOURCES?.GOG_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -272,7 +272,7 @@ export default defineStore("heartbeat", {
         {
           name: "Arcade Database",
           value: "arcadedb",
-          logo_path: "/assets/scrappers/arcadedb.png",
+          logo_path: "/assets/scrapers/arcadedb.png",
           disabled: !this.value.METADATA_SOURCES?.ARCADEDB_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -280,7 +280,7 @@ export default defineStore("heartbeat", {
         {
           name: "IFDB",
           value: "ifdb",
-          logo_path: "/assets/scrappers/ifdb.png",
+          logo_path: "/assets/scrapers/ifdb.png",
           disabled: !this.value.METADATA_SOURCES?.IFDB_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -288,7 +288,7 @@ export default defineStore("heartbeat", {
         {
           name: "SteamGridDB",
           value: "sgdb",
-          logo_path: "/assets/scrappers/sgdb.png",
+          logo_path: "/assets/scrapers/sgdb.png",
           disabled: !this.value.METADATA_SOURCES?.STEAMGRIDDB_API_ENABLED
             ? i18n.global.t("scan.api-key-missing")
             : "",
@@ -296,13 +296,13 @@ export default defineStore("heartbeat", {
         {
           name: "ES-DE (gamelist.xml)",
           value: "gamelist",
-          logo_path: "/assets/scrappers/esde.png",
+          logo_path: "/assets/scrapers/esde.png",
           disabled: "",
         },
         {
           name: "Libretro",
           value: "libretro",
-          logo_path: "/assets/scrappers/libretro.png",
+          logo_path: "/assets/scrapers/libretro.png",
           disabled: !this.value.METADATA_SOURCES?.LIBRETRO_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",

@@ -240,7 +240,7 @@ REVALIDATING_URLS = [
     "/assets/emulatorjs/data/loader.js",  # bundled EmulatorJS runtime
     "/assets/emulatorjs/data/cores/snes9x-wasm.data",
     "/assets/ruffle/ruffle.js",
-    "/assets/scrappers/ss.png",
+    "/assets/scrapers/ss.png",
     "/assets/platforms/default.ico",
     "/assets/isotipo.png",  # non-hashed file directly under /assets
     "/assets/patcherjs/patcherjs.png",

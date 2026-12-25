@@ -21,7 +21,7 @@ const { t } = useI18n();
       :style="provider.bg ? { background: provider.bg } : undefined"
     >
       <img
-        :src="`/assets/scrappers/${provider.logo}`"
+        :src="`/assets/scrapers/${provider.logo}`"
         :alt="t(provider.titleKey, { provider: provider.name })"
         width="14"
         height="14"

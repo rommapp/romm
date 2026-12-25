@@ -35,51 +35,51 @@ import {
   promotePlatformsWithGamesFirst,
 } from "./platformSelect";
 
-// Per-platform scrapper match indicators: mini avatar per metadata
+// Per-platform scraper match indicators: mini avatar per metadata
 // source the platform has an ID for. Mixed `_id` / `_slug` fields
 // because the PlatformSchema only exposes one of the two per source
 // (e.g. moby is keyed by slug, igdb by both). Keep in sync with v1's
 // platform-row template and the heartbeat store's source list.
-const PLATFORM_SCRAPPERS: ReadonlyArray<{
+const PLATFORM_SCRAPERS: ReadonlyArray<{
   key: keyof Platform;
   logo: string;
   name: string;
   bg?: string;
 }> = [
-  { key: "igdb_id", logo: "/assets/scrappers/igdb.png", name: "IGDB" },
-  { key: "ss_id", logo: "/assets/scrappers/ss.png", name: "ScreenScraper" },
-  { key: "moby_slug", logo: "/assets/scrappers/moby.png", name: "MobyGames" },
-  { key: "ra_id", logo: "/assets/scrappers/ra.png", name: "RetroAchievements" },
+  { key: "igdb_id", logo: "/assets/scrapers/igdb.png", name: "IGDB" },
+  { key: "ss_id", logo: "/assets/scrapers/ss.png", name: "ScreenScraper" },
+  { key: "moby_slug", logo: "/assets/scrapers/moby.png", name: "MobyGames" },
+  { key: "ra_id", logo: "/assets/scrapers/ra.png", name: "RetroAchievements" },
   {
     key: "launchbox_id",
-    logo: "/assets/scrappers/launchbox.png",
+    logo: "/assets/scrapers/launchbox.png",
     name: "LaunchBox",
     bg: "#185a7c",
   },
   {
     key: "hasheous_id",
-    logo: "/assets/scrappers/hasheous.png",
+    logo: "/assets/scrapers/hasheous.png",
     name: "Hasheous",
   },
   {
     key: "flashpoint_id",
-    logo: "/assets/scrappers/flashpoint.png",
+    logo: "/assets/scrapers/flashpoint.png",
     name: "Flashpoint",
   },
   {
     key: "hltb_slug",
-    logo: "/assets/scrappers/hltb.png",
+    logo: "/assets/scrapers/hltb.png",
     name: "HowLongToBeat",
   },
   {
     key: "libretro_slug",
-    logo: "/assets/scrappers/libretro.png",
+    logo: "/assets/scrapers/libretro.png",
     name: "Libretro",
   },
 ];
 
-function activeScrappers(p: Platform) {
-  return PLATFORM_SCRAPPERS.filter((s) => Boolean(p[s.key]));
+function activeScrapers(p: Platform) {
+  return PLATFORM_SCRAPERS.filter((s) => Boolean(p[s.key]));
 }
 
 defineOptions({ inheritAttrs: false });
@@ -368,7 +368,7 @@ function showPromoteRomBadge(platform: Platform): boolean {
               :text="t('rom.missing-platform')"
               class="r-platsel__missing"
             />
-            <!-- Scrapper match indicators: one mini avatar per
+            <!-- Scraper match indicators: one mini avatar per
                  source the platform has an ID for. Mirrors v1's
                  right-side avatar strip so the user sees at a glance
                  which catalogs already know this platform. When the
@@ -376,17 +376,17 @@ function showPromoteRomBadge(platform: Platform): boolean {
                  chip replaces the strip. -->
             <span
               v-if="(slotProps.item.raw as Platform).is_identified"
-              class="r-platsel__scrappers"
+              class="r-platsel__scrapers"
             >
               <RAvatar
-                v-for="s in activeScrappers(slotProps.item.raw as Platform)"
+                v-for="s in activeScrapers(slotProps.item.raw as Platform)"
                 :key="s.key as string"
                 :image="s.logo"
                 size="20"
                 rounded="sm"
                 :title="s.name"
                 :style="s.bg ? { background: s.bg } : undefined"
-                class="r-platsel__scrapper"
+                class="r-platsel__scraper"
               />
             </span>
             <RTag
@@ -458,9 +458,9 @@ function showPromoteRomBadge(platform: Platform): boolean {
     display: none;
   }
 }
-/* Narrower still: drop the scrapper match strip too. */
+/* Narrower still: drop the scraper match strip too. */
 @container r-platsel__row (max-width: 400px) {
-  .r-platsel__scrappers {
+  .r-platsel__scrapers {
     display: none;
   }
 }
@@ -485,13 +485,13 @@ function showPromoteRomBadge(platform: Platform): boolean {
 .r-platsel__unscanned {
   flex-shrink: 0;
 }
-.r-platsel__scrappers {
+.r-platsel__scrapers {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-left: 4px;
 }
-.r-platsel__scrapper {
+.r-platsel__scraper {
   background: var(--r-color-surface);
   flex-shrink: 0;
 }
