@@ -443,6 +443,82 @@ async def test_apply_patch_keeps_repacked_member_paths_inside_the_archive(
     assert _zip_contents(output) == {"escape.txt": b"hi", "abs/game.sfc": b"patched"}
 
 
+@pytest.mark.parametrize("name", ["game.gz", "game.sfc.gz"])
+@pytest.mark.asyncio
+async def test_apply_patch_opens_a_tarball_under_a_plain_suffix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    source = tmp_path / name
+    output = tmp_path / "patched.zip"
+    _write_tar(source, {"game.sfc": b"source"})
+    monkeypatch.setattr(
+        rom_patcher, "_apply_binary_patch", _fake_patcher(b"source", b"patched")
+    )
+
+    await apply_patch(source, tmp_path / "patch.bps", output)
+
+    assert _zip_contents(output) == {"game.sfc": b"patched"}
+
+
+@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE])
+@pytest.mark.asyncio
+async def test_apply_patch_rejects_a_tar_with_links(tmp_path: Path, kind: bytes):
+    source = tmp_path / "game.tar"
+    with tarfile.open(source, "w") as archive:
+        link = tarfile.TarInfo("alias.sfc")
+        link.type = kind
+        link.linkname = "game.sfc"
+        archive.addfile(link)
+
+    with pytest.raises(PatcherInputError, match="links"):
+        await apply_patch(source, tmp_path / "patch.bps", tmp_path / "patched.zip")
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_rejects_names_that_would_collide(tmp_path: Path):
+    source = tmp_path / "game.tar.gz"
+    _write_tar(source, {"game.sfc": b"a", "../game.sfc": b"b"})
+
+    with pytest.raises(PatcherInputError, match="collide"):
+        await apply_patch(
+            source, tmp_path / "patch.bps", tmp_path / "patched.zip", "game.sfc"
+        )
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_stops_listing_a_tar_at_the_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "game.tar.gz"
+    _write_tar(source, {"big.bin": b"x" * 65, "game.sfc": b"a"})
+    # Truncated inside the first member, so reading on would fail differently.
+    data = gzip.decompress(source.read_bytes())
+    source.write_bytes(gzip.compress(data[: tarfile.BLOCKSIZE + 1]))
+    monkeypatch.setattr(rom_patcher, "ROM_PATCHER_MAX_FILE_SIZE_BYTES", 64)
+
+    with pytest.raises(PatcherInputError, match="too large"):
+        await apply_patch(
+            source, tmp_path / "patch.bps", tmp_path / "patched.zip", "game.sfc"
+        )
+
+
+@pytest.mark.asyncio
+async def test_apply_patch_keeps_small_repacked_members_without_zip64(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = tmp_path / "game.tar.gz"
+    output = tmp_path / "patched.zip"
+    _write_tar(source, {"game.sfc": b"source", "readme.txt": b"hi"})
+    monkeypatch.setattr(
+        rom_patcher, "_apply_binary_patch", _fake_patcher(b"source", b"patched")
+    )
+
+    await apply_patch(source, tmp_path / "patch.bps", output, "game.sfc")
+
+    with zipfile.ZipFile(output) as archive:
+        assert [info.extract_version for info in archive.infolist()] == [20, 20]
+
+
 @pytest.mark.parametrize("name", ["game.tar.gz", "game.gz", "game.xz"])
 @pytest.mark.asyncio
 async def test_apply_patch_rejects_a_corrupt_archive(tmp_path: Path, name: str):

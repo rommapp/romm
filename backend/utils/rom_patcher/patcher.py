@@ -8,6 +8,7 @@ import asyncio
 import copy
 import json
 import shutil
+import time
 import zipfile
 import zlib
 from collections.abc import Iterator
@@ -24,6 +25,7 @@ from config import (
 from utils.archives import (
     FILE_READ_CHUNK_SIZE,
     ArchiveReadError,
+    ArchiveRejectedError,
     open_archive,
     read_zip_archive_files,
 )
@@ -127,22 +129,28 @@ def _repack_as_zip(
         The selected member's name.
     """
     try:
-        names, members = open_archive(archive_path)
+        names, members = open_archive(archive_path, ROM_PATCHER_MAX_FILE_SIZE_BYTES)
         selected = _select_member(names, member_name)
+        if len({_safe_entry_name(name) for name in names}) != len(names):
+            raise PatcherInputError(
+                "The ROM archive holds files whose names would collide"
+            )
         total = 0
         found = False
         with zipfile.ZipFile(
             output_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True
         ) as output_archive:
-            for name, _size, chunks in members:
+            for name, size, chunks in members:
                 is_selected = name == selected
                 found = found or is_selected
+                entry = zipfile.ZipInfo(_safe_entry_name(name), time.localtime()[:6])
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                # Declaring the size lets zipfile use ZIP64 only where needed.
+                entry.file_size = size
                 with (
                     extracted_path.open("wb")
                     if is_selected
-                    else output_archive.open(
-                        _safe_entry_name(name), "w", force_zip64=True
-                    )
+                    else output_archive.open(entry, "w")
                 ) as output:
                     for chunk in chunks:
                         # Budgeted as the bytes come out, whatever a header claims.
@@ -152,6 +160,8 @@ def _repack_as_zip(
                                 "The uncompressed ROM archive is too large"
                             )
                         output.write(chunk)
+    except ArchiveRejectedError as e:
+        raise PatcherInputError(str(e)) from e
     except ArchiveReadError as e:
         raise PatcherInputError("The ROM archive could not be read") from e
     if not found:
@@ -352,12 +362,13 @@ async def apply_patch(
 ) -> bool:
     """Apply a patch to a raw ROM or to one member of an archived ROM.
 
-    A ZIP is rebuilt as it was; any other archive is repacked as a ZIP, so
-    `output_path` should end in `patched_extension(rom_path.name)`.
+    Args:
+        output_path: Should end in `patched_extension(rom_path.name)`, since any
+            archive other than a ZIP is repacked as one.
 
-    Returns whether the patch's embedded source checksum matched the ROM (always
-    ``True`` for formats that carry no source checksum); the patch is applied
-    either way.
+    Returns:
+        Whether the patch's source checksum matched the ROM (``True`` for formats
+        without one); the patch is applied either way.
     """
     async with _patch_semaphore:
         suffix = archive_suffix(rom_path.name)
