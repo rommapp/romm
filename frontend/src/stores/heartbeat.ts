@@ -232,7 +232,7 @@ export default defineStore("heartbeat", {
         {
           name: "Demozoo",
           value: "demozoo",
-          logo_path: "/assets/scrapers/demozoo.png?v=2",
+          logo_path: "/assets/scrapers/demozoo.png",
           disabled: !this.value.METADATA_SOURCES?.DEMOZOO_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
@@ -240,7 +240,7 @@ export default defineStore("heartbeat", {
         {
           name: "Pouët",
           value: "pouet",
-          logo_path: "/assets/scrapers/pouet.png?v=2",
+          logo_path: "/assets/scrapers/pouet.png",
           disabled: !this.value.METADATA_SOURCES?.POUET_API_ENABLED
             ? i18n.global.t("scan.disabled-by-admin")
             : "",
