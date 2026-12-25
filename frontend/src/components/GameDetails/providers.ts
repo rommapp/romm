@@ -3,6 +3,7 @@
 // per-ROM provider links). Each entry binds a DetailedRom field to a
 // brand colour token + logo + URL builder.
 import type { DetailedRom } from "@/stores/roms";
+import { hasheousPageUrl } from "@/utils/hasheousUrl";
 
 export type Provider = {
   /** Field on DetailedRom that holds the provider's external ID. */
@@ -79,8 +80,7 @@ export const PROVIDERS: Provider[] = [
     name: "Hasheous",
     color: "var(--r-color-provider-hasheous)",
     logo: "/assets/scrappers/hasheous.png",
-    url: (id) =>
-      `https://hasheous.org/index.html?page=dataobjectdetail&type=game&id=${id}`,
+    url: (id) => hasheousPageUrl("game", id),
   },
   {
     key: "tgdb_id",

@@ -43,6 +43,7 @@ import storePlatforms, { type Platform } from "@/stores/platforms";
 import type { Events } from "@/types/emitter";
 import type { StatRow } from "@/types/stats";
 import { formatBytes } from "@/utils";
+import { hasheousPageUrl } from "@/utils/hasheousUrl";
 
 const { t } = useI18n();
 const route = useRoute();
@@ -228,7 +229,7 @@ const providerChips = computed<ProviderChip[]>(() => {
     out.push({
       key: "hasheous",
       label: String(p.hasheous_id),
-      href: `https://hasheous.org/index.html?page=dataobjectdetail&type=platform&id=${p.hasheous_id}`,
+      href: hasheousPageUrl("platform", p.hasheous_id),
       asset: "/assets/scrappers/hasheous.png",
       title: "Hasheous",
     });

@@ -19,6 +19,8 @@ class MetadataSourcesDict(TypedDict):
     RA_API_ENABLED: bool
     LAUNCHBOX_API_ENABLED: bool
     HASHEOUS_API_ENABLED: bool
+    # The origin of the configured Hasheous server, or empty if its URL is invalid.
+    HASHEOUS_URL: str
     PLAYMATCH_API_ENABLED: bool
     TGDB_API_ENABLED: bool
     FLASHPOINT_API_ENABLED: bool

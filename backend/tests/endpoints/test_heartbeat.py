@@ -8,6 +8,7 @@ from main import app
 
 from endpoints.heartbeat import METADATA_HEARTBEAT_RATE_LIMIT
 from exceptions.fs_exceptions import PlatformAlreadyExistsException
+from handler.metadata.hasheous_handler import HasheousHandler
 from handler.metadata.launchbox_handler.handler import LaunchboxHandler
 from handler.redis_handler import sync_cache
 from utils import get_git_branch, get_version
@@ -82,6 +83,22 @@ def test_heartbeat(client):
         "SNAPSHOT_RETENTION": 10,
         "SNAPSHOT_BRANCH_LIFETIME_DAYS": 30,
     }
+
+
+def test_heartbeat_names_the_configured_hasheous_server(client):
+    with (
+        patch(
+            "handler.metadata.hasheous_handler.HASHEOUS_API_URL",
+            "http://hasheous.lan:8080/api/v1",
+        ),
+        patch("endpoints.heartbeat.meta_hasheous_handler", HasheousHandler()),
+    ):
+        response = client.get("/api/heartbeat")
+
+    assert (
+        response.json()["METADATA_SOURCES"]["HASHEOUS_URL"]
+        == "http://hasheous.lan:8080"
+    )
 
 
 def test_heartbeat_maps_folders_to_builtin_slugs(client):

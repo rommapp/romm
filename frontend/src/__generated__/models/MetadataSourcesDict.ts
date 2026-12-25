@@ -12,6 +12,7 @@ export type MetadataSourcesDict = {
     RA_API_ENABLED: boolean;
     LAUNCHBOX_API_ENABLED: boolean;
     HASHEOUS_API_ENABLED: boolean;
+    HASHEOUS_URL: string;
     PLAYMATCH_API_ENABLED: boolean;
     TGDB_API_ENABLED: boolean;
     FLASHPOINT_API_ENABLED: boolean;
