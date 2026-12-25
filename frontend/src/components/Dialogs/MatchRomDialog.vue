@@ -100,6 +100,7 @@ const isIGDBFiltered = ref(true);
 const isMobyFiltered = ref(true);
 const isSSFiltered = ref(true);
 const isFlashpointFiltered = ref(true);
+const isDemozooFiltered = ref(true);
 const isLaunchboxFiltered = ref(true);
 const isLibretroFiltered = ref(true);
 const isSteamFiltered = ref(true);
@@ -143,6 +144,13 @@ const sourceFilters = computed<SourceFilter[]>(() => [
     active: isFlashpointFiltered.value,
   },
   {
+    name: "Demozoo",
+    label: "Demozoo",
+    logo: "/assets/scrappers/demozoo.png?v=2",
+    enabled: !!heartbeat.value.METADATA_SOURCES.DEMOZOO_API_ENABLED,
+    active: isDemozooFiltered.value,
+  },
+  {
     name: "Libretro",
     label: "Libretro",
     logo: "/assets/scrappers/libretro.png",
@@ -180,6 +188,8 @@ function toggleSourceFilter(name: MatchSourceName) {
   else if (name === "Screenscraper") isSSFiltered.value = !isSSFiltered.value;
   else if (name === "Flashpoint")
     isFlashpointFiltered.value = !isFlashpointFiltered.value;
+  else if (name === "Demozoo")
+    isDemozooFiltered.value = !isDemozooFiltered.value;
   else if (name === "Launchbox")
     isLaunchboxFiltered.value = !isLaunchboxFiltered.value;
   else if (name === "Libretro")
@@ -197,6 +207,7 @@ const filteredMatchedRoms = computed(() =>
       (r.ss_id && isSSFiltered.value) ||
       (r.flashpoint_id && isFlashpointFiltered.value) ||
       (r.launchbox_id && isLaunchboxFiltered.value) ||
+      (r.demozoo_id && isDemozooFiltered.value) ||
       (r.libretro_id && isLibretroFiltered.value) ||
       (r.steam_id && isSteamFiltered.value) ||
       (r.gog_id && isGogFiltered.value) ||
@@ -265,6 +276,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
     moby_id: matchedRom.moby_id || null,
     flashpoint_id: matchedRom.flashpoint_id || null,
     launchbox_id: matchedRom.launchbox_id || null,
+    demozoo_id: matchedRom.demozoo_id || null,
     libretro_id: matchedRom.libretro_id || null,
     steam_id: matchedRom.steam_id || null,
     gog_id: matchedRom.gog_id || null,
@@ -279,6 +291,7 @@ async function onBodyConfirm(payload: ConfirmPayload) {
       matchedRom.moby_url_cover ||
       matchedRom.flashpoint_url_cover ||
       matchedRom.launchbox_url_cover ||
+      matchedRom.demozoo_url_cover ||
       matchedRom.libretro_url_cover ||
       matchedRom.steam_url_cover ||
       matchedRom.gog_url_cover ||
