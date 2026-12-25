@@ -237,9 +237,8 @@ export function installScanLifecycle() {
   // tab that loads mid-scan (refresh, second tab, another device) shows the
   // /scan empty state and an armed "Start scan" button until an event lands.
   //
-  // `/tasks/status` needs `tasks.run`, the same scope the `scan` socket
-  // handler gates on, so anyone who could have started this scan can read it
-  // back. Users without it stay purely event-driven.
+  // `/tasks/status` needs `tasks.run`. Users without it, editors included, stay
+  // purely event-driven.
   let sawScanEnd = false;
   function markScanEnded() {
     sawScanEnd = true;
