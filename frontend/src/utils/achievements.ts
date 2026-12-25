@@ -13,6 +13,8 @@ export interface AchievementRow {
   /** Image URL for the row's current state, or empty when there is none. */
   icon: string;
   earned: boolean;
+  /** True when the achievement was earned in RetroAchievements' hardcore mode. */
+  hardcore: boolean;
   /** Seconds since the epoch, when the provider reports when it was earned. */
   unlockedAt: number | null;
   /** A locked achievement whose title and description the provider keeps secret. */
@@ -47,8 +49,12 @@ export function isAchievementEarned(
 
 export function raAchievementRows(
   achievements: readonly RAGameRomAchievement[],
-  earnedKeys: ReadonlySet<string>,
+  earnedAchievements: readonly EarnedAchievement[],
 ): AchievementRow[] {
+  const earnedKeys = earnedAchievementKeys(earnedAchievements);
+  const hardcoreKeys = earnedAchievementKeys(
+    earnedAchievements.filter((e) => e.date_hardcore),
+  );
   return achievements.map((a, index) => {
     const earned = isAchievementEarned(a, earnedKeys);
     return {
@@ -57,6 +63,7 @@ export function raAchievementRows(
       description: a.description,
       icon: (earned ? a.badge_url : a.badge_url_lock) ?? "",
       earned,
+      hardcore: isAchievementEarned(a, hardcoreKeys),
       unlockedAt: null,
       hidden: false,
       points: a.points ?? 0,
@@ -85,6 +92,7 @@ export function steamAchievementRows(
       description: a.description,
       icon: icon ?? "",
       earned: isEarned,
+      hardcore: false,
       // Steam reports 0 when it never recorded the unlock time.
       unlockedAt: unlockTime ? unlockTime : null,
       hidden: a.hidden && !isEarned,

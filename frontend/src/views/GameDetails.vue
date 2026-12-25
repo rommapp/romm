@@ -43,11 +43,7 @@ import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";
 import storeRoms from "@/stores/roms";
 import { toBrowserLocale } from "@/utils";
-import {
-  earnedAchievementKeys,
-  raAchievementRows,
-  steamAchievementRows,
-} from "@/utils/achievements";
+import { raAchievementRows, steamAchievementRows } from "@/utils/achievements";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { isRomVerified } from "@/utils/romVerification";
 import { patchQuery } from "@/utils/routeQuery";
@@ -280,7 +276,7 @@ const achievementSources = computed<AchievementSource[]>(() => {
       name: providerName("ra_id"),
       rows: raAchievementRows(
         raAchievements,
-        earnedAchievementKeys(progression?.earned_achievements ?? []),
+        progression?.earned_achievements ?? [],
       ),
     });
   }
