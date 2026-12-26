@@ -32,7 +32,7 @@ function makeHeartbeat(
       DISABLE_PICO8: false,
       DISABLE_EASYRPG: false,
       DISABLE_PARCHMENT: false,
-      DISABLE_HTML5: false,
+      ENABLE_HTML5: true,
       ...ejsCoresFixture(),
       ...emulation,
     },
@@ -217,9 +217,9 @@ describe("HTML5 support", () => {
     expect(isHtml5Supported("snes", makeHeartbeat())).toBe(false);
   });
 
-  it("respects the DISABLE_HTML5 admin toggle", () => {
+  it("is off unless an admin enables it", () => {
     expect(
-      isHtml5Supported("browser", makeHeartbeat({ DISABLE_HTML5: true })),
+      isHtml5Supported("browser", makeHeartbeat({ ENABLE_HTML5: false })),
     ).toBe(false);
   });
 });

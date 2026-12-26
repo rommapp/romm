@@ -23,7 +23,6 @@ replays nginx's matching for representative URLs, asserting the
 """
 
 import re
-from functools import partial
 from pathlib import Path
 
 import pytest
@@ -434,41 +433,30 @@ def test_accept_header_never_reaches_the_served_path(config, path: str):
     assert served in (path, path.replace(".png", ".webp"))
 
 
-def _map_value(config: NginxConfig, output: str, value: str) -> str | None:
-    """What a map yields for a value of its source variable."""
-    _, maps = config
-    _, entries = maps[output]
-    return _eval_map(value, entries, "", maps)
+def test_only_html5_game_files_escape_the_library_sandbox(config: NginxConfig):
+    locations, maps = config
+    source, entries = maps["library_csp"]
+    chosen = {
+        url: next(
+            (
+                out
+                for key, out in entries.items()
+                if key.startswith("~") and re.search(key[1:], url)
+            ),
+            entries["default"],
+        )
+        for url in (
+            "/api/roms/1/html5/js/game.js",
+            "/api/roms/1/files/content/manual.html",
+            "/api/roms/1/content/x?next=/api/roms/1/html5/",
+        )
+    }
 
-
-@pytest.mark.parametrize("media_type", ["text/html", "image/svg+xml", "", "text/xml"])
-def test_library_files_are_sandboxed_by_type(config, media_type: str):
-    assert (_map_value(config, "library_csp", media_type) or "").startswith("sandbox;")
-    assert _map_value(config, "library_csp", "application/pdf") == ""
-
-
-def test_only_html5_game_files_are_readable_across_origins(config):
-    value = partial(_map_value, config, "library_allow_origin")
-
-    assert value("/api/roms/1/html5/token/js/game.js") == "*"
-    assert value("/api/roms/1/content/game.zip") == ""
-    assert value("/api/roms/1/content/x?next=/api/roms/1/html5/") == ""
-
-
-def test_the_library_location_uses_those_maps(config):
-    locations, _ = config
+    assert source == "$request_uri"
+    assert list(chosen.values()) == [
+        "$upstream_http_content_security_policy",
+        "$resources_csp",
+        "$resources_csp",
+    ]
     library = next(loc for loc in locations if loc.match == "/library/")
-
     assert "Content-Security-Policy $library_csp" in library.body
-    assert "Access-Control-Allow-Origin $library_allow_origin" in library.body
-
-
-def test_html5_tokens_are_not_logged():
-    text = (NGINX_TEMPLATE.parents[1] / "default.conf").read_text()
-    config: NginxConfig = ([], _parse_maps(text))
-
-    assert "$request_uri" not in text.partition("log_format")[2].partition(";")[0]
-    assert (
-        _map_value(config, "logged_uri", "/api/roms/1/html5/secret/js/a.js?v=1")
-        == "/api/roms/1/html5/-/js/a.js?v=1"
-    )

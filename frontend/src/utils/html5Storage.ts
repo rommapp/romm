@@ -1,38 +1,86 @@
-// The player's end of public/html5-bridge.js: a sandboxed HTML5 game's
-// localStorage, handed over in the frame's name and kept up to date by messages.
+// An HTML5 game shares this origin's localStorage with RomM. Its entries are put in
+// for the launch, told apart from RomM's by key, and taken out when it ends.
+// The game picks its own keys, so they cannot be scoped to the user.
+/* eslint-disable romm/no-unscoped-local-storage */
+import { onStorageCleared } from "./storageClearGuard";
 
 export type Html5Storage = Record<string, string>;
 
-const FRAME_NAME_PREFIX = "romm-html5:";
-const MESSAGE_TYPE = "romm:html5-storage";
-// The bridge refuses writes past this, but a game can post messages of its own.
-const MAX_CHARS = 5 * 1024 * 1024;
+// Lists the running game's keys, to clear what a closed or crashed tab left behind.
+const GAME_KEYS_KEY = "romm.html5-game-keys";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export interface Html5StorageSession {
+  /** What the game has stored, in a stable order. */
+  read: () => Html5Storage;
+  /** Take the game's entries out, and put back any of RomM's it deleted. */
+  end: () => void;
 }
 
-/** The frame name a game starts with, readable by its first script. */
-export function html5FrameName(storage: Html5Storage): string {
-  return FRAME_NAME_PREFIX + JSON.stringify(storage);
+function storedEntries(): Html5Storage {
+  return Object.fromEntries(
+    Object.entries(localStorage).sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
 }
 
-/** The storage after a message from the game, or null when it is no valid write. */
-export function applyHtml5Message(
-  storage: Html5Storage,
-  message: unknown,
-): Html5Storage | null {
-  if (!isRecord(message) || message.type !== MESSAGE_TYPE) return null;
-  const { key, value } = message;
-  if (key === null) return {};
-  if (typeof key !== "string") return null;
+function clearLeftovers() {
+  const held = localStorage.getItem(GAME_KEYS_KEY);
+  if (held === null) return;
+  localStorage.removeItem(GAME_KEYS_KEY);
+  try {
+    const keys: unknown = JSON.parse(held);
+    if (!Array.isArray(keys)) return;
+    for (const key of keys) localStorage.removeItem(String(key));
+  } catch {
+    // An unreadable list names nothing to clear.
+  }
+}
 
-  const entries = Object.entries(storage).filter(([held]) => held !== key);
-  if (typeof value === "string") entries.push([key, value]);
-  else if (value !== null) return null;
+/** Hand a game its saved entries; call before its page loads. */
+export function startHtml5Storage(saved: Html5Storage): Html5StorageSession {
+  clearLeftovers();
+  const own = storedEntries();
 
-  const size = entries.reduce((sum, [k, v]) => sum + k.length + v.length, 0);
-  return size > MAX_CHARS ? null : Object.fromEntries(entries);
+  function restoreOwn() {
+    for (const [key, value] of Object.entries(own)) {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    }
+  }
+
+  function read(): Html5Storage {
+    const game = Object.fromEntries(
+      Object.entries(storedEntries()).filter(
+        ([key]) => !Object.hasOwn(own, key) && key !== GAME_KEYS_KEY,
+      ),
+    );
+    const keys = JSON.stringify(Object.keys(game));
+    if (localStorage.getItem(GAME_KEYS_KEY) !== keys) {
+      try {
+        localStorage.setItem(GAME_KEYS_KEY, keys);
+      } catch {
+        // A game can fill the storage; its entries still sync.
+      }
+    }
+    return game;
+  }
+
+  function end() {
+    onStorageCleared(null);
+    for (const key of Object.keys(read())) localStorage.removeItem(key);
+    localStorage.removeItem(GAME_KEYS_KEY);
+    restoreOwn();
+  }
+
+  onStorageCleared(restoreOwn);
+  try {
+    for (const [key, value] of Object.entries(saved)) {
+      if (!Object.hasOwn(own, key)) localStorage.setItem(key, value);
+    }
+    read();
+  } catch (error) {
+    end();
+    throw error;
+  }
+  return { read, end };
 }
 
 export function encodeHtml5Storage(storage: Html5Storage): Uint8Array {
@@ -43,7 +91,8 @@ export function encodeHtml5Storage(storage: Html5Storage): Uint8Array {
 export function decodeHtml5Storage(bytes: Uint8Array): Html5Storage {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (!isRecord(parsed)) return {};
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+      return {};
     return Object.fromEntries(
       Object.entries(parsed).filter(
         (entry): entry is [string, string] => typeof entry[1] === "string",

@@ -680,11 +680,6 @@ class RomSchema(BaseModel):
         return sorted(v)
 
 
-class Html5LaunchSchema(BaseModel):
-    url: str
-    """The address of the game's page, readable without signing in until the launch expires."""
-
-
 class SiblingRomSchema(BaseModel):
     id: int
     name: str | None

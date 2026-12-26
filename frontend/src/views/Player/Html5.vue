@@ -1,11 +1,12 @@
 <script setup lang="ts">
-// Plays HTML5 games in a sandboxed frame that can't act as the signed-in user.
+// Plays HTML5 games in a frame on RomM's own origin, so a game can act as the user.
 import { useEventListener } from "@vueuse/core";
 import {
   computed,
   nextTick,
   onBeforeUnmount,
   onMounted,
+  onUnmounted,
   ref,
   shallowRef,
 } from "vue";
@@ -29,11 +30,10 @@ import { AUTOSAVE_SLOT } from "@/services/api/save";
 import type { DetailedRom } from "@/stores/roms";
 import { focusFromInput } from "@/utils/autofocus";
 import {
-  applyHtml5Message,
   decodeHtml5Storage,
   encodeHtml5Storage,
-  html5FrameName,
-  type Html5Storage,
+  startHtml5Storage,
+  type Html5StorageSession,
 } from "@/utils/html5Storage";
 import type { PlayerSaveFile } from "@/utils/saveSync";
 
@@ -53,39 +53,30 @@ usePlayingWhile(gameRunning);
 const preparing = ref(false);
 const quitting = ref(false);
 const frame = ref<HTMLIFrameElement | null>(null);
-// The sandboxed frame the game runs in, inside the page that `frame` holds.
-const gameFrame = shallowRef<HTMLIFrameElement | null>(null);
 // The stage and not the frame, so Quit stays in reach: a phone has no Escape key.
 const stage = computed(() => frame.value?.parentElement);
 const { enter: enterFullscreen, exit: exitFullscreen } =
   usePlayerFullscreen(stage);
 
-// Only the page holding a sandboxed frame can stop it moving to another site with its
-// saves. RomM's own page has to allow trailers and streams, so the game gets this one.
-const HOLDER_PAGE = `<!doctype html>
-<meta http-equiv="Content-Security-Policy" content="frame-src 'self'">
-<style>
-  html, body { height: 100%; margin: 0; }
-  iframe { display: block; width: 100%; height: 100%; border: 0; background: Canvas; }
-</style>`;
-const FRAME_PERMISSIONS = "autoplay; fullscreen; gamepad";
-
-let gameUrl = "";
-let storage: Html5Storage = {};
-let unsaved = false;
+let storage: Html5StorageSession | null = null;
+let lastRead = "";
 
 const { romId, heroRom, title, platformLabel } = usePlayerHero(rom);
+const gameUrl = `/api/roms/${romId}/html5/`;
 
 // Everything a game stores travels as one file in the autosave slot.
 function changedSaveFiles(): PlayerSaveFile[] {
   const target = rom.value;
-  if (!target || !unsaved) return [];
-  unsaved = false;
+  if (!target || !storage) return [];
+  const stored = storage.read();
+  const text = JSON.stringify(stored);
+  if (text === lastRead) return [];
+  lastRead = text;
   return [
     {
       slot: AUTOSAVE_SLOT,
       fileName: `${target.fs_name_no_ext}.storage.json`,
-      bytes: encodeHtml5Storage(storage),
+      bytes: encodeHtml5Storage(stored),
       updatedAt: Date.now(),
     },
   ];
@@ -97,34 +88,19 @@ const saveSync = useDeviceSaveSync({
   readOnUnload: changedSaveFiles,
 });
 
-function onMessage(event: MessageEvent<unknown>) {
-  // The frame's origin is opaque, so its window is what identifies it.
-  if (!gameFrame.value || event.source !== gameFrame.value.contentWindow)
-    return;
-  const next = applyHtml5Message(storage, event.data);
-  if (!next) return;
-  storage = next;
-  unsaved = true;
+function endStorage() {
+  storage?.end();
+  storage = null;
 }
 
-function onHolderLoad() {
-  const holder = frame.value?.contentDocument;
-  if (!holder) return;
-  holder.defaultView?.addEventListener("message", onMessage);
-
-  const game = holder.createElement("iframe");
-  // The browser reads the name only as it creates the frame.
-  game.name = html5FrameName(storage);
-  game.title = t("play.html5-screen");
-  game.setAttribute(
-    "sandbox",
-    "allow-scripts allow-forms allow-modals allow-pointer-lock",
-  );
-  game.allow = FRAME_PERMISSIONS;
-  game.addEventListener("load", onGameLoad);
-  game.src = gameUrl;
-  gameFrame.value = game;
-  holder.body.append(game);
+async function failLaunch(error: unknown) {
+  console.error("[HTML5] Launch failed", error);
+  snackbar.error(t("play.html5-load-failed"));
+  teardown();
+  gameRunning.value = false;
+  preparing.value = false;
+  await nextTick();
+  endStorage();
 }
 
 async function onPlay() {
@@ -133,18 +109,13 @@ async function onPlay() {
 
   preparing.value = true;
   try {
-    const { data } = await romApi.launchHtml5Game({ romId: currentRom.id });
     const saves = await saveSync.prepare(currentRom);
+    if (!alive.value) return;
     const held = saves?.find((save) => save.slot === AUTOSAVE_SLOT);
-    if (!alive.value) return;
-    storage = held ? decodeHtml5Storage(held.bytes) : {};
-    unsaved = false;
-    gameUrl = data.url;
+    storage = startHtml5Storage(held ? decodeHtml5Storage(held.bytes) : {});
+    lastRead = JSON.stringify(storage.read());
   } catch (error) {
-    if (!alive.value) return;
-    console.error("[HTML5] Launch failed", error);
-    snackbar.error(t("play.html5-load-failed"));
-    preparing.value = false;
+    if (alive.value) await failLaunch(error);
     return;
   }
 
@@ -159,11 +130,17 @@ async function onPlay() {
 // Also fires for each page a game moves on to within its frame.
 function onGameLoad() {
   if (preparing.value && rom.value) {
+    // The server answers with JSON when it can't serve the game.
+    const type = frame.value?.contentDocument?.contentType;
+    if (type === "application/json") {
+      void failLaunch(new Error("The server refused the game"));
+      return;
+    }
     preparing.value = false;
     playSession.start(rom.value);
   }
   // Browsers deliver keyboard input only to the focused frame.
-  focusFromInput(gameFrame.value);
+  focusFromInput(frame.value);
 }
 
 function teardown() {
@@ -179,8 +156,7 @@ async function leavePlayer(destination: string) {
   await exitFullscreen();
 
   // The game runs on during the upload, so what it stored meanwhile goes too.
-  const synced =
-    (await saveSync.flush()) && (!unsaved || (await saveSync.flush()));
+  const synced = (await saveSync.flush()) && (await saveSync.flush());
   if (!synced) {
     if (!(await saveSync.confirmDiscard())) {
       quitting.value = false;
@@ -214,6 +190,8 @@ onBeforeRouteLeave((to) => {
 useEventListener(window, "pagehide", () => playSession.flush());
 
 onBeforeUnmount(teardown);
+// Once the frame is gone, or the game could write its entries back.
+onUnmounted(endStorage);
 </script>
 
 <template>
@@ -244,10 +222,11 @@ onBeforeUnmount(teardown);
         v-if="gameRunning"
         ref="frame"
         class="r-html5__frame"
-        :srcdoc="HOLDER_PAGE"
+        :src="gameUrl"
         :title="t('play.html5-screen')"
-        :allow="FRAME_PERMISSIONS"
-        @load="onHolderLoad"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-pointer-lock"
+        allow="autoplay; fullscreen; gamepad"
+        @load="onGameLoad"
       />
       <div v-if="preparing" class="r-html5__loading">
         <RSpinner />
@@ -271,6 +250,7 @@ onBeforeUnmount(teardown);
   width: 100%;
   height: 100%;
   border: 0;
+  background: Canvas;
 }
 /* A game can be any colour behind Quit, so the button brings its own contrast. */
 :deep(.r-player__quit.r-button.r-button--translucent) {

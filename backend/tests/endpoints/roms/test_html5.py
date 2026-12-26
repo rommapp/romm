@@ -1,6 +1,5 @@
-from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import unquote
 
 import pytest
 from fastapi import status
@@ -9,9 +8,8 @@ from httpx2 import Response
 from tests.auth_helpers import hide
 from tests.factories import make_rom
 
-from endpoints.roms import html5 as html5_endpoint
-from handler import html5
-from handler.database import db_rom_handler, db_user_handler
+from endpoints.roms import html5
+from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from models.permission import (
     PermAction,
@@ -71,16 +69,10 @@ def game(real_library: Path, platform: Platform) -> Rom:
     )
 
 
-def _launch(client: TestClient, headers: dict[str, str], rom: Rom) -> str:
-    response = client.post(f"/api/roms/{rom.id}/html5", headers=headers)
-    assert response.status_code == status.HTTP_200_OK
-    url = response.json()["url"]
-    assert isinstance(url, str)
-    return url
-
-
-def _file(client: TestClient, url: str, path: str) -> Response:
-    return client.get(f"{url.rpartition('/')[0]}/{path}")
+def _get(
+    client: TestClient, headers: dict[str, str], rom: Rom, path: str = ""
+) -> Response:
+    return client.get(f"/api/roms/{rom.id}/html5/{path}", headers=headers)
 
 
 def _revoke_emulation(user: User) -> None:
@@ -96,40 +88,51 @@ def _revoke_emulation(user: User) -> None:
         )
 
 
-def test_the_page_is_served_sandboxed_without_a_sign_in(
+@pytest.fixture(autouse=True)
+def enabled(mocker):
+    mocker.patch.object(html5, "ENABLE_HTML5", True)
+
+
+def _served_file(response: Response) -> str:
+    assert response.status_code == status.HTTP_200_OK
+    return unquote(response.headers["x-accel-redirect"])
+
+
+def test_an_empty_path_serves_the_page_that_starts_the_game(
     client: TestClient, headers, game: Rom
 ):
-    response = client.get(_launch(client, headers, game))
+    response = _get(client, headers, game)
 
-    assert response.status_code == status.HTTP_200_OK
+    assert _served_file(response) == f"/library/{game.full_path}/index.html"
+    # Without a charset, which would override the one the page declares.
     assert response.headers["content-type"] == "text/html"
-    assert response.headers["content-security-policy"].startswith("sandbox ")
-    assert response.content == html5.inject_bridge(PAGE)
+    assert response.headers["content-security-policy"] == html5.CONTENT_SECURITY_POLICY
 
 
-@pytest.mark.parametrize("folder", ["levels/", "help/"])
-def test_a_folder_path_serves_its_index(
-    client: TestClient, headers, game: Rom, folder: str
+def test_a_lone_page_starts_itself(
+    client: TestClient, headers, real_library: Path, platform: Platform
 ):
-    response = _file(client, _launch(client, headers, game), folder)
+    rom = _make_lone_page(real_library, platform, "2048")
 
-    assert response.status_code == status.HTTP_200_OK
-    assert html5.BRIDGE_TAG in response.content
+    assert _served_file(_get(client, headers, rom)) == f"/library/{rom.full_path}"
+    assert _get(client, headers, rom, rom.fs_name).status_code == status.HTTP_200_OK
 
 
-def test_a_fetched_page_is_served_unchanged(client: TestClient, headers, game: Rom):
-    response = client.get(
-        _launch(client, headers, game), headers={"Sec-Fetch-Dest": "empty"}
-    )
+@pytest.mark.parametrize(
+    ("folder", "index"), [("levels/", "index.html"), ("help/", "index.htm")]
+)
+def test_a_folder_path_serves_its_index(
+    client: TestClient, headers, game: Rom, folder: str, index: str
+):
+    response = _get(client, headers, game, folder)
 
-    assert response.content == PAGE
-    assert "Sec-Fetch-Dest" in response.headers["vary"]
+    assert _served_file(response) == f"/library/{game.full_path}/{folder}{index}"
 
 
 def test_repeated_slashes_read_as_one(client: TestClient, headers, game: Rom):
-    response = _file(client, _launch(client, headers, game), "/js//game.js")
+    response = _get(client, headers, game, "/js//game.js")
 
-    assert response.status_code == status.HTTP_200_OK
+    assert _served_file(response) == f"/library/{game.full_path}/js/game.js"
 
 
 @pytest.mark.parametrize(
@@ -140,111 +143,70 @@ def test_repeated_slashes_read_as_one(client: TestClient, headers, game: Rom):
         ("data/pack.js.gz", "application/octet-stream"),
     ],
 )
-def test_other_files_are_handed_to_nginx(
+def test_files_keep_their_type(
     client: TestClient, headers, game: Rom, path: str, media_type: str
 ):
-    response = _file(client, _launch(client, headers, game), path)
+    response = _get(client, headers, game, path)
 
-    assert response.status_code == status.HTTP_200_OK
-    # Without a charset, which would override the one the game's page declares.
+    assert _served_file(response) == f"/library/{game.full_path}/{path}"
     assert response.headers["content-type"] == media_type
-    assert response.headers["access-control-allow-origin"] == "*"
-    assert response.headers["x-accel-redirect"] == (
-        f"/library/{game.full_path}/{path}".replace(" ", "%20")
-    )
 
 
 # Encoded because the client collapses plain dot segments before sending them.
 @pytest.mark.parametrize("path", ["missing.js", "%2E%2E/other/index.html"])
 def test_unknown_paths_are_not_found(client: TestClient, headers, game: Rom, path):
-    response = _file(client, _launch(client, headers, game), path)
-
-    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert _get(client, headers, game, path).status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_a_token_reads_only_its_own_game(
-    client: TestClient, headers, real_library: Path, platform: Platform
-):
-    # Lone pages share a folder, so only the token tells the two games apart.
-    rom = _make_lone_page(real_library, platform, "2048")
-    other = _make_lone_page(real_library, platform, "Other")
-    url = _launch(client, headers, rom)
-    assert client.get(url).status_code == status.HTTP_200_OK
-
-    response = _file(
-        client, url.replace(f"/roms/{rom.id}/", f"/roms/{other.id}/"), other.fs_name
-    )
-
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_a_rom_without_a_page_does_not_launch(
+def test_a_rom_without_a_page_is_not_found(
     client: TestClient, headers, real_library: Path, platform: Platform
 ):
     rom = _make_game(real_library, platform, "Flash", "game.swf")
 
-    response = client.post(f"/api/roms/{rom.id}/html5", headers=headers)
+    assert _get(client, headers, rom).status_code == status.HTTP_404_NOT_FOUND
+    assert (
+        _get(client, headers, rom, "game.swf").status_code == status.HTTP_404_NOT_FOUND
+    )
 
-    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+def test_needs_a_sign_in(client: TestClient, game: Rom):
+    assert _get(client, {}, game).status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_launching_needs_the_emulation_read_grant(
+def test_needs_the_emulation_read_grant(
     client: TestClient, editor_headers, editor_user: User, game: Rom
 ):
     _revoke_emulation(editor_user)
 
-    response = client.post(f"/api/roms/{game.id}/html5", headers=editor_headers)
+    response = _get(client, editor_headers, game)
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
+def test_a_hidden_game_is_not_found(
+    client: TestClient, editor_headers, editor_user: User, game: Rom
+):
+    hide(PermEntity.ROMS, game.id, user_id=editor_user.id)
+
+    response = _get(client, editor_headers, game)
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_is_not_found_unless_enabled(mocker, client: TestClient, headers, game: Rom):
+    mocker.patch.object(html5, "ENABLE_HTML5", False)
+
+    assert _get(client, headers, game).status_code == status.HTTP_404_NOT_FOUND
+
+
 @pytest.mark.parametrize(
-    "revoke",
+    ("paths", "entry"),
     [
-        lambda user, game: hide(PermEntity.ROMS, game.id, user_id=user.id),
-        lambda user, _game: _revoke_emulation(user),
-        lambda user, _game: db_user_handler.update_user(user.id, {"enabled": False}),
-        lambda user, _game: db_user_handler.update_user(
-            user.id, {"hashed_password": "changed"}
-        ),
+        (["about.html", "Index.HTML", "js/index.html"], "Index.HTML"),
+        (["index.htm", "index.html"], "index.html"),
+        (["b.html", "a.html"], "a.html"),
+        (["docs/index.html", "game.js"], None),
     ],
-    ids=["game hidden", "grant revoked", "user disabled", "password changed"],
 )
-def test_losing_access_ends_a_launch(
-    client: TestClient,
-    editor_headers,
-    editor_user: User,
-    game: Rom,
-    revoke: Callable[[User, Rom], object],
-):
-    url = _launch(client, editor_headers, game)
-    assert client.get(url).status_code == status.HTTP_200_OK
-
-    revoke(editor_user, game)
-
-    assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
-
-
-# Read as URLs, these names are HTML, and nginx exempts a PDF from its sandbox.
-@pytest.mark.parametrize(
-    "path", ["data:text/html,x.pdf", "ab:c.html?x.pdf", "ab:c.html#x.pdf"]
-)
-def test_a_name_that_reads_as_a_url_keeps_its_own_type(
-    client: TestClient, headers, real_library: Path, platform: Platform, path: str
-):
-    rom = _make_game(real_library, platform, "Trick", "index.html", path)
-
-    response = _file(client, _launch(client, headers, rom), quote(path))
-
-    assert response.status_code == status.HTTP_200_OK
-    assert response.headers["content-type"] == "application/pdf"
-
-
-def test_is_not_found_while_disabled(mocker, client: TestClient, headers, game: Rom):
-    url = _launch(client, headers, game)
-    mocker.patch.object(html5_endpoint, "DISABLE_HTML5", True)
-
-    launch = client.post(f"/api/roms/{game.id}/html5", headers=headers)
-
-    assert launch.status_code == status.HTTP_404_NOT_FOUND
-    assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
+def test_finds_the_page_that_starts_the_game(paths: list[str], entry: str | None):
+    assert html5.find_entry(paths) == entry

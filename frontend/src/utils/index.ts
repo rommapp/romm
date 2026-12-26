@@ -696,7 +696,7 @@ export function isHtml5Supported(
   heartbeat: Heartbeat,
   config?: Config,
 ) {
-  if (heartbeat.EMULATION.DISABLE_HTML5) return false;
+  if (!heartbeat.EMULATION.ENABLE_HTML5) return false;
   return isWebGamePlatform(platformSlug, config);
 }
 

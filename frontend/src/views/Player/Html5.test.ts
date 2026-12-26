@@ -1,12 +1,7 @@
-import {
-  DOMWrapper,
-  flushPromises,
-  mount,
-  type VueWrapper,
-} from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { saveSyncMocks } from "@/test-utils/deviceSaveSync";
-import { encodeHtml5Storage, html5FrameName } from "@/utils/html5Storage";
+import { encodeHtml5Storage } from "@/utils/html5Storage";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
 import Html5 from "./Html5.vue";
 
@@ -14,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   flushPlaySession: vi.fn(),
   getRom: vi.fn(),
-  launch: vi.fn(),
   playSessionStart: vi.fn(),
   routeLeaveGuard: null as ((to: { fullPath: string }) => unknown) | null,
   routerReplace: vi.fn(() => Promise.resolve()),
@@ -38,7 +32,7 @@ vi.mock("@/plugins/router", () => ({
 }));
 
 vi.mock("@/services/api/rom", () => ({
-  default: { getRom: mocks.getRom, launchHtml5Game: mocks.launch },
+  default: { getRom: mocks.getRom },
 }));
 
 vi.mock("@/stores/auth", () => ({
@@ -94,7 +88,6 @@ vi.mock("@/stores/galleryRoms", () => ({
 
 vi.mock("@/utils/saveSync", () => import("@/test-utils/deviceSaveSync"));
 
-const GAME_URL = "/api/roms/1/html5/token/index.html";
 const rom = detailedRomFixture({
   id: 1,
   name: "HexGL",
@@ -104,31 +97,19 @@ const rom = detailedRomFixture({
   platform_slug: "browser",
   is_html5_game: true,
 });
-// Stands in for the frame's window, which a message must come from.
-const gameWindow = { focus: vi.fn() } as unknown as Window;
-
-// Stands in for the page that holds the game's frame, which happy-dom does not load.
-let holder: Document;
-
-function gameFrame() {
-  return new DOMWrapper(holder.body).get("iframe");
-}
+let contentType: string;
 
 beforeEach(() => {
-  holder = document.implementation.createHTMLDocument();
-  vi.spyOn(holder, "defaultView", "get").mockReturnValue(window);
+  localStorage.clear();
+  contentType = "text/html";
   vi.spyOn(
     HTMLIFrameElement.prototype,
     "contentDocument",
     "get",
-  ).mockReturnValue(holder);
+  ).mockImplementation(() => ({ contentType }) as Document);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue(
-    gameWindow,
-  );
   mocks.routeLeaveGuard = null;
   mocks.getRom.mockResolvedValue({ data: rom });
-  mocks.launch.mockResolvedValue({ data: { url: GAME_URL } });
   saveSyncMocks.prepare.mockResolvedValue([]);
   saveSyncMocks.capture.mockResolvedValue(undefined);
   saveSyncMocks.push.mockResolvedValue(true);
@@ -160,36 +141,20 @@ async function launch(): Promise<VueWrapper> {
   return wrapper;
 }
 
-function store(key: string, value: string, source: Window = gameWindow) {
-  const event = new MessageEvent("message", {
-    data: { type: "romm:html5-storage", key, value },
-  });
-  Object.defineProperty(event, "source", { value: source });
-  window.dispatchEvent(event);
-}
-
 async function leave() {
   mocks.routeLeaveGuard?.({ fullPath: "/rom/1" });
   await flushPromises();
 }
 
 describe("Html5", () => {
-  it("opens the game in a frame without this origin's access", async () => {
+  it("opens the game's own address", async () => {
     const wrapper = await launch();
-    const frame = gameFrame();
 
-    expect(mocks.launch).toHaveBeenCalledWith({ romId: 1 });
-    expect(frame.attributes("src")).toBe(GAME_URL);
-    expect(frame.attributes("sandbox")).toContain("allow-scripts");
-    expect(frame.attributes("sandbox")).not.toContain("allow-same-origin");
-    // Stops the game from sending its frame to another site.
-    expect(wrapper.get("iframe").attributes("srcdoc")).toContain(
-      `http-equiv="Content-Security-Policy" content="frame-src 'self'"`,
-    );
+    expect(wrapper.get("iframe").attributes("src")).toBe("/api/roms/1/html5/");
     wrapper.unmount();
   });
 
-  it("starts the game on its synced saves", async () => {
+  it("starts the game on its synced saves and clears them after", async () => {
     saveSyncMocks.prepare.mockResolvedValue([
       { slot: "autosave", bytes: encodeHtml5Storage({ level: "3" }) },
     ]);
@@ -197,16 +162,15 @@ describe("Html5", () => {
     const wrapper = await launch();
 
     expect(saveSyncMocks.args).toEqual([rom, 7, "html5"]);
-    expect(gameFrame().attributes("name")).toBe(html5FrameName({ level: "3" }));
+    expect(localStorage.getItem("level")).toBe("3");
+
     wrapper.unmount();
+    expect(localStorage.getItem("level")).toBeNull();
   });
 
   it("times the session once, from the first page", async () => {
     const wrapper = await launch();
-    expect(mocks.playSessionStart).not.toHaveBeenCalled();
-
-    await gameFrame().trigger("load");
-    await gameFrame().trigger("load");
+    await wrapper.get("iframe").trigger("load");
 
     expect(mocks.playSessionStart).toHaveBeenCalledExactlyOnceWith(rom);
     wrapper.unmount();
@@ -214,9 +178,9 @@ describe("Html5", () => {
 
   it("saves what the game stored before and while leaving", async () => {
     const wrapper = await launch();
-    store("level", "4");
+    localStorage.setItem("level", "4");
     saveSyncMocks.push.mockImplementationOnce(() => {
-      store("level", "5");
+      localStorage.setItem("level", "5");
       return Promise.resolve(true);
     });
 
@@ -236,13 +200,12 @@ describe("Html5", () => {
     wrapper.unmount();
   });
 
-  it("ignores messages from any other window", async () => {
+  it("saves nothing for a game that stored nothing", async () => {
     const wrapper = await launch();
-    store("level", "99", window);
 
     await leave();
 
-    expect(saveSyncMocks.capture).toHaveBeenCalledWith([]);
+    expect(saveSyncMocks.capture).toHaveBeenLastCalledWith([]);
     wrapper.unmount();
   });
 
@@ -258,7 +221,7 @@ describe("Html5", () => {
   });
 
   it("stays on the start page when the launch fails", async () => {
-    mocks.launch.mockRejectedValue(new Error("gone"));
+    contentType = "application/json";
 
     const wrapper = await launch();
 

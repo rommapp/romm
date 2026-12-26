@@ -1,194 +1,102 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyHtml5Message,
   decodeHtml5Storage,
-  html5FrameName,
-  type Html5Storage,
+  encodeHtml5Storage,
+  startHtml5Storage,
+  type Html5StorageSession,
 } from "./html5Storage";
 
-const BRIDGE = readFileSync(
-  resolve(process.cwd(), "public/html5-bridge.js"),
-  "utf8",
-);
+const THEME_KEY = "user:7:settings.theme";
+let session: Html5StorageSession | null = null;
 
-interface GameWindow {
-  name: string;
-  localStorage: Storage;
-  sessionStorage: Storage;
-  indexedDB?: unknown;
+function start(saved = {}) {
+  session = startHtml5Storage(saved);
+  return session;
 }
 
-/** Runs the bridge as a game's frame would, against a player holding its saves. */
-function openGame(name: string) {
-  let storage: Html5Storage = {};
-  const postMessage = vi.fn((message: unknown) => {
-    storage = applyHtml5Message(storage, message) ?? storage;
-  });
-  const game = {
-    name,
-    parent: { postMessage },
-    indexedDB: {},
-  } as unknown as GameWindow;
-  const page = { cookie: "" };
-  class FakeNavigator {
-    get serviceWorker() {
-      return {};
-    }
-  }
-  class FakeImage {
-    crossOrigin: string | null = null;
-    loaded: [string, string | null][] = [];
-    set src(value: string) {
-      this.loaded.push([value, this.crossOrigin]);
-    }
-  }
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs the shipped script
-  new Function(
-    "window",
-    "document",
-    "Navigator",
-    "HTMLImageElement",
-    "HTMLMediaElement",
-    "MutationObserver",
-    BRIDGE,
-  )(
-    game,
-    page,
-    FakeNavigator,
-    FakeImage,
-    class {},
-    class {
-      observe = vi.fn();
-    },
+function clearedByGame() {
+  localStorage.clear();
+  window.dispatchEvent(
+    new StorageEvent("storage", { key: null, storageArea: localStorage }),
   );
-  return {
-    game,
-    page,
-    navigator: new FakeNavigator(),
-    image: new FakeImage(),
-    postMessage,
-    saved: () => storage,
-  };
 }
 
-describe("HTML5 storage bridge", () => {
-  it("starts a game on its saves", () => {
-    const { game } = openGame(html5FrameName({ level: "3" }));
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem(THEME_KEY, "dark");
+});
 
-    expect(game.localStorage.getItem("level")).toBe("3");
-    expect(game.localStorage.getItem("missing")).toBeNull();
-    expect(game.localStorage.length).toBe(1);
-    expect(game.localStorage.key(0)).toBe("level");
+afterEach(() => {
+  session?.end();
+  session = null;
+});
+
+describe("startHtml5Storage", () => {
+  it("hands the game its save and reads back only the game's entries", () => {
+    const { read } = start({ level: "3" });
+    expect(localStorage.getItem("level")).toBe("3");
+
+    localStorage.setItem("level", "4");
+    localStorage.setItem("coins", "9");
+
+    expect(read()).toEqual({ level: "4", coins: "9" });
   });
 
-  it("reports every way a game writes", () => {
-    const { game, saved } = openGame(html5FrameName({}));
+  it("leaves only RomM's entries behind when it ends", () => {
+    const { end } = start({ level: "3" });
+    localStorage.setItem("coins", "9");
 
-    game.localStorage.setItem("a", "1");
-    game.localStorage.b = 2;
-    expect(saved()).toEqual({ a: "1", b: "2" });
-    expect(Object.keys(game.localStorage)).toEqual(["a", "b"]);
-    expect("b" in game.localStorage).toBe(true);
+    end();
 
-    delete game.localStorage.a;
-    expect(saved()).toEqual({ b: "2" });
-
-    game.localStorage.clear();
-    expect(saved()).toEqual({});
+    expect({ ...localStorage }).toEqual({ [THEME_KEY]: "dark" });
   });
 
-  it("answers what every object inherits", () => {
-    const { game } = openGame(html5FrameName({ level: "3" }));
+  it("never replaces a RomM entry with a saved one", () => {
+    start({ [THEME_KEY]: "light" });
 
-    // eslint-disable-next-line no-prototype-builtins -- how games call it
-    expect(game.localStorage.hasOwnProperty("level")).toBe(true);
-    // eslint-disable-next-line no-prototype-builtins -- how games call it
-    expect(game.localStorage.hasOwnProperty("missing")).toBe(false);
+    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
   });
 
-  it("saves up to the quota and refuses a write past it", () => {
-    const { game, saved } = openGame(html5FrameName({}));
-    const value = "x".repeat(5 * 1024 * 1024 - "big".length);
+  it("restores RomM's entries before its settings hear of a clear", () => {
+    const listener = vi.fn();
+    window.addEventListener("storage", listener);
+    const { read } = start({ level: "3" });
 
-    game.localStorage.setItem("big", value);
+    clearedByGame();
+    window.removeEventListener("storage", listener);
 
-    expect(() => game.localStorage.setItem("a", "1")).toThrow(
-      "Storage is full",
-    );
-    expect(Object.keys(saved())).toEqual(["big"]);
+    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
+    expect(read()).toEqual({});
+    expect(listener).not.toHaveBeenCalled();
   });
 
-  it("leaves its writes in the frame's name for the game's next page", () => {
-    const first = openGame(html5FrameName({ a: "1" }));
-    first.game.localStorage.setItem("b", "2");
+  it("clears what a closed tab left, so the next game doesn't see it", () => {
+    start({ level: "3" });
+    const leftBehind = { ...localStorage };
+    session?.end();
+    for (const [key, value] of Object.entries(leftBehind)) {
+      localStorage.setItem(key, value);
+    }
 
-    const second = openGame(first.game.name);
+    const { read } = start();
 
-    expect(second.game.localStorage.getItem("b")).toBe("2");
-  });
-
-  it("keeps a frame inside the game, and sessionStorage, out of the saves", () => {
-    const inner = openGame("");
-    inner.game.localStorage.setItem("a", "1");
-    const outer = openGame(html5FrameName({}));
-    outer.game.sessionStorage.setItem("a", "1");
-
-    expect(inner.game.localStorage.getItem("a")).toBe("1");
-    expect(inner.postMessage).not.toHaveBeenCalled();
-    expect(outer.postMessage).not.toHaveBeenCalled();
-  });
-
-  it("loads images with CORS, so a canvas can read them", () => {
-    const { image } = openGame(html5FrameName({}));
-
-    image.src = "sprite.png";
-
-    expect(image.loaded).toEqual([["sprite.png", "anonymous"]]);
-  });
-
-  it("replaces the other APIs that throw in the sandbox", () => {
-    const { game, page, navigator } = openGame(html5FrameName({}));
-
-    page.cookie = "seen=1; path=/";
-    page.cookie = "lang=en";
-
-    expect(page.cookie).toBe("seen=1; lang=en");
-
-    page.cookie = "seen=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    page.cookie = "lang=; Max-Age=0";
-    page.cookie = "level=2; expires=Fri, 31 Dec 9999 23:59:59 GMT";
-    expect(page.cookie).toBe("level=2");
-    expect(game.indexedDB).toBeUndefined();
-    expect("serviceWorker" in navigator).toBe(false);
+    expect(localStorage.getItem("level")).toBeNull();
+    expect(read()).toEqual({});
   });
 });
 
-describe("applyHtml5Message", () => {
-  it.each([
-    ["another message", { type: "resize" }],
-    ["no object", "romm:html5-storage"],
-    ["a key that is no string", { type: "romm:html5-storage", key: 1 }],
-    [
-      "a value that is no string",
-      { type: "romm:html5-storage", key: "a", value: {} },
-    ],
-    [
-      "a write past the limit",
-      {
-        type: "romm:html5-storage",
-        key: "a",
-        value: "x".repeat(5 * 1024 * 1024),
-      },
-    ],
-  ])("ignores %s", (_label, message) => {
-    expect(applyHtml5Message({ a: "1" }, message)).toBeNull();
+describe("a storage save", () => {
+  it("survives a round trip", () => {
+    const storage = { level: "3", name: "Zoë" };
+    expect(decodeHtml5Storage(encodeHtml5Storage(storage))).toEqual(storage);
   });
-});
 
-describe("storage saves", () => {
-  it.each(["not json", "[1]", "null"])("read %s as empty", (text) => {
+  it.each(["not json", "[1]", "null"])("reads %s as empty", (text) => {
     expect(decodeHtml5Storage(new TextEncoder().encode(text))).toEqual({});
+  });
+
+  it("drops entries that are not strings", () => {
+    const bytes = new TextEncoder().encode('{"a":"1","b":2}');
+    expect(decodeHtml5Storage(bytes)).toEqual({ a: "1" });
   });
 });
