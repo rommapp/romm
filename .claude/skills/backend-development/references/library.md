@@ -13,6 +13,8 @@ The scan types, metadata sources and rescan rules live in `handler/scan/sources.
 | `COMPLETE`      | Full rescan of everything                                                                 |
 | `HASHES`        | Recalculate all file hashes                                                               |
 
+A quick scan first reads the file rows of a batch of ROMs in one query and skips each ROM that `fs_rom_handler.is_unchanged` clears by names, sizes and mtimes. The others go through `refresh_rom_files`. A new reason for `get_rom_files` to change a stored row must also make `is_unchanged` answer False.
+
 Search terms drop articles and punctuation and are NFKD-normalized; fuzzy results are ranked by Jaro-Winkler similarity.
 
 A user can lock a rom's name, summary, cover, screenshots and manual (`Rom.locked_fields`). Every scan type, a complete rescan included, puts a locked field's stored value back after the merge, and a rematch or unmatch from the edit endpoint leaves it unchanged too. Editing a field locks it.

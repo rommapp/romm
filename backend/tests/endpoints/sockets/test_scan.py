@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import time
 from types import SimpleNamespace
 from typing import Any, cast
@@ -81,7 +82,7 @@ from models.audit_event import AuditAction
 from models.firmware import Firmware
 from models.notification import NotificationKind, NotificationLevel
 from models.platform import Platform
-from models.rom import Rom, RomFile, RomFileCategory, RomIdentity
+from models.rom import QuickScanRom, Rom, RomFile, RomFileCategory, RomIdentity
 from utils.gamelist_exporter import GamelistExporter
 from utils.pegasus_exporter import PegasusExporter
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -1428,6 +1429,7 @@ def patch_identify_platform(mocker, fs_roms: list[FSRom]) -> tuple[Mock, Mock]:
     mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
     db_rom = mocker.patch.object(scan_module, "db_rom_handler")
     db_rom.get_roms_by_fs_name.return_value = {}
+    db_rom.get_quick_scan_roms.return_value = []
     db_rom.mark_missing_roms.return_value = []
     db_firmware = mocker.patch.object(scan_module, "db_firmware_handler")
     db_firmware.mark_missing_firmware.return_value = []
@@ -1435,7 +1437,9 @@ def patch_identify_platform(mocker, fs_roms: list[FSRom]) -> tuple[Mock, Mock]:
 
 
 async def run_identify_platform(
-    socket_manager: AsyncMock | None = None, scan_type: ScanType = ScanType.QUICK
+    socket_manager: AsyncMock | None = None,
+    scan_type: ScanType = ScanType.QUICK,
+    scan_stats: AsyncMock | None = None,
 ) -> None:
     await scan_module._identify_platform(
         platform_slug="test",
@@ -1445,7 +1449,7 @@ async def run_identify_platform(
         metadata_sources=[],
         launchbox_remote_enabled=False,
         audience=_audience(socket_manager or AsyncMock()),
-        scan_stats=AsyncMock(),
+        scan_stats=scan_stats or AsyncMock(),
         scanned_rom_ids=set(),
     )
 
@@ -1998,6 +2002,75 @@ class TestIdentifyPlatformEmitsRestoredRoms:
             if call.args[0] == "scan:scanning_rom"
         ]
         assert [call.args[1]["id"] for call in emits] == [11, 13]
+
+
+class TestIdentifyPlatformSkipsUnchangedRoms:
+    """A quick scan counts a ROM whose files are unchanged without visiting it."""
+
+    @pytest.fixture
+    def patched(self, mocker):
+        names = ["Changed.zip", "New.zip", "Same.zip"]
+        db_rom, _ = patch_identify_platform(mocker, [make_fs_rom(n) for n in names])
+        known = [
+            QuickScanRom(i, "test/roms", name, 1, None, None)
+            for i, name in [(1, "Changed.zip"), (3, "Same.zip")]
+        ]
+        db_rom.get_quick_scan_roms.return_value = known
+        db_rom.get_quick_scan_files.side_effect = lambda rom_ids, max_files: (
+            {rom_id: [] for rom_id in rom_ids},
+            [],
+        )
+        db_rom.get_roms_by_fs_name.return_value = {
+            rom.full_path: Rom(id=rom.id, fs_name=rom.fs_name, platform_id=1)
+            for rom in known
+        }
+        db_rom.get_missing_rom_ids.return_value = set()
+        db_rom.get_roms_simple_by_ids.return_value = []
+        mocker.patch.object(
+            fs_rom_handler,
+            "is_unchanged",
+            side_effect=lambda rom, *_: rom.fs_name == "Same.zip",
+        )
+        identify = mocker.patch.object(scan_module, "_identify_rom", AsyncMock())
+
+        async def visited(scan_type=ScanType.QUICK) -> tuple[list[str], list[int]]:
+            """The names the scan visited, and the counts it reported without a visit."""
+            scan_stats = AsyncMock()
+            await run_identify_platform(scan_type=scan_type, scan_stats=scan_stats)
+            return [c.kwargs["fs_rom"]["fs_name"] for c in identify.call_args_list], [
+                c.kwargs["scanned_roms"]
+                for c in scan_stats.increment.call_args_list
+                if "scanned_roms" in c.kwargs
+            ]
+
+        return SimpleNamespace(db_rom=db_rom, visited=visited)
+
+    async def test_visits_only_new_and_changed_roms(self, patched):
+        assert await patched.visited() == (["Changed.zip", "New.zip"], [1])
+        assert patched.db_rom.get_roms_by_fs_name.call_args.kwargs["fs_names"] == {
+            "Changed.zip",
+            "New.zip",
+        }
+
+    async def test_visits_a_rom_whose_file_came_back(self, patched):
+        patched.db_rom.get_missing_rom_ids.return_value = {3}
+
+        assert await patched.visited() == (["Changed.zip", "New.zip", "Same.zip"], [])
+
+    async def test_counts_nothing_once_the_scan_is_stopped(self, patched, mocker):
+        # The first look, before the platform, finds no flag.
+        flag = Mock(side_effect=itertools.chain([None], itertools.repeat(b"1")))
+        mocker.patch.object(scan_module, "redis_client", Mock(get=flag))
+
+        _, counted = await patched.visited()
+
+        assert counted == []
+
+    async def test_a_complete_scan_visits_every_rom(self, patched):
+        assert await patched.visited(ScanType.COMPLETE) == (
+            ["Changed.zip", "New.zip", "Same.zip"],
+            [],
+        )
 
 
 class TestIdentifyPlatformFirmwareReporting:
