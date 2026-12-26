@@ -1,5 +1,5 @@
 #!/command/with-contenv bash
-# Bring the schema up to date once per container start.
+# Bring the schema up to date once per container start, behind a backup.
 
 set -o errexit
 set -o nounset
@@ -12,9 +12,10 @@ source /etc/s6-overlay/scripts/lib.sh
 
 cd /backend || error_log "/backend directory doesn't seem to exist"
 
-info_log "Running database migrations"
-if alembic upgrade head; then
-	info_log "Database migrations succeeded"
+info_log "Checking the database version"
+# It explains a failure itself, so nothing here should bury that message.
+if python3 -m upgrade; then
+	info_log "The database is up to date"
 else
-	error_log "Failed to run database migrations"
+	exit 1
 fi

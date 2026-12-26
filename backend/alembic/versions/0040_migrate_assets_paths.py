@@ -5,13 +5,14 @@ Revises: 0039_add_retro_achievements
 Create Date: 2025-05-14 18:10:23.522345
 """
 
-import os
+from pathlib import Path
 
 from alembic import op
 from sqlalchemy.sql import text
 
 from config import ASSETS_BASE_PATH
 from logger.logger import log
+from upgrade import files
 from utils.database import is_postgresql
 
 # revision identifiers, used by Alembic.
@@ -42,21 +43,23 @@ def upgrade() -> None:
         )
 
         # Build query based on whether emulator exists
-        select_cols = "id, file_path, rom_id" + (", emulator" if has_emulator else "")
+        select_cols = "id, file_path, file_name, rom_id"
+        select_cols += ", emulator" if has_emulator else ""
         results = conn.execute(text(f"""
                 SELECT {select_cols}
                 FROM {table}
                 WHERE {like_clause}
+                ORDER BY id
             """)).fetchall()  # nosec B608
 
+        moves: dict[Path, Path] = {}
+        copies: list[tuple[Path, Path]] = []
+        new_paths: list[tuple[int, str, Path]] = []
         for row in results:
-            item_id = row.id
             old_path = row.file_path
-            rom_id = row.rom_id
-            emulator = row.emulator if has_emulator else None
-
-            if not old_path or not rom_id:
+            if not old_path or not row.rom_id or ".." in old_path.split("/"):
                 continue  # Skip incomplete records
+            old_path = old_path.strip("/")
 
             parts = old_path.split("/")
             try:
@@ -67,36 +70,27 @@ def upgrade() -> None:
                 continue
 
             # Always include rom_id in the path
-            path_parts = ["users", user_id, table, platform, str(rom_id)]
-            if emulator:
-                path_parts.append(emulator)
+            path_parts = ["users", user_id, table, platform, str(row.rom_id)]
+            if has_emulator and row.emulator:
+                path_parts.append(row.emulator)
             new_path = "/".join(path_parts)
 
-            old_abs = os.path.join(ASSETS_BASE_PATH, *old_path.split("/"))
-            new_abs = os.path.join(ASSETS_BASE_PATH, *new_path.split("/"))
+            # File by file, since the old folder holds other ROMs' assets too.
+            source = Path(ASSETS_BASE_PATH, old_path, row.file_name)
+            target = Path(ASSETS_BASE_PATH, new_path, row.file_name)
+            new_paths.append((row.id, new_path, target))
+            if source in moves:
+                copies.append((moves[source], target))
+            else:
+                moves[source] = target
 
-            try:
-                os.makedirs(os.path.dirname(new_abs), exist_ok=True)
+        files.move_all(moves.items())
+        files.copy_all(copies)
 
-                if os.path.exists(old_abs):
-                    if table == "screenshots" and os.path.isdir(old_abs):
-                        # Move files individually to avoid moving directory into itself
-                        for filename in os.listdir(old_abs):
-                            src = os.path.join(old_abs, filename)
-                            dst = os.path.join(new_abs, filename)
-                            os.makedirs(os.path.dirname(dst), exist_ok=True)
-                            os.rename(src, dst)
-                            log.info(f"[{table}] Moved file: {src} -> {dst}")
-                    else:
-                        os.rename(old_abs, new_abs)
-                        log.info(f"[{table}] Moved: {old_abs} -> {new_abs}")
-                else:
-                    log.info(f"[{table}] Old path does not exist: {old_abs}")
-            except Exception as e:
-                log.error(f"[{table}] Error moving {old_abs} to {new_abs}: {e}")
+        for item_id, new_path, target in new_paths:
+            if not target.exists():
+                log.warning(f"[{table}] No file at {target}, keeping its old path")
                 continue
-
-            # Update DB
             conn.execute(
                 text(f"""
                     UPDATE {table}

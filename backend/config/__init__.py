@@ -104,6 +104,18 @@ ROMM_DB_DRIVER: Final[str] = _get_env("ROMM_DB_DRIVER", "mariadb")
 # Kept under the idle `wait_timeout` a host may impose; -1 never recycles.
 DB_POOL_RECYCLE_SECONDS: Final[int] = safe_int(_get_env("DB_POOL_RECYCLE_SECONDS"), 300)
 
+# UPGRADES
+# Where the backup made before each upgrade goes; unset picks a mounted folder.
+ROMM_BACKUP_PATH: Final[str | None] = _get_env("ROMM_BACKUP_PATH")
+ROMM_UPGRADE_KEEP_BACKUPS: Final[int] = max(
+    1, safe_int(_get_env("ROMM_UPGRADE_KEEP_BACKUPS"), 3)
+)
+ROMM_UPGRADE_WITHOUT_BACKUP: Final[bool] = safe_str_to_bool(
+    _get_env("ROMM_UPGRADE_WITHOUT_BACKUP")
+)
+# Tries a version again after its upgrade failed and was undone.
+ROMM_UPGRADE_RETRY: Final[bool] = safe_str_to_bool(_get_env("ROMM_UPGRADE_RETRY"))
+
 # REDIS
 REDIS_HOST: Final[str | None] = _get_env("REDIS_HOST")
 REDIS_PORT: Final[int] = safe_int(_get_env("REDIS_PORT"), 6379)

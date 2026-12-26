@@ -11,9 +11,11 @@ from models import load_all_models
 from models.base import BaseModel
 from models.collection import VirtualCollection
 from models.rom import RomMetadata, SiblingRom
+from upgrade.locks import take_migration_lock
 from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
 from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
+    TRIGGER_DDL_DENIED,
     alembic_command_runs_revisions,
     get_db_url,
     is_binlog_trigger_privilege_error,
@@ -38,18 +40,6 @@ target_metadata = BaseModel.metadata
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
-
-
-# Ten revisions install triggers, so a denial blocks the upgrade outright.
-TRIGGER_DDL_DENIED = (
-    "The database user is not allowed to create triggers, which RomM's migrations "
-    "need: MariaDB and MySQL deny trigger statements while binary logging is on and "
-    "the user does not hold SUPER (error 1419). Ask an admin database user to run "
-    "SET GLOBAL log_bin_trust_function_creators = 1, adding it under [mysqld] in "
-    "my.cnf so it survives a restart, or to run "
-    "GRANT SUPER ON *.* TO '<romm database user>'@'%', then start RomM again. "
-    "See https://docs.romm.app/latest/install/databases/"
-)
 
 
 def will_run_revisions() -> bool:
@@ -122,6 +112,7 @@ def run_migrations_online() -> None:
     engine = create_engine(get_db_url())
 
     with engine.connect() as connection:
+        take_migration_lock(connection)
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

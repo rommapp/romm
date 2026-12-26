@@ -250,6 +250,17 @@ def unsupported_server_version(dialect: sa.Dialect) -> str | None:
 # binary logging is on and the user lacks SUPER (issue #3932).
 BINLOG_TRIGGER_DDL_ERRNO = 1419
 
+# Ten revisions install triggers, so a denial blocks the upgrade outright.
+TRIGGER_DDL_DENIED = (
+    "The database user is not allowed to create triggers, which RomM's migrations "
+    "need: MariaDB and MySQL deny trigger statements while binary logging is on and "
+    "the user does not hold SUPER (error 1419). Ask an admin database user to run "
+    "SET GLOBAL log_bin_trust_function_creators = 1, adding it under [mysqld] in "
+    "my.cnf so it survives a restart, or to run "
+    "GRANT SUPER ON *.* TO '<romm database user>'@'%', then start RomM again. "
+    "See https://docs.romm.app/latest/install/databases/"
+)
+
 
 def alembic_command_runs_revisions(command: str, *, pending: bool) -> bool:
     """Whether this alembic command reaches revision code, trigger DDL included.

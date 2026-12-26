@@ -6,15 +6,14 @@ Create Date: 2024-05-05 11:20:54.243980
 
 """
 
-import os
-import re
-from shutil import rmtree
+from pathlib import Path
 from urllib.parse import quote
 
 import sqlalchemy as sa
 from alembic import op
 
 from config import RESOURCES_BASE_PATH
+from upgrade import files
 
 # revision identifiers, used by Alembic.
 revision = "0019_resources_refactor"
@@ -28,8 +27,10 @@ def upgrade() -> None:
     connection = op.get_bind()
 
     # Fetch all entries from the roms table
-    platforms = connection.execute(sa.text("select id, slug from platforms")).fetchall()
-    platform_map = {platform.id: platform.slug for platform in platforms}
+    platforms = connection.execute(
+        sa.text("select id, fs_slug from platforms")
+    ).fetchall()
+    platform_map = {platform.id: platform.fs_slug for platform in platforms}
 
     roms = connection.execute(
         sa.text(
@@ -37,50 +38,27 @@ def upgrade() -> None:
         )
     ).fetchall()
 
+    resources = Path(RESOURCES_BASE_PATH)
+    moves: dict[Path, Path] = {}
+    # ROMs of one name shared a folder, so all but the first get a copy.
+    twins: list[tuple[Path, Path]] = []
     for rom in roms:
-        platform_slug = platform_map.get(rom.platform_id, "")
-        platform_folder_name = str(rom.platform_id)
-        rom_folder_name = str(rom.id)
+        fs_slug = platform_map.get(rom.platform_id, "")
+        old_folder, new_folder = "", f"{rom.platform_id}/{rom.id}/"
+        if fs_slug and rom.name and ".." not in rom.name.split("/"):
+            old_folder = f"{fs_slug}/{rom.name}/"
+            source, target = resources / old_folder, resources / new_folder
+            if source in moves:
+                twins.append((moves[source], target))
+            else:
+                moves[source] = target
 
-        old_folder_path = f"{RESOURCES_BASE_PATH}/{platform_slug}/{rom.name}"
-        new_folder_path = (
-            f"{RESOURCES_BASE_PATH}/{platform_folder_name}/{rom_folder_name}"
-        )
-
-        print("INFO:\t  [Resources migration] Renaming folder:")
-        print(f"INFO:\t  [Resources migration]  - old: {old_folder_path}")
-        print(f"INFO:\t  [Resources migration]  - new: {new_folder_path}")
-
-        try:
-            os.makedirs(f"{RESOURCES_BASE_PATH}/{platform_folder_name}", exist_ok=True)
-        except OSError as error:
-            print(error)
-
-        if os.path.exists(old_folder_path):
-            os.rename(old_folder_path, new_folder_path)
-        else:
-            print(
-                f"ERROR:\t  [Resources migration] Folder '{old_folder_path}' does not exist"
-            )
-
-        quoted_rom_name = re.escape(quote(rom.name))
-        quoted_platform_slug = re.escape(quote(platform_slug))
-
-        updated_path_cover_s = re.sub(
-            quoted_platform_slug,
-            platform_folder_name,
-            re.sub(quoted_rom_name, rom_folder_name, rom.path_cover_s),
-        )
-        updated_path_cover_l = re.sub(
-            quoted_platform_slug,
-            platform_folder_name,
-            re.sub(quoted_rom_name, rom_folder_name, rom.path_cover_l),
-        )
-        updated_path_screenshots = re.sub(
-            quoted_platform_slug,
-            platform_folder_name,
-            re.sub(quoted_rom_name, rom_folder_name, rom.path_screenshots),
-        )
+        def renumbered(
+            path: str | None,
+            old: str = old_folder and f"{fs_slug}/{quote(rom.name or '')}/",
+            new: str = new_folder,
+        ) -> str | None:
+            return path.replace(old, new) if path and old else path
 
         connection.execute(
             sa.text("""
@@ -92,19 +70,23 @@ def upgrade() -> None:
             """),
             {
                 "id": rom.id,
-                "path_cover_s": updated_path_cover_s,
-                "path_cover_l": updated_path_cover_l,
-                "path_screenshots": updated_path_screenshots,
+                "path_cover_s": renumbered(rom.path_cover_s),
+                "path_cover_l": renumbered(rom.path_cover_l),
+                "path_screenshots": renumbered(rom.path_screenshots),
             },
         )
 
+    files.move_all(moves.items())
+    files.copy_all(
+        (path, target / path.relative_to(source))
+        for source, target in twins
+        for path in source.rglob("*")
+    )
+    # A platform folder can be a number, like the ones just made, which have to stay.
+    numbered = {str(platform.id) for platform in platforms}
     for platform in platforms:
-        try:
-            rmtree(f"{RESOURCES_BASE_PATH}/{platform.slug}")
-        except FileNotFoundError:
-            print(
-                f"ERROR:\t  [Resources migration] Folder '{RESOURCES_BASE_PATH}/{platform.slug}' does not exist"
-            )
+        if platform.fs_slug and platform.fs_slug not in numbered:
+            files.remove(resources / platform.fs_slug, resources)
 
 
 def downgrade() -> None:

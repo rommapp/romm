@@ -7,14 +7,14 @@ Create Date: 2024-07-01 23:23:39.090219
 """
 
 import json
-import os
-import shutil
+from pathlib import Path
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy import inspect
 
 from config import RESOURCES_BASE_PATH
+from upgrade import files
 from utils.database import CustomJSON
 
 # revision identifiers, used by Alembic.
@@ -33,20 +33,16 @@ def upgrade() -> None:
         )
     ).fetchall()
 
-    # Define the path for the new folder
-    roms_folder_path = os.path.join(RESOURCES_BASE_PATH, "roms")
-
-    # Create the new folder if it doesn't exist
-    os.makedirs(roms_folder_path, exist_ok=True)
-
-    # List all items in the base directory
-    for folder in os.listdir(RESOURCES_BASE_PATH):
-        folder_path = os.path.join(RESOURCES_BASE_PATH, folder)
-
-        # Check if the item is a directory and not the new folder itself
-        if os.path.isdir(folder_path) and folder != "roms":
-            # Move the folder to the new folder
-            shutil.move(folder_path, roms_folder_path)
+    resources = Path(RESOURCES_BASE_PATH)
+    roms_folder = resources / "roms"
+    roms_folder.mkdir(parents=True, exist_ok=True)
+    files.move_all(
+        (folder, roms_folder / folder.name)
+        for folder in list(resources.iterdir())
+        if folder.is_dir()
+        and folder.name not in ("roms", "lost+found")
+        and not folder.name.startswith(files.HOLDING_PREFIX)
+    )
 
     # Update paths for each rom
     for rom in roms:

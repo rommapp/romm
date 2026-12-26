@@ -104,6 +104,7 @@ known_first_party = [
   "models",
   "startup",
   "tasks",
+  "upgrade",
   "utils",
 ]
 pep621_dev_dependency_groups = ["dev"]
