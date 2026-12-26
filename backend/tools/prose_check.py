@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the prose in source files and check it for clipped sentences."""
+"""Find the prose in source files and check it for clipped sentences and length."""
 
 import argparse
 import ast
@@ -37,31 +37,53 @@ class Prose:
 @dataclass(frozen=True)
 class Rule:
     code: str
-    pattern: re.Pattern[str]
     message: str
 
 
-RULES = (
-    Rule(
+@dataclass(frozen=True)
+class PatternRule(Rule):
+    pattern: re.Pattern[str]
+
+
+PATTERN_RULES = (
+    PatternRule(
         "else-chain",
-        re.compile(r",\s+else\s+(the|its|a|an|it|to|on|for|from)\b"),
         "Clipped 'X, else Y'. Write 'or else', 'otherwise', or a second sentence.",
+        re.compile(r",\s+else\s+(the|its|a|an|it|to|on|for|from)\b"),
     ),
-    Rule(
+    PatternRule(
         "clipped-conditional",
+        "Clipped conditional. Write 'If left out, ...' or 'When it is empty, ...'.",
         re.compile(
             r"(?:^|[.;:]\s+)(Unset|Left out|Omitted|Absent|Missing|Empty|Null|"
             r"Off|Set|Given|Passed),\s+(the|it|its|a|an|every|each|no|this|that|"
             r"they|we|you)\b"
         ),
-        "Clipped conditional. Write 'If left out, ...' or 'When it is empty, ...'.",
     ),
-    Rule(
+    PatternRule(
         "internal-id",
-        re.compile(r"\binternal id\b", re.IGNORECASE),
         "Write 'The ID of the <thing>.' instead of '<Thing> internal id.'",
+        re.compile(r"\binternal id\b", re.IGNORECASE),
     ),
 )
+
+MAX_COMMENT_LINES = 2
+LONG_COMMENT = Rule(
+    "long-comment",
+    f"Comment over {MAX_COMMENT_LINES} lines. Keep only the why the code can't show.",
+)
+LONG_DOCSTRING = Rule(
+    "long-docstring",
+    "Docstring with extra paragraphs. Keep one sentence, plus Args: or Returns:.",
+)
+# A docstring's structured part, which has no limit. Alembic writes the last one.
+SECTION = re.compile(
+    r"^\s*(?:@\w+|:\w+|(?:Args|Attributes|Examples?|Raises|Returns|Usage|Yields):|"
+    r"Revision ID:)",
+    re.MULTILINE,
+)
+# A line that is only a rule, or a heading drawn with one, as in "-- Sort ----".
+BANNER = re.compile(r"[-=─═*#~]{3,}")
 
 
 def _python_units(path: str, source: str) -> Iterator[Prose]:
@@ -130,11 +152,14 @@ def _python_comments(source: str) -> Iterator[tuple[int, int, str]]:
     try:
         for tok in tokenize.generate_tokens(io.StringIO(source).readline):
             if tok.type == tokenize.COMMENT:
-                yield tok.start[0], tok.start[1], tok.string.lstrip("#").strip()
+                column = tok.start[1] if tok.line.lstrip().startswith("#") else TRAILING
+                yield tok.start[0], column, tok.string.lstrip("#").strip()
     except (tokenize.TokenError, SyntaxError):
         return
 
 
+# The column of a comment that follows code, which never continues another one.
+TRAILING = -1
 LINE_COMMENT = re.compile(r"(?:^|\s)//\s?(.*)$")
 BLOCK_COMMENT = re.compile(r"/\*\*?([\s\S]*?)\*/|<!--([\s\S]*?)-->")
 
@@ -145,7 +170,8 @@ def _script_units(path: str, source: str) -> Iterator[Prose]:
     for number, line in enumerate(lines, 1):
         match = LINE_COMMENT.search(line)
         if match:
-            line_comments.append((number, match.start(), match.group(1).strip()))
+            column = TRAILING if line[: match.start()].strip() else match.start()
+            line_comments.append((number, column, match.group(1).strip()))
     yield from _merge_comments(path, iter(line_comments))
     for match in BLOCK_COMMENT.finditer(source):
         body = match.group(1) if match.group(1) is not None else match.group(2)
@@ -153,7 +179,8 @@ def _script_units(path: str, source: str) -> Iterator[Prose]:
         if text.strip() and not DIRECTIVE.match(text.strip()):
             start = source.count("\n", 0, match.start()) + 1
             end = source.count("\n", 0, match.end()) + 1
-            yield Prose(path, start, end, "comment", text)
+            kind = "docstring" if match.group().startswith("/**") else "comment"
+            yield Prose(path, start, end, kind, text)
 
 
 def _merge_comments(
@@ -164,7 +191,11 @@ def _merge_comments(
     for comment in comments:
         if DIRECTIVE.match(comment[2]):
             continue
-        if block and (comment[0] != block[-1][0] + 1 or comment[1] != block[0][1]):
+        if block and (
+            comment[0] != block[-1][0] + 1
+            or comment[1] != block[0][1]
+            or comment[1] == TRAILING
+        ):
             yield _comment_block(path, block)
             block = []
         block.append(comment)
@@ -259,8 +290,26 @@ def added_lines(base: str) -> dict[str, set[int]]:
     return added
 
 
+def _length_rule(unit: Prose) -> Rule | None:
+    """The length rule a comment or docstring breaks, if any."""
+    if unit.kind == "docstring":
+        section = SECTION.search(unit.text)
+        summary = unit.text[: section.start()] if section else unit.text
+        return LONG_DOCSTRING if re.search(r"\S\s*\n\s*\n\s*\S", summary) else None
+    if unit.kind != "comment":
+        return None
+    lines = [
+        line
+        for line in unit.text.splitlines()
+        if line.strip() and not BANNER.search(line)
+    ]
+    return LONG_COMMENT if len(lines) > MAX_COMMENT_LINES else None
+
+
 def violations(unit: Prose) -> Iterator[tuple[Rule, int]]:
-    for rule in RULES:
+    if long := _length_rule(unit):
+        yield long, unit.line
+    for rule in PATTERN_RULES:
         for match in rule.pattern.finditer(unit.text):
             # Group 1 is the flagged word; the match may start on the line before.
             start = match.start(1) if match.groups() else match.start()

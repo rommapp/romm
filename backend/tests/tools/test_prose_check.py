@@ -89,7 +89,7 @@ def test_check_reports_path_line_and_rule(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "module.py"
-    path.write_text("X = 1\n\n# Fine.\n# Left out, the default\n# applies.\n")
+    path.write_text("X = 1\n\n# Fine.\n# Left out, the default applies.\n")
 
     status = main(["check", str(path)])
 
@@ -150,3 +150,49 @@ def test_check_passes_clean_files(tmp_path: Path) -> None:
     path.write_text("# If left out, the default applies.\n")
 
     assert main(["check", str(path)]) == 0
+
+
+LONG = "One line.\nA second line.\nA third line."
+
+
+@pytest.mark.parametrize(
+    ("kind", "text", "codes"),
+    [
+        ("comment", LONG, ["long-comment"]),
+        ("comment", "One line.\n\nA second line.", []),
+        ("comment", "── Sort ─────\nOne line.\nA second line.", []),
+        ("log", LONG, []),
+        ("docstring", "One sentence that\nwraps over\nthree lines.", []),
+        ("docstring", "A sentence.\n\nMore about it.", ["long-docstring"]),
+        ("docstring", "A sentence.\n\nArgs:\n    a: One.\n\n    b: Two.", []),
+        ("docstring", "A sentence.\n\nMore.\n\nReturns:\n    One.", ["long-docstring"]),
+        ("docstring", "A sentence.\n\n@param a One.\n\n@returns Two.", []),
+        ("docstring", "Add a column\n\nRevision ID: 0001\nRevises: 0000", []),
+    ],
+)
+def test_length_rules(kind: str, text: str, codes: list[str]) -> None:
+    unit = Prose("x.py", 1, 1, kind, text)
+
+    assert [rule.code for rule, _ in violations(unit)] == codes
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "codes"),
+    [
+        ("a.py", "# One.\n# Two.\n# Three.\n", ["long-comment"]),
+        ("a.py", "a = 1  # One.\nb = 2  # Two.\nc = 3  # Three.\n", []),
+        ("a.ts", "// One.\n// Two.\n// Three.\n", ["long-comment"]),
+        ("a.ts", "a, // One.\nb, // Two.\nc, // Three.\n", []),
+        ("a.vue", "<!-- One.\nTwo.\nThree. -->\n", ["long-comment"]),
+        ("a.js", "/**\n * One.\n *\n * Two.\n */\n", ["long-docstring"]),
+    ],
+)
+def test_length_rules_on_source(
+    tmp_path: Path, name: str, source: str, codes: list[str]
+) -> None:
+    path = tmp_path / name
+    path.write_text(source)
+
+    found = [rule.code for unit in units(path) for rule, _ in violations(unit)]
+
+    assert found == codes

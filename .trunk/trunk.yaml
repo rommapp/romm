@@ -105,11 +105,11 @@ lint:
         - graphql
         - vue
         - prettier_supported_configs
-    # The regex-decidable rules of writing:plain-prose, run on comments,
-    # docstrings, API descriptions and en_US strings.
+    # The regex-decidable rules of writing:plain-prose and AGENTS.md's comment
+    # length, run on comments, docstrings, API descriptions and en_US strings.
     - name: prose-check
-      files: [python, typescript, vue, json]
-      description: Flags clipped sentences in comments and reader-facing text
+      files: [python, typescript, javascript, vue, json]
+      description: Flags clipped sentences and long comments
       runtime: python
       commands:
         - name: lint
