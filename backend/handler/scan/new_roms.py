@@ -1,0 +1,128 @@
+"""Storing the new ROMs of a library scan in groups, each group in one transaction."""
+
+import asyncio
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from typing import Final
+
+from sqlalchemy.exc import IntegrityError
+
+from handler.database import db_rom_handler
+from handler.database.roms_handler import ScannedRom, StoredRom
+from logger.formatter import highlight as hl
+from logger.logger import log
+
+MAX_GROUP_ROMS: Final = 100
+# A folder ROM can hold thousands of files, and a group keeps all of its rows in memory.
+MAX_GROUP_FILES: Final = 1000
+# The most a killed scan has to read again, and the longest a read ROM stays unreported.
+MAX_GROUP_DELAY_SECONDS: Final = 0.25
+
+
+class ReadSlot:
+    """One of the scan's concurrent reads, which can end before its ROM is done."""
+
+    def __init__(self, writer: NewRomWriter) -> None:
+        self._writer = writer
+        self._held = True
+
+    def release(self) -> None:
+        if self._held:
+            self._held = False
+            self._writer.end_read()
+
+
+class NewRomWriter:
+    """Groups the new ROMs that concurrent reads hand over into shared transactions."""
+
+    def __init__(self, slots: asyncio.Semaphore, *, grouped: bool) -> None:
+        """
+        Args:
+            slots: Limits how many ROMs are read at once.
+            grouped: False stores each ROM at once and keeps its slot, so no more
+                rows than there are slots wait for a metadata lookup.
+        """
+        self._slots = slots
+        self.grouped = grouped
+        self._unread = 0
+        self._pending: list[tuple[ScannedRom, asyncio.Future[StoredRom | None]]] = []
+        self._pending_files = 0
+        self._timer: asyncio.TimerHandle | None = None
+
+    def expect(self, count: int) -> None:
+        """Announce reads to come, so the last one doesn't wait for a full group."""
+        self._unread += count
+
+    @asynccontextmanager
+    async def read_slot(self) -> AsyncIterator[ReadSlot]:
+        """Hold a slot for one of the expected reads."""
+        await self._slots.acquire()
+        slot = ReadSlot(self)
+        try:
+            yield slot
+        finally:
+            slot.release()
+
+    def end_read(self) -> None:
+        self._slots.release()
+        self._unread -= 1
+        if self._unread <= 0:
+            self._store_pending()
+
+    async def add(self, scanned: ScannedRom, slot: ReadSlot | None) -> StoredRom | None:
+        """Store a ROM along with its group.
+
+        Returns:
+            The stored row, or None when another scan already created it.
+        """
+        if not self.grouped or slot is None:
+            return store_new_rom(scanned)
+
+        loop = asyncio.get_running_loop()
+        stored: asyncio.Future[StoredRom | None] = loop.create_future()
+        self._pending.append((scanned, stored))
+        self._pending_files += len(scanned.files)
+        if (
+            len(self._pending) >= MAX_GROUP_ROMS
+            or self._pending_files >= MAX_GROUP_FILES
+        ):
+            self._store_pending()
+        elif self._timer is None:
+            self._timer = loop.call_later(MAX_GROUP_DELAY_SECONDS, self._store_pending)
+        slot.release()
+        return await stored
+
+    def _store_pending(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        pending, self._pending, self._pending_files = self._pending, [], 0
+        if not pending:
+            return
+
+        results: Sequence[StoredRom | None]
+        try:
+            results = db_rom_handler.add_scanned_roms([rom for rom, _ in pending])
+        except Exception as exc:
+            log.debug(f"Storing {len(pending)} ROMs one by one: {exc}")
+            for scanned, stored in pending:
+                try:
+                    result = store_new_rom(scanned)
+                except Exception as rom_exc:
+                    stored.set_exception(rom_exc)
+                else:
+                    stored.set_result(result)
+            return
+        for (_, stored), result in zip(pending, results, strict=True):
+            stored.set_result(result)
+
+
+def store_new_rom(scanned: ScannedRom) -> StoredRom | None:
+    """Store one ROM, or return None when another scan already created it."""
+    try:
+        return db_rom_handler.add_scanned_roms([scanned])[0]
+    except IntegrityError:
+        log.debug(
+            f"Skipping {hl(scanned.attrs['fs_name'])}: already created by a concurrent scan"
+        )
+        return None

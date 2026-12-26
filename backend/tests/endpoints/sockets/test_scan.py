@@ -55,7 +55,7 @@ from handler.database import (
     db_platform_handler,
     db_rom_handler,
 )
-from handler.database.roms_handler import SyncedRomFiles
+from handler.database.roms_handler import ScannedRom, StoredRom, SyncedRomFiles
 from handler.filesystem import (
     fs_firmware_handler,
     fs_platform_handler,
@@ -72,6 +72,7 @@ from handler.jobs.scan import SCAN_PLATFORMS_FUNC
 from handler.metadata import meta_gamelist_handler
 from handler.redis_handler import async_cache, redis_lock, scan_queue
 from handler.roms.files import RomFilesRefresh
+from handler.scan import new_roms as new_roms_module
 from handler.scan import reassociation as reassociation_module
 from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
@@ -1299,6 +1300,24 @@ class TestScanAuthorization:
         queued_jobs.assert_not_called()
 
 
+def stub_new_rom_store(mocker, db: Mock, rom_id: int) -> None:
+    """Make the mocked db handler store new ROMs, and see every scan result as a change."""
+
+    def store(scanned: list[ScannedRom]) -> list[StoredRom]:
+        return [StoredRom(MagicMock(id=rom_id), list(files)) for _, files in scanned]
+
+    db.add_scanned_roms.side_effect = store
+    mocker.patch.object(new_roms_module, "db_rom_handler", db)
+    mocker.patch.object(scan_module, "rom_columns_differ", return_value=True)
+
+
+def created_attrs(db: Mock) -> dict[str, Any]:
+    """The columns the scan's only new ROM was stored with."""
+    db.add_scanned_roms.assert_called_once()
+    ((scanned,),) = db.add_scanned_roms.call_args.args
+    return scanned.attrs
+
+
 def patch_identify_rom(
     mocker,
     *,
@@ -1345,6 +1364,7 @@ def patch_identify_rom(
     db = mocker.patch.object(scan_module, "db_rom_handler")
     mocker.patch.object(reassociation_module, "db_rom_handler", db)
     db.add_rom.return_value = MagicMock(is_identified=False, id=99)
+    stub_new_rom_store(mocker, db, rom_id=99)
 
     platform = Platform(name=platform_slug, slug=platform_slug, fs_slug=platform_slug)
     platform.id = 1
@@ -1528,8 +1548,7 @@ class TestIdentifyRomReassociation:
         await self._run(platform)
 
         db.update_rom.assert_not_called()
-        created = db.add_rom.call_args_list[0].args[0]
-        assert created.fs_name == "New Name.zip"
+        assert created_attrs(db)["fs_name"] == "New Name.zip"
 
     async def test_a_file_that_moved_folders_is_relocated_in_place(self, patched):
         """Enabling a custom structure (or dropping one) moves every rom. The
@@ -1587,7 +1606,7 @@ class TestIdentifyRomReassociation:
 
     async def test_files_are_reconciled_in_place(self, patched):
         db, platform = patched
-        db.get_matching_missing_rom.return_value = None
+        db.update_rom.return_value = MagicMock(id=99)
         db.sync_rom_files.return_value = SyncedRomFiles(
             files=[], orphaned_cover_paths=[]
         )
@@ -1599,7 +1618,7 @@ class TestIdentifyRomReassociation:
 
     async def test_orphaned_soundtrack_covers_are_unlinked(self, patched, mocker):
         db, platform = patched
-        db.get_matching_missing_rom.return_value = None
+        db.update_rom.return_value = MagicMock(id=99)
         db.sync_rom_files.return_value = SyncedRomFiles(
             files=[], orphaned_cover_paths=["covers/track01.png"]
         )
@@ -1618,15 +1637,12 @@ class TestIdentifyRomReassociation:
         db.get_matching_missing_rom.assert_called_once()
         # No reassociation update happens on the create path.
         db.update_rom.assert_not_called()
-        # A new row is inserted, then the scan result is persisted (two calls).
-        assert db.add_rom.call_count == 2
-        created = db.add_rom.call_args_list[0].args[0]
-        assert isinstance(created, Rom)
-        assert created.fs_name == "New Name.zip"
+        created = created_attrs(db)
+        assert created["fs_name"] == "New Name.zip"
         # Hashes without listed files are not inserted.
-        assert created.crc_hash is None
-        assert created.fs_size_bytes is None
-        assert created.title_id is None
+        assert not {"crc_hash", "fs_size_bytes", "title_id"} & created.keys()
+        assert db.add_rom.call_count == 1
+        db.sync_rom_files.assert_not_called()
 
     async def test_shared_filename_is_not_offered_as_identity(self, patched):
         db, platform = patched
@@ -1675,7 +1691,7 @@ class TestIdentifyRomReassociation:
 
         await self._run(platform)
 
-        created = db.add_rom.call_args_list[0].args[0]
+        created = created_attrs(db)
         expected = {
             "crc_hash": "crc",
             "md5_hash": "md5",
@@ -1684,7 +1700,7 @@ class TestIdentifyRomReassociation:
             "fs_size_bytes": 1536,
             "title_id": "0100ABCD12340000",
         }
-        assert {key: getattr(created, key) for key in expected} == expected
+        assert {key: created[key] for key in expected} == expected
 
 
 class TestIdentifyRomTitleIdEmbedRename:
@@ -1722,8 +1738,7 @@ class TestIdentifyRomTitleIdEmbedRename:
 
         # The initial insert carries the renamed on-disk name, and the shared
         # fs_rom dict is updated so scan_rom persists the same name.
-        created = db.add_rom.call_args_list[0].args[0]
-        assert created.fs_name == self.NEW_NAME
+        assert created_attrs(db)["fs_name"] == self.NEW_NAME
         assert fs_rom["fs_name"] == self.NEW_NAME
 
     async def test_missing_entry_is_looked_up_by_the_discovered_name(self, patched):
@@ -1746,7 +1761,7 @@ class TestIdentifyRomTitleIdEmbedRename:
 
 
 class TestIdentifyRomPersistsFileCategory:
-    """A file losing its category before `sync_rom_files` persists an update as
+    """A file losing its category before the scan persists an update as
     a plain game."""
 
     UPDATE_TITLE_ID = "0100F4700B2E0800"
@@ -1776,9 +1791,6 @@ class TestIdentifyRomPersistsFileCategory:
         # The persist loop calls this per saved file; keep it inert.
         mocker.patch.object(scan_module, "persist_soundtrack_cover")
         db.get_matching_missing_rom.return_value = None
-        db.sync_rom_files.side_effect = lambda rom_id, files: SyncedRomFiles(
-            files=list(files), orphaned_cover_paths=[]
-        )
         return db, platform
 
     async def test_rebuilt_file_keeps_category(self, patched):
@@ -1786,11 +1798,8 @@ class TestIdentifyRomPersistsFileCategory:
 
         await run_identify_rom(platform, make_fs_rom("Game.nsp"))
 
-        db.sync_rom_files.assert_called_once()
-        rom_id, synced_files = db.sync_rom_files.call_args.args
-        assert rom_id == 99
-        assert len(synced_files) == 1
-        persisted = synced_files[0]
+        ((scanned,),) = db.add_scanned_roms.call_args.args
+        (persisted,) = scanned.files
         assert isinstance(persisted, RomFile)
         assert persisted.category == RomFileCategory.UPDATE
 
@@ -3451,6 +3460,7 @@ def identify_harness(mocker):
     db.add_rom.return_value = MagicMock(
         is_identified=False, id=1, url_cover="", url_manual="", url_screenshots=[]
     )
+    stub_new_rom_store(mocker, db, rom_id=1)
     db.get_matching_missing_rom.return_value = None
     db.sync_rom_files.return_value = SyncedRomFiles(files=[], orphaned_cover_paths=[])
 
@@ -3621,7 +3631,7 @@ class TestIdentifyRomFiles:
 
         identify_harness.refresh.assert_not_called()
         identify_harness.scan_rom.assert_awaited_once()
-        identify_harness.db.add_rom.assert_called()
+        identify_harness.db.add_scanned_roms.assert_called_once()
 
 
 class TestIdentifyRomEmitsNewFlag:

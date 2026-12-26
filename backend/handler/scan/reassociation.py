@@ -37,6 +37,41 @@ async def list_new_folder_files(
     return names
 
 
+class MissingRoms:
+    """Rules out, without a query, the files no missing entry on a platform can match."""
+
+    def __init__(self, platform_id: int, *, any_missing: bool) -> None:
+        self._identities = (
+            db_rom_handler.get_missing_rom_identities(platform_id)
+            if any_missing
+            else None
+        )
+        if self._identities:
+            # A database may compare ids and names ignoring case and trailing spaces.
+            self._title_ids = set(map(_loose, self._identities.title_ids))
+            self._fs_names = set(map(_loose, self._identities.fs_names))
+            self._folder_files = set(map(_loose, self._identities.folder_file_names))
+
+    def may_hold(self, parsed: ParsedRomFiles, fs_name: str) -> bool:
+        """Whether `find_missing_rom` could find an entry for these files."""
+        if self._identities is None:
+            return False
+        title_id = parsed.identity.title_id
+        name = _loose(fs_name)
+        return (
+            (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
+            in self._identities.hashes
+            or bool(title_id and _loose(title_id) in self._title_ids)
+            or name in self._fs_names
+            or name in self._folder_files
+            or any(_loose(f.file_name) in self._fs_names for f in parsed.rom_files)
+        )
+
+
+def _loose(value: str) -> str:
+    return value.casefold().rstrip()
+
+
 def find_shared_fs_names(
     fs_roms: Iterable[FSRom], folder_files: Iterable[str] = ()
 ) -> frozenset[str]:

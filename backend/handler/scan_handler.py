@@ -80,6 +80,7 @@ from models.firmware import Firmware
 from models.platform import Platform
 from models.rom import (
     METADATA_SOURCE_COLUMNS,
+    PROVIDER_METADATA_COLUMNS,
     Rom,
     RomFile,
     RomFileCategory,
@@ -353,6 +354,26 @@ def _log_identified(rom_attrs: dict[str, Any], fs_rom: FSRom) -> None:
             )
 
 
+def _set_pico8_cover(rom_attrs: dict[str, Any], platform: Platform) -> None:
+    # Use PICO-8 cartridge PNG as cover art if no cover is set.
+    # PICO-8 .p8.png files are valid PNG images whose visual content is the
+    # cartridge label, so the ROM file itself serves as the cover art.
+    if not rom_attrs.get("url_cover") and not rom_attrs.get("path_cover_s"):
+        pico8_url = fs_rom_handler.get_pico8_cover_url(
+            platform.slug, rom_attrs["fs_name"], rom_attrs["fs_path"]
+        )
+        if pico8_url:
+            rom_attrs["url_cover"] = pico8_url
+
+
+def _unidentified_rom(
+    rom_attrs: dict[str, Any], rom: Rom, inconclusive_sources: set[MetadataSource]
+) -> Rom:
+    _log_unidentified(rom_attrs, inconclusive_sources)
+    hold_locked_fields(rom_attrs, rom)
+    return Rom(**rom_attrs)
+
+
 async def scan_rom(
     scan_type: ScanType,
     platform: Platform,
@@ -391,6 +412,11 @@ async def scan_rom(
             files=scanned_files,
             identifying=True,
         )
+
+    if newly_added and not metadata_sources:
+        # No source to ask, and nothing stored that an answer could change.
+        _set_pico8_cover(rom_attrs, platform)
+        return _unidentified_rom(rom_attrs, rom, set())
 
     # Run hash fetches concurrently
     (
@@ -527,23 +553,13 @@ async def scan_rom(
         )
         keep_base_fields(rom_attrs, rom)
 
-    # Use PICO-8 cartridge PNG as cover art if no cover is set.
-    # PICO-8 .p8.png files are valid PNG images whose visual content is the
-    # cartridge label, so the ROM file itself serves as the cover art.
-    if not rom_attrs.get("url_cover") and not rom_attrs.get("path_cover_s"):
-        pico8_url = fs_rom_handler.get_pico8_cover_url(
-            platform.slug, rom_attrs["fs_name"], rom_attrs["fs_path"]
-        )
-        if pico8_url:
-            rom_attrs["url_cover"] = pico8_url
+    _set_pico8_cover(rom_attrs, platform)
 
     # If not found in any metadata source, we return the rom with the default values
     if not any(
         rom_attrs.get(column.key) for column in METADATA_SOURCE_COLUMNS.values()
     ):
-        _log_unidentified(rom_attrs, lookups.inconclusive_sources)
-        hold_locked_fields(rom_attrs, rom)
-        return Rom(**rom_attrs)
+        return _unidentified_rom(rom_attrs, rom, lookups.inconclusive_sources)
 
     # SteamGridDB searches on the names the other providers just produced, so it
     # can't join the gather above, but it resolves the same way.
@@ -588,6 +604,16 @@ MEDIA_PROVIDERS: Final[tuple[tuple[str, str, Callable[[str], str] | None], ...]]
     ("launchbox_metadata", MetadataSource.LAUNCHBOX, None),
     ("gog_metadata", MetadataSource.GOG, None),
 )
+
+
+async def has_resources(rom: Rom) -> bool:
+    """Whether a new rom has media to fetch, or files left under its id by an earlier one."""
+    return bool(
+        rom.url_cover
+        or rom.url_manual
+        or rom.url_screenshots
+        or any(getattr(rom, column) for column in PROVIDER_METADATA_COLUMNS)
+    ) or await fs_resource_handler.directory_exists(rom.fs_resources_path)
 
 
 async def download_rom_resources(

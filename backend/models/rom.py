@@ -1265,13 +1265,18 @@ class Rom(BaseModel):
         server_onupdate=FetchedValue(),
     )
 
-    path_cover_s: Mapped[str | None] = mapped_column(Text, default="")
-    path_cover_l: Mapped[str | None] = mapped_column(Text, default="")
+    # A plain Text would turn an explicit None into the default when inserted.
+    path_cover_s: Mapped[str | None] = mapped_column(
+        Text().evaluates_none(), default=""
+    )
+    path_cover_l: Mapped[str | None] = mapped_column(
+        Text().evaluates_none(), default=""
+    )
     url_cover: Mapped[str | None] = mapped_column(
         Text, default="", doc="URL to cover image stored in IGDB"
     )
 
-    path_manual: Mapped[str | None] = mapped_column(Text, default="")
+    path_manual: Mapped[str | None] = mapped_column(Text().evaluates_none(), default="")
     url_manual: Mapped[str | None] = mapped_column(
         Text, default="", doc="URL to manual stored in ScreenScraper"
     )

@@ -9,6 +9,7 @@ from sqlalchemy import (
     ColumnElement,
     and_,
     delete,
+    exists,
     func,
     or_,
     select,
@@ -167,6 +168,30 @@ def link_channels_to_keys(
             if hashed:
                 channel.target_file_hash = hashed
     reattach_archival_snapshots(session, rom_id, [key.sha1 for key in keys if key.sha1])
+
+
+def link_channels_to_new_roms(
+    session: Session, platform_id: int, keys_by_rom: Mapping[int, Sequence[FileKey]]
+) -> None:
+    """`link_channels_to_keys` for ROMs just inserted, which have no channel of their own."""
+    hashes = {key.sha1 for keys in keys_by_rom.values() for key in keys if key.sha1}
+    is_waiting = session.scalar(
+        select(
+            or_(
+                exists().where(
+                    Channel.rom_id.is_(None), Channel.platform_id == platform_id
+                ),
+                exists().where(
+                    Snapshot.channel_id.is_(None),
+                    Snapshot.rom_id.is_(None),
+                    Snapshot.rom_sha1.in_(hashes),
+                ),
+            )
+        )
+    )
+    if is_waiting:
+        for rom_id, keys in keys_by_rom.items():
+            link_channels_to_keys(session, rom_id, platform_id, keys)
 
 
 def reattach_archival_snapshots(
