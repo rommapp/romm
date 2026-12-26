@@ -27,6 +27,10 @@ export interface SessionOptions {
   /** How far the game may run ahead of the slowest peer's input. */
   maxRollback?: number;
   onDesync?: (frame: number) => void;
+  /** Seats nobody sits in, which hold no buttons. */
+  vacant?: readonly number[];
+  /** Called at every checked frame, on the same frames for everyone, with the machine standing at its start. */
+  onSettled?: (frame: number) => void;
 }
 
 export interface SessionStats {
@@ -46,6 +50,8 @@ export type Advance = "ran" | "stalled";
 
 const CHECK_INTERVAL = 60;
 const DEFAULT_MAX_ROLLBACK = 12;
+/** Past any frame a session reaches, for a seat that owes no input. */
+const NEVER_MISSING = 0xfffffffe;
 /** Kept past the rewind window, for peers that are still behind. */
 const HISTORY = 256;
 const SKEW_SMOOTHING = 0.05;
@@ -75,6 +81,9 @@ export class RollbackSession {
   private readonly maxRollback: number;
   private readonly send: SessionOptions["send"];
   private readonly onDesync: ((frame: number) => void) | undefined;
+  private readonly onSettled: ((frame: number) => void) | undefined;
+  /** The other players, without the vacant seats. */
+  private readonly peers: number[];
 
   private frame = 0;
   /** Real inputs by player, then by frame. */
@@ -104,12 +113,19 @@ export class RollbackSession {
     this.maxRollback = options.maxRollback ?? DEFAULT_MAX_ROLLBACK;
     this.send = options.send;
     this.onDesync = options.onDesync;
+    this.onSettled = options.onSettled;
+    const vacant = new Set(options.vacant);
     const perPlayer = <T>(make: () => T) =>
       Array.from({ length: this.players }, make);
     this.real = perPlayer(() => new Map<number, PadInput>());
     this.used = perPlayer(() => new Map<number, PadInput>());
     // Frames before the delay runs out are neutral on every side.
-    this.known = perPlayer(() => this.inputDelay);
+    this.known = Array.from({ length: this.players }, (_, p) =>
+      vacant.has(p) ? NEVER_MISSING : this.inputDelay,
+    );
+    this.peers = Array.from({ length: this.players }, (_, p) => p).filter(
+      (p) => p !== this.local && !vacant.has(p),
+    );
     this.needed = perPlayer(() => this.inputDelay);
     this.peerFrame = perPlayer(() => 0);
     this.peerSkew = perPlayer(() => 0);
@@ -153,7 +169,7 @@ export class RollbackSession {
 
   receive(bytes: Uint8Array): void {
     const packet = decodePacket(bytes, this.players);
-    if (!packet || packet.player === this.local) return;
+    if (!packet || !this.peers.includes(packet.player)) return;
     const { player } = packet;
     const inputs = this.real[player]!;
     for (const [i, input] of packet.inputs.entries()) {
@@ -189,18 +205,33 @@ export class RollbackSession {
   /** How many frames this side runs ahead of the furthest behind peer; negative when it trails. */
   skew(): number {
     let most = -Infinity;
-    for (let p = 0; p < this.players; p++) {
-      if (p !== this.local) most = Math.max(most, this.peerSkew[p]!);
-    }
+    for (const p of this.peers) most = Math.max(most, this.peerSkew[p]!);
     return Number.isFinite(most) ? most : 0;
+  }
+
+  /** Runs `read` with the machine standing at the newest frame no later input can change. */
+  atSettled(read: (frame: number) => void): void {
+    this.replay();
+    this.standAt(this.settled(), read);
+  }
+
+  private standAt(frame: number, read: (frame: number) => void): void {
+    if (frame >= this.frame) {
+      read(frame);
+      return;
+    }
+    // The present has no saved state until it runs, so its slot is free to hold it.
+    const present = this.slot(this.frame);
+    this.core.save(present);
+    this.core.load(this.slot(frame));
+    read(frame);
+    this.core.load(present);
   }
 
   /** The first frame some player's real input is still missing for. */
   private settled(): number {
     let first = Infinity;
-    for (let p = 0; p < this.players; p++) {
-      if (p !== this.local) first = Math.min(first, this.known[p]!);
-    }
+    for (const p of this.peers) first = Math.min(first, this.known[p]!);
     return Math.min(first, this.frame);
   }
 
@@ -258,6 +289,7 @@ export class RollbackSession {
       this.ownChecks.set(frame, hash);
       this.lastCheck = { frame, hash };
       this.compareChecks();
+      if (this.onSettled) this.standAt(frame, this.onSettled);
     }
   }
 
@@ -280,9 +312,7 @@ export class RollbackSession {
 
   private sendInputs(): void {
     let start = this.known[this.local]!;
-    for (let p = 0; p < this.players; p++) {
-      if (p !== this.local) start = Math.min(start, this.needed[p]!);
-    }
+    for (const p of this.peers) start = Math.min(start, this.needed[p]!);
     const inputs: PadInput[] = [];
     const end = Math.min(this.known[this.local]!, start + MAX_PACKET_INPUTS);
     for (let f = start; f < end; f++) {

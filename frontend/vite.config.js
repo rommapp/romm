@@ -120,6 +120,7 @@ export default defineConfig(({ mode }) => {
           "**/assets/jsdos/**",
           "**/assets/pico8/**",
           "**/assets/gme/**",
+          "**/assets/netcores/**",
           "**/assets/easyrpg/**",
           "**/assets/parchment/**",
         ],

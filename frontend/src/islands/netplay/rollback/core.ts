@@ -35,9 +35,8 @@ export interface NetcoreModule {
   _nc_audio_frames(): number;
 }
 
-export type NetcoreFactory = (options?: {
-  wasmBinary?: ArrayBuffer;
-}) => Promise<NetcoreModule>;
+export type NetcoreFactory<Module extends NetcoreModule = NetcoreModule> =
+  (options?: { wasmBinary?: ArrayBuffer }) => Promise<Module>;
 
 export interface Picture {
   pixels: Uint8ClampedArray<ArrayBuffer>;
@@ -51,35 +50,76 @@ function axes(pair: number): number {
   return (wide(pair & 0xff) | (wide((pair >>> 8) & 0xff) << 16)) >>> 0;
 }
 
-/** One emulated machine, stepped by a session instead of by a clock. */
-export class Netcore implements RollbackCore {
-  private readonly module: NetcoreModule;
+/** What a game needs from an emulator beyond the frames a session steps. */
+export interface Machine extends RollbackCore {
+  readonly fps: number;
+  readonly sampleRate: number;
+  /** Width over height of the picture as shown. */
+  readonly aspect: number;
+  readonly stateSize: number;
+  /** A copy of the state in `slot`. */
+  state(slot: number): Uint8Array<ArrayBuffer>;
+  /** Puts the machine in `bytes`, a state from the same build and game, through `slot`. */
+  setState(slot: number, bytes: Uint8Array): void;
+  /** The battery save of each cartridge, null for one without. */
+  saves(): (Uint8Array<ArrayBuffer> | null)[];
+  setSaves(saves: readonly (Uint8Array | null)[]): void;
+  picture(): Picture | null;
+  sound(): Int16Array;
+}
 
-  private constructor(module: NetcoreModule) {
+export interface GameImage {
+  name: string;
+  bytes: Uint8Array;
+}
+
+export interface BootSettings {
+  wasmBinary?: ArrayBuffer;
+  options?: Record<string, string>;
+}
+
+/** A fresh module with its options set, and no game yet. */
+export async function openModule<Module extends NetcoreModule>(
+  factory: NetcoreFactory<Module>,
+  settings: BootSettings,
+): Promise<Module> {
+  const module = await factory(
+    settings.wasmBinary ? { wasmBinary: settings.wasmBinary } : {},
+  );
+  for (const [key, value] of Object.entries(settings.options ?? {})) {
+    const pair = [key, value].map((text) => module.stringToNewUTF8(text));
+    module._nc_set_option(pair[0]!, pair[1]!);
+    pair.forEach((pointer) => module._free(pointer));
+  }
+  return module;
+}
+
+/** Copies a game into the module, which owns it from then on. */
+export function copyIn(
+  module: NetcoreModule,
+  game: GameImage,
+): [data: number, size: number, path: number] {
+  const data = module._malloc(game.bytes.length);
+  module.HEAPU8.set(game.bytes, data);
+  return [data, game.bytes.length, module.stringToNewUTF8(`/${game.name}`)];
+}
+
+/** One emulated machine, stepped by a session instead of by a clock. */
+export class Netcore implements Machine {
+  protected readonly module: NetcoreModule;
+
+  protected constructor(module: NetcoreModule) {
     this.module = module;
   }
 
   /** Boots `game`; every player must pass the same bytes and options. */
   static async boot(
     factory: NetcoreFactory,
-    game: { name: string; bytes: Uint8Array },
-    settings: {
-      wasmBinary?: ArrayBuffer;
-      options?: Record<string, string>;
-    } = {},
+    game: GameImage,
+    settings: BootSettings = {},
   ): Promise<Netcore> {
-    const module = await factory(
-      settings.wasmBinary ? { wasmBinary: settings.wasmBinary } : {},
-    );
-    for (const [key, value] of Object.entries(settings.options ?? {})) {
-      const pair = [key, value].map((text) => module.stringToNewUTF8(text));
-      module._nc_set_option(pair[0]!, pair[1]!);
-      pair.forEach((pointer) => module._free(pointer));
-    }
-    const data = module._malloc(game.bytes.length);
-    module.HEAPU8.set(game.bytes, data);
-    const path = module.stringToNewUTF8(`/${game.name}`);
-    if (!module._nc_load_game(data, game.bytes.length, path)) {
+    const module = await openModule(factory, settings);
+    if (!module._nc_load_game(...copyIn(module, game))) {
       throw new Error("The core refused the game");
     }
     return new Netcore(module);
@@ -91,6 +131,38 @@ export class Netcore implements RollbackCore {
 
   get sampleRate(): number {
     return this.module._nc_sample_rate();
+  }
+
+  get aspect(): number {
+    const aspect = this.module._nc_aspect();
+    if (aspect > 0) return aspect;
+    const picture = this.picture();
+    return picture ? picture.width / picture.height : 4 / 3;
+  }
+
+  get stateSize(): number {
+    return this.module._nc_state_size();
+  }
+
+  state(slot: number): Uint8Array<ArrayBuffer> {
+    const at = this.module._nc_slot(slot);
+    return this.module.HEAPU8.slice(at, at + this.stateSize);
+  }
+
+  setState(slot: number, bytes: Uint8Array): void {
+    if (bytes.length !== this.stateSize) {
+      throw new Error("The state is from another build");
+    }
+    this.module.HEAPU8.set(bytes, this.module._nc_slot(slot));
+    this.load(slot);
+  }
+
+  saves(): (Uint8Array<ArrayBuffer> | null)[] {
+    return [this.sram()];
+  }
+
+  setSaves(saves: readonly (Uint8Array | null)[]): void {
+    if (saves[0]) this.setSram(saves[0]);
   }
 
   setInput(player: number, { buttons, sticks }: PadInput): void {
