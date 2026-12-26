@@ -13,6 +13,16 @@
       "commit": "5ab5012179b54dd2f8c142f324d3e714c98cecac",
       "makefile": "Makefile.libretro",
       "library": "gambatte_libretro_emscripten.bc",
+      "link_flags": ["-DNC_PAD_MASK=0x1fd"],
+      "libretro_common": "libgambatte/libretro-common"
+    },
+    "gambatte_link": {
+      "repo": "https://github.com/libretro/gambatte-libretro",
+      "commit": "5ab5012179b54dd2f8c142f324d3e714c98cecac",
+      "patch": "link/gambatte.patch",
+      "makefile": "{here}/link/Makefile",
+      "make_args": ["LINK_DIR={here}/link"],
+      "library": "gambatte_link.a",
       "libretro_common": "libgambatte/libretro-common"
     }
   }

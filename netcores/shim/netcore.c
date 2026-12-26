@@ -86,6 +86,9 @@ static bool environment(unsigned cmd, void *data)
 		return true;
 	case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
 		return true;
+	case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+		*(bool *)data = true;
+		return true;
 	case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
 		/* Bit 0 video, bit 1 audio, bit 2 fast savestates. Muting must not
 		 * reach the core: skipping work could change what it computes. */
@@ -180,6 +183,8 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index,
 	}
 }
 
+int nc_muted(void) { return muted; }
+
 NC_EXPORT int nc_protocol(void) { return NC_PROTOCOL; }
 
 NC_EXPORT void nc_set_option(const char *key, const char *value)
@@ -263,7 +268,7 @@ NC_EXPORT void nc_set_input(unsigned port, uint32_t buttons, uint32_t left,
 {
 	if (port >= NC_MAX_PORTS)
 		return;
-	pads[port] = (uint16_t)buttons;
+	pads[port] = (uint16_t)(buttons & NC_PAD_MASK);
 	sticks[port][0] = (int16_t)(left & 0xffff);
 	sticks[port][1] = (int16_t)(left >> 16);
 	sticks[port][2] = (int16_t)(right & 0xffff);
