@@ -933,6 +933,18 @@ def _queue_user_cache_bumps(
     )
 
 
+def _may_be_same_file(stored: RomFile, scanned: RomFile) -> bool:
+    """Whether two files have the same size and no hash that tells them apart."""
+    return stored.file_size_bytes == scanned.file_size_bytes and all(
+        not old or not new or old == new
+        for old, new in (
+            (stored.crc_hash, scanned.crc_hash),
+            (stored.md5_hash, scanned.md5_hash),
+            (stored.sha1_hash, scanned.sha1_hash),
+        )
+    )
+
+
 class DBRomsHandler(DBBaseHandler):
     @begin_session
     @with_details
@@ -3102,6 +3114,18 @@ class DBRomsHandler(DBBaseHandler):
         )
 
     @begin_session
+    def get_full_paths(
+        self,
+        platform_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> set[str]:
+        """Return the full path of every ROM entry on a platform."""
+        rows = session.execute(
+            select(Rom.fs_path, Rom.fs_name).where(Rom.platform_id == platform_id)
+        ).all()
+        return {f"{fs_path}/{fs_name}" for fs_path, fs_name in rows}
+
+    @begin_session
     def bulk_mark_present(
         self,
         platform_id: int,
@@ -4145,10 +4169,17 @@ class DBRomsHandler(DBBaseHandler):
         sha1_hash: str | None = None,
         title_id: str | None = None,
         fs_name: str | None = None,
+        folder_files: Sequence[RomFile] = (),
+        flat_file: RomFile | None = None,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """Find the missing ROM on a platform that a scanned file matches by all
-        three hashes, then title id, then exact filename.
+        three hashes, then title id, then exact filename, then a file that moved
+        into or out of a folder of its own.
+
+        Args:
+            folder_files: The files directly inside a scanned folder ROM.
+            flat_file: The file of a scanned single-file ROM.
 
         Returns:
             The single matching ROM, or None when there is no unambiguous one.
@@ -4207,7 +4238,59 @@ class DBRomsHandler(DBBaseHandler):
                 # not break the tie.
                 return matches[0] if len(matches) == 1 else None
 
-        return None
+        # The entry was a single file, and is now one of the folder's files.
+        into_folder = self._missing_roms_holding(
+            session,
+            platform_id,
+            folder_files,
+            title_id,
+            Rom.fs_name.in_({file.file_name for file in folder_files}),
+            RomFile.file_path == Rom.fs_path,
+        )
+        # The entry was a folder around one file, which now stands on its own. A
+        # folder of several files was split up, so no single one continues it.
+        out_of_folder = self._missing_roms_holding(
+            session,
+            platform_id,
+            [flat_file] if flat_file else [],
+            title_id,
+            RomFile.file_path == func.concat(Rom.fs_path, "/", Rom.fs_name),
+            Rom.top_level_file_count == 1,
+        )
+        moved = into_folder + out_of_folder
+        return moved[0] if len(moved) == 1 else None
+
+    def _missing_roms_holding(
+        self,
+        session: Session,
+        platform_id: int,
+        files: Sequence[RomFile],
+        title_id: str | None,
+        *criteria: ColumnElement[bool],
+    ) -> list[Rom]:
+        """Missing ROMs with a stored file, among those `criteria` select, that is one of `files`."""
+        if not files:
+            return []
+        files_by_name = {file.file_name: file for file in files}
+        rows = session.execute(
+            select(Rom, RomFile)
+            .join(RomFile, RomFile.rom_id == Rom.id)
+            .where(
+                Rom.platform_id == platform_id,
+                Rom.missing_from_fs.is_(True),
+                not_(rom_without_file()),
+                RomFile.file_name.in_(files_by_name),
+                *criteria,
+            )
+        ).all()
+        # Names are compared again here because the collation may ignore case.
+        return [
+            rom
+            for rom, stored in rows
+            if (file := files_by_name.get(stored.file_name)) is not None
+            and _may_be_same_file(stored, file)
+            and not (title_id and rom.title_id)
+        ]
 
     @begin_session
     def claim_missing_rom(
