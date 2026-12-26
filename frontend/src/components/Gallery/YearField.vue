@@ -37,6 +37,7 @@ function onInput(raw: string) {
 
 <template>
   <RTextField
+    v-bind="$attrs"
     :model-value="draft"
     inputmode="numeric"
     :maxlength="4"

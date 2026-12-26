@@ -1,6 +1,6 @@
 const FIRST_DECADE = 1960;
 
-/** Parse a four-digit year, the shape the `/roms` release year bounds accept. */
+/** Parse a four-digit year, or return null for any other text. */
 export function parseYear(raw: string): number | null {
   return /^[1-9]\d{3}$/.test(raw) ? Number(raw) : null;
 }
