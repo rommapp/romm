@@ -52,11 +52,15 @@ import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
-import { decadeEnd, decadeOfRange, listDecades } from "@/utils/releaseYears";
+import {
+  decadeEnd,
+  decadeOfRange,
+  listDecades,
+  parseYear,
+} from "@/utils/releaseYears";
 import { NO_STATUS_FILTER } from "@/utils/romStatus";
 import NumberField from "./NumberField.vue";
 import SizeRangeField from "./SizeRangeField.vue";
-import YearField from "./YearField.vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -759,14 +763,22 @@ function saveAsSmartCollection() {
         </template>
       </RSelect>
       <div class="r-fd__range-row">
-        <YearField
+        <NumberField
           v-model="selectedReleaseYearMin"
           :label="t('platform.release-year-from')"
+          icon="mdi-calendar-outline"
+          :parse="parseYear"
+          inputmode="numeric"
+          :maxlength="4"
           :placeholder="t('platform.release-year-any')"
         />
-        <YearField
+        <NumberField
           v-model="selectedReleaseYearMax"
           :label="t('platform.release-year-to')"
+          icon="mdi-calendar-outline"
+          :parse="parseYear"
+          inputmode="numeric"
+          :maxlength="4"
           :placeholder="t('platform.release-year-any')"
         />
       </div>
