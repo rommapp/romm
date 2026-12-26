@@ -118,3 +118,9 @@ def test_env_template_documents_the_same_trusted_proxies() -> None:
         f"FORWARDED_ALLOW_IPS={_gunicorn_trusted_proxies()} "
         in ENV_TEMPLATE.read_text()
     )
+
+
+def test_javascript_modules_have_a_module_type() -> None:
+    types = re.search(r"^\s*types \{(.*?)\}", NGINX_CONF.read_text(), re.M | re.S)
+
+    assert types and "application/javascript mjs;" in types.group(1)

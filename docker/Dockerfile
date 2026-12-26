@@ -6,6 +6,7 @@
 #   - rahasher-build: Build RAHasher
 #   - sigil-build: Build sigil Python bindings (title ID extraction)
 #   - gme-build: Build libgme to WebAssembly (chiptune soundtracks)
+#   - netcores-build: Build the netplay cores to WebAssembly
 #   - rom-converto-fetch: Fetch the rom-converto CLI (ROM conversion and metadata)
 #   - s6-overlay-fetch: Fetch the s6-overlay process supervisor
 #   - emulator-stage: Fetch and extract emulators
@@ -32,6 +33,9 @@ ARG UV_SHA256=0cb69bb18ffcd57db04f045010b0234132a111da70dde5a393d26ad288d38e13
 ARG EMSDK_VERSION=4.0.12
 ARG EMSDK_AMD64_SHA256=744fb6a68941970951bacf9d6632041a0398260492232691ef22bbf54b0585c6
 ARG EMSDK_ARM64_SHA256=369a4cb655aa1066e6e450dde774243c502d999b1d93fb4890a9d1428daa9280
+ARG NETCORES_EMSDK_VERSION=4.0.23
+ARG NETCORES_EMSDK_AMD64_SHA256=835a0e39f40a84d0b754d946d70c2da62239dad2c9cd5d9316f246a12f399f42
+ARG NETCORES_EMSDK_ARM64_SHA256=72b65e3361a8778734ce9b1d1dfeadafa4accef9134531ad9385356ea6cb6d56
 ARG GME_VERSION=0.6.5
 ARG GME_COMMIT=9e23d10f9fd2a6a2f33b10912dd8dc7153258995
 ARG S6_OVERLAY_VERSION=3.2.3.2
@@ -173,6 +177,25 @@ ADD --checksum=${GME_COMMIT} \
     /libgme
 COPY ./docker/gme /romm-gme
 RUN /romm-gme/build.sh /libgme /gme
+
+
+# NETPLAY CORES
+# Built apart from libgme, since players stay in step only on the exact emsdk
+# netcores/cores.json pins. Keep the pins in sync with the dev image's copies in
+# ../Dockerfile.
+# trunk-ignore(hadolint/DL3029)
+FROM --platform=linux/amd64 emscripten/emsdk:${NETCORES_EMSDK_VERSION}@sha256:${NETCORES_EMSDK_AMD64_SHA256} AS netcores-emsdk-amd64
+# trunk-ignore(hadolint/DL3029)
+FROM --platform=linux/arm64 emscripten/emsdk:${NETCORES_EMSDK_VERSION}-arm64@sha256:${NETCORES_EMSDK_ARM64_SHA256} AS netcores-emsdk-arm64
+
+# trunk-ignore(hadolint/DL3006,checkov/CKV_DOCKER_7)
+FROM netcores-emsdk-${BUILDARCH} AS netcores-build
+# Copied one by one, so the test games and tools do not bust this layer's cache.
+COPY ./netcores/build.py ./netcores/cores.json ./netcores/builds.json /netcores/
+COPY ./netcores/shim /netcores/shim
+COPY ./netcores/link /netcores/link
+# Checks out each core at its pinned commit and fails unless the wasm has its pinned hash.
+RUN python3 /netcores/build.py --check --work /tmp/netcores --out /netcores/dist
 
 
 # ROM-CONVERTO CLI
@@ -457,4 +480,5 @@ COPY --from=emulator-stage /jsdos/dist /var/www/html/assets/jsdos
 COPY --from=emulator-stage /fake08 /var/www/html/assets/pico8
 COPY --from=emulator-stage /easyrpg /var/www/html/assets/easyrpg
 COPY --from=emulator-stage /parchment /var/www/html/assets/parchment
+COPY --from=netcores-build /netcores/dist /var/www/html/assets/netcores
 
