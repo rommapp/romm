@@ -46,24 +46,28 @@ def run(*args: str, cwd: Path | None = None) -> None:
     subprocess.run(args, cwd=cwd, check=True)
 
 
-def fetch(core: dict, source: Path) -> None:
-    """Check out exactly the pinned commit."""
+def fetch(name: str, core: dict, source: Path) -> None:
+    """Check out exactly the pinned commit and apply netcores/patches/<core>."""
     if not (source / ".git").exists():
         source.mkdir(parents=True, exist_ok=True)
         run("git", "init", "-q", cwd=source)
         run("git", "remote", "add", "origin", core["repo"], cwd=source)
     run("git", "fetch", "-q", "--depth", "1", "origin", core["commit"], cwd=source)
     run("git", "checkout", "-q", "--force", core["commit"], cwd=source)
+    # Files an earlier patch added are not part of the commit.
+    run("git", "clean", "-q", "-fd", cwd=source)
+    for patch in sorted((HERE / "patches" / name).glob("*.patch")):
+        run("git", "apply", "--whitespace=nowarn", str(patch), cwd=source)
 
 
-def build(name: str, work: Path, out: Path) -> None:
+def build(name: str, work: Path, out: Path, jobs: int) -> None:
     core = CONFIG["cores"][name]
     source = work / name
-    fetch(core, source)
+    fetch(name, core, source)
     run(
         "emmake",
         "make",
-        f"-j{os.cpu_count()}",
+        f"-j{jobs}",
         "-f",
         core["makefile"],
         "platform=emscripten",
@@ -83,6 +87,7 @@ def build(name: str, work: Path, out: Path) -> None:
         f"-I{common / 'include'}",
         str(HERE / "shim" / "netcore.c"),
         str(HERE / "shim" / "fixed_time.c"),
+        *(str(HERE / path) for path in core.get("shim", [])),
         *(str(common / path) for path in COMMON_SOURCES if (common / path).exists()),
         str(archive),
         "-o",
@@ -100,9 +105,10 @@ def main() -> None:
     parser.add_argument("cores", nargs="*", default=list(CONFIG["cores"]))
     parser.add_argument("--work", type=Path, default=HERE / ".work")
     parser.add_argument("--out", type=Path, default=HERE / "dist")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count())
     args = parser.parse_args()
     for name in args.cores:
-        build(name, args.work.resolve(), args.out.resolve())
+        build(name, args.work.resolve(), args.out.resolve(), args.jobs)
 
 
 if __name__ == "__main__":

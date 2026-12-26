@@ -1,0 +1,2516 @@
+diff --git a/GLideN64/src/BufferCopy/ColorBufferToRDRAM.cpp b/GLideN64/src/BufferCopy/ColorBufferToRDRAM.cpp
+index 66c8f62..af8e281 100644
+--- a/GLideN64/src/BufferCopy/ColorBufferToRDRAM.cpp
++++ b/GLideN64/src/BufferCopy/ColorBufferToRDRAM.cpp
+@@ -271,14 +271,14 @@ void copyWhiteToRDRAM(FrameBuffer * _pBuffer)
+ 
+ 		for (u32 y = 0; y < VI.height; ++y) {
+ 			for (u32 x = 0; x < VI.width; ++x)
+-				ptr_dst[x + y*VI.width] = 0xFFFFFFFF;
++				(void)ptr_dst;
+ 		}
+ 	} else {
+ 		u16 *ptr_dst = (u16*)(RDRAM + _pBuffer->m_startAddress);
+ 
+ 		for (u32 y = 0; y < VI.height; ++y) {
+ 			for (u32 x = 0; x < VI.width; ++x) {
+-				ptr_dst[(x + y*VI.width) ^ 1] = 0xFFFF;
++				(void)ptr_dst;
+ 			}
+ 		}
+ 	}
+diff --git a/GLideN64/src/BufferCopy/RDRAMtoColorBuffer.cpp b/GLideN64/src/BufferCopy/RDRAMtoColorBuffer.cpp
+index bb4fe0e..4e556e9 100644
+--- a/GLideN64/src/BufferCopy/RDRAMtoColorBuffer.cpp
++++ b/GLideN64/src/BufferCopy/RDRAMtoColorBuffer.cpp
+@@ -235,7 +235,6 @@ void RDRAMtoColorBuffer::_copyFromRDRAM(u32 _height, bool _fullAlpha)
+ 			u32 totalBytes = (width * height) << m_pCurBuffer->m_size >> 1;
+ 			if (address + totalBytes > RDRAMSize + 1)
+ 				totalBytes = RDRAMSize + 1 - address;
+-			memset(RDRAM + address, 0, totalBytes);
+ 		}
+ 	}
+ 
+diff --git a/GLideN64/src/FrameBuffer.cpp b/GLideN64/src/FrameBuffer.cpp
+index 68cf2bf..23cad65 100644
+--- a/GLideN64/src/FrameBuffer.cpp
++++ b/GLideN64/src/FrameBuffer.cpp
+@@ -1753,37 +1753,22 @@ void FrameBuffer_ActivateBufferTextureBG(u32 t, u32 _frameBufferAddress)
+ 
+ void FrameBuffer_CopyToRDRAM(u32 _address, bool _sync)
+ {
+-	ColorBufferToRDRAM::get().copyToRDRAM(_address, _sync);
++	// Two players' GPUs draw different pixels, so none may reach RDRAM.
+ }
+ 
+ void FrameBuffer_CopyChunkToRDRAM(u32 _address)
+ {
+-	ColorBufferToRDRAM::get().copyChunkToRDRAM(_address);
++	// Two players' GPUs draw different pixels, so none may reach RDRAM.
+ }
+ 
+ bool FrameBuffer_CopyDepthBuffer( u32 address )
+ {
+-	FrameBufferList & fblist = frameBufferList();
+-	FrameBuffer * pCopyBuffer = fblist.getCopyBuffer();
+-	if (pCopyBuffer != nullptr) {
+-		// This code is mainly to emulate Zelda MM camera.
+-		ColorBufferToRDRAM::get().copyToRDRAM(pCopyBuffer->m_startAddress, true);
+-		pCopyBuffer->m_RdramCopy.resize(0); // To disable validity check by RDRAM content. CPU may change content of the buffer for some unknown reason.
+-		fblist.setCopyBuffer(nullptr);
+-		return true;
+-	}
+-
+-	if (DepthBufferToRDRAM::get().copyToRDRAM(address)) {
+-		fblist.depthBufferCopyRdram();
+-		return true;
+-	}
+-
+ 	return false;
+ }
+ 
+ bool FrameBuffer_CopyDepthBufferChunk(u32 address)
+ {
+-	return DepthBufferToRDRAM::get().copyChunkToRDRAM(address);
++	return false;
+ }
+ 
+ void FrameBuffer_CopyFromRDRAM(u32 _address, bool _bCFB)
+diff --git a/GLideN64/src/GraphicsDrawer.cpp b/GLideN64/src/GraphicsDrawer.cpp
+index a2fb0af..f810266 100644
+--- a/GLideN64/src/GraphicsDrawer.cpp
++++ b/GLideN64/src/GraphicsDrawer.cpp
+@@ -1268,7 +1268,7 @@ bool texturedRectBGCopy(const GraphicsDrawer::TexturedRectParams & _params)
+ 	for (u32 y = uly; y < lry; ++y) {
+ 		u8 *src = texaddr + (y - uly) * tex_width;
+ 		u8 *dst = fbaddr + y * gDP.colorImage.width;
+-		memcpy(dst, src, width);
++		(void)dst; (void)src; // RDRAM belongs to the game.
+ 	}
+ 	frameBufferList().removeBuffer(gDP.colorImage.address);
+ 	return true;
+@@ -1283,7 +1283,6 @@ bool texturedRectPaletteMod(const GraphicsDrawer::TexturedRectParams & _params)
+ 		// All that stuff is hardly possible to reproduce with GL, so I just use dirty hacks to emualte it.
+ 
+ 		if (gDP.colorImage.address == 0x400 && gDP.colorImage.width == 64) {
+-			memcpy(RDRAM + 0x400, RDRAM + 0x14d500, 4096);
+ 			return true;
+ 		}
+ 
+diff --git a/GLideN64/src/gDP.cpp b/GLideN64/src/gDP.cpp
+index adf9d4a..e9f8edb 100644
+--- a/GLideN64/src/gDP.cpp
++++ b/GLideN64/src/gDP.cpp
+@@ -381,9 +381,6 @@ bool CheckForFrameBufferTexture(u32 _address, u32 _width, u32 _bytes)
+ 	while (bRes) {
+ 		if ((config.generalEmulation.hacks & hack_blurPauseScreen) != 0) {
+ 			if (gDP.colorImage.address == gDP.depthImageAddress && pBuffer->m_copiedToRdram) {
+-				memcpy(RDRAM + gDP.depthImageAddress,
+-					RDRAM + pBuffer->m_startAddress,
+-					(pBuffer->m_width*pBuffer->m_height) << pBuffer->m_size >> 1);
+ 				pBuffer->m_copiedToRdram = false;
+ 				fbList.getCurrent()->m_isPauseScreen = true;
+ 			}
+@@ -842,8 +839,6 @@ void gDPFillRectangle( s32 ulx, s32 uly, s32 lrx, s32 lry )
+ 		drawer.drawRect(ulx, uly, lrx, lry);
+ 	}
+ 
+-	if (gDP.otherMode.cycleType == G_CYC_FILL)
+-		frameBufferList().fillRDRAM(ulx, uly, lrx, lry);
+ 
+ 	frameBufferList().setBufferChanged(f32(lry));
+ 
+diff --git a/Makefile b/Makefile
+index 2c28955..18a7842 100644
+--- a/Makefile
++++ b/Makefile
+@@ -628,7 +628,7 @@ ifeq ($(DEBUG), 1)
+    CPUOPTS += -O0 -g
+    CPUOPTS += -DOPENGL_DEBUG
+ else
+-   CPUOPTS += -DNDEBUG -fsigned-char -ffast-math -fno-strict-aliasing -fomit-frame-pointer -fvisibility=hidden
++   CPUOPTS += -DNDEBUG -fsigned-char -fno-strict-aliasing -fomit-frame-pointer -fvisibility=hidden
+ ifneq ($(platform), libnx)
+    CPUOPTS := -O3 $(CPUOPTS)
+ endif
+diff --git a/Makefile.common b/Makefile.common
+index 72aef3a..6b3f106 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -90,11 +90,13 @@ SOURCES_C = \
+ 	$(CORE_DIR)/src/device/rcp/vi/vi_controller.c \
+ 	$(CORE_DIR)/src/device/rdram/rdram.c \
+ 	$(CORE_DIR)/src/main/main.c \
++	$(CORE_DIR)/src/main/rollback.c \
+ 	$(CORE_DIR)/src/main/util.c \
+ 	$(CORE_DIR)/src/main/cheat.c \
+ 	$(CORE_DIR)/src/main/rom.c \
+ 	$(CORE_DIR)/src/main/savestates.c \
+ 	$(CORE_DIR)/src/plugin/plugin.c \
++	$(CORE_DIR)/src/plugin/rollback_gfx.c \
+ 	$(CORE_DIR)/src/plugin/dummy_audio.c \
+ 	$(CORE_DIR)/src/plugin/dummy_input.c
+ 	#$(CORE_DIR)/src/main/netplay.c
+diff --git a/custom/GLideN64/mupenplus/Config_mupenplus.cpp b/custom/GLideN64/mupenplus/Config_mupenplus.cpp
+index fb51f34..5300949 100644
+--- a/custom/GLideN64/mupenplus/Config_mupenplus.cpp
++++ b/custom/GLideN64/mupenplus/Config_mupenplus.cpp
+@@ -230,5 +230,11 @@ extern "C" void Config_LoadConfig()
+ 		LoadCustomSettings(false);
+ 	}
+ 
++	// Two players' GPUs draw different pixels, so none may reach RDRAM.
++	config.frameBufferEmulation.copyDepthToRDRAM = Config::cdDisable;
++	config.frameBufferEmulation.copyToRDRAM = Config::ctDisable;
++	config.frameBufferEmulation.copyAuxToRDRAM = 0;
++	config.generalEmulation.hacks &= ~hack_subscreen;
++
+ 	config.validate();
+ }
+diff --git a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
+index f9014bd..2f38c1f 100644
+--- a/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
++++ b/custom/mupen64plus-core/plugin/audio_libretro/audio_backend_libretro.c
+@@ -19,6 +19,7 @@
+  *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.          *
+  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+ 
++#include "main/rollback.h"
+ #include "api/m64p_types.h"
+ #include <libretro.h>
+ #include "device/rcp/ai/ai_controller.h"
+@@ -241,11 +242,20 @@ void set_audio_format_via_libretro(void* user_data,
+    ai->regs[AI_DACRATE_REG] = saved_ai_dacrate;
+ }
+ 
+-static void aiLenChanged(void* user_data, const void* buffer, size_t size)
++static void aiLenChanged(void* user_data, const void* rdram_buffer, size_t size)
+ {
++   /* The samples are converted in a copy: RDRAM is the game's. */
++   static uint8_t buffer[0x40000];
++   struct ai_controller* ai = (struct ai_controller*)user_data;
+    uint32_t i;
+    int16_t *out      = NULL;
+    int16_t *raw_data = (int16_t*)buffer;
++
++   if (g_rollback_muted || size > sizeof(buffer))
++      return;
++   memcpy(buffer, rdram_buffer, size);
++   /* From the registers, since a rewind may have changed the rate back. */
++   GameFreq = ai->regs[AI_DACRATE_REG] ? ai->vi->clock / (1 + ai->regs[AI_DACRATE_REG]) : 44100;
+    size_t frames     = size / 4;
+    uint8_t *p        = (uint8_t*)buffer;
+ 
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index cabae39..a9469f3 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -23,6 +23,7 @@
+ #include <string.h>
+ #include <compat/strl.h>
+ 
++#include "main/rollback.h"
+ #include "libretro.h"
+ #include "libretro_private.h"
+ #include "libretro_core_options.h"
+@@ -500,6 +501,18 @@ static void* EmuThreadFunction(void* param)
+ #endif
+ }
+ 
++/* Brings the console to power-on; the frontend calls it once the video
++ * context exists, so that a snapshot can be taken before the first frame. */
++__attribute__((visibility("default"))) void rollback_core_boot(void)
++{
++    void rollback_core_start(void);
++
++    glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
++    EmuThreadFunction();
++    rollback_core_start();
++    glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
++}
++
+ static void reinit_gfx_plugin(void)
+ {
+ #ifdef HAVE_PARALLEL_RDP
+@@ -618,9 +631,47 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
+ 	 return result;
+ }
+ 
++static retro_environment_t frontend_environ;
++
++/* Options whose other values are slower, threaded or differ between players. */
++static const struct retro_variable fixed_options[] = {
++    { CORE_NAME "-rdp-plugin", "gliden64" },
++    { CORE_NAME "-rsp-plugin", "hle" },
++    { CORE_NAME "-cpucore", "cached_interpreter" },
++    { CORE_NAME "-ThreadedRenderer", "False" },
++    { CORE_NAME "-FrameDuping", "False" },
++};
++
++/* Falls back to the documented default when the frontend has no value. */
++static bool environ_with_defaults(unsigned cmd, void* data)
++{
++    struct retro_variable* var = data;
++    const struct retro_core_option_v2_definition* option;
++    size_t i;
++
++    if (cmd != RETRO_ENVIRONMENT_GET_VARIABLE)
++        return frontend_environ(cmd, data);
++    for (i = 0; i < sizeof(fixed_options) / sizeof(fixed_options[0]); ++i) {
++        if (!strcmp(fixed_options[i].key, var->key)) {
++            var->value = fixed_options[i].value;
++            return true;
++        }
++    }
++    if (frontend_environ(cmd, data) && var->value)
++        return true;
++    for (option = option_defs_us; option->key; ++option) {
++        if (!strcmp(option->key, var->key)) {
++            var->value = option->default_value;
++            return var->value != NULL;
++        }
++    }
++    return false;
++}
++
+ void retro_set_environment(retro_environment_t cb)
+ {
+-    environ_cb = cb;
++    frontend_environ = cb;
++    environ_cb = environ_with_defaults;
+ 
+     static const struct retro_subsystem_memory_info memory_info_dd[] = {
+         { "srm", RETRO_MEMORY_DD },
+@@ -729,9 +780,6 @@ void retro_init(void)
+     if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+     {
+         initializing = true;
+-
+-        retro_thread = co_active();
+-        game_thread = co_create(65536 * sizeof(void*) * 16, (void (*)(void))EmuThreadFunction);
+     }
+ 
+     m64p_error ret = CoreStartup(FRONTEND_API_VERSION, ".", ".", NULL, n64DebugCallback, 0, n64StateCallback);
+@@ -747,7 +795,6 @@ void retro_deinit(void)
+        if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+        {
+            CoreDoCommand(M64CMD_STOP, 0, NULL);
+-           co_switch(game_thread); /* Let the core thread finish */
+            CoreDoCommand(M64CMD_ROM_CLOSE, 0, NULL);
+        }
+     }
+@@ -2047,7 +2094,7 @@ void retro_run (void)
+     if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+        update_variables(false);
+ 
+-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
++    if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && !g_rollback_muted)
+     {
+        if(EnableThreadedRenderer)
+        {
+@@ -2061,9 +2108,9 @@ void retro_run (void)
+        glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
+     }
+ 
+-    co_switch(game_thread);
++    rollback_run_frame();
+ 
+-    if(current_rdp_type == RDP_PLUGIN_GLIDEN64)
++    if(current_rdp_type == RDP_PLUGIN_GLIDEN64 && !g_rollback_muted)
+     {
+        glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
+     }
+@@ -2121,7 +2168,7 @@ size_t retro_get_memory_size(unsigned type)
+         case RETRO_MEMORY_SYSTEM_RAM:  return RDRAM_MAX_SIZE;
+         case RETRO_MEMORY_TRANSFERPAK:
+         case RETRO_MEMORY_DD:
+-        case RETRO_MEMORY_SAVE_RAM:    return sizeof(saved_memory);
++        case RETRO_MEMORY_SAVE_RAM:    return offsetof(save_memory_data, flashram) + FLASHRAM_SIZE;
+     }
+ 
+     return 0;
+@@ -2278,10 +2325,6 @@ void retro_cheat_set(unsigned index, bool enabled, const char* codeLine)
+ 
+ void retro_return(void)
+ {
+-    if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+-    {
+-       co_switch(retro_thread);
+-    }
+ }
+ 
+ uint32_t get_retro_screen_width()
+diff --git a/libretro/libretro_memory.h b/libretro/libretro_memory.h
+index a5a5118..f3b56b6 100644
+--- a/libretro/libretro_memory.h
++++ b/libretro/libretro_memory.h
+@@ -13,7 +13,7 @@ typedef struct _save_memory_data
+    uint8_t mempack[MEMPAK_SIZE * 4];
+    uint8_t sram[SRAM_SIZE];
+    uint8_t flashram[FLASHRAM_SIZE];
+-} save_memory_data;
++} __attribute__((aligned(4096))) save_memory_data; /* whole rollback pages */
+ 
+ extern save_memory_data saved_memory;
+ 
+diff --git a/mupen64plus-core/src/backends/file_storage.c b/mupen64plus-core/src/backends/file_storage.c
+index 3698805..b4051ba 100644
+--- a/mupen64plus-core/src/backends/file_storage.c
++++ b/mupen64plus-core/src/backends/file_storage.c
+@@ -29,6 +29,7 @@
+ #include "device/dd/dd_controller.h"
+ #include "main/util.h"
+ #include "main/netplay.h"
++#include "main/rollback.h"
+ 
+ #include <libretro_private.h>
+ #include <mupen64plus-next_common.h>
+@@ -146,7 +147,8 @@ static void file_storage_parent_save(void* storage, size_t start, size_t size)
+ 
+ static void dummy_save(void* storage, size_t start, size_t size)
+ {
+-    /* do nothing */
++    /* nothing to write out, but a snapshot has to know */
++    rollback_storage_written(((struct file_storage*)storage)->data + start, size);
+ }
+ 
+ 
+diff --git a/mupen64plus-core/src/device/memory/memory.c b/mupen64plus-core/src/device/memory/memory.c
+index ecee767..ad34622 100644
+--- a/mupen64plus-core/src/device/memory/memory.c
++++ b/mupen64plus-core/src/device/memory/memory.c
+@@ -37,6 +37,8 @@
+ #include "debugger/dbg_memory.h"
+ #endif
+ 
++#include "main/rollback.h"
++
+ #include <assert.h>
+ #include <stddef.h>
+ #include <stdint.h>
+@@ -238,49 +240,18 @@ enum {
+ #define MEM_BASE_PTR(mem_base)  ((void*)((uintptr_t)(mem_base) & ~0x1))
+ #define SET_MEM_BASE_MODE(mem_base) (mem_base = (void*)((uintptr_t)(mem_base) | 0x1))
+ 
++uint8_t g_mem_block[MB_MAX_SIZE] __attribute__((aligned(MB_RDRAM_DRAM_ALIGNMENT_REQUIREMENT)));
++
+ void* init_mem_base(void)
+ {
+-    void* mem_base;
+-
+-    /* First try the full mem base alloc */
+-#ifdef _WIN32
+-    mem_base = _aligned_malloc(MB_MAX_SIZE_FULL, MB_RDRAM_DRAM_ALIGNMENT_REQUIREMENT);
+-#else
+-#ifdef HAVE_LIBNX
+-    if (!(mem_base = memalign(MB_RDRAM_DRAM_ALIGNMENT_REQUIREMENT, MB_MAX_SIZE_FULL)))
+-        mem_base = NULL;
+-#else
+-    if (posix_memalign(&mem_base, MB_RDRAM_DRAM_ALIGNMENT_REQUIREMENT, MB_MAX_SIZE_FULL) != 0)
+-        mem_base = NULL;
+-#endif // HAVE_LIBNX
+-#endif
+-    if (mem_base == NULL) {
+-        /* if it failed, try the compressed mem base alloc */
+-        mem_base = malloc(MB_MAX_SIZE);
+-        if (mem_base != NULL) {
+-            /* Compressed mem base mode has LSB = 1 */
+-            assert(MEM_BASE_MODE(mem_base) == 0);
+-            SET_MEM_BASE_MODE(mem_base);
+-            DebugMessage(M64MSG_INFO, "Using compressed mem base");
+-        }
+-    }
+-    else {
+-        /* Full mem base mode has LSB = 0 */
+-        assert(MEM_BASE_MODE(mem_base) == 0);
+-        DebugMessage(M64MSG_INFO, "Using full mem base");
+-    }
++    void* mem_base = g_mem_block;
+ 
++    SET_MEM_BASE_MODE(mem_base);
+     return mem_base;
+ }
+ 
+ void release_mem_base(void* mem_base)
+ {
+-#ifdef _WIN32
+-    if (MEM_BASE_MODE(mem_base) == 0)
+-        _aligned_free(MEM_BASE_PTR(mem_base));
+-    else
+-#endif
+-        free(MEM_BASE_PTR(mem_base));
+ }
+ 
+ uint32_t* mem_base_u32(void* mem_base, uint32_t address)
+diff --git a/mupen64plus-core/src/device/r4300/cached_interp.c b/mupen64plus-core/src/device/r4300/cached_interp.c
+index b46d99a..2dcd56b 100644
+--- a/mupen64plus-core/src/device/r4300/cached_interp.c
++++ b/mupen64plus-core/src/device/r4300/cached_interp.c
+@@ -35,6 +35,7 @@
+ #include "device/r4300/r4300_core.h"
+ #include "device/r4300/idec.h"
+ #include "main/main.h"
++#include "main/rollback.h"
+ #include "osal/preproc.h"
+ 
+ #ifdef DBG
+@@ -52,6 +53,66 @@
+ 
+ #define DECLARE_R4300 struct r4300_core* r4300 = &g_dev.r4300;
+ #define PCADDR *r4300_pc(r4300)
++
++/* The accessors are calls into other files, several per instruction. */
++#define r4300_regs(r4300) ((r4300)->regs)
++#define r4300_mult_hi(r4300) (&(r4300)->hi)
++#define r4300_mult_lo(r4300) (&(r4300)->lo)
++#define r4300_pc_struct(r4300) (&(r4300)->pc)
++#define r4300_pc(r4300) (&(r4300)->pc->addr)
++#define r4300_stop(r4300) (&(r4300)->stop)
++#define r4300_cp0_regs(cp0) ((cp0)->regs)
++#define r4300_cp0_cycle_count(cp0) (&(cp0)->cycle_count)
++#define r4300_cp1_regs_simple(cp1) ((cp1)->regs_simple)
++#define r4300_cp1_regs_double(cp1) ((cp1)->regs_double)
++#define r4300_cp1_fcr31(cp1) (&(cp1)->fcr31)
++#define r4300_read_aligned_word(r, a, v) read_word(r, a, v)
++#define r4300_write_aligned_word(r, a, v, m) write_word(r, a, v, m)
++#define cp0_update_count(r) update_count(r)
++#define check_cop1_unusable(r) cop1_unusable(r)
++
++static inline int read_word(struct r4300_core* r4300, uint32_t address, uint32_t* value)
++{
++    uint32_t phys = address & UINT32_C(0x1ffffffc);
++
++    if ((address & UINT32_C(0xc0000000)) == UINT32_C(0x80000000) && phys < g_rollback_direct) {
++        *value = ROLLBACK_RAM[phys >> 2];
++        return 1;
++    }
++    return (r4300_read_aligned_word)(r4300, address, value);
++}
++
++static inline int write_word(struct r4300_core* r4300, uint32_t address, uint32_t value, uint32_t mask)
++{
++    uint32_t phys = address & UINT32_C(0x1ffffffc);
++
++    if ((address & UINT32_C(0xc0000000)) == UINT32_C(0x80000000) && phys < g_rollback_direct) {
++        rollback_word_written(phys);
++        masked_write(&ROLLBACK_RAM[phys >> 2], value, mask);
++        return 1;
++    }
++    return (r4300_write_aligned_word)(r4300, address, value, mask);
++}
++
++static inline void update_count(struct r4300_core* r4300)
++{
++    struct cp0* cp0 = &r4300->cp0;
++    uint32_t pc = r4300->pc->addr;
++    uint32_t count = ((pc - cp0->last_addr) >> 2) * cp0->count_per_op;
++
++    if (cp0->count_per_op_denom_pot)
++        count = (count + (1 << cp0->count_per_op_denom_pot) - 1) >> cp0->count_per_op_denom_pot;
++    cp0->regs[CP0_COUNT_REG] += count;
++    cp0->cycle_count += count;
++    cp0->last_addr = pc;
++}
++
++static inline int cop1_unusable(struct r4300_core* r4300)
++{
++    if (r4300->cp0.regs[CP0_STATUS_REG] & CP0_STATUS_CU1)
++        return 0;
++    return (check_cop1_unusable)(r4300);
++}
+ #ifdef NEW_DYNAREC
+ #define ADD_TO_PC(x) \
+     if (r4300->emumode != EMUMODE_DYNAREC) \
+@@ -231,16 +292,18 @@ Used by dynarec only, check should be unnecessary
+ void cached_interp_NOTCOMPILED(void)
+ {
+     DECLARE_R4300
+-    uint32_t *mem = fast_mem_access(r4300, r4300->cached_interp.blocks[*r4300_pc(r4300)>>12]->start);
++    uint32_t *mem = mem_base_u32(r4300->mem->base, r4300->cached_interp.actual->phys << 12);
+ #ifdef DBG
+     DebugMessage(M64MSG_INFO, "NOTCOMPILED: addr = %x ops = %lx", *r4300_pc(r4300), (long) (*r4300_pc_struct(r4300))->ops);
+ #endif
+ 
+     if (mem == NULL) {
+         DebugMessage(M64MSG_ERROR, "not compiled exception");
++        *r4300_stop(r4300) = 1;
++        return;
+     }
+     else {
+-        r4300->cached_interp.recompile_block(r4300, mem, r4300->cached_interp.blocks[*r4300_pc(r4300) >> 12], *r4300_pc(r4300));
++        r4300->cached_interp.recompile_block(r4300, mem, r4300->cached_interp.actual, *r4300_pc(r4300));
+     }
+ 
+ /*
+@@ -696,237 +759,146 @@ enum r4300_opcode r4300_decode(struct precomp_instr* inst, struct r4300_core* r4
+ }
+ 
+ 
+-static uint32_t update_invalid_addr(struct r4300_core* r4300, uint32_t addr)
++/* Decoded instructions always match memory: every write resets the words it
++ * changed, so a block never has to be thrown away and decoded again. */
++#define BLOCK_WORDS 1024
++
++/* Blocks reached through the TLB, by physical page. */
++static struct precomp_block* mapped_blocks[ROLLBACK_RAM_PAGES];
++
++static void forget_block(struct precomp_block* block)
+ {
+-    char* const invalid_code = r4300->cached_interp.invalid_code;
++    size_t i;
+ 
+-    if ((addr & UINT32_C(0xc0000000)) == UINT32_C(0x80000000))
+-    {
+-        if (invalid_code[addr>>12]) {
+-            invalid_code[(addr^0x20000000)>>12] = 1;
+-        }
+-        if (invalid_code[(addr^0x20000000)>>12]) {
+-            invalid_code[addr>>12] = 1;
+-        }
+-        return addr;
++    for (i = 0; i < BLOCK_WORDS; ++i) {
++        block->block[i].addr = block->start + i * 4;
++        block->block[i].ops = cached_interp_NOTCOMPILED;
+     }
+-    else
+-    {
+-        uint32_t paddr = virtual_to_physical_address(r4300, addr, 2);
+-        if (paddr)
+-        {
+-            uint32_t beg_paddr = paddr - (addr - (addr & ~0xfff));
+-
+-            update_invalid_addr(r4300, paddr);
+-
+-            if (invalid_code[(beg_paddr+0x000)>>12]) {
+-                invalid_code[addr>>12] = 1;
+-            }
+-            if (invalid_code[(beg_paddr+0xffc)>>12]) {
+-                invalid_code[addr>>12] = 1;
+-            }
+-            if (invalid_code[addr>>12]) {
+-                invalid_code[(beg_paddr+0x000)>>12] = 1;
+-            }
+-            if (invalid_code[addr>>12]) {
+-                invalid_code[(beg_paddr+0xffc)>>12] = 1;
+-            }
+-        }
+-        return paddr;
++    /* The second one is for a jump in the last word. */
++    for (; i < BLOCK_WORDS + 2; ++i) {
++        block->block[i].addr = block->start + i * 4;
++        block->block[i].ops = cached_interp_FIN_BLOCK;
+     }
+ }
+ 
+-int get_block_length(const struct precomp_block *block)
++static void forget_word(struct precomp_block* block, uint32_t word)
+ {
+-    return (block->end-block->start)/4;
++    block->block[word].ops = cached_interp_NOTCOMPILED;
++    /* A jump is decoded together with its delay slot. */
++    if (word)
++        block->block[word - 1].ops = cached_interp_NOTCOMPILED;
+ }
+ 
+-size_t get_block_memsize(const struct precomp_block *block)
++void cached_interp_word_changed(uint32_t page, uint32_t word)
+ {
+-    int length = get_block_length(block);
+-    return ((length+1)+(length>>2)) * sizeof(struct precomp_instr);
++    struct precomp_block** const blocks = g_dev.r4300.cached_interp.blocks;
++    struct precomp_block* block;
++
++    if (blocks[0x80000 + page])
++        forget_word(blocks[0x80000 + page], word);
++    if (blocks[0xa0000 + page])
++        forget_word(blocks[0xa0000 + page], word);
++    for (block = mapped_blocks[page]; block; block = block->next)
++        forget_word(block, word);
+ }
+ 
+-void cached_interp_init_block(struct r4300_core* r4300, uint32_t address)
++static void bind_block(struct precomp_block* block, uint32_t phys)
+ {
+-    int i, length;
+-
+-    struct precomp_block** block = &r4300->cached_interp.blocks[address >> 12];
++    int mapped = (block->start & UINT32_C(0xc0000000)) != UINT32_C(0x80000000);
+ 
+-    /* allocate block */
+-    if (*block == NULL) {
+-        *block = malloc(sizeof(struct precomp_block));
+-        (*block)->block = NULL;
+-        (*block)->start = address & ~UINT32_C(0xfff);
+-        (*block)->end = (address & ~UINT32_C(0xfff)) + 0x1000;
++    if (mapped && block->phys < ROLLBACK_RAM_PAGES) {
++        struct precomp_block** link = &mapped_blocks[block->phys];
++        while (*link != block)
++            link = &(*link)->next;
++        *link = block->next;
+     }
+-
+-    struct precomp_block* b = *block;
+-
+-    length = get_block_length(b);
+-
+-#ifdef DBG
+-    DebugMessage(M64MSG_INFO, "init block %" PRIX32 " - %" PRIX32, b->start, b->end);
+-#endif
+-
+-    /* allocate block instructions */
+-    if (!b->block)
+-    {
+-        size_t memsize = get_block_memsize(b);
+-        b->block = (struct precomp_instr*)malloc(memsize);
+-        if (!b->block) {
+-            DebugMessage(M64MSG_ERROR, "Memory error: couldn't allocate memory for cached interpreter.");
+-            return;
+-        }
+-
+-        memset(b->block, 0, memsize);
+-    }
+-
+-    /* reset block instructions (addr + ops) */
+-    for (i = 0; i < length; ++i)
+-    {
+-        b->block[i].addr = b->start + 4*i;
+-        b->block[i].ops = cached_interp_NOTCOMPILED;
++    block->phys = phys;
++    if (mapped && phys < ROLLBACK_RAM_PAGES) {
++        block->next = mapped_blocks[phys];
++        mapped_blocks[phys] = block;
+     }
++    forget_block(block);
++}
+ 
+-    /* here we're marking the block as a valid code even if it's not compiled
+-     * yet as the game should have already set up the code correctly.
+-     */
+-    r4300->cached_interp.invalid_code[b->start>>12] = 0;
+-
+-
+-    if (b->end < UINT32_C(0x80000000) || b->start >= UINT32_C(0xc0000000))
+-    {
+-        uint32_t paddr = virtual_to_physical_address(r4300, b->start, 2);
+-
+-        r4300->cached_interp.invalid_code[paddr>>12] = 0;
+-        cached_interp_init_block(r4300, paddr);
+-
+-        paddr += b->end - b->start - 4;
+-
+-        r4300->cached_interp.invalid_code[paddr>>12] = 0;
+-        cached_interp_init_block(r4300, paddr);
+-    }
+-    else
+-    {
+-        uint32_t alt_addr = b->start ^ UINT32_C(0x20000000);
++void cached_interp_init_block(struct r4300_core* r4300, uint32_t address)
++{
++    struct precomp_block* block = calloc(1, sizeof(*block));
+ 
+-        if (r4300->cached_interp.invalid_code[alt_addr>>12])
+-        {
+-            cached_interp_init_block(r4300, alt_addr);
+-        }
+-    }
++    block->start = address & ~UINT32_C(0xfff);
++    block->end = block->start + 0x1000;
++    block->block = calloc(BLOCK_WORDS + 2, sizeof(*block->block));
++    block->phys = UINT32_MAX;
++    r4300->cached_interp.blocks[address >> 12] = block;
+ }
+ 
+ void cached_interp_free_block(struct precomp_block* block)
+ {
+-    if (block->block) {
+-        free(block->block);
+-        block->block = NULL;
+-    }
++    free(block->block);
++    block->block = NULL;
+ }
+ 
+ void cached_interp_recompile_block(struct r4300_core* r4300, const uint32_t* iw, struct precomp_block* block, uint32_t func)
+ {
+-    int i, length, length2, finished;
+-    struct precomp_instr* inst;
+-    enum r4300_opcode opcode;
+-
+-    /* ??? not sure why we need these 2 different tests */
+-    int block_start_in_tlb = ((block->start & UINT32_C(0xc0000000)) != UINT32_C(0x80000000));
+-    int block_not_in_tlb = (block->start >= UINT32_C(0xc0000000) || block->end < UINT32_C(0x80000000));
++    int i, finished;
+ 
+-    length = get_block_length(block);
+-    length2 = length - 2 + (length >> 2);
++    if (block->phys < ROLLBACK_RAM_PAGES)
++        g_rollback_flags[block->phys] |= ROLLBACK_CODE;
+ 
+-    /* reset xxhash */
+-    block->xxhash = 0;
+-
+-
+-    for (i = (func & 0xFFF) / 4, finished = 0; finished != 2; ++i)
++    for (i = (func & 0xFFF) / 4, finished = 0; finished != 2 && i < BLOCK_WORDS; ++i)
+     {
+-        inst = block->block + i;
+-
+-        /* set decoded instruction address */
+-        inst->addr = block->start + i * 4;
+-
+-        if (block_start_in_tlb)
+-        {
+-            uint32_t address2 = virtual_to_physical_address(r4300, inst->addr, 0);
+-            if (r4300->cached_interp.blocks[address2>>12]->block[(address2&UINT32_C(0xFFF))/4].ops == cached_interp_NOTCOMPILED) {
+-                r4300->cached_interp.blocks[address2>>12]->block[(address2&UINT32_C(0xFFF))/4].ops = cached_interp_NOTCOMPILED2;
+-            }
+-        }
++        struct precomp_instr* inst = block->block + i;
++        /* The word after the page is not tracked, so it must not matter. */
++        uint32_t next = (i + 1 < BLOCK_WORDS) ? iw[i + 1] : ~UINT32_C(0);
++        enum r4300_opcode opcode = r4300_decode(inst, r4300, r4300_get_idec(iw[i]), iw[i], next, block);
+ 
+-        /* decode instruction */
+-        opcode = r4300_decode(inst, r4300, r4300_get_idec(iw[i]), iw[i], iw[i+1], block);
+-
+-        /* decode ending conditions */
+-        if (i >= length2) { finished = 2; }
+-        if (i >= (length-1)
+-        && (block->start == UINT32_C(0xa4000000) || block_not_in_tlb)) { finished = 2; }
+         if (opcode == R4300_OP_ERET || finished == 1) { finished = 2; }
+-        if (/*i >= length && */
+-                (opcode == R4300_OP_J ||
+-                 opcode == R4300_OP_J_OUT ||
+-                 opcode == R4300_OP_JR ||
+-                 opcode == R4300_OP_JR_OUT) &&
+-                !(i >= (length-1) && block_not_in_tlb)) {
+-            finished = 1;
+-        }
++        else if (opcode == R4300_OP_J || opcode == R4300_OP_J_OUT ||
++                 opcode == R4300_OP_JR || opcode == R4300_OP_JR_OUT) { finished = 1; }
+     }
+-
+-    if (i >= length)
+-    {
+-        inst = block->block + i;
+-        inst->addr = block->start + i*4;
+-        inst->ops = cached_interp_FIN_BLOCK;
+-        ++i;
+-        if (i <= length2) // useful when last opcode is a jump
+-        {
+-            inst = block->block + i;
+-            inst->addr = block->start + i*4;
+-            inst->ops = cached_interp_FIN_BLOCK;
+-            i++;
+-        }
+-    }
+-
+-#ifdef DBG
+-    DebugMessage(M64MSG_INFO, "block recompiled (%" PRIX32 "-%" PRIX32 ")", func, block->start+i*4);
+-#endif
+ }
+ 
+ void cached_interpreter_jump_to(struct r4300_core* r4300, uint32_t address)
+ {
+     struct cached_interp* const cinterp = &r4300->cached_interp;
++    struct precomp_block* block;
++    uint32_t phys = address & UINT32_C(0x1fffffff);
+ 
+     if (r4300->skip_jump) {
+         return;
+     }
+ 
+-    if (!update_invalid_addr(r4300, address)) {
+-        return;
++    if ((address & UINT32_C(0xc0000000)) != UINT32_C(0x80000000)) {
++        phys = virtual_to_physical_address(r4300, address, 2);
++        if (!phys) {
++            return;
++        }
++        phys &= UINT32_C(0x1fffffff);
+     }
++    phys >>= 12;
+ 
+-    /* setup new block if invalid */
+-    if (cinterp->invalid_code[address >> 12]) {
+-        r4300->cached_interp.init_block(r4300, address);
++    block = cinterp->blocks[address >> 12];
++    if (!block) {
++        cached_interp_init_block(r4300, address);
++        block = cinterp->blocks[address >> 12];
++    }
++    if (block->phys != phys) {
++        bind_block(block, phys);
++    }
++    else if ((phys & ~UINT32_C(1)) == (MM_RSP_MEM >> 12)) {
++        /* Writes to SP memory are not tracked, and only the boot code runs there. */
++        forget_block(block);
+     }
+ 
+-    /* set new PC */
+-    cinterp->actual = cinterp->blocks[address >> 12];
+-    (*r4300_pc_struct(r4300)) = cinterp->actual->block + ((address - cinterp->actual->start) >> 2);
++    cinterp->actual = block;
++    (*r4300_pc_struct(r4300)) = block->block + ((address & 0xfff) >> 2);
+ }
+ 
+ 
+ void init_blocks(struct cached_interp* cinterp)
+ {
+-    size_t i;
+-    for (i = 0; i < 0x100000; ++i)
+-    {
+-        cinterp->invalid_code[i] = 1;
+-        cinterp->blocks[i] = NULL;
+-    }
++    memset(cinterp->invalid_code, 0, sizeof(cinterp->invalid_code));
++    memset(cinterp->blocks, 0, sizeof(cinterp->blocks));
++    memset(mapped_blocks, 0, sizeof(mapped_blocks));
+ }
+ 
+ void free_blocks(struct cached_interp* cinterp)
+@@ -945,48 +917,12 @@ void free_blocks(struct cached_interp* cinterp)
+ 
+ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address, size_t size)
+ {
+-    size_t i;
+-    uint32_t addr;
+-    uint32_t addr_max;
+-
+-    if (size == 0)
+-    {
+-        /* invalidate everthing */
+-        memset(r4300->cached_interp.invalid_code, 1, 0x100000);
+-    }
+-    else
+-    {
+-        /* invalidate blocks (if necessary) */
+-        addr_max = address+size;
+-
+-        for(addr = address; addr < addr_max; addr += 4)
+-        {
+-            i = (addr >> 12);
+-
+-            if (r4300->cached_interp.invalid_code[i] == 0)
+-            {
+-                if (r4300->cached_interp.blocks[i] == NULL
+-                 || r4300->cached_interp.blocks[i]->block[(addr & 0xfff) / 4].ops != r4300->cached_interp.not_compiled)
+-                {
+-                    r4300->cached_interp.invalid_code[i] = 1;
+-                    /* go directly to next i */
+-                    addr &= ~0xfff;
+-                    addr |= 0xffc;
+-                }
+-            }
+-            else
+-            {
+-                /* go directly to next i */
+-                addr &= ~0xfff;
+-                addr |= 0xffc;
+-            }
+-        }
+-    }
++    /* cached_interp_word_changed keeps the blocks up to date. */
+ }
+ 
+ void run_cached_interpreter(struct r4300_core* r4300)
+ {
+-    while (!*r4300_stop(r4300))
++    while (!*r4300_stop(r4300) && !g_rollback_frame_done)
+     {
+ #ifdef COMPARE_CORE
+         if ((*r4300_pc_struct(r4300))->ops == cached_interp_FIN_BLOCK && ((*r4300_pc_struct(r4300))->addr < 0x80000000 || (*r4300_pc_struct(r4300))->addr >= 0xc0000000))
+diff --git a/mupen64plus-core/src/device/r4300/cached_interp.h b/mupen64plus-core/src/device/r4300/cached_interp.h
+index 21a55f1..22f3885 100644
+--- a/mupen64plus-core/src/device/r4300/cached_interp.h
++++ b/mupen64plus-core/src/device/r4300/cached_interp.h
+@@ -48,6 +48,8 @@ void free_blocks(struct cached_interp* cinterp);
+ 
+ void invalidate_cached_code_hacktarux(struct r4300_core* r4300, uint32_t address, size_t size);
+ 
++/* Forgets the decoded form of one word of an RDRAM page. */
++void cached_interp_word_changed(uint32_t page, uint32_t word);
+ void run_cached_interpreter(struct r4300_core* r4300);
+ 
+ /* Jumps to the given address. This is for the cached interpreter. */
+diff --git a/mupen64plus-core/src/device/r4300/fpu.h b/mupen64plus-core/src/device/r4300/fpu.h
+index 6d17553..0045f63 100644
+--- a/mupen64plus-core/src/device/r4300/fpu.h
++++ b/mupen64plus-core/src/device/r4300/fpu.h
+@@ -24,6 +24,7 @@
+ 
+ #include <math.h>
+ #include <stdint.h>
++#include <string.h>
+ 
+ #ifdef _MSC_VER
+ #define M64P_FPU_INLINE static __inline
+@@ -69,9 +70,21 @@ static __inline float  truncf(float x) { return (float)(int)x; }
+ #define FCR31_FLAG_INVALIDOP_BIT UINT32_C(0x000040)
+ 
+ 
++/* WebAssembly leaves the bits of a NaN result to the engine, so it is
++ * replaced by the one the R4300 produces. */
++M64P_FPU_INLINE void canonical_nan_s(float* value)
++{
++    if (isnan(*value)) { const uint32_t bits = UINT32_C(0x7fbfffff); memcpy(value, &bits, sizeof(bits)); }
++}
++
++M64P_FPU_INLINE void canonical_nan_d(double* value)
++{
++    if (isnan(*value)) { const uint64_t bits = UINT64_C(0x7ff7ffffffffffff); memcpy(value, &bits, sizeof(bits)); }
++}
++
+ M64P_FPU_INLINE void set_rounding(uint32_t fcr31)
+ {
+-#if !defined(VITA) && !defined(__SWITCH__)
++#if !defined(VITA) && !defined(__SWITCH__) && !defined(EMSCRIPTEN) /* WebAssembly only rounds to nearest */
+     switch(fcr31 & 3) {
+     case 0: /* Round to nearest, or to even if equidistant */
+         fesetround(FE_TONEAREST);
+@@ -285,6 +298,7 @@ M64P_FPU_INLINE void cvt_d_s(uint32_t* fcr31, const float* source, double* dest)
+     fpu_reset_exceptions();
+ 
+     *dest = (double)*source;
++    canonical_nan_d(dest);
+ 
+     fpu_check_exceptions(fcr31);
+     fpu_check_output_double(fcr31, dest);
+@@ -299,6 +313,7 @@ M64P_FPU_INLINE void cvt_s_d(uint32_t* fcr31, const double* source, float* dest)
+     fpu_reset_exceptions();
+ 
+     *dest = (float)*source;
++    canonical_nan_s(dest);
+ 
+     fpu_check_exceptions(fcr31);
+     fpu_check_output_float(fcr31, dest);
+@@ -990,6 +1005,7 @@ M64P_FPU_INLINE void add_s(uint32_t* fcr31, const float* source1, const float* s
+     fpu_reset_exceptions();
+ 
+     *target = *source1 + *source2;
++    canonical_nan_s(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1006,6 +1022,7 @@ M64P_FPU_INLINE void sub_s(uint32_t* fcr31, const float* source1, const float* s
+     fpu_reset_exceptions();
+ 
+     *target = *source1 - *source2;
++    canonical_nan_s(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1022,6 +1039,7 @@ M64P_FPU_INLINE void mul_s(uint32_t* fcr31, const float* source1, const float* s
+     fpu_reset_exceptions();
+ 
+     *target = *source1 * *source2;
++    canonical_nan_s(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1038,6 +1056,7 @@ M64P_FPU_INLINE void div_s(uint32_t* fcr31, const float* source1, const float* s
+     fpu_reset_exceptions();
+ 
+     *target = *source1 / *source2;
++    canonical_nan_s(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1053,6 +1072,7 @@ M64P_FPU_INLINE void sqrt_s(uint32_t* fcr31, const float* source, float* target)
+     fpu_reset_exceptions();
+ 
+     *target = sqrtf(*source);
++    canonical_nan_s(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1091,6 +1111,7 @@ M64P_FPU_INLINE void add_d(uint32_t* fcr31, const double* source1, const double*
+     fpu_reset_exceptions();
+ 
+     *target = *source1 + *source2;
++    canonical_nan_d(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1107,6 +1128,7 @@ M64P_FPU_INLINE void sub_d(uint32_t* fcr31, const double* source1, const double*
+     fpu_reset_exceptions();
+ 
+     *target = *source1 - *source2;
++    canonical_nan_d(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1123,6 +1145,7 @@ M64P_FPU_INLINE void mul_d(uint32_t* fcr31, const double* source1, const double*
+     fpu_reset_exceptions();
+ 
+     *target = *source1 * *source2;
++    canonical_nan_d(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1139,6 +1162,7 @@ M64P_FPU_INLINE void div_d(uint32_t* fcr31, const double* source1, const double*
+     fpu_reset_exceptions();
+ 
+     *target = *source1 / *source2;
++    canonical_nan_d(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+@@ -1155,6 +1179,7 @@ M64P_FPU_INLINE void sqrt_d(uint32_t* fcr31, const double* source, double* targe
+     fpu_reset_exceptions();
+ 
+     *target = sqrt(*source);
++    canonical_nan_d(target);
+ 
+     fpu_check_exceptions(fcr31);
+ 
+diff --git a/mupen64plus-core/src/device/r4300/mips_instructions.def b/mupen64plus-core/src/device/r4300/mips_instructions.def
+index d6d46bd..9dade1c 100644
+--- a/mupen64plus-core/src/device/r4300/mips_instructions.def
++++ b/mupen64plus-core/src/device/r4300/mips_instructions.def
+@@ -1112,107 +1112,34 @@ static void TLBWrite(struct r4300_core* r4300, unsigned int idx)
+     if (pc_addr >= r4300->cp0.tlb.entries[idx].start_odd && pc_addr < r4300->cp0.tlb.entries[idx].end_odd && r4300->cp0.tlb.entries[idx].v_odd)
+         return;
+ 
+-    if (r4300->emumode != EMUMODE_PURE_INTERPRETER)
+-    {
+-        unsigned int i;
+-        if (r4300->cp0.tlb.entries[idx].v_even)
+-        {
+-            for (i=r4300->cp0.tlb.entries[idx].start_even>>12; i<=r4300->cp0.tlb.entries[idx].end_even>>12; i++)
+-            {
+-                if(!r4300->cached_interp.invalid_code[i] &&(r4300->cached_interp.invalid_code[r4300->cp0.tlb.LUT_r[i]>>12] ||
+-                            r4300->cached_interp.invalid_code[(r4300->cp0.tlb.LUT_r[i]>>12)+0x20000])) {
+-                    r4300->cached_interp.invalid_code[i] = 1;
+-                }
+-                if (!r4300->cached_interp.invalid_code[i])
+-                {
+-                    r4300->cached_interp.blocks[i]->xxhash = XXH3_64bits(&r4300->rdram->dram[(r4300->cp0.tlb.LUT_r[i]&0x7FF000)/4], 0x1000);
+-                    r4300->cached_interp.invalid_code[i] = 1;
+-                }
+-                else if (r4300->cached_interp.blocks[i])
+-                {
+-                    r4300->cached_interp.blocks[i]->xxhash = 0;
+-                }
+-            }
+-        }
+-        if (r4300->cp0.tlb.entries[idx].v_odd)
+-        {
+-            for (i=r4300->cp0.tlb.entries[idx].start_odd>>12; i<=r4300->cp0.tlb.entries[idx].end_odd>>12; i++)
+-            {
+-                if(!r4300->cached_interp.invalid_code[i] &&(r4300->cached_interp.invalid_code[r4300->cp0.tlb.LUT_r[i]>>12] ||
+-                            r4300->cached_interp.invalid_code[(r4300->cp0.tlb.LUT_r[i]>>12)+0x20000])) {
+-                    r4300->cached_interp.invalid_code[i] = 1;
+-                }
+-                if (!r4300->cached_interp.invalid_code[i])
+-                {
+-                    r4300->cached_interp.blocks[i]->xxhash = XXH3_64bits(&r4300->rdram->dram[(r4300->cp0.tlb.LUT_r[i]&0x7FF000)/4], 0x1000);
+-                    r4300->cached_interp.invalid_code[i] = 1;
+-                }
+-                else if (r4300->cached_interp.blocks[i])
+-                {
+-                    r4300->cached_interp.blocks[i]->xxhash = 0;
+-                }
+-            }
+-        }
+-    }
+-
+-    tlb_unmap(&r4300->cp0.tlb, idx);
+-
+-    r4300->cp0.tlb.entries[idx].g = (cp0_regs[CP0_ENTRYLO0_REG] & cp0_regs[CP0_ENTRYLO1_REG] & 1);
+-    r4300->cp0.tlb.entries[idx].pfn_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x3FFFFFC0)) >> 6;
+-    r4300->cp0.tlb.entries[idx].pfn_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x3FFFFFC0)) >> 6;
+-    r4300->cp0.tlb.entries[idx].c_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x38)) >> 3;
+-    r4300->cp0.tlb.entries[idx].c_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x38)) >> 3;
+-    r4300->cp0.tlb.entries[idx].d_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x4)) >> 2;
+-    r4300->cp0.tlb.entries[idx].d_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x4)) >> 2;
+-    r4300->cp0.tlb.entries[idx].v_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x2)) >> 1;
+-    r4300->cp0.tlb.entries[idx].v_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x2)) >> 1;
+-    r4300->cp0.tlb.entries[idx].asid = (cp0_regs[CP0_ENTRYHI_REG] & UINT32_C(0xFF));
+-    r4300->cp0.tlb.entries[idx].vpn2 = (cp0_regs[CP0_ENTRYHI_REG] & UINT32_C(0xFFFFE000)) >> 13;
+-    //r4300->cp0.tlb.entries[idx].r = (cp0_regs[CP0_ENTRYHI_REG] & 0xC000000000000000LL) >> 62;
+-    r4300->cp0.tlb.entries[idx].mask = (cp0_regs[CP0_PAGEMASK_REG] & UINT32_C(0x1FFE000)) >> 13;
+-
+-    r4300->cp0.tlb.entries[idx].start_even = r4300->cp0.tlb.entries[idx].vpn2 << 13;
+-    r4300->cp0.tlb.entries[idx].end_even = r4300->cp0.tlb.entries[idx].start_even+
+-        (r4300->cp0.tlb.entries[idx].mask << 12) + UINT32_C(0xFFF);
+-    r4300->cp0.tlb.entries[idx].phys_even = r4300->cp0.tlb.entries[idx].pfn_even << 12;
+-
+-
+-    r4300->cp0.tlb.entries[idx].start_odd = r4300->cp0.tlb.entries[idx].end_even+1;
+-    r4300->cp0.tlb.entries[idx].end_odd = r4300->cp0.tlb.entries[idx].start_odd+
+-        (r4300->cp0.tlb.entries[idx].mask << 12) + UINT32_C(0xFFF);
+-    r4300->cp0.tlb.entries[idx].phys_odd = r4300->cp0.tlb.entries[idx].pfn_odd << 12;
+-
+-    tlb_map(&r4300->cp0.tlb, idx);
+-
+-    if (r4300->emumode != EMUMODE_PURE_INTERPRETER)
+-    {
+-        unsigned int i;
+-        if (r4300->cp0.tlb.entries[idx].v_even)
+-        {
+-            for (i=r4300->cp0.tlb.entries[idx].start_even>>12; i<=r4300->cp0.tlb.entries[idx].end_even>>12; i++)
+-            {
+-                if(r4300->cached_interp.blocks[i] && r4300->cached_interp.blocks[i]->xxhash)
+-                {
+-                    if(r4300->cached_interp.blocks[i]->xxhash == XXH3_64bits(&r4300->rdram->dram[(r4300->cp0.tlb.LUT_r[i]&0x7FF000)/4], 0x1000)) {
+-                        r4300->cached_interp.invalid_code[i] = 0;
+-                    }
+-                }
+-            }
+-        }
+-
+-        if (r4300->cp0.tlb.entries[idx].v_odd)
+-        {
+-            for (i=r4300->cp0.tlb.entries[idx].start_odd>>12; i<=r4300->cp0.tlb.entries[idx].end_odd>>12; i++)
+-            {
+-                if(r4300->cached_interp.blocks[i] && r4300->cached_interp.blocks[i]->xxhash)
+-                {
+-                    if(r4300->cached_interp.blocks[i]->xxhash == XXH3_64bits(&r4300->rdram->dram[(r4300->cp0.tlb.LUT_r[i]&0x7FF000)/4], 0x1000)) {
+-                        r4300->cached_interp.invalid_code[i] = 0;
+-                    }
+-                }
+-            }
+-        }
+-    }
++    struct tlb_entry entry = r4300->cp0.tlb.entries[idx];
++
++    entry.g = (cp0_regs[CP0_ENTRYLO0_REG] & cp0_regs[CP0_ENTRYLO1_REG] & 1);
++    entry.pfn_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x3FFFFFC0)) >> 6;
++    entry.pfn_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x3FFFFFC0)) >> 6;
++    entry.c_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x38)) >> 3;
++    entry.c_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x38)) >> 3;
++    entry.d_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x4)) >> 2;
++    entry.d_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x4)) >> 2;
++    entry.v_even = (cp0_regs[CP0_ENTRYLO0_REG] & UINT32_C(0x2)) >> 1;
++    entry.v_odd = (cp0_regs[CP0_ENTRYLO1_REG] & UINT32_C(0x2)) >> 1;
++    entry.asid = (cp0_regs[CP0_ENTRYHI_REG] & UINT32_C(0xFF));
++    entry.vpn2 = (cp0_regs[CP0_ENTRYHI_REG] & UINT32_C(0xFFFFE000)) >> 13;
++    //entry.r = (cp0_regs[CP0_ENTRYHI_REG] & 0xC000000000000000LL) >> 62;
++    entry.mask = (cp0_regs[CP0_PAGEMASK_REG] & UINT32_C(0x1FFE000)) >> 13;
++
++    entry.start_even = entry.vpn2 << 13;
++    entry.end_even = entry.start_even+
++        (entry.mask << 12) + UINT32_C(0xFFF);
++    entry.phys_even = entry.pfn_even << 12;
++
++
++    entry.start_odd = entry.end_even+1;
++    entry.end_odd = entry.start_odd+
++        (entry.mask << 12) + UINT32_C(0xFFF);
++    entry.phys_odd = entry.pfn_odd << 12;
++
++    tlb_replace(&r4300->cp0.tlb, idx, &entry);
+ }
+ 
+ DECLARE_INSTRUCTION(TLBWR)
+diff --git a/mupen64plus-core/src/device/r4300/r4300_core.c b/mupen64plus-core/src/device/r4300/r4300_core.c
+index 76e9f50..b49bf09 100644
+--- a/mupen64plus-core/src/device/r4300/r4300_core.c
++++ b/mupen64plus-core/src/device/r4300/r4300_core.c
+@@ -196,9 +196,8 @@ void run_r4300(struct r4300_core* r4300)
+ 
+         r4300->cp0.last_addr = *r4300_pc(r4300);
+ 
+-        run_cached_interpreter(r4300);
+-
+-        free_blocks(&r4300->cached_interp);
++        /* rollback_run_frame takes over from here. */
++        return;
+     }
+ 
+     DebugMessage(M64MSG_INFO, "R4300 emulator finished.");
+diff --git a/mupen64plus-core/src/device/r4300/recomp_types.h b/mupen64plus-core/src/device/r4300/recomp_types.h
+index 3318782..742f3fc 100644
+--- a/mupen64plus-core/src/device/r4300/recomp_types.h
++++ b/mupen64plus-core/src/device/r4300/recomp_types.h
+@@ -89,6 +89,8 @@ struct precomp_block
+     void *riprel_table;
+     int riprel_number;
+     uint64_t xxhash;
++    uint32_t phys;                  /* physical page the instructions were read from */
++    struct precomp_block* next;     /* next mapped block on the same physical page */
+ };
+ 
+ #endif /* M64P_DEVICE_R4300_RECOMP_TYPES_H */
+diff --git a/mupen64plus-core/src/device/r4300/tlb.c b/mupen64plus-core/src/device/r4300/tlb.c
+index 35d3b90..217aed3 100644
+--- a/mupen64plus-core/src/device/r4300/tlb.c
++++ b/mupen64plus-core/src/device/r4300/tlb.c
+@@ -101,6 +101,49 @@ void tlb_map(struct tlb* tlb, size_t entry)
+     }
+ }
+ 
++static void map_half(uint32_t* lut, uint32_t start, uint32_t end, uint32_t phys, uint32_t from, uint32_t to)
++{
++    uint64_t i;
++
++    if (start >= end || (start >= 0x80000000 && end < 0xC0000000) || phys >= 0x20000000)
++        return;
++    for (i = (start > from) ? start : from; i < ((end < to) ? end : to); i += 0x1000)
++        lut[i >> 12] = UINT32_C(0x80000000) | (phys + ((uint32_t)i - start) + 0xFFF);
++}
++
++/* Maps the entries again over one range; on an overlap the highest one wins. */
++static void remap_range(struct tlb* tlb, uint32_t from, uint32_t to)
++{
++    size_t j;
++
++    for (j = 0; j < 32; ++j) {
++        const struct tlb_entry* e = &tlb->entries[j];
++        if (e->end_odd < from || e->start_even > to)
++            continue;
++        if (e->v_even) {
++            map_half(tlb->LUT_r, e->start_even, e->end_even, e->phys_even, from, to);
++            if (e->d_even)
++                map_half(tlb->LUT_w, e->start_even, e->end_even, e->phys_even, from, to);
++        }
++        if (e->v_odd) {
++            map_half(tlb->LUT_r, e->start_odd, e->end_odd, e->phys_odd, from, to);
++            if (e->d_odd)
++                map_half(tlb->LUT_w, e->start_odd, e->end_odd, e->phys_odd, from, to);
++        }
++    }
++}
++
++void tlb_replace(struct tlb* tlb, size_t entry, const struct tlb_entry* value)
++{
++    uint32_t from = tlb->entries[entry].start_even;
++    uint32_t to = tlb->entries[entry].end_odd;
++
++    tlb_unmap(tlb, entry);
++    tlb->entries[entry] = *value;
++    remap_range(tlb, from, to);
++    remap_range(tlb, value->start_even, value->end_odd);
++}
++
+ uint32_t virtual_to_physical_address(struct r4300_core* r4300, uint32_t address, int w)
+ {
+     const struct tlb* tlb = &r4300->cp0.tlb;
+diff --git a/mupen64plus-core/src/device/r4300/tlb.h b/mupen64plus-core/src/device/r4300/tlb.h
+index e0def6e..71f08d3 100644
+--- a/mupen64plus-core/src/device/r4300/tlb.h
++++ b/mupen64plus-core/src/device/r4300/tlb.h
+@@ -63,6 +63,9 @@ void poweron_tlb(struct tlb* tlb);
+ 
+ void tlb_unmap(struct tlb* tlb, size_t entry);
+ void tlb_map(struct tlb* tlb, size_t entry);
++/* Writes an entry so that the look-up tables depend on the 32 entries alone,
++ * whatever order they were written in. */
++void tlb_replace(struct tlb* tlb, size_t entry, const struct tlb_entry* value);
+ 
+ uint32_t virtual_to_physical_address(struct r4300_core* r4300, uint32_t address, int w);
+ 
+diff --git a/mupen64plus-core/src/device/rcp/pi/pi_controller.c b/mupen64plus-core/src/device/rcp/pi/pi_controller.c
+index 0fc36bf..27638f4 100644
+--- a/mupen64plus-core/src/device/rcp/pi/pi_controller.c
++++ b/mupen64plus-core/src/device/rcp/pi/pi_controller.c
+@@ -27,6 +27,7 @@
+ 
+ #include "api/callbacks.h"
+ #include "api/m64p_types.h"
++#include "main/rollback.h"
+ #include "device/device.h"
+ #include "device/dd/dd_controller.h"
+ #include "device/memory/memory.h"
+@@ -111,7 +112,10 @@ static void dma_pi_write(struct pi_controller* pi)
+         length += 1;
+     if (length <= 0x80)
+         length -= dram_addr & 0x7;
+-    unsigned int cycles = handler->dma_write(opaque, dram, dram_addr, cart_addr, length);
++    /* What lies behind RDRAM in the emulator is the ROM. */
++    uint32_t room = (dram_addr < ROLLBACK_RAM_SIZE) ? ROLLBACK_RAM_SIZE - dram_addr : 0;
++    unsigned int cycles = handler->dma_write(opaque, dram, room ? dram_addr : 0, cart_addr, (length < room) ? length : room);
++    rollback_ram_written(dram_addr, (length + 3) & ~3u);
+ 
+     post_framebuffer_write(&pi->dp->fb, dram_addr, length);
+ 
+diff --git a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
+index 550d9bb..73cbb34 100644
+--- a/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
++++ b/mupen64plus-core/src/device/rcp/rsp/rsp_core.c
+@@ -23,6 +23,7 @@
+ 
+ #include <string.h>
+ 
++#include "main/rollback.h"
+ #include "device/memory/memory.h"
+ #include "device/r4300/r4300_core.h"
+ #include "device/rcp/mi/mi_controller.h"
+@@ -60,6 +61,7 @@ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
+                 memaddr++;
+                 dramaddr++;
+             }
++            rollback_ram_written((dramaddr - length) & 0x7fffff, length);
+             if (dramaddr <= 0x800000)
+                 post_framebuffer_write(&sp->dp->fb, dramaddr - length, length);
+             dramaddr+=skip;
+diff --git a/mupen64plus-core/src/device/rcp/si/si_controller.c b/mupen64plus-core/src/device/rcp/si/si_controller.c
+index c35de37..eb7685d 100644
+--- a/mupen64plus-core/src/device/rcp/si/si_controller.c
++++ b/mupen64plus-core/src/device/rcp/si/si_controller.c
+@@ -25,6 +25,7 @@
+ 
+ #include "api/callbacks.h"
+ #include "api/m64p_types.h"
++#include "main/rollback.h"
+ #include "device/memory/memory.h"
+ #include "device/pif/pif.h"
+ #include "device/r4300/r4300_core.h"
+@@ -64,7 +65,8 @@ static void copy_pif_rdram(struct si_controller* si)
+             pif_ram[i] = fromhl(dram[i]);
+         }
+     }
+-    else if (si->dma_dir == SI_DMA_READ) {
++    else if (si->dma_dir == SI_DMA_READ && (dram_addr & 0xffffff) <= ROLLBACK_RAM_SIZE - PIF_RAM_SIZE) {
++        rollback_ram_written(dram_addr & 0xffffff, PIF_RAM_SIZE);
+         for(i = 0; i < (PIF_RAM_SIZE / 4); ++i) {
+             dram[i] = tohl(pif_ram[i]);
+         }
+diff --git a/mupen64plus-core/src/device/rdram/rdram.c b/mupen64plus-core/src/device/rdram/rdram.c
+index 28065ea..5f45e3a 100644
+--- a/mupen64plus-core/src/device/rdram/rdram.c
++++ b/mupen64plus-core/src/device/rdram/rdram.c
+@@ -30,6 +30,8 @@
+ 
+ #include <string.h>
+ 
++#include "main/rollback.h"
++
+ #define RDRAM_BCAST_ADDRESS_MASK UINT32_C(0x00080000)
+ 
+ 
+@@ -102,7 +104,7 @@ static void read_rdram_dram_corrupted(void* opaque, uint32_t address, uint32_t*
+     }
+ }
+ 
+-static void map_corrupt_rdram(struct rdram* rdram, int corrupt)
++void map_corrupt_rdram(struct rdram* rdram, int corrupt)
+ {
+     struct mem_mapping mapping;
+ 
+@@ -116,6 +118,7 @@ static void map_corrupt_rdram(struct rdram* rdram, int corrupt)
+     mapping.handler.write32 = write_rdram_dram;
+ 
+     apply_mem_mapping(rdram->r4300->mem, &mapping);
++    g_rollback_direct = corrupt ? 0 : rdram->dram_size;
+ #ifndef NEW_DYNAREC
+     rdram->r4300->recomp.fast_memory = (corrupt) ? 0 : 1;
+     invalidate_r4300_cached_code(rdram->r4300, 0, 0);
+@@ -131,6 +134,7 @@ void init_rdram(struct rdram* rdram,
+     rdram->dram = dram;
+     rdram->dram_size = dram_size;
+     rdram->r4300 = r4300;
++    g_rollback_direct = dram_size;
+ }
+ 
+ void poweron_rdram(struct rdram* rdram)
+@@ -139,6 +143,7 @@ void poweron_rdram(struct rdram* rdram)
+     size_t modules = get_modules_count(rdram);
+     memset(rdram->regs, 0, RDRAM_MAX_MODULES_COUNT*RDRAM_REGS_COUNT*sizeof(uint32_t));
+     memset(rdram->dram, 0, rdram->dram_size);
++    rollback_ram_written(0, rdram->dram_size);
+ 
+     DebugMessage(M64MSG_INFO, "Initializing %u RDRAM modules for a total of %u MB",
+         (uint32_t) modules, (uint32_t) rdram->dram_size / (1024*1024));
+@@ -248,6 +253,7 @@ void write_rdram_dram(void* opaque, uint32_t address, uint32_t value, uint32_t m
+ 
+     if (address < rdram->dram_size)
+     {
++        rollback_word_written(address);
+         masked_write(&rdram->dram[addr], value, mask);
+     }
+ }
+diff --git a/mupen64plus-core/src/device/rdram/rdram.h b/mupen64plus-core/src/device/rdram/rdram.h
+index 3a208b7..3e62613 100644
+--- a/mupen64plus-core/src/device/rdram/rdram.h
++++ b/mupen64plus-core/src/device/rdram/rdram.h
+@@ -72,6 +72,7 @@ void init_rdram(struct rdram* rdram,
+                 size_t dram_size,
+                 struct r4300_core* r4300);
+ 
++void map_corrupt_rdram(struct rdram* rdram, int corrupt);
+ void poweron_rdram(struct rdram* rdram);
+ 
+ void read_rdram_regs(void* opaque, uint32_t address, uint32_t* value);
+diff --git a/mupen64plus-core/src/main/cheat.c b/mupen64plus-core/src/main/cheat.c
+index eb41b78..8d57a52 100644
+--- a/mupen64plus-core/src/main/cheat.c
++++ b/mupen64plus-core/src/main/cheat.c
+@@ -31,6 +31,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include "main/rollback.h"
+ #include "cheat.h"
+ #include "eventloop.h"
+ #include "list.h"
+@@ -75,13 +76,13 @@ static void update_address_16bit(struct r4300_core* r4300, uint32_t address, uin
+     *(uint16_t*)(((unsigned char*)r4300->rdram->dram + ((address & 0xFFFFFF)^S16))) = new_value;
+     /* mask out bit 24 which is used by GS codes to specify 8/16 bits */
+     address &= 0xfeffffff;
+-    invalidate_r4300_cached_code(r4300, address, 2);
++    rollback_ram_written(address & 0x7fffff, 2);
+ }
+ 
+ static void update_address_8bit(struct r4300_core* r4300, uint32_t address, uint8_t new_value)
+ {
+     *(uint8_t*)(((unsigned char*)r4300->rdram->dram + ((address & 0xFFFFFF)^S8))) = new_value;
+-    invalidate_r4300_cached_code(r4300, address, 1);
++    rollback_ram_written(address & 0x7fffff, 1);
+ }
+ 
+ static int address_equal_to_8bit(struct r4300_core* r4300, uint32_t address, uint8_t value)
+diff --git a/mupen64plus-core/src/main/main.c b/mupen64plus-core/src/main/main.c
+index 3ef61a2..951d8e1 100644
+--- a/mupen64plus-core/src/main/main.c
++++ b/mupen64plus-core/src/main/main.c
+@@ -36,6 +36,7 @@
+ #include <string.h>
+ 
+ #define M64P_CORE_PROTOTYPES 1
++#include "main/rollback.h"
+ #include "api/callbacks.h"
+ #include "api/config.h"
+ #include "api/debugger.h"
+@@ -826,7 +827,7 @@ void new_vi(void)
+     main_check_inputs();
+ 
+     netplay_check_sync(&g_dev.r4300.cp0);
+-    retro_return();
++    g_rollback_frame_done = 1;
+ }
+ 
+ static void main_switch_pak(int control_id)
+@@ -1373,22 +1374,23 @@ m64p_error main_run(void)
+     int32_t si_dma_duration;
+     int32_t no_compiled_jump;
+     int32_t randomize_interrupt;
+-    struct file_storage eep;
+-    struct file_storage fla;
+-    struct file_storage sra;
++    /* main_run returns after setup, so what the device points to is static. */
++    static struct file_storage eep;
++    static struct file_storage fla;
++    static struct file_storage sra;
+     size_t dd_rom_size;
+-    struct dd_disk dd_disk;
++    static struct dd_disk dd_disk;
+     m64p_error failure_rval;
+-    struct audio_out_backend_interface audio_out_backend_libretro;
++    static struct audio_out_backend_interface audio_out_backend_libretro;
+ 
+-    int control_ids[GAME_CONTROLLERS_COUNT];
+-    struct controller_input_compat cin_compats[GAME_CONTROLLERS_COUNT];
++    static int control_ids[GAME_CONTROLLERS_COUNT];
++    static struct controller_input_compat cin_compats[GAME_CONTROLLERS_COUNT];
+ 
+-    struct file_storage mpk_storages[GAME_CONTROLLERS_COUNT];
+-    struct file_storage mpk;
++    static struct file_storage mpk_storages[GAME_CONTROLLERS_COUNT];
++    static struct file_storage mpk;
+ 
+-    void* gbcam_backend;
+-    const struct video_capture_backend_interface* igbcam_backend;
++    void* gbcam_backend = NULL;
++    const struct video_capture_backend_interface* igbcam_backend = NULL;
+ 
+     /* XXX: select type of flashram from db */
+     uint32_t flashram_type = MX29L1100_ID;
+@@ -1517,8 +1519,8 @@ m64p_error main_run(void)
+     }
+ 
+     /* setup pif channel devices */
+-    void* joybus_devices[PIF_CHANNELS_COUNT];
+-    const struct joybus_device_interface* ijoybus_devices[PIF_CHANNELS_COUNT];
++    static void* joybus_devices[PIF_CHANNELS_COUNT];
++    static const struct joybus_device_interface* ijoybus_devices[PIF_CHANNELS_COUNT];
+ 
+     memset(&g_dev.gb_carts, 0, GAME_CONTROLLERS_COUNT*sizeof(*g_dev.gb_carts));
+     memset(&l_gb_carts_data, 0, GAME_CONTROLLERS_COUNT*sizeof(*l_gb_carts_data));
+@@ -1727,7 +1729,14 @@ m64p_error main_run(void)
+     poweron_device(&g_dev);
+     pif_bootrom_hle_execute(&g_dev.r4300);
+ 
++    rollback_register(cin_compats, sizeof(cin_compats));
++    rollback_register(Controls, sizeof(Controls));
++    rollback_register(l_paks_idx, sizeof(l_paks_idx));
++    rollback_register(&g_gs_vi_counter, sizeof(g_gs_vi_counter));
++    rollback_register(&l_mpk_idgen, sizeof(l_mpk_idgen));
++
+     run_device(&g_dev);
++    return M64ERR_SUCCESS;
+ 
+     /* release gb_carts */
+     for(i = 0; i < GAME_CONTROLLERS_COUNT; ++i) {
+@@ -1770,7 +1779,6 @@ m64p_error main_run(void)
+     // For GLN64 Threaded GL we just sanely return, exit sync is handled elsewhere
+     if(!(current_rdp_type == RDP_PLUGIN_GLIDEN64 && EnableThreadedRenderer))
+     {
+-        co_switch(retro_thread);
+     }
+ 
+     return M64ERR_SUCCESS;
+diff --git a/mupen64plus-core/src/main/rollback.c b/mupen64plus-core/src/main/rollback.c
+new file mode 100644
+index 0000000..0258131
+--- /dev/null
++++ b/mupen64plus-core/src/main/rollback.c
+@@ -0,0 +1,428 @@
++#include "main/rollback.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++#include <libretro_memory.h>
++
++#include "device/device.h"
++#include "device/r4300/cached_interp.h"
++#include "device/r4300/tlb.h"
++#include "main/main.h"
++
++#define PAGE           4096
++#define SAVE_PAGES     ((sizeof(save_memory_data) + PAGE - 1) / PAGE)
++#define PAGES          (ROLLBACK_RAM_PAGES + SAVE_PAGES)
++#define PAGES_PER_CHUNK 256
++#define MAX_CHUNKS     512
++#define MAX_PARTS      24
++#define MAX_SLOTS      64
++#define EXPORT         __attribute__((used, visibility("default")))
++
++struct page_info
++{
++    uint32_t refs;
++    uint32_t hash;
++    uint32_t next_free;
++    int hashed;
++};
++
++struct part { uint8_t* data; size_t size; };
++
++struct slot
++{
++    /* Index 0 means the slot holds nothing for that page. */
++    uint32_t pages[PAGES];
++    uint32_t pc;
++    uint8_t* parts;
++};
++
++uint8_t g_rollback_flags[PAGES];
++uint32_t g_rollback_direct;
++int g_rollback_muted;
++int g_rollback_frame_done;
++
++static uint8_t* chunks[MAX_CHUNKS];
++static struct page_info* infos;
++static uint32_t page_count, page_capacity, free_page;
++/* The stored page equal to live memory, or 0 once live memory was written. */
++static uint32_t current[PAGES];
++static struct slot* slots[MAX_SLOTS];
++static struct part parts[MAX_PARTS];
++static unsigned part_count;
++static size_t parts_size;
++static uint8_t* flat;
++static size_t device_offset;
++
++static uint8_t* stored(uint32_t index)
++{
++    return chunks[index / PAGES_PER_CHUNK] + (index % PAGES_PER_CHUNK) * PAGE;
++}
++
++static uint8_t* live(size_t page)
++{
++    return page < ROLLBACK_RAM_PAGES
++        ? g_mem_block + page * PAGE
++        : (uint8_t*)&saved_memory + (page - ROLLBACK_RAM_PAGES) * PAGE;
++}
++
++static uint32_t take_page(void)
++{
++    uint32_t index = free_page;
++
++    if (index) {
++        free_page = infos[index].next_free;
++    }
++    else {
++        /* Page 0 is never handed out. */
++        index = page_count ? page_count : 1;
++        if (index >= page_capacity) {
++            unsigned chunk = page_capacity / PAGES_PER_CHUNK;
++            page_capacity += PAGES_PER_CHUNK;
++            infos = realloc(infos, page_capacity * sizeof(*infos));
++            if (chunk == MAX_CHUNKS || !infos || !(chunks[chunk] = aligned_alloc(PAGE, PAGES_PER_CHUNK * PAGE)))
++                abort();
++        }
++        page_count = index + 1;
++    }
++    infos[index].refs = 1;
++    infos[index].hashed = 0;
++    return index;
++}
++
++static void drop_page(uint32_t index)
++{
++    if (index && --infos[index].refs == 0) {
++        infos[index].next_free = free_page;
++        free_page = index;
++    }
++}
++
++static void mark_dirty(size_t page)
++{
++    drop_page(current[page]);
++    current[page] = 0;
++    g_rollback_flags[page] &= ~ROLLBACK_CLEAN;
++}
++
++void rollback_page_written(uint32_t address)
++{
++    size_t page = address >> 12;
++
++    if (g_rollback_flags[page] & ROLLBACK_CLEAN)
++        mark_dirty(page);
++    if (g_rollback_flags[page] & ROLLBACK_CODE)
++        cached_interp_word_changed(page, (address & 0xfff) >> 2);
++}
++
++void rollback_ram_written(uint32_t address, uint32_t length)
++{
++    uint32_t end = address + length;
++
++    if (address >= ROLLBACK_RAM_SIZE || !length)
++        return;
++    if (end > ROLLBACK_RAM_SIZE || end < address)
++        end = ROLLBACK_RAM_SIZE;
++    for (address &= ~3u; address < end; address += 4) {
++        uint8_t flags = g_rollback_flags[address >> 12];
++        if (flags)
++            rollback_page_written(address);
++        if (!(flags & ROLLBACK_CODE))
++            address |= 0xffc;
++    }
++}
++
++void rollback_storage_written(const void* data, size_t length)
++{
++    size_t offset = (const uint8_t*)data - (const uint8_t*)&saved_memory;
++    size_t page;
++
++    if (!length || offset >= sizeof(saved_memory))
++        return;
++    for (page = offset / PAGE; page <= (offset + length - 1) / PAGE && page < SAVE_PAGES; ++page)
++        mark_dirty(ROLLBACK_RAM_PAGES + page);
++}
++
++void rollback_register(void* data, size_t size)
++{
++    if (part_count == MAX_PARTS)
++        abort();
++    parts[part_count].data = data;
++    parts[part_count++].size = size;
++    parts_size += size;
++}
++
++static void register_range(void* begin, void* end)
++{
++    rollback_register(begin, (uint8_t*)end - (uint8_t*)begin);
++}
++
++static void copy_parts(uint8_t* stored_parts, int restore)
++{
++    unsigned i;
++
++    for (i = 0; i < part_count; ++i) {
++        if (restore)
++            memcpy(parts[i].data, stored_parts, parts[i].size);
++        else
++            memcpy(stored_parts, parts[i].data, parts[i].size);
++        stored_parts += parts[i].size;
++    }
++}
++
++/* Every frame starts from a fresh look-up of the program counter, so a replay
++ * and the first run agree on which code is current. */
++static void enter_code(uint32_t pc)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++    uint32_t skip_jump = r4300->skip_jump;
++
++    r4300->skip_jump = 0;
++    cached_interpreter_jump_to(r4300, pc);
++    r4300->skip_jump = skip_jump;
++}
++
++EXPORT void rollback_core_start(void)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++
++    /* Left out: compiled blocks, the TLB look-up tables and the memory
++     * handlers, which all follow from the rest. */
++    device_offset = parts_size;
++    register_range(&g_dev, &r4300->cached_interp);
++    register_range(&r4300->cached_interp + 1, r4300->cp0.tlb.LUT_r);
++    register_range(&r4300->cp0.tlb + 1, g_dev.mem.handlers);
++    register_range(&g_dev.mem.base, &g_dev + 1);
++    rollback_register(mem_base_u32(g_mem_base, MM_RSP_MEM), SP_MEM_SIZE);
++    rollback_register(g_dev.pif.ram, PIF_RAM_SIZE);
++    enter_code(r4300->pc->addr);
++}
++
++EXPORT size_t rollback_core_state_size(void)
++{
++    return PAGES * PAGE + parts_size + sizeof(uint32_t);
++}
++
++EXPORT void rollback_core_mute(int muted)
++{
++    g_rollback_muted = muted;
++}
++
++static struct slot* get_slot(unsigned index)
++{
++    if (index >= MAX_SLOTS)
++        return NULL;
++    if (!slots[index]) {
++        slots[index] = calloc(1, sizeof(struct slot));
++        slots[index]->parts = calloc(1, parts_size);
++    }
++    return slots[index];
++}
++
++EXPORT int rollback_core_save(unsigned index)
++{
++    struct slot* slot = get_slot(index);
++    size_t page;
++
++    if (!slot)
++        return 0;
++    for (page = 0; page < PAGES; ++page) {
++        uint32_t now = current[page];
++        if (!now) {
++            now = current[page] = take_page();
++            memcpy(stored(now), live(page), PAGE);
++            g_rollback_flags[page] |= ROLLBACK_CLEAN;
++        }
++        if (slot->pages[page] != now) {
++            drop_page(slot->pages[page]);
++            slot->pages[page] = now;
++            ++infos[now].refs;
++        }
++    }
++    copy_parts(slot->parts, 0);
++    slot->pc = g_dev.r4300.pc->addr;
++    /* A host address, different in every run. */
++    memset(slot->parts + device_offset + offsetof(struct r4300_core, pc), 0, sizeof(g_dev.r4300.pc));
++    return 1;
++}
++
++EXPORT int rollback_core_load(unsigned index)
++{
++    struct slot* slot = get_slot(index);
++    struct r4300_core* r4300 = &g_dev.r4300;
++    struct tlb_entry entries[32];
++    int fast_memory = r4300->recomp.fast_memory;
++    size_t page, i;
++
++    if (!slot || !slot->pages[0])
++        return 0;
++    for (page = 0; page < PAGES; ++page) {
++        uint32_t want = slot->pages[page];
++        const uint32_t* source;
++        uint32_t* target;
++
++        if (current[page] == want)
++            continue;
++        source = (const uint32_t*)stored(want);
++        target = (uint32_t*)live(page);
++        if (g_rollback_flags[page] & ROLLBACK_CODE)
++            for (i = 0; i < PAGE / 4; ++i)
++                if (source[i] != target[i])
++                    cached_interp_word_changed(page, i);
++        memcpy(target, source, PAGE);
++        drop_page(current[page]);
++        current[page] = want;
++        ++infos[want].refs;
++        g_rollback_flags[page] |= ROLLBACK_CLEAN;
++    }
++
++    memcpy(entries, r4300->cp0.tlb.entries, sizeof(entries));
++    copy_parts(slot->parts, 1);
++    for (i = 0; i < 32; ++i) {
++        struct tlb_entry wanted = r4300->cp0.tlb.entries[i];
++        r4300->cp0.tlb.entries[i] = entries[i];
++        entries[i] = wanted;
++    }
++    for (i = 0; i < 32; ++i)
++        if (memcmp(&r4300->cp0.tlb.entries[i], &entries[i], sizeof(entries[i])))
++            tlb_replace(&r4300->cp0.tlb, i, &entries[i]);
++    if (r4300->recomp.fast_memory != fast_memory)
++        map_corrupt_rdram(&g_dev.rdram, !r4300->recomp.fast_memory);
++    enter_code(slot->pc);
++    return 1;
++}
++
++static uint32_t hash_words(const uint8_t* data, size_t size)
++{
++    uint32_t lanes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
++    uint32_t words[8];
++    uint32_t hash = 2166136261u;
++    size_t i, k;
++
++    for (i = 0; i + sizeof(words) <= size; i += sizeof(words)) {
++        memcpy(words, data + i, sizeof(words));
++        for (k = 0; k < 8; ++k) {
++            lanes[k] = (lanes[k] ^ words[k]) * 16777619u;
++            lanes[k] ^= lanes[k] >> 15;
++        }
++    }
++    for (; i < size; ++i)
++        hash = (hash ^ data[i]) * 16777619u;
++    for (k = 0; k < 8; ++k)
++        hash = (hash ^ lanes[k]) * 16777619u;
++    return hash;
++}
++
++EXPORT uint32_t rollback_core_hash(unsigned index)
++{
++    struct slot* slot = get_slot(index);
++    uint32_t hash;
++    size_t page;
++
++    if (!slot || !slot->pages[0])
++        return 0;
++    hash = hash_words(slot->parts, parts_size) ^ slot->pc;
++    for (page = 0; page < PAGES; ++page) {
++        struct page_info* info = &infos[slot->pages[page]];
++        if (!info->hashed) {
++            info->hash = hash_words(stored(slot->pages[page]), PAGE);
++            info->hashed = 1;
++        }
++        hash = (hash ^ info->hash) * 16777619u;
++    }
++    return hash;
++}
++
++/* One flat copy of a slot, for sending to a player who joins. */
++EXPORT uint8_t* rollback_core_export(unsigned index)
++{
++    struct slot* slot = get_slot(index);
++    uint8_t* out;
++    size_t page;
++
++    if (!flat)
++        flat = calloc(1, rollback_core_state_size());
++    if (!slot || !slot->pages[0])
++        return flat;
++    out = flat;
++    for (page = 0; page < PAGES; ++page, out += PAGE)
++        memcpy(out, stored(slot->pages[page]), PAGE);
++    memcpy(out, slot->parts, parts_size);
++    memcpy(out + parts_size, &slot->pc, sizeof(slot->pc));
++    return flat;
++}
++
++/* The reverse: takes what was written over the exported copy. */
++EXPORT int rollback_core_import(unsigned index)
++{
++    struct slot* slot = get_slot(index);
++    const uint8_t* in = flat;
++    size_t page;
++
++    if (!slot || !flat)
++        return 0;
++    for (page = 0; page < PAGES; ++page, in += PAGE) {
++        drop_page(slot->pages[page]);
++        slot->pages[page] = take_page();
++        memcpy(stored(slot->pages[page]), in, PAGE);
++    }
++    memcpy(slot->parts, in, parts_size);
++    memcpy(&slot->pc, in + parts_size, sizeof(slot->pc));
++    return 1;
++}
++
++/* Counts pages that changed without being marked, which would be a bug. */
++EXPORT int nc_count_unmarked_pages(void)
++{
++    int missed = 0;
++    size_t page;
++
++    for (page = 0; page < PAGES; ++page)
++        if (current[page] && memcmp(live(page), stored(current[page]), PAGE)) {
++            mark_dirty(page);
++            ++missed;
++        }
++    return missed;
++}
++
++EXPORT unsigned nc_count_dirty_pages(void)
++{
++    unsigned dirty = 0;
++    size_t page;
++
++    for (page = 0; page < PAGES; ++page)
++        dirty += !current[page];
++    return dirty;
++}
++
++EXPORT void rollback_core_storage_touched(void)
++{
++    rollback_storage_written(&saved_memory, sizeof(saved_memory));
++}
++
++void rollback_run_frame(void)
++{
++    struct r4300_core* r4300 = &g_dev.r4300;
++
++    g_rollback_frame_done = 0;
++    run_cached_interpreter(r4300);
++    enter_code(r4300->pc->addr);
++}
++
++EXPORT uint32_t rollback_core_debug(int what)
++{
++    struct r4300_core* r = &g_dev.r4300;
++    if (what & 0x80000000) return ROLLBACK_RAM[(what & 0x7fffff) >> 2];
++    switch (what) {
++    case 0: return r->pc->addr;
++    case 1: return r->cp0.regs[9];
++    case 2: return r->cp0.cycle_count;
++    case 3: return r->cp0.q.first ? r->cp0.q.first->data.count : 0;
++    case 4: return r->cp0.q.first ? r->cp0.q.first->data.type : 0;
++    case 5: return r->cp0.regs[12];
++    case 6: return r->cp0.regs[14];
++    case 7: return r->cp0.regs[13];
++    case 8: return r->cp0.count_per_op;
++    default: return (uint32_t)r->regs[what & 31];
++    }
++}
+diff --git a/mupen64plus-core/src/main/rollback.h b/mupen64plus-core/src/main/rollback.h
+new file mode 100644
+index 0000000..da9ad8e
+--- /dev/null
++++ b/mupen64plus-core/src/main/rollback.h
+@@ -0,0 +1,43 @@
++/* Snapshots for rollback netplay: 4 KB pages shared between slots, and only
++ * the pages written since the last snapshot are copied. */
++#ifndef M64P_MAIN_ROLLBACK_H
++#define M64P_MAIN_ROLLBACK_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define ROLLBACK_RAM_SIZE  0x800000
++#define ROLLBACK_RAM_PAGES (ROLLBACK_RAM_SIZE >> 12)
++
++/* A page with either flag needs rollback_word_written before a write. */
++enum { ROLLBACK_CLEAN = 1, ROLLBACK_CODE = 2 };
++
++/* RDRAM first, then ROM, SP memory and PIF memory, at a link-time address so
++ * that pointers in a state mean the same to both players. */
++extern uint8_t g_mem_block[];
++#define ROLLBACK_RAM ((uint32_t*)g_mem_block)
++
++extern uint8_t g_rollback_flags[];
++/* RDRAM below this address needs no memory handler. */
++extern uint32_t g_rollback_direct;
++/* Set while a frame is replayed: nothing is drawn or heard. */
++extern int g_rollback_muted;
++/* Set by the vertical interrupt; the interpreter loop stops on it. */
++extern int g_rollback_frame_done;
++
++void rollback_page_written(uint32_t address);
++void rollback_ram_written(uint32_t address, uint32_t length);
++void rollback_storage_written(const void* data, size_t length);
++/* Adds emulated state that lives outside g_dev. */
++void rollback_register(void* data, size_t size);
++
++static inline void rollback_word_written(uint32_t address)
++{
++    if (g_rollback_flags[address >> 12])
++        rollback_page_written(address);
++}
++
++/* Runs the interpreter up to the next vertical interrupt. */
++void rollback_run_frame(void);
++
++#endif
+diff --git a/mupen64plus-core/src/plugin/plugin.c b/mupen64plus-core/src/plugin/plugin.c
+index e472a41..c12f9b3 100644
+--- a/mupen64plus-core/src/plugin/plugin.c
++++ b/mupen64plus-core/src/plugin/plugin.c
+@@ -24,6 +24,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
++#include "plugin/rollback_gfx.h"
+ #include "api/callbacks.h"
+ #include "api/m64p_common.h"
+ #include "api/m64p_plugin.h"
+@@ -209,7 +210,6 @@ static void backcompat_setRenderCallbackIntercept(void (*callback)(int))
+ 
+ m64p_error plugin_start_gfx(void)
+ {
+-    printf("plugin_start_gfx\n");
+ 
+     uint8_t media = *((uint8_t*)mem_base_u32(g_mem_base, MM_CART_ROM) + (0x3b ^ S8));
+ 
+@@ -266,6 +266,8 @@ m64p_error plugin_start_gfx(void)
+     if (!gfx.initiateGFX(gfx_info))
+         return M64ERR_PLUGIN_FAIL;
+ 
++    rollback_gfx_attach();
++
+     return M64ERR_SUCCESS;
+ }
+ 
+diff --git a/mupen64plus-core/src/plugin/rollback_gfx.c b/mupen64plus-core/src/plugin/rollback_gfx.c
+new file mode 100644
+index 0000000..cafbfca
+--- /dev/null
++++ b/mupen64plus-core/src/plugin/rollback_gfx.c
+@@ -0,0 +1,245 @@
++#include "plugin/rollback_gfx.h"
++
++#include <string.h>
++
++#include "device/device.h"
++#include "main/main.h"
++#include "main/rollback.h"
++#include "plugin/plugin.h"
++
++#define EXPORT __attribute__((used, visibility("default")))
++#define MAX_COMMANDS 200000
++#define MAX_DEPTH 18
++
++static gfx_plugin_functions video;
++static unsigned sync_mismatches;
++static unsigned stray_writes;
++static uint32_t crc_table[256];
++
++/* Status bits a finished display list clears; the core has no names for all. */
++enum { DPC_DONE_BITS = 0x068 };
++
++/* How a display list calls, returns and sets segments; the rest is not read. */
++enum list_format { FORMAT_UNKNOWN, FORMAT_F3D, FORMAT_F3DEX2 };
++
++static uint32_t ram_word(uint32_t address)
++{
++    return ROLLBACK_RAM[(address & (ROLLBACK_RAM_SIZE - 1)) >> 2];
++}
++
++static char ram_char(uint32_t address)
++{
++    return (char)(ram_word(address) >> (24 - 8 * (address & 3)));
++}
++
++/* The checksum GLideN64 knows the special microcodes by. */
++static uint32_t ucode_checksum(uint32_t address)
++{
++    const uint8_t* bytes = g_mem_block + (address & (ROLLBACK_RAM_SIZE - 1));
++    uint32_t crc = ~UINT32_C(0);
++    size_t i, k;
++
++    if (!crc_table[1])
++        for (i = 0; i < 256; ++i) {
++            crc_table[i] = i;
++            for (k = 0; k < 8; ++k)
++                crc_table[i] = (crc_table[i] >> 1) ^ (crc_table[i] & 1 ? UINT32_C(0xedb88320) : 0);
++        }
++    for (i = 0; i < 4096; ++i)
++        crc = (crc >> 8) ^ crc_table[(crc ^ bytes[i]) & 0xff];
++    return ~crc;
++}
++
++static enum list_format detect_format(uint32_t ucode, uint32_t data)
++{
++    char name[48];
++    size_t i, k;
++
++    switch (ucode_checksum(ucode))
++    {
++    case 0x02c399dd: case 0x1b4ace88: case 0xd39a0d4f: case 0xe44df568:
++        return FORMAT_F3DEX2;
++    case 0x2bdcfc8a: case 0xbad437f2: case 0xd0a1aa3d:                  /* Turbo3D, T3DUX */
++    case 0x23fef05f: case 0x6859bf8e: case 0xda51ccdb:                  /* Factor 5 */
++    case 0x553538cc: case 0x6a76f8dd: case 0x75ed44cc:                  /* ZSortBOSS */
++        return FORMAT_UNKNOWN;
++    }
++    for (i = 0; i < 2046; ++i) {
++        if (ram_char(data + i) != 'R' || ram_char(data + i + 1) != 'S' || ram_char(data + i + 2) != 'P')
++            continue;
++        for (k = 0; k < sizeof(name) - 1; ++k)
++            name[k] = ram_char(data + i + k);
++        name[k] = 0;
++        if (!strncmp(name + 4, "SW", 2))
++            return FORMAT_F3D;
++        if (strncmp(name + 4, "Gfx", 3) || !strncmp(name + 14, "ZSort", 5))
++            return FORMAT_UNKNOWN;
++        if (!strncmp(name + 14, "F3DZEX", 6) || !strncmp(name + 14, "F3DFLX", 6))
++            return FORMAT_F3DEX2;
++        if (!strncmp(name + 14, "F3D", 3))
++            return name[28] == '1' || name[28] == '0' ? FORMAT_F3D : FORMAT_F3DEX2;
++        for (k = 20; k < sizeof(name) - 1; ++k)
++            if (name[k] >= '0' && name[k] <= '9')
++                return name[k] == '2' ? FORMAT_F3DEX2 : FORMAT_F3D;
++        return FORMAT_UNKNOWN;
++    }
++    return FORMAT_UNKNOWN;
++}
++
++/* Whether the task ends in a full sync, which raises the DP interrupt. Read
++ * from the list alone, so drawn and undrawn frames agree. */
++static int list_has_full_sync(const uint32_t* dmem)
++{
++    uint32_t segments[16] = {0};
++    uint32_t stack[MAX_DEPTH];
++    uint32_t pc = dmem[0xff0 / 4] & 0x1fffffff;
++    uint32_t next_data = 0;
++    enum list_format format = detect_format(dmem[0xfd0 / 4], dmem[0xfd8 / 4]);
++    unsigned depth = 0;
++    unsigned i;
++
++    for (i = 0; i < MAX_COMMANDS; ++i) {
++        uint32_t w0, w1, target;
++        uint8_t command;
++        int call = 0, end = 0;
++
++        if (format == FORMAT_UNKNOWN || pc >= ROLLBACK_RAM_SIZE - 8)
++            return 1;
++        w0 = ram_word(pc);
++        w1 = ram_word(pc + 4);
++        pc += 8;
++        command = w0 >> 24;
++        target = (segments[(w1 >> 24) & 15] + (w1 & 0xffffff)) & 0xffffff;
++        if (command == 0xe9)
++            return 1;
++        if (format == FORMAT_F3DEX2) {
++            if (command == 0xdb && ((w0 >> 16) & 0xff) == 6)
++                segments[((w0 & 0xffff) >> 2) & 15] = w1 & 0xffffff;
++            else if (command == 0xde)
++                call = 1;
++            else if (command == 0xdf)
++                end = 1;
++            else if (command == 0xe1)
++                next_data = w1;
++            else if (command == 0xdd)
++                format = detect_format(w1, next_data);
++        }
++        else {
++            if (command == 0xbc && (w0 & 0xff) == 6)
++                segments[((w0 >> 8) & 0xffff) >> 2 & 15] = w1 & 0xffffff;
++            else if (command == 0x06)
++                call = 1;
++            else if (command == 0xb8)
++                end = 1;
++            else if (command == 0xb4)
++                next_data = w1;
++            else if (command == 0xaf)
++                format = detect_format(w1, next_data);
++        }
++        if (call) {
++            if (!((w0 >> 16) & 1)) {
++                if (depth == MAX_DEPTH)
++                    return 1;
++                stack[depth++] = pc;
++            }
++            pc = target;
++        }
++        else if (end) {
++            if (!depth)
++                return 0;
++            pc = stack[--depth];
++        }
++    }
++    return 1;
++}
++
++static void process_dlist(void)
++{
++    uint32_t* mi_intr = &g_dev.mi.regs[MI_INTR_REG];
++    uint32_t* dpc_status = &g_dev.dp.dpc_regs[DPC_STATUS_REG];
++    uint32_t* dmem = mem_base_u32(g_mem_base, MM_RSP_MEM);
++    int sync = list_has_full_sync(dmem);
++
++    if (!g_rollback_muted) {
++        uint32_t kept_dmem[1024], kept_dpc[DPC_REGS_COUNT];
++        uint32_t kept_mi = *mi_intr;
++        uint32_t kept_sp = g_dev.sp.regs[SP_STATUS_REG];
++
++        memcpy(kept_dmem, dmem, sizeof(kept_dmem));
++        memcpy(kept_dpc, g_dev.dp.dpc_regs, sizeof(kept_dpc));
++        *mi_intr &= ~MI_INTR_DP;
++        video.processDList();
++        sync_mismatches += !!(*mi_intr & MI_INTR_DP) != sync;
++        stray_writes += memcmp(kept_dmem, dmem, sizeof(kept_dmem)) != 0
++            || kept_sp != g_dev.sp.regs[SP_STATUS_REG];
++        *mi_intr = kept_mi;
++        g_dev.sp.regs[SP_STATUS_REG] = kept_sp;
++        memcpy(g_dev.dp.dpc_regs, kept_dpc, sizeof(kept_dpc));
++        memcpy(dmem, kept_dmem, sizeof(kept_dmem));
++    }
++    if (sync) {
++        *mi_intr |= MI_INTR_DP;
++        *dpc_status &= ~DPC_DONE_BITS;
++    }
++}
++
++static void process_rdp_list(void)
++{
++    uint32_t* regs = g_dev.dp.dpc_regs;
++
++    if (!g_rollback_muted) {
++        uint32_t kept[DPC_REGS_COUNT];
++        uint32_t kept_mi = g_dev.mi.regs[MI_INTR_REG];
++
++        memcpy(kept, regs, sizeof(kept));
++        video.processRDPList();
++        memcpy(regs, kept, sizeof(kept));
++        g_dev.mi.regs[MI_INTR_REG] = kept_mi;
++    }
++    regs[DPC_CURRENT_REG] = regs[DPC_START_REG] = regs[DPC_END_REG];
++    regs[DPC_STATUS_REG] &= ~DPC_DONE_BITS;
++}
++
++static void update_screen(void)
++{
++    if (!g_rollback_muted)
++        video.updateScreen();
++}
++
++static void vi_status_changed(void)
++{
++    if (!g_rollback_muted)
++        video.viStatusChanged();
++}
++
++static void vi_width_changed(void)
++{
++    if (!g_rollback_muted)
++        video.viWidthChanged();
++}
++
++static void show_cfb(void)
++{
++    if (!g_rollback_muted)
++        video.showCFB();
++}
++
++void rollback_gfx_attach(void)
++{
++    video = gfx;
++    gfx.processDList = process_dlist;
++    gfx.processRDPList = process_rdp_list;
++    gfx.updateScreen = update_screen;
++    gfx.viStatusChanged = vi_status_changed;
++    gfx.viWidthChanged = vi_width_changed;
++    gfx.showCFB = show_cfb;
++    /* Without these the core never asks the plugin for pixels. */
++    gfx.fBRead = NULL;
++    gfx.fBWrite = NULL;
++    gfx.fBGetFrameBufferInfo = NULL;
++}
++
++/* Shown frames on which the plugin and list_has_full_sync disagreed. */
++EXPORT unsigned nc_count_sync_mismatches(void) { return sync_mismatches; }
++/* Shown frames on which the plugin wrote to SP memory or status. */
++EXPORT unsigned nc_count_stray_writes(void) { return stray_writes; }
+diff --git a/mupen64plus-core/src/plugin/rollback_gfx.h b/mupen64plus-core/src/plugin/rollback_gfx.h
+new file mode 100644
+index 0000000..5f8f0ab
+--- /dev/null
++++ b/mupen64plus-core/src/plugin/rollback_gfx.h
+@@ -0,0 +1,8 @@
++#ifndef M64P_PLUGIN_ROLLBACK_GFX_H
++#define M64P_PLUGIN_ROLLBACK_GFX_H
++
++/* Stands between the console and the video plugin: a replayed frame draws
++ * nothing, and what the plugin does never reaches emulated state. */
++void rollback_gfx_attach(void);
++
++#endif
+diff --git a/mupen64plus-rsp-hle/src/alist.c b/mupen64plus-rsp-hle/src/alist.c
+index 84860e7..c8d2591 100644
+--- a/mupen64plus-rsp-hle/src/alist.c
++++ b/mupen64plus-rsp-hle/src/alist.c
+@@ -167,7 +167,7 @@ void alist_save(struct hle_t* hle, uint16_t dmem, uint32_t address, uint16_t cou
+     dmem    &= ~3;
+     address &= ~7;
+     count = align(count, 8);
+-    memcpy(hle->dram + address, hle->alist_buffer + dmem, count);
++    memcpy(dram_writable(hle, address, count) + address, hle->alist_buffer + dmem, count);
+ }
+ 
+ void alist_move(struct hle_t* hle, uint16_t dmemo, uint16_t dmemi, uint16_t count)
+@@ -354,7 +354,7 @@ void alist_envmix_exp(
+     *(int32_t *)(save_buffer + 14) = exp_seq[1];        /* 14-15 */
+     *(int32_t *)(save_buffer + 16) = (int32_t)ramps[0].value;    /* 12-13 */
+     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value;    /* 14-15 */
+-    memcpy(hle->dram + address, (uint8_t *)save_buffer, sizeof(save_buffer));
++    memcpy(dram_writable(hle, address, sizeof(save_buffer)) + address, (uint8_t *)save_buffer, sizeof(save_buffer));
+ }
+ 
+ void alist_envmix_ge(
+@@ -433,7 +433,7 @@ void alist_envmix_ge(
+     /**(int32_t *)(save_buffer + 14);*/                 /* 14-15 */
+     *(int32_t *)(save_buffer + 16) = (int32_t)ramps[0].value;    /* 12-13 */
+     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value;    /* 14-15 */
+-    memcpy(hle->dram + address, (uint8_t *)save_buffer, 80);
++    memcpy(dram_writable(hle, address, 80) + address, (uint8_t *)save_buffer, 80);
+ }
+ 
+ void alist_envmix_lin(
+@@ -506,7 +506,7 @@ void alist_envmix_lin(
+     *(int32_t *)(save_buffer + 10) = (int32_t)ramps[1].step;  /* 10-11 */
+     *(int32_t *)(save_buffer + 16) = (int32_t)ramps[0].value; /* 16-17 */
+     *(int32_t *)(save_buffer + 18) = (int32_t)ramps[1].value; /* 18-19 */
+-    memcpy(hle->dram + address, (uint8_t *)save_buffer, 80);
++    memcpy(dram_writable(hle, address, 80) + address, (uint8_t *)save_buffer, 80);
+ }
+ 
+ void alist_envmix_nead(
+@@ -630,6 +630,7 @@ static void alist_resample_load(struct hle_t* hle, uint32_t address, uint16_t po
+ 
+ static void alist_resample_save(struct hle_t* hle, uint32_t address, uint16_t pos, uint32_t pitch_accu)
+ {
++    dram_writable(hle, address, 10);
+     *dram_u16(hle, address + 0) = *sample(hle, pos + 0);
+     *dram_u16(hle, address + 2) = *sample(hle, pos + 1);
+     *dram_u16(hle, address + 4) = *sample(hle, pos + 2);
+@@ -902,7 +903,7 @@ void alist_filter(
+         outp += 8;
+     }
+ 
+-    memcpy(hle->dram + address, in2 - 8, 16);
++    memcpy(dram_writable(hle, address, 16) + address, in2 - 8, 16);
+     memcpy(hle->alist_buffer + dmem, outbuff, count);
+ }
+ 
+diff --git a/mupen64plus-rsp-hle/src/cicx105.c b/mupen64plus-rsp-hle/src/cicx105.c
+index bda5eca..813d0f6 100644
+--- a/mupen64plus-rsp-hle/src/cicx105.c
++++ b/mupen64plus-rsp-hle/src/cicx105.c
+@@ -24,6 +24,7 @@
+ #include <string.h>
+ 
+ #include "hle_internal.h"
++#include "memory.h"
+ 
+ /**
+  * During IPL3 stage of CIC x105 games, the RSP performs some checks and transactions
+@@ -37,7 +38,7 @@ void cicx105_ucode(struct hle_t* hle)
+ {
+     /* memcpy is okay to use because access constrains are met (alignment, size) */
+     unsigned int i;
+-    unsigned char *dst = hle->dram + 0x2fb1f0;
++    unsigned char *dst = dram_writable(hle, 0x2fb1f0, 0x1000) + 0x2fb1f0;
+     unsigned char *src = hle->imem + 0x120;
+ 
+     /* dma_read(0x1120, 0x1e8, 0x1e8) */
+diff --git a/mupen64plus-rsp-hle/src/hle.c b/mupen64plus-rsp-hle/src/hle.c
+index 4e65113..7e6adc2 100644
+--- a/mupen64plus-rsp-hle/src/hle.c
++++ b/mupen64plus-rsp-hle/src/hle.c
+@@ -129,6 +129,8 @@ void hle_execute(struct hle_t* hle)
+ 
+     if (!match)
+     {
++        if (cached_ucodes->count == CACHED_UCODES_MAX_SIZE)
++            cached_ucodes->count = 0;
+         info = &cached_ucodes->infos[cached_ucodes->count];
+         info->uc_start = uc_start;
+         info->uc_dstart = uc_dstart;
+diff --git a/mupen64plus-rsp-hle/src/hvqm.c b/mupen64plus-rsp-hle/src/hvqm.c
+index 8f8a943..0354543 100644
+--- a/mupen64plus-rsp-hle/src/hvqm.c
++++ b/mupen64plus-rsp-hle/src/hvqm.c
+@@ -72,6 +72,10 @@ struct RGBA {
+ 
+ static struct HVQM2Arg arg;
+ 
++void rollback_register(void* data, size_t size);
++
++void hvqm2_register(void) { rollback_register(&arg, sizeof(arg)); }
++
+ static const int16_t constant[5][16] = {
+ {0x0006,0x0008,0x0008,0x0006,0x0008,0x000A,0x000A,0x0008,0x0008,0x000A,0x000A,0x0008,0x0006,0x0008,0x0008,0x0006},
+ {0x0002,0x0000,0xFFFF,0xFFFF,0x0002,0x0000,0xFFFF,0xFFFF,0x0002,0x0000,0xFFFF,0xFFFF,0x0002,0x0000,0xFFFF,0xFFFF},
+diff --git a/mupen64plus-rsp-hle/src/memory.c b/mupen64plus-rsp-hle/src/memory.c
+index 7d5066b..62cbd46 100644
+--- a/mupen64plus-rsp-hle/src/memory.c
++++ b/mupen64plus-rsp-hle/src/memory.c
+@@ -33,6 +33,9 @@ void load_u8(uint8_t* dst, const unsigned char* buffer, unsigned address, size_t
+     }
+ }
+ 
++/* The largest store is a whole DMEM or a 32-bit frame line block. */
++unsigned char g_hle_scratch[0x10000];
++
+ void load_u16(uint16_t* dst, const unsigned char* buffer, unsigned address, size_t count)
+ {
+     while (count != 0) {
+diff --git a/mupen64plus-rsp-hle/src/memory.h b/mupen64plus-rsp-hle/src/memory.h
+index 9c85104..e8bd018 100644
+--- a/mupen64plus-rsp-hle/src/memory.h
++++ b/mupen64plus-rsp-hle/src/memory.h
+@@ -89,6 +89,20 @@ void store_u16(unsigned char* buffer, unsigned address, const uint16_t* src, siz
+ void store_u32(unsigned char* buffer, unsigned address, const uint32_t* src, size_t count);
+ 
+ 
++void rollback_ram_written(uint32_t address, uint32_t length);
++
++/* Every store of the HLE to RDRAM goes through here. A store that runs past
++ * the end lands in a scratch buffer, not in the ROM behind it. */
++static inline unsigned char* dram_writable(struct hle_t* hle, uint32_t address, size_t length)
++{
++    extern unsigned char g_hle_scratch[];
++
++    if (address + length > 0x800000)
++        return g_hle_scratch - address;
++    rollback_ram_written(address, length + 3);
++    return hle->dram;
++}
++
+ /* convenient functions for DMEM access */
+ static inline uint8_t* dmem_u8(struct hle_t* hle, uint16_t address)
+ {
+@@ -168,17 +182,17 @@ static inline void dram_load_u32(struct hle_t* hle, uint32_t* dst, uint32_t addr
+ 
+ static inline void dram_store_u8(struct hle_t* hle, const uint8_t* src, uint32_t address, size_t count)
+ {
+-    store_u8(hle->dram, address & 0xffffff, src, count);
++    store_u8(dram_writable(hle, address & 0xffffff, count * sizeof(*src)), address & 0xffffff, src, count);
+ }
+ 
+ static inline void dram_store_u16(struct hle_t* hle, const uint16_t* src, uint32_t address, size_t count)
+ {
+-    store_u16(hle->dram, address & 0xffffff, src, count);
++    store_u16(dram_writable(hle, address & 0xffffff, count * sizeof(*src)), address & 0xffffff, src, count);
+ }
+ 
+ static inline void dram_store_u32(struct hle_t* hle, const uint32_t* src, uint32_t address, size_t count)
+ {
+-    store_u32(hle->dram, address & 0xffffff, src, count);
++    store_u32(dram_writable(hle, address & 0xffffff, count * sizeof(*src)), address & 0xffffff, src, count);
+ }
+ 
+ #endif
+diff --git a/mupen64plus-rsp-hle/src/plugin.c b/mupen64plus-rsp-hle/src/plugin.c
+index f1c7928..15d0826 100644
+--- a/mupen64plus-rsp-hle/src/plugin.c
++++ b/mupen64plus-rsp-hle/src/plugin.c
+@@ -219,6 +219,15 @@ EXPORT void CALL hleInitiateRSP(RSP_INFO Rsp_Info, unsigned int* CycleCount)
+     m64p_rom_header rom_header;
+     CoreDoCommand(M64CMD_ROM_GET_HEADER, sizeof(rom_header), &rom_header);
+ 
++    static int registered;
++    if (!registered) {
++        void rollback_register(void* data, size_t size);
++        void hvqm2_register(void);
++        registered = 1;
++        rollback_register(&g_hle, sizeof(g_hle));
++        hvqm2_register();
++    }
++
+     g_hle.hle_gfx = 1;
+     g_hle.hle_aud = 0;
+     

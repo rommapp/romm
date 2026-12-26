@@ -14,6 +14,22 @@
       "makefile": "Makefile.libretro",
       "library": "gambatte_libretro_emscripten.bc",
       "libretro_common": "libgambatte/libretro-common"
+    },
+    "mupen64plus_next": {
+      "repo": "https://github.com/EmulatorJS/mupen64plus-libretro-nx",
+      "commit": "4a3925d2861f17719586dffb178c1dd5339d3a68",
+      "makefile": "Makefile",
+      "library": "mupen64plus_next_libretro_emscripten.bc",
+      "libretro_common": "libretro-common",
+      "shim": ["shim/gl.c"],
+      "link_flags": [
+        "-sUSE_ZLIB=1",
+        "-sMIN_WEBGL_VERSION=2",
+        "-sMAX_WEBGL_VERSION=2",
+        "-sFULL_ES3=1",
+        "-sSTACK_SIZE=1MB",
+        "-sINITIAL_MEMORY=192MB"
+      ]
     }
   }
 }
