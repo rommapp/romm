@@ -5,19 +5,27 @@
 #
 # Loads the dump into a temporary database server, upgrades it with this checkout,
 # and prints row counts before and after. Your own server is never contacted, and
-# nothing leaves this machine. --keep leaves the upgraded copy running on :8998.
+# nothing leaves this machine.
+#
+#   --interrupt  kill the first upgrade halfway, then start it again
+#   --keep       leave the upgraded copy running on http://127.0.0.1:8998
 
 set -o errexit -o nounset -o pipefail
 
 keep=false
+interrupt=false
 args=()
 for arg in "$@"; do
-	if [[ ${arg} == "--keep" ]]; then keep=true; else args+=("${arg}"); fi
+	case "${arg}" in
+	--keep) keep=true ;;
+	--interrupt) interrupt=true ;;
+	*) args+=("${arg}") ;;
+	esac
 done
 dump="${args[0]:-}"
 server="${args[1]:-mariadb:10.11}"
 if [[ ! -f ${dump} ]]; then
-	echo "Usage: $0 <dump.sql | dump.sql.gz> [server image] [--keep]" >&2
+	echo "Usage: $0 <dump.sql | dump.sql.gz> [server image] [--interrupt] [--keep]" >&2
 	exit 2
 fi
 
@@ -109,8 +117,27 @@ echo "Before:"
 counts
 echo "Upgrading"
 result=0
-docker run --name "${name}-app" --network "${name}" "${app_env[@]}" "${image}" \
-	python3 -m upgrade || result=$?
+docker create --name "${name}-app" --network "${name}" "${app_env[@]}" "${image}" \
+	python3 -m upgrade >/dev/null
+if [[ ${interrupt} == "true" ]]; then
+	docker start "${name}-app" >/dev/null
+	running="${name}"
+	while [[ -n ${running} ]]; do
+		logs="$(docker logs "${name}-app" 2>&1 || true)"
+		if [[ ${logs} == *"Upgrading the database"* ]]; then break; fi
+		sleep 0.2
+		running="$(docker ps -q --filter "name=${name}-app" || true)"
+	done
+	sleep $((RANDOM % 4 + 1))
+	docker kill "${name}-app" >/dev/null 2>&1 || true
+	docker logs "${name}-app" 2>&1
+	echo "Killed halfway:"
+	counts
+	echo "Starting it again"
+	docker start --attach "${name}-app" || result=$?
+else
+	docker start --attach "${name}-app" || result=$?
+fi
 echo "After:"
 counts
 docker rm -v "${name}-app" >/dev/null
