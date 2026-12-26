@@ -563,6 +563,7 @@
   "walkthrough": "攻略",
   "walkthrough-add-failed": "無法新增攻略：{error}",
   "walkthrough-added": "已新增攻略",
+  "walkthrough-added-archived": "GameFAQs 封鎖了請求，因此已新增 {date} 的封存副本",
   "walkthrough-empty": "尚未有攻略",
   "walkthrough-remove-failed": "移除攻略失敗：{error}",
   "walkthrough-removed": "已移除攻略",

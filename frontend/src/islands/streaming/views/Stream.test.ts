@@ -1373,7 +1373,7 @@ describe("Stream starting disc", () => {
     const heartbeat = storeHeartbeat();
     heartbeat.value = {
       ...heartbeat.value,
-      ROM_PATCHER: { SUPPORTED_EXTENSIONS: [".ips"] },
+      ROM_PATCHER: { SUPPORTED_EXTENSIONS: [".ips"], ARCHIVE_EXTENSIONS: [] },
     };
     const wrapper = await launch({
       picker: false,

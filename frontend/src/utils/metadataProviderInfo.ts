@@ -11,7 +11,7 @@ export interface MetadataProviderInfo {
   /** Slug the backend `MetadataSource` enum and the heartbeat store use. */
   key: MetadataProviderKey;
   name: string;
-  /** Logo path under /assets/scrappers/. */
+  /** Logo path under /assets/scrapers/. */
   logo: string;
   website: string;
   /** Where to sign up / read how to get access. */
@@ -37,7 +37,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "igdb",
     name: "IGDB",
-    logo: "/assets/scrappers/igdb.png",
+    logo: "/assets/scrapers/igdb.png",
     website: "https://www.igdb.com",
     docsUrl: "https://api-docs.igdb.com/#account-creation",
     requiresKey: true,
@@ -48,7 +48,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "ss",
     name: "ScreenScraper",
-    logo: "/assets/scrappers/ss.png",
+    logo: "/assets/scrapers/ss.png",
     website: "https://www.screenscraper.fr",
     docsUrl: "https://www.screenscraper.fr/membreinscription.php",
     requiresKey: true,
@@ -59,7 +59,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "moby",
     name: "MobyGames",
-    logo: "/assets/scrappers/moby.png",
+    logo: "/assets/scrapers/moby.png",
     website: "https://www.mobygames.com",
     docsUrl: "https://www.mobygames.com/info/api/",
     requiresKey: true,
@@ -71,7 +71,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "launchbox",
     name: "LaunchBox",
-    logo: "/assets/scrappers/launchbox.png",
+    logo: "/assets/scrapers/launchbox.png",
     website: "https://www.launchbox-app.com",
     docsUrl: "https://gamesdb.launchbox-app.com",
     requiresKey: false,
@@ -83,7 +83,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "flashpoint",
     name: "Flashpoint",
-    logo: "/assets/scrappers/flashpoint.png",
+    logo: "/assets/scrapers/flashpoint.png",
     website: "https://flashpointarchive.org",
     docsUrl: "https://flashpointarchive.org/datahub/Flashpoint_API",
     requiresKey: false,
@@ -94,7 +94,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "steam",
     name: "Steam",
-    logo: "/assets/scrappers/steam.png",
+    logo: "/assets/scrapers/steam.png",
     website: "https://store.steampowered.com",
     docsUrl: "https://store.steampowered.com",
     requiresKey: false,
@@ -107,7 +107,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "gog",
     name: "GOG",
-    logo: "/assets/scrappers/gog.png",
+    logo: "/assets/scrapers/gog.png",
     website: "https://www.gog.com",
     docsUrl: "https://www.gog.com",
     requiresKey: false,
@@ -120,7 +120,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "arcadedb",
     name: "Arcade Database",
-    logo: "/assets/scrappers/arcadedb.png",
+    logo: "/assets/scrapers/arcadedb.png",
     website: "https://adb.arcadeitalia.net",
     docsUrl: "https://adb.arcadeitalia.net/?page=scraper",
     requiresKey: false,
@@ -133,7 +133,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "ifdb",
     name: "IFDB",
-    logo: "/assets/scrappers/ifdb.png",
+    logo: "/assets/scrapers/ifdb.png",
     website: "https://ifdb.org",
     docsUrl: "https://ifdb.org/api/",
     requiresKey: false,
@@ -146,7 +146,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "ra",
     name: "RetroAchievements",
-    logo: "/assets/scrappers/ra.png",
+    logo: "/assets/scrapers/ra.png",
     website: "https://retroachievements.org",
     docsUrl: "https://retroachievements.org/APIDemo.php",
     requiresKey: true,
@@ -159,7 +159,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "sgdb",
     name: "SteamGridDB",
-    logo: "/assets/scrappers/sgdb.png",
+    logo: "/assets/scrapers/sgdb.png",
     website: "https://www.steamgriddb.com",
     docsUrl: "https://www.steamgriddb.com/profile/preferences/api",
     requiresKey: true,
@@ -172,7 +172,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "hltb",
     name: "HowLongToBeat",
-    logo: "/assets/scrappers/hltb.png",
+    logo: "/assets/scrapers/hltb.png",
     website: "https://howlongtobeat.com",
     docsUrl: "https://howlongtobeat.com",
     requiresKey: false,
@@ -185,7 +185,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "demozoo",
     name: "Demozoo",
-    logo: "/assets/scrappers/demozoo.png",
+    logo: "/assets/scrapers/demozoo.png",
     website: "https://demozoo.org",
     docsUrl: "https://demozoo.org/account/api_keys/",
     requiresKey: true,
@@ -198,7 +198,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "pouet",
     name: "Pouët",
-    logo: "/assets/scrappers/pouet.png",
+    logo: "/assets/scrapers/pouet.png",
     website: "https://www.pouet.net",
     docsUrl: "https://api.pouet.net/",
     requiresKey: false,
@@ -211,7 +211,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "csdb",
     name: "CSDb",
-    logo: "/assets/scrappers/csdb.png",
+    logo: "/assets/scrapers/csdb.png",
     website: "https://csdb.dk",
     docsUrl: "https://csdb.dk/webservice/",
     requiresKey: false,
@@ -224,7 +224,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "hasheous",
     name: "Hasheous",
-    logo: "/assets/scrappers/hasheous.png",
+    logo: "/assets/scrapers/hasheous.png",
     website: "https://hasheous.org",
     docsUrl: "https://hasheous.org/index.html?page=apidocs",
     requiresKey: false,
@@ -236,7 +236,7 @@ export const METADATA_PROVIDER_INFO: readonly MetadataProviderInfo[] = [
   {
     key: "playmatch",
     name: "PlayMatch",
-    logo: "/assets/scrappers/playmatch.png",
+    logo: "/assets/scrapers/playmatch.png",
     website: "https://github.com/RetroRealm/playmatch",
     docsUrl: "https://github.com/RetroRealm/playmatch",
     requiresKey: false,

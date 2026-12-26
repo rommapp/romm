@@ -563,6 +563,7 @@
   "walkthrough": "Genomgång",
   "walkthrough-add-failed": "Kunde inte lägga till genomgången: {error}",
   "walkthrough-added": "Genomgången har lagts till",
+  "walkthrough-added-archived": "GameFAQs blockerade begäran, så en arkiverad kopia från {date} lades till",
   "walkthrough-empty": "Det finns inga genomgångar ännu",
   "walkthrough-remove-failed": "Kunde inte ta bort genomgången: {error}",
   "walkthrough-removed": "Genomgången har tagits bort",

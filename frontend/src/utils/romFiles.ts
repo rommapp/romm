@@ -7,6 +7,16 @@ export function fileExtension(name: string): string {
   return dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
+/** The first of `suffixes` a file name ends in, as written, or "" when none does. */
+export function archiveSuffix(
+  name: string,
+  suffixes: readonly string[],
+): string {
+  const lower = name.toLowerCase();
+  const suffix = suffixes.find((s) => lower.endsWith(s));
+  return suffix ? name.slice(-suffix.length) : "";
+}
+
 export function romFileUrl(fileId: number, fileName: string): string {
   return `/api/roms/${fileId}/files/content/${encodeURIComponent(fileName)}`;
 }

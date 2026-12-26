@@ -1,3 +1,4 @@
+import gzip
 import io
 import tempfile
 import zipfile
@@ -241,6 +242,31 @@ class TestPatchingALibraryFile:
         with zipfile.ZipFile(io.BytesIO(response.content)) as zipped:
             assert zipped.read("game.sfc") == b"rom+patch"
             assert zipped.read("readme.txt") == b"hi"
+
+    def test_returns_a_compressed_rom_as_a_zip(
+        self,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+        library: Path,
+        scratch: Scratch,
+        node: None,
+    ):
+        game = _file(library, rom, "game.sfc.gz", gzip.compress(b"rom"))
+
+        response = client.post(
+            f"/api/roms/{game.id}/patch",
+            headers=bearer(access_token),
+            files={"patch_file": ("fix.ips", b"+upload")},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.headers["content-disposition"] == content_disposition(
+            "game.sfc (patched-fix).zip"
+        )
+        with zipfile.ZipFile(io.BytesIO(response.content)) as zipped:
+            assert zipped.read("game.sfc") == b"rom+upload"
+        assert scratch.all_removed()
 
 
 class TestPatchingWithAnUpload:

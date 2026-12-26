@@ -8,7 +8,7 @@ vi.mock("vue-i18n");
 const provider = (value: string, name: string): MetadataOption => ({
   value,
   name,
-  logo_path: `/assets/scrappers/${value}.png`,
+  logo_path: `/assets/scrapers/${value}.png`,
   disabled: "",
 });
 const IGDB = provider("igdb", "IGDB");

@@ -179,6 +179,7 @@ async def test_oidc_valid_token_decoding(
         [{}, ["viewer"], Role.USER],
         # OIDC viewer role fallback.
         [{"OIDC_ROLE_VIEWER": frozenset({"*"})}, [], Role.USER],
+        [{"OIDC_ROLE_VIEWER": frozenset({"*"})}, None, Role.USER],
         # Any one of several mapped groups grants the role.
         [
             {"OIDC_ROLE_ADMIN": frozenset({"romm-admin", "platform-admins"})},
@@ -199,6 +200,7 @@ async def test_oidc_valid_token_decoding(
         "editor-role",
         "viewer-role",
         "viewer-fallback",
+        "viewer-fallback-without-claim",
         "admin-any-of-groups",
         "viewer-any-of-groups",
         "string-claim",
@@ -231,7 +233,8 @@ async def test_oidc_valid_add_user(
         "handler.auth.base_handler.OIDC_ROLE_VIEWER",
         config_override.get("OIDC_ROLE_VIEWER", frozenset({"viewer"})),
     )
-    mock_token["userinfo"]["roles"] = token_roles
+    if token_roles is not None:
+        mock_token["userinfo"]["roles"] = token_roles
     mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user", return_value=mock_user
@@ -524,23 +527,34 @@ async def test_oidc_valid_no_edit_user_role_if_mapping_disabled(
 
 
 @pytest.mark.parametrize(
-    "token_roles",
-    [["not-mapped"], "superadmin"],
-    ids=["unmapped-group", "string-claim-substring"],
+    "role_claim",
+    [{"roles": ["not-mapped"]}, {"roles": "superadmin"}, {"roles": None}, {}],
+    ids=["unmapped-group", "string-claim-substring", "null-claim", "missing-claim"],
 )
+@pytest.mark.parametrize("known_user", [True, False], ids=["existing", "new"])
 async def test_oidc_invalid_user_no_roles(
     mocker,
     mock_oidc_enabled,
     mock_token,
     mock_openid_configuration,
-    token_roles,
+    role_claim,
+    known_user,
 ):
     """Test valid token response for user with no roles/access to this application."""
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_EDITOR", frozenset({"editor"}))
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_VIEWER", frozenset({"viewer"}))
-    mock_token["userinfo"]["roles"] = token_roles
+    mock_token["userinfo"].update(role_claim)
+    mocker.patch(
+        "handler.database.db_user_handler.get_user_by_email",
+        return_value=(
+            MagicMock(enabled=True, has_password=False, role=Role.ADMIN)
+            if known_user
+            else None
+        ),
+    )
+    mock_add_user = mocker.patch("handler.database.db_user_handler.add_user")
     mocker.patch.object(
         StarletteOAuth2App,
         "load_server_metadata",
@@ -548,8 +562,11 @@ async def test_oidc_invalid_user_no_roles(
     )
 
     oidc_handler = OpenIDHandler()
-    with pytest.raises(HTTPException, match="has not been granted any roles"):
+    with pytest.raises(HTTPException, match="has not been granted any roles") as exc:
         await oidc_handler.get_current_active_user_from_openid_token(mock_token)
+
+    assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+    mock_add_user.assert_not_called()
 
 
 async def test_oidc_token_unverified_email(
@@ -612,9 +629,10 @@ async def test_oidc_valid_no_edit_user_role_if_claim_not_in_userinfo(
     mock_token,
     mock_openid_configuration,
 ):
-    """Test that role is not changed for existing user on login if OIDC role claim is configured but not provided by the OIDC provider."""
+    """A viewer wildcard lets in a user without the role claim, and leaves an existing user's role alone."""
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
+    mocker.patch("handler.auth.base_handler.OIDC_ROLE_VIEWER", frozenset({"*"}))
     # The OIDC provider does NOT include the roles claim in userinfo
     mock_token["userinfo"].pop("roles", None)
     mock_user = MagicMock(enabled=True, has_password=False, role=Role.ADMIN)

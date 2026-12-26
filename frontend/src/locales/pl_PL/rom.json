@@ -563,6 +563,7 @@
   "walkthrough": "Poradnik",
   "walkthrough-add-failed": "Nie udało się dodać poradnika: {error}",
   "walkthrough-added": "Dodano poradnik",
+  "walkthrough-added-archived": "GameFAQs zablokował żądanie, więc dodano kopię archiwalną z {date}",
   "walkthrough-empty": "Brak poradników",
   "walkthrough-remove-failed": "Nie udało się usunąć poradnika: {error}",
   "walkthrough-removed": "Usunięto poradnik",

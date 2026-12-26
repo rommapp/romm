@@ -18,6 +18,7 @@ import { useSnackbar } from "@/composables/useSnackbar";
 import { RButton, RDropzone, RSelect, RTextField } from "@/lib";
 import romApi from "@/services/api/rom";
 import type { DetailedRom } from "@/stores/roms";
+import { toBrowserLocale } from "@/utils";
 import {
   type DocumentViewerKind,
   documentViewerKind,
@@ -66,7 +67,7 @@ const snackbar = useSnackbar();
 const confirm = useConfirm();
 const { refetchRom } = useRomSync();
 const { uploadFiles } = useRomFileUpload();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 // Adding and removing walkthroughs both ride the ROMS write grant, matching
 // the sibling manual routes.
@@ -156,10 +157,21 @@ async function addFromUrl() {
   if (!(await confirmFolderConversionIfNeeded())) return;
   addingUrl.value = true;
   try {
-    await romApi.addGamefaqsWalkthrough({ romId: props.rom.id, url });
+    const { data } = await romApi.addGamefaqsWalkthrough({
+      romId: props.rom.id,
+      url,
+    });
     gamefaqsUrl.value = "";
     await refreshRom();
-    snackbar.success(t("rom.walkthrough-added"), { icon: "mdi-check-bold" });
+    const message = data.archived_at
+      ? t("rom.walkthrough-added-archived", {
+          date: new Date(data.archived_at).toLocaleDateString(
+            toBrowserLocale(locale.value),
+            { dateStyle: "medium" },
+          ),
+        })
+      : t("rom.walkthrough-added");
+    snackbar.success(message, { icon: "mdi-check-bold" });
   } catch (error: unknown) {
     snackbar.error(
       t("rom.walkthrough-add-failed", { error: errorMessage(error) }),

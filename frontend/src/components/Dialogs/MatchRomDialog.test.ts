@@ -7,7 +7,10 @@ import type { Events } from "@/types/emitter";
 import { romFixture } from "@/utils/rom.fixtures";
 import MatchRomDialog from "./MatchRomDialog.vue";
 
-const { searchRom } = vi.hoisted(() => ({ searchRom: vi.fn() }));
+const { searchRom, updateRom } = vi.hoisted(() => ({
+  searchRom: vi.fn(),
+  updateRom: vi.fn(),
+}));
 
 vi.mock("vue-i18n");
 vi.mock("vue-router", async (importOriginal) => ({
@@ -15,10 +18,14 @@ vi.mock("vue-router", async (importOriginal) => ({
   useRoute: () => ({ name: "gallery" }),
 }));
 vi.mock("@/services/api/rom", () => ({
-  default: { searchRom, updateRom: vi.fn() },
+  default: { searchRom, updateRom },
 }));
 vi.mock("@/stores/heartbeat", () => ({
-  default: () => ({ value: { METADATA_SOURCES: { IGDB_API_ENABLED: true } } }),
+  default: () => ({
+    value: {
+      METADATA_SOURCES: { IGDB_API_ENABLED: true, DEMOZOO_API_ENABLED: true },
+    },
+  }),
 }));
 vi.mock("@/stores/roms", () => ({ default: () => ({ currentRom: null }) }));
 vi.mock("@/composables/useBreakpoint", () => ({
@@ -161,5 +168,64 @@ describe("MatchRomDialog", () => {
 
     expect(document.activeElement).not.toBe(input);
     wrapper.unmount();
+  });
+
+  it("shows and applies a result only Demozoo matched", async () => {
+    const demo = match({
+      name: "Remix",
+      igdb_id: null,
+      demozoo_id: 88981,
+      demozoo_url_cover: "https://media.demozoo.org/remix.png",
+    });
+    searchRom.mockResolvedValue({ data: [demo] });
+    updateRom.mockResolvedValue({ data: rom() });
+    const emitter: Emitter<Events> = mitt<Events>();
+    const wrapper = mount(MatchRomDialog, {
+      global: {
+        provide: { emitter },
+        stubs: {
+          RDialog,
+          RButton,
+          MatchRomBodyGrid,
+          RTextField: true,
+          RSelect: true,
+          RSegmentedControl: true,
+          RIcon: true,
+          RSpinner: true,
+          RTooltip: true,
+        },
+      },
+    });
+
+    emitter.emit("showMatchRomDialog", rom());
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "common.search")
+      ?.trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll("li.match").map((li) => li.text())).toEqual([
+      "Remix",
+    ]);
+
+    const chip = wrapper.get('button:has(img[alt="Demozoo"])');
+    await chip.trigger("click");
+    expect(chip.attributes("aria-pressed")).toBe("false");
+    expect(wrapper.findAll("li.match")).toHaveLength(0);
+    await chip.trigger("click");
+    expect(chip.attributes("aria-pressed")).toBe("true");
+    expect(wrapper.findAll("li.match")).toHaveLength(1);
+
+    wrapper
+      .findComponent(MatchRomBodyGrid)
+      .vm.$emit("confirm", { matchedRom: demo, renameFromSource: false });
+    await flushPromises();
+    expect(updateRom).toHaveBeenCalledWith({
+      rom: expect.objectContaining({
+        demozoo_id: 88981,
+        url_cover: "https://media.demozoo.org/remix.png",
+      }),
+      rematch: true,
+    });
   });
 });

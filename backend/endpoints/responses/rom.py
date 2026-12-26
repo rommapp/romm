@@ -322,6 +322,11 @@ class DocMetaSchema(BaseModel):
     title: str | None = None
 
 
+class AddedWalkthroughSchema(BaseModel):
+    archived_at: UTCDatetime | None = None
+    """When the Wayback Machine captured the stored copy. Null when the guide came from GameFAQs."""
+
+
 class RomFileUserSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

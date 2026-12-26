@@ -59,7 +59,8 @@ npm run test                        # vitest (+ Storybook play() and a11y tests 
 npm run test:coverage               # the same, with a v8 coverage report in coverage/ (open index.html)
 npm run test:e2e                    # playwright, see e2e/README.md
 npm run build                       # production build
-npm run generate                    # regenerate types from backend OpenAPI (backend must be running)
+npm run generate:branch             # regenerate types from this checkout's backend, which it starts and stops
+npm run generate                    # the same, from whatever backend is running on :3000
 npm run build:tokens                # regenerate v2 tokens.css (auto on predev/prebuild)
 npm run storybook                   # component library on :6006
 python3 src/locales/check_i18n_locales.py   # i18n parity check

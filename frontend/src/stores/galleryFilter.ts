@@ -77,6 +77,8 @@ const buildDefaultFilterState = () => ({
   // with no HowLongToBeat time are excluded whenever either bound is set.
   selectedLengthMinHours: null as number | null,
   selectedLengthMaxHours: null as number | null,
+  selectedReleaseYearMin: null as number | null,
+  selectedReleaseYearMax: null as number | null,
   // Logic operators for multi-select filters
   platformsLogic: "any" as PlatformFilterLogic,
   genresLogic: "any" as FilterLogicOperator,
@@ -241,6 +243,10 @@ export default defineStore("galleryFilter", {
     setSelectedFilterLengthHours(min: number | null, max: number | null) {
       this.selectedLengthMinHours = min;
       this.selectedLengthMaxHours = max;
+    },
+    setSelectedFilterReleaseYears(min: number | null, max: number | null) {
+      this.selectedReleaseYearMin = min;
+      this.selectedReleaseYearMax = max;
     },
     setFilterMatched(value: boolean | null) {
       this.filterMatched = value;
@@ -501,7 +507,9 @@ export default defineStore("galleryFilter", {
         this.selectedReleaseTypes.length > 0 ||
         this.selectedStatuses.length > 0 ||
         this.selectedLengthMinHours !== null ||
-        this.selectedLengthMaxHours !== null,
+        this.selectedLengthMaxHours !== null ||
+        this.selectedReleaseYearMin !== null ||
+        this.selectedReleaseYearMax !== null,
       );
     },
     reset() {
@@ -526,6 +534,8 @@ export default defineStore("galleryFilter", {
       this.selectedStatuses = [];
       this.selectedLengthMinHours = null;
       this.selectedLengthMaxHours = null;
+      this.selectedReleaseYearMin = null;
+      this.selectedReleaseYearMax = null;
       this.filterMatched = null;
       this.filterFavorites = null;
       this.filterDuplicates = null;

@@ -10,6 +10,7 @@ export type SourceName =
   | "Screenscraper"
   | "Flashpoint"
   | "Launchbox"
+  | "Demozoo"
   | "Libretro"
   | "Steam"
   | "GOG"
@@ -32,52 +33,57 @@ const SOURCE_DEFS: readonly SourceDef[] = [
   {
     urlKey: "igdb_url_cover",
     name: "IGDB",
-    logo: "/assets/scrappers/igdb.png",
+    logo: "/assets/scrapers/igdb.png",
   },
   {
     urlKey: "moby_url_cover",
     name: "Mobygames",
-    logo: "/assets/scrappers/moby.png",
+    logo: "/assets/scrapers/moby.png",
   },
   {
     urlKey: "ss_url_cover",
     name: "Screenscraper",
-    logo: "/assets/scrappers/ss.png",
+    logo: "/assets/scrapers/ss.png",
   },
   {
     urlKey: "sgdb_url_cover",
     name: "SteamGridDB",
-    logo: "/assets/scrappers/sgdb.png",
+    logo: "/assets/scrapers/sgdb.png",
   },
   {
     urlKey: "flashpoint_url_cover",
     name: "Flashpoint",
-    logo: "/assets/scrappers/flashpoint.png",
+    logo: "/assets/scrapers/flashpoint.png",
   },
   {
     urlKey: "launchbox_url_cover",
     name: "Launchbox",
-    logo: "/assets/scrappers/launchbox.png",
+    logo: "/assets/scrapers/launchbox.png",
+  },
+  {
+    urlKey: "demozoo_url_cover",
+    name: "Demozoo",
+    logo: "/assets/scrapers/demozoo.png",
   },
   {
     urlKey: "libretro_url_cover",
     name: "Libretro",
-    logo: "/assets/scrappers/libretro.png",
+    logo: "/assets/scrapers/libretro.png",
   },
   {
     urlKey: "steam_url_cover",
     name: "Steam",
-    logo: "/assets/scrappers/steam.png",
+    logo: "/assets/scrapers/steam.png",
   },
   {
     urlKey: "gog_url_cover",
     name: "GOG",
-    logo: "/assets/scrappers/gog.png",
+    logo: "/assets/scrapers/gog.png",
   },
   {
     urlKey: "ifdb_url_cover",
     name: "IFDB",
-    logo: "/assets/scrappers/ifdb.png",
+    logo: "/assets/scrapers/ifdb.png",
   },
 ];
 
@@ -116,6 +122,7 @@ export function firstAvailableCover(r: SearchRom): string | null {
     r.sgdb_url_cover,
     r.flashpoint_url_cover,
     r.launchbox_url_cover,
+    r.demozoo_url_cover,
     r.libretro_url_cover,
     r.steam_url_cover,
     r.gog_url_cover,

@@ -841,6 +841,86 @@ def list_archive_members(file_path: Path) -> list[str]:
     raise ArchiveReadError(f"Unsupported archive: {file_path}")
 
 
+class ArchiveRejectedError(ArchiveReadError):
+    """Raised for a readable archive that won't be opened; safe to show a user."""
+
+
+def _iter_tar_stream(
+    file_path: Path, max_bytes: int
+) -> Iterator[tuple[tarfile.TarFile, tarfile.TarInfo]]:
+    """Walk a tar once, stopping before it decompresses past `max_bytes`."""
+    deadline = _read_deadline()
+    total = 0
+    try:
+        with tarfile.open(file_path, "r|*") as tf:
+            for member in tf:
+                _check_deadline(deadline, file_path)
+                if member.issym() or member.islnk():
+                    raise ArchiveRejectedError(
+                        "Archives containing links are not supported"
+                    )
+                # Checked on the header, before the data is skipped or read.
+                total += member.size
+                if total > max_bytes:
+                    raise ArchiveRejectedError(
+                        "The uncompressed ROM archive is too large"
+                    )
+                if member.isfile():
+                    yield tf, member
+    except _DECOMPRESS_ERRORS as e:
+        raise ArchiveReadError(f"Error reading tar {file_path}: {e}") from e
+
+
+def _stream_tar_members(
+    file_path: Path, max_bytes: int
+) -> Iterator[tuple[str, int, Iterator[bytes]]]:
+    deadline = _read_deadline()
+    for tf, member in _iter_tar_stream(file_path, max_bytes):
+        reader = tf.extractfile(member)
+        if reader is None:
+            raise ArchiveReadError(f"Can't extract {member.name} from {file_path}")
+        with reader:
+            yield member.name, member.size, _iter_chunks(
+                reader, file_path, member.name, deadline
+            )
+
+
+def open_archive(
+    file_path: Path, max_bytes: int
+) -> tuple[list[str], Iterator[tuple[str, int, Iterator[bytes]]]]:
+    """List a non-ZIP archive's members and stream them.
+
+    Args:
+        file_path: A tar, 7z, RAR, gzip, bz2 or xz file, told apart by suffix.
+        max_bytes: Most a tar may hold unpacked; callers bound other formats
+            as they read.
+
+    Returns:
+        The member names, and a lazy `(name, size, chunks)` stream of them.
+        A single-stream file has one member, of unknown size (0).
+    """
+    archive_format = _format_by_suffix(file_path)
+    if archive_format in ("gzip", "bz2", "xz"):
+        if tarball := _open_tarball(file_path):
+            tarball.close()
+            archive_format = "tar"
+        else:
+            name = file_path.stem
+            reader = LARGEST_MEMBER_READERS[archive_format]
+            return [name], ((name, 0, chunks) for chunks in reader(file_path))
+
+    if archive_format == "tar":
+        names = [m.name for _, m in _iter_tar_stream(file_path, max_bytes)]
+        return names, _stream_tar_members(file_path, max_bytes)
+    if archive_format == "7z":
+        read_members = read_7z_archive_files
+    elif archive_format == "rar":
+        read_members = read_rar_archive_files
+    else:
+        raise ArchiveReadError(f"Unsupported archive: {file_path}")
+    return list_archive_members(file_path), read_members(file_path, [], [])
+
+
 def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
     """Read at most `limit` bytes from one member, raising ArchiveReadError on failure."""
     archive_format = _format_by_suffix(file_path)

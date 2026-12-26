@@ -3,6 +3,7 @@
 // per-ROM provider links). Each entry binds a DetailedRom field to a
 // brand colour token + logo + URL builder.
 import type { DetailedRom } from "@/stores/roms";
+import { hasheousGameUrl } from "@/utils/hasheousUrl";
 
 export type Provider = {
   /** Field on DetailedRom that holds the provider's external ID. */
@@ -30,7 +31,7 @@ export const PROVIDERS: Provider[] = [
     key: "igdb_id",
     name: "IGDB",
     color: "var(--r-color-provider-igdb)",
-    logo: "/assets/scrappers/igdb.png",
+    logo: "/assets/scrapers/igdb.png",
     // IGDB game pages live at /games/<slug>; the numeric ID only feeds a text
     // search that returns nothing. Fall back to the ID search when the slug
     // (populated from the IGDB match) is missing.
@@ -43,99 +44,98 @@ export const PROVIDERS: Provider[] = [
     key: "moby_id",
     name: "MobyGames",
     color: "var(--r-color-provider-moby)",
-    logo: "/assets/scrappers/moby.png",
+    logo: "/assets/scrapers/moby.png",
     url: (id) => `https://www.mobygames.com/game/${id}/`,
   },
   {
     key: "ss_id",
     name: "ScreenScraper",
     color: "var(--r-color-provider-screenscraper)",
-    logo: "/assets/scrappers/ss.png",
+    logo: "/assets/scrapers/ss.png",
     url: (id) => `https://www.screenscraper.fr/gameinfos.php?gameid=${id}`,
   },
   {
     key: "ra_id",
     name: "RetroAchievements",
     color: "var(--r-color-provider-retroachievements)",
-    logo: "/assets/scrappers/ra.png",
+    logo: "/assets/scrapers/ra.png",
     url: (id) => `https://retroachievements.org/game/${id}`,
   },
   {
     key: "sgdb_id",
     name: "SteamGridDB",
     color: "var(--r-color-provider-steamgriddb)",
-    logo: "/assets/scrappers/sgdb.png",
+    logo: "/assets/scrapers/sgdb.png",
     url: (id) => `https://www.steamgriddb.com/game/${id}`,
   },
   {
     key: "launchbox_id",
     name: "LaunchBox",
     color: "var(--r-color-provider-launchbox)",
-    logo: "/assets/scrappers/launchbox.png",
+    logo: "/assets/scrapers/launchbox.png",
     url: (id) => `https://gamesdb.launchbox-app.com/games/dbid/${id}`,
   },
   {
     key: "hasheous_id",
     name: "Hasheous",
     color: "var(--r-color-provider-hasheous)",
-    logo: "/assets/scrappers/hasheous.png",
-    url: (id) =>
-      `https://hasheous.org/index.html?page=dataobjectdetail&type=game&id=${id}`,
+    logo: "/assets/scrapers/hasheous.png",
+    url: hasheousGameUrl,
   },
   {
     key: "tgdb_id",
     name: "TheGamesDB",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/tgdb.png",
+    logo: "/assets/scrapers/tgdb.png",
     url: (id) => `https://thegamesdb.net/game.php?id=${id}`,
   },
   {
     key: "flashpoint_id",
     name: "Flashpoint",
     color: "var(--r-color-provider-flashpoint)",
-    logo: "/assets/scrappers/flashpoint.png",
+    logo: "/assets/scrapers/flashpoint.png",
     url: null,
   },
   {
     key: "hltb_id",
     name: "HowLongToBeat",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/hltb.png",
+    logo: "/assets/scrapers/hltb.png",
     url: (id) => `https://howlongtobeat.com/game/${id}`,
   },
   {
     key: "demozoo_id",
     name: "Demozoo",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/demozoo.png?v=2",
+    logo: "/assets/scrapers/demozoo.png",
     url: (id) => `https://demozoo.org/productions/${id}/`,
   },
   {
     key: "pouet_id",
     name: "Pouët",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/pouet.png?v=2",
+    logo: "/assets/scrapers/pouet.png",
     url: (id) => `https://www.pouet.net/prod.php?which=${id}`,
   },
   {
     key: "csdb_id",
     name: "CSDb",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/csdb.png",
+    logo: "/assets/scrapers/csdb.png",
     url: (id) => `https://csdb.dk/release/?id=${id}`,
   },
   {
     key: "steam_id",
     name: "Steam",
     color: "var(--r-color-provider-steam)",
-    logo: "/assets/scrappers/steam.png",
+    logo: "/assets/scrapers/steam.png",
     url: (id) => `https://store.steampowered.com/app/${id}`,
   },
   {
     key: "gog_id",
     name: "GOG",
     color: "var(--r-color-provider-gog)",
-    logo: "/assets/scrappers/gog.png",
+    logo: "/assets/scrapers/gog.png",
     // GOG store pages live at a slug, so the stored store URL links there. An
     // editor can rewrite it, so anything but a gog.com page falls back to a search.
     url: (_id, rom) => {
@@ -149,7 +149,7 @@ export const PROVIDERS: Provider[] = [
     key: "arcadedb_id",
     name: "Arcade Database",
     color: "var(--r-color-provider-arcadedb)",
-    logo: "/assets/scrappers/arcadedb.png",
+    logo: "/assets/scrapers/arcadedb.png",
     url: (id) =>
       `https://adb.arcadeitalia.net/?mame=${encodeURIComponent(String(id))}`,
   },
@@ -157,7 +157,7 @@ export const PROVIDERS: Provider[] = [
     key: "ifdb_id",
     name: "IFDB",
     color: "var(--r-color-provider-ifdb)",
-    logo: "/assets/scrappers/ifdb.png",
+    logo: "/assets/scrapers/ifdb.png",
     url: (id) =>
       `https://ifdb.org/viewgame?id=${encodeURIComponent(String(id))}`,
   },
@@ -165,14 +165,14 @@ export const PROVIDERS: Provider[] = [
     key: "gamelist_id",
     name: "ES-DE",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/esde.png",
+    logo: "/assets/scrapers/esde.png",
     url: null,
   },
   {
     key: "libretro_id",
     name: "Libretro",
     color: "var(--r-color-provider-hltb)",
-    logo: "/assets/scrappers/libretro.png",
+    logo: "/assets/scrapers/libretro.png",
     url: null,
   },
 ];

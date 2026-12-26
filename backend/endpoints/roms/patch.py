@@ -19,12 +19,14 @@ from handler.filesystem import fs_rom_handler
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
+from utils.filesystem import archive_suffix
 from utils.nginx import content_disposition
 from utils.rom_patcher import (
     SUPPORTED_PATCH_EXTENSIONS,
     PatcherError,
     PatcherInputError,
     apply_patch,
+    patched_extension,
 )
 from utils.router import APIRouter
 
@@ -68,7 +70,7 @@ async def patch_rom(
     ] = None,
     archive_member_name: Annotated[
         str | None,
-        Form(description="File inside a ZIP ROM archive to patch."),
+        Form(description="File inside an archived ROM to patch."),
     ] = None,
     patch_file: Annotated[
         UploadFile | None,
@@ -81,7 +83,8 @@ async def patch_rom(
 
     Pass the patch as `patch_file_id`, a patch already in the library, or as an
     uploaded `patch_file`, which is not stored. The patched ROM is streamed back
-    as a download.
+    as a download. An archived ROM is patched inside its archive and returned as
+    a ZIP.
     """
 
     current_username = (
@@ -126,8 +129,9 @@ async def patch_rom(
         )
 
     rom_path = fs_rom_handler.validate_path(rom_file.full_path)
-    rom_ext = Path(rom_file.file_name).suffix
-    rom_base = Path(rom_file.file_name).stem
+    rom_ext = patched_extension(rom_file.file_name)
+    suffix = archive_suffix(rom_file.file_name) or Path(rom_file.file_name).suffix
+    rom_base = rom_file.file_name[: len(rom_file.file_name) - len(suffix)]
 
     tmp_dir = tempfile.mkdtemp(prefix="romm_patch_")
 

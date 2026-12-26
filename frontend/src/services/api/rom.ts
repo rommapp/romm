@@ -1,6 +1,7 @@
 import type { AxiosProgressEvent } from "axios";
 import Bowser from "bowser";
 import type {
+  AddedWalkthroughSchema,
   Body_delete_roms_api_roms_delete_post as DeleteRomsInput,
   Body_update_rom_api_roms__id__put as UpdateRomInput,
   BulkOperationResponse,
@@ -221,6 +222,8 @@ export interface GetRomsParams {
   // HowLongToBeat main-story bounds, in seconds (the unit the backend stores).
   hltbMainStoryMin?: number | null;
   hltbMainStoryMax?: number | null;
+  releaseYearMin?: number | null;
+  releaseYearMax?: number | null;
   // Logic operators for multi-value filters
   platformsLogic?: PlatformFilterLogic | null;
   genresLogic?: string | null;
@@ -292,6 +295,8 @@ export function buildGetRomsQuery({
   selectedStatuses = null,
   hltbMainStoryMin = null,
   hltbMainStoryMax = null,
+  releaseYearMin = null,
+  releaseYearMax = null,
   // Logic operators
   genresLogic = null,
   franchisesLogic = null,
@@ -442,6 +447,8 @@ export function buildGetRomsQuery({
     ...(hltbMainStoryMax !== null
       ? { hltb_main_story_max: hltbMainStoryMax }
       : {}),
+    ...(releaseYearMin !== null ? { release_year_min: releaseYearMin } : {}),
+    ...(releaseYearMax !== null ? { release_year_max: releaseYearMax } : {}),
     ...(filterMatched !== null ? { matched: filterMatched } : {}),
     ...(filterFavorites !== null ? { favorite: filterFavorites } : {}),
     ...(filterDuplicates !== null ? { duplicate: filterDuplicates } : {}),
@@ -1069,7 +1076,10 @@ async function addGamefaqsWalkthrough({
   romId: number;
   url: string;
 }) {
-  return api.post(`/roms/${romId}/walkthroughs/gamefaqs`, { url });
+  return api.post<AddedWalkthroughSchema>(
+    `/roms/${romId}/walkthroughs/gamefaqs`,
+    { url },
+  );
 }
 
 async function getFileProgress({

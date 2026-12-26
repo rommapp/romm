@@ -563,6 +563,7 @@
   "walkthrough": "Çözüm rehberi",
   "walkthrough-add-failed": "Çözüm rehberi eklenemedi: {error}",
   "walkthrough-added": "Çözüm rehberi eklendi",
+  "walkthrough-added-archived": "GameFAQs isteği engelledi, bu nedenle arşivlenmiş bir kopya eklendi (tarih: {date})",
   "walkthrough-empty": "Henüz çözüm rehberi yok",
   "walkthrough-remove-failed": "Çözüm rehberi kaldırılamadı: {error}",
   "walkthrough-removed": "Çözüm rehberi kaldırıldı",

@@ -563,6 +563,7 @@
   "walkthrough": "Végigjátszás",
   "walkthrough-add-failed": "A végigjátszást nem sikerült hozzáadni: {error}",
   "walkthrough-added": "Végigjátszás hozzáadva",
+  "walkthrough-added-archived": "A GameFAQs blokkolta a kérést, ezért egy archivált másolat lett hozzáadva (dátum: {date})",
   "walkthrough-empty": "Még nincsenek végigjátszások",
   "walkthrough-remove-failed": "A végigjátszást nem sikerült eltávolítani: {error}",
   "walkthrough-removed": "Végigjátszás eltávolítva",

@@ -16,7 +16,7 @@ defineOptions({ inheritAttrs: false });
 
 interface Props {
   name: string;
-  /** Logo path under /assets/scrappers/. */
+  /** Logo path under /assets/scrapers/. */
   logo: string;
   layout?: "tile" | "row";
   /** Element rendering the name. Consumers whose surface is navigated

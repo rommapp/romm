@@ -563,6 +563,7 @@
   "walkthrough": "Ghid de parcurgere",
   "walkthrough-add-failed": "Ghidul nu a putut fi adăugat: {error}",
   "walkthrough-added": "Ghid adăugat",
+  "walkthrough-added-archived": "GameFAQs a blocat cererea, așa că a fost adăugată o copie arhivată din {date}",
   "walkthrough-empty": "Niciun ghid încă",
   "walkthrough-remove-failed": "Eliminarea ghidului a eșuat: {error}",
   "walkthrough-removed": "Ghid eliminat",

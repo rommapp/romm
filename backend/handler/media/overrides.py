@@ -1,6 +1,7 @@
 """Artwork from files in a platform's ES-DE media folders, shown for a rom ahead of every provider's."""
 
 import filecmp
+import math
 import os
 import posixpath
 from collections.abc import Collection, Iterable
@@ -40,6 +41,9 @@ _COPY_SOURCE_COLUMNS: Final = (
 )
 
 _UPLOAD_CHUNK_SIZE: Final = 1024 * 1024
+
+# MySQL's JSON columns can return a float a fraction of a microsecond off.
+_MTIME_TOLERANCE_SECONDS: Final = 1e-6
 
 
 class InvalidMediaFileException(Exception):
@@ -212,7 +216,12 @@ def sync_platform_overrides(
             override is not None
             and override.file_path == folder_file.path
             and override.file_size_bytes == folder_file.size_bytes
-            and override.last_modified == folder_file.last_modified
+            and math.isclose(
+                override.last_modified,
+                folder_file.last_modified,
+                rel_tol=0,
+                abs_tol=_MTIME_TOLERANCE_SECONDS,
+            )
         )
 
     changed = {key: f for key, f in found.items() if not unchanged(key, f)}

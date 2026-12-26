@@ -11,6 +11,7 @@ from fastapi import Request, status
 from fastapi.responses import Response
 
 from decorators.auth import protected_route
+from endpoints.responses.rom import AddedWalkthroughSchema
 from endpoints.roms.upload import ROM_FILE_UPLOAD_RESPONSES, receive_rom_file
 from exceptions.fs_exceptions import (
     RomAlreadyExistsException,
@@ -120,7 +121,10 @@ async def add_rom_walkthrough_file(
             "description": "The walkthrough could not be saved."
         },
         status.HTTP_502_BAD_GATEWAY: {
-            "description": "GameFAQs could not be reached or did not return a guide."
+            "description": (
+                "No guide could be fetched from GameFAQs or, if GameFAQs blocked the"
+                " request, from the Wayback Machine."
+            )
         },
     },
 )
@@ -128,10 +132,11 @@ async def add_rom_gamefaqs_walkthrough(
     request: Request,
     id: RomIdPath,
     body: Annotated[dict[str, Any], Body()],
-) -> Response:
+) -> AddedWalkthroughSchema:
     """Fetch a GameFAQs text guide by URL and store it as a walkthrough.
 
-    The remote page is reduced to plain text on ingest; no HTML is persisted.
+    When GameFAQs blocks the request, the guide's latest Wayback Machine snapshot
+    is stored instead. The page is reduced to plain text; no HTML is persisted.
     """
 
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
@@ -211,7 +216,7 @@ async def add_rom_gamefaqs_walkthrough(
             rom_file_id=created.id,
             values={
                 "source": DocSource.GAMEFAQS,
-                "source_url": url,
+                "source_url": guide["source_url"],
                 "author": guide["author"],
                 "title": guide["title"],
             },
@@ -230,7 +235,7 @@ async def add_rom_gamefaqs_walkthrough(
         f"{hl(rom.name or 'ROM', color=BLUE)} [{hl(rom.fs_name)}]"
     )
 
-    return Response(status_code=status.HTTP_201_CREATED)
+    return AddedWalkthroughSchema(archived_at=guide["archived_at"])
 
 
 @protected_route(

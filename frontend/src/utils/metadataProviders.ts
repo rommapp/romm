@@ -34,7 +34,7 @@ export interface MetadataProvider {
   name: string;
   /** Tooltip and chip `alt` text, translated with `name` as `provider`. */
   titleKey: "rom.provider-match" | "rom.verified-with";
-  /** File under `/assets/scrappers/`. */
+  /** File under `/assets/scrapers/`. */
   logo: string;
   /** Brand background tint when the logo needs one to read on the chip
    * (LaunchBox ships a white isotype that disappears on a light chip). */
@@ -95,13 +95,13 @@ export const METADATA_PROVIDERS: readonly MetadataProvider[] = [
     key: "demozoo_id",
     name: "Demozoo",
     titleKey: "rom.provider-match",
-    logo: "demozoo.png?v=2",
+    logo: "demozoo.png",
   },
   {
     key: "pouet_id",
     name: "Pouët",
     titleKey: "rom.provider-match",
-    logo: "pouet.png?v=2",
+    logo: "pouet.png",
   },
   {
     key: "csdb_id",

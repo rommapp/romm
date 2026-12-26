@@ -563,6 +563,7 @@
   "walkthrough": "攻略",
   "walkthrough-add-failed": "无法添加攻略：{error}",
   "walkthrough-added": "已添加攻略",
+  "walkthrough-added-archived": "GameFAQs 阻止了请求，因此已添加 {date} 的存档副本",
   "walkthrough-empty": "暂无攻略",
   "walkthrough-remove-failed": "移除攻略失败：{error}",
   "walkthrough-removed": "已移除攻略",

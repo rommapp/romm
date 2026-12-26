@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -151,12 +152,26 @@ def test_delete_walkthrough_rejects_non_walkthrough_file(
 # ---------- POST /api/roms/{id}/walkthroughs/gamefaqs ----------
 
 
+@pytest.mark.parametrize(
+    ("source_url", "archived_at", "expected_archived_at"),
+    [
+        (GAMEFAQS_URL, None, None),
+        (
+            f"https://web.archive.org/web/20260405142435/{GAMEFAQS_URL}",
+            datetime(2026, 4, 5, 14, 24, 35, tzinfo=timezone.utc),
+            "2026-04-05T14:24:35+00:00",
+        ),
+    ],
+)
 def test_add_gamefaqs_walkthrough_success(
     client: TestClient,
     access_token: str,
     game_folder_rom: Rom,
     walkthrough_fs: Path,
     monkeypatch: pytest.MonkeyPatch,
+    source_url: str,
+    archived_at: datetime | None,
+    expected_archived_at: str | None,
 ):
     monkeypatch.setattr(
         walkthrough_endpoint,
@@ -166,6 +181,8 @@ def test_add_gamefaqs_walkthrough_success(
                 "title": "Chrono Trigger FAQ",
                 "author": "Jane Roe",
                 "text": "This is the guide body.",
+                "source_url": source_url,
+                "archived_at": archived_at,
             }
         ),
     )
@@ -177,6 +194,7 @@ def test_add_gamefaqs_walkthrough_success(
     )
 
     assert response.status_code == status.HTTP_201_CREATED
+    assert response.json() == {"archived_at": expected_archived_at}
 
     files = db_rom_handler.get_rom_files_by_category(
         game_folder_rom.id, RomFileCategory.WALKTHROUGH
@@ -186,7 +204,7 @@ def test_add_gamefaqs_walkthrough_success(
     assert created.file_name == "chrono-trigger-faq.txt"
     assert created.doc_meta is not None
     assert created.doc_meta.source == DocSource.GAMEFAQS
-    assert created.doc_meta.source_url == GAMEFAQS_URL
+    assert created.doc_meta.source_url == source_url
     assert created.doc_meta.author == "Jane Roe"
     assert (walkthrough_fs / "chrono-trigger-faq.txt").read_bytes() == (
         b"This is the guide body."

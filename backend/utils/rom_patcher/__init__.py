@@ -5,6 +5,7 @@ from .patcher import (
     PatcherInputError,
     apply_patch,
     is_patch_file_name,
+    patched_extension,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "PatcherInputError",
     "apply_patch",
     "is_patch_file_name",
+    "patched_extension",
 ]

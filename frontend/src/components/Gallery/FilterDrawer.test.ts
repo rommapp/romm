@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import { NO_STATUS_FILTER } from "@/utils/romStatus";
 import FilterDrawer from "./FilterDrawer.vue";
@@ -8,8 +9,8 @@ vi.mock("vue-i18n");
 
 type SelectItem = { title: string; value: string };
 
-function statusSelect() {
-  const wrapper = mount(FilterDrawer, {
+function mountDrawer() {
+  return mount(FilterDrawer, {
     props: { modelValue: true },
     global: {
       stubs: {
@@ -22,7 +23,10 @@ function statusSelect() {
       },
     },
   });
-  const select = wrapper
+}
+
+function statusSelect() {
+  const select = mountDrawer()
     .findAllComponents({ name: "RSelect" })
     .find((s) =>
       (s.props("items") as SelectItem[]).some((i) => i.value === "finished"),
@@ -60,5 +64,43 @@ describe("FilterDrawer status filter", () => {
     filter.resetFilters();
 
     expect(filter.filterStatuses).toContain(NO_STATUS_FILTER);
+  });
+});
+
+describe("FilterDrawer release year filter", () => {
+  function decadeSelect(wrapper: ReturnType<typeof mountDrawer>) {
+    return wrapper
+      .findAllComponents({ name: "RSelect" })
+      .find((s) =>
+        (s.props("items") as { value: unknown }[]).some(
+          (i) => i.value === 1990,
+        ),
+      )!;
+  }
+
+  it("turns a decade into its first and last year", async () => {
+    const filter = storeGalleryFilter();
+    const select = decadeSelect(mountDrawer());
+
+    await select.vm.$emit("update:modelValue", 1990);
+    expect(filter.selectedReleaseYearMin).toBe(1990);
+    expect(filter.selectedReleaseYearMax).toBe(1999);
+
+    await select.vm.$emit("update:modelValue", null);
+    expect(filter.selectedReleaseYearMin).toBeNull();
+    expect(filter.selectedReleaseYearMax).toBeNull();
+  });
+
+  it("drops the decade once the range no longer matches it", async () => {
+    const filter = storeGalleryFilter();
+    const wrapper = mountDrawer();
+
+    filter.setSelectedFilterReleaseYears(1990, 1999);
+    await nextTick();
+    expect(decadeSelect(wrapper).props("modelValue")).toBe(1990);
+
+    filter.setSelectedFilterReleaseYears(1995, 1999);
+    await nextTick();
+    expect(decadeSelect(wrapper).props("modelValue")).toBeNull();
   });
 });
