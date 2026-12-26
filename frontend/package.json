@@ -29,6 +29,7 @@
     "typecheck": "vue-tsc --build",
     "typecheck:scripts": "tsc --build tsconfig.node.json",
     "generate": "openapi --input http://127.0.0.1:3000/openapi.json --output ./src/__generated__ --client axios --useOptions --useUnionTypes --exportServices false --exportSchemas false --exportCore false",
+    "generate:branch": "cd ../backend && uv run python -m tools.generate_types",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",

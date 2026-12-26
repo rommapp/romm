@@ -8,7 +8,7 @@
   because: every checkout shares romm_test, so one branch's migrations break every other branch's test run
 - regenerate frontend types: A change to a backend response schema or route ships with the frontend types regenerated from the OpenAPI schema.
   when: edit backend/endpoints/responses/**/*.py | edit backend/endpoints/**/*.py adding protected_route
-  step: run npm run generate in frontend with the backend running
+  step: run npm run generate:branch in frontend, which serves this checkout's backend
     leaves: the changed files under frontend/src/__generated__
   step: run npm run typecheck in frontend
   pitfall: a new API field reached the UI only once the generated models were updated in the same change (212caf1a2)
