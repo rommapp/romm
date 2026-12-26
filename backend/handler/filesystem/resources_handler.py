@@ -1018,15 +1018,68 @@ class FSResourcesHandler(FSHandler):
     ) -> str:
         return os.path.join("roms", str(platform_id), str(rom_id), media_type.value)
 
-    async def store_media_file(self, url_media: str, dest_path: str) -> bool:
-        """Fetch a media file into ``dest_path``.
+    async def get_hero(
+        self, rom: Rom, overwrite: bool, url_hero: str | None
+    ) -> str | None:
+        """Store the rom's hero artwork and return its path, or None if it didn't land."""
+        if not url_hero:
+            return rom.path_hero or None
+
+        folder = self.get_media_resources_path(
+            rom.platform_id, rom.id, MetadataMediaType.HERO
+        )
+        path = f"{folder}/hero.png"
+        fetch = overwrite or not await self.file_exists(path)
+        if fetch:
+            # Dropped before the write, so a scan killed before the new sibling
+            # lands never leaves the old hero being served.
+            await self._discard_webp_sibling(path)
+        # A failed download keeps the hero that is already stored.
+        await self.store_media_file(url_hero, path, overwrite=overwrite)
+        if not await self.file_exists(path):
+            return None
+        if fetch:
+            await self._refresh_webp_sibling(path)
+        return path
+
+    async def replace_matched_hero(self, rom: Rom, url_hero: str) -> dict[str, str]:
+        """Swap the hero after the rom was matched to another game.
+
+        The stored one shows the previous game, so it goes even when the new game
+        has none or its download fails.
+
+        Returns:
+            The rom's new `url_hero` and `path_hero`.
+        """
+        changed = url_hero != rom.url_hero
+        if changed or not url_hero:
+            await self.remove_hero(rom)
+        path_hero = (
+            await self.get_hero(rom=rom, overwrite=changed, url_hero=url_hero)
+            if url_hero
+            else None
+        )
+        return {"url_hero": url_hero, "path_hero": path_hero or ""}
+
+    async def remove_hero(self, rom: Rom) -> None:
+        try:
+            await self.remove_media_resources_path(
+                rom.platform_id, rom.id, MetadataMediaType.HERO
+            )
+        except FileNotFoundError:
+            pass
+
+    async def store_media_file(
+        self, url_media: str, dest_path: str, overwrite: bool = False
+    ) -> bool:
+        """Fetch a media file into ``dest_path``, keeping an existing one unless told to overwrite.
 
         Returns whether the file is on disk afterwards, so callers can stop
         recording a path for media that never landed.
         """
         directory, filename = os.path.split(dest_path)
 
-        if await self.file_exists(dest_path):
+        if not overwrite and await self.file_exists(dest_path):
             log.debug(f"Media file {dest_path} already exists, skipping download")
         else:
             # Ensure destination directory exists

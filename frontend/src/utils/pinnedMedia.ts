@@ -73,6 +73,7 @@ function mediaSources(rom: DetailedRom) {
 
 const SLOT_LABEL_KEYS: Record<string, string> = {
   cover: "rom.media-cover",
+  hero: "rom.media-hero",
   title_screen: "rom.media-title-screen",
   logo: "rom.media-logo",
   marquee: "rom.media-marquee",

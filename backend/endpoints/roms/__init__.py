@@ -2100,6 +2100,7 @@ async def create_physical_rom(
                 upc=form_data.upc,
                 url_cover="",
                 url_manual="",
+                url_hero="",
                 url_screenshots=[],
             )
         )
@@ -2133,6 +2134,7 @@ async def create_physical_rom(
             previous_url_cover=rom.url_cover,
             previous_url_manual=rom.url_manual,
             previous_url_screenshots=rom.url_screenshots,
+            previous_url_hero=rom.url_hero,
             metadata_sources=metadata_sources,
         )
         db_snapshot_handler.link_channels_to_physical_rom(added_rom)
@@ -2438,6 +2440,8 @@ async def update_rom(
                 "path_cover_l": "",
                 "url_cover": "",
                 "url_manual": "",
+                "url_hero": "",
+                "path_hero": "",
                 # A scan reads a manual left with no url as an upload and keeps it.
                 "path_manual": (
                     ""
@@ -2670,6 +2674,17 @@ async def update_rom(
     except ValidationError as e:
         log.error(f"Invalid manual URL in update_rom: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+    # A new IGDB match brings its own hero or leaves the rom without one. A new
+    # SteamGridDB id isn't looked up here, so its hero arrives with the next scan.
+    if _match_changed(rom, cleaned_data, "igdb_id"):
+        cleaned_data.update(
+            await fs_resource_handler.replace_matched_hero(
+                rom, cleaned_data.get("url_hero") or ""
+            )
+        )
+    else:
+        cleaned_data.pop("url_hero", None)
 
     if not rematch:
         edited |= {

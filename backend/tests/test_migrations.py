@@ -300,6 +300,7 @@ FACET_TRIGGERS_REVISION = "0175_ifdb_metadata.py"
         ("0171_arcadedb_metadata.py", "roms_facets"),
         ("0175_ifdb_metadata.py", "roms"),
         ("0175_ifdb_metadata.py", "roms_facets"),
+        ("0177_rom_hero_artwork.py", "roms"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(

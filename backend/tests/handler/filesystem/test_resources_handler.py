@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import httpx2
 import pytest
+from anyio import Path as AnyioPath
 from fastapi import HTTPException
 from PIL import Image, ImageFile, ImageSequence
 from PIL.PngImagePlugin import Blend
@@ -3294,3 +3295,106 @@ class TestSoundtrackCovers:
 
         assert not await handler.remove_soundtrack_cover(self.COVER_PATH)
         assert stuck.exists()
+
+
+class TestGetHero:
+    PATH = "roms/1/7/hero/hero.png"
+
+    @pytest.fixture
+    def handler(self, tmp_path: Path) -> FSResourcesHandler:
+        handler = FSResourcesHandler()
+        handler.base_path = tmp_path
+        return handler
+
+    @pytest.fixture
+    def stored(self, handler: FSResourcesHandler) -> Path:
+        file = handler.base_path / self.PATH
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"old hero")
+        return file
+
+    @pytest.mark.parametrize("overwrite", [True, False])
+    async def test_only_a_changed_url_replaces_the_file(
+        self, handler: FSResourcesHandler, stored: Path, overwrite: bool
+    ):
+        rom = Rom(id=7, platform_id=1, path_hero=self.PATH)
+
+        with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
+            mock_ctx.get.return_value = _FakeHttpxClient(_FakeResponse())
+            path = await handler.get_hero(rom, overwrite, "http://example.com/h.png")
+
+        assert path == self.PATH
+        content = await AnyioPath(stored).read_bytes()
+        assert (content == b"old hero") is not overwrite
+
+    @pytest.mark.parametrize("convert", [True, False])
+    async def test_a_replaced_hero_drops_the_old_webp_copy(
+        self, handler: FSResourcesHandler, stored: Path, convert: bool
+    ):
+        sibling = stored.with_suffix(".webp")
+        sibling.write_bytes(b"old webp")
+        buf = BytesIO()
+        Image.new("RGB", (8, 4), (0, 128, 255)).save(buf, format="PNG")
+        client = _FakeHttpxClient(
+            _chunked_response([buf.getvalue()], {"content-type": "image/png"})
+        )
+
+        with (
+            patch(
+                "handler.filesystem.resources_handler.ENABLE_SCHEDULED_CONVERT_IMAGES_TO_WEBP",
+                convert,
+            ),
+            patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
+        ):
+            mock_ctx.get.return_value = client
+            path = await handler.get_hero(
+                Rom(id=7, platform_id=1, path_hero=self.PATH),
+                True,
+                "http://example.com/h.png",
+            )
+
+        assert path == self.PATH
+        assert await AnyioPath(sibling).exists() is convert
+        if convert:
+            assert await AnyioPath(sibling).read_bytes() != b"old webp"
+
+    async def test_no_url_keeps_the_stored_hero(
+        self, handler: FSResourcesHandler, stored: Path
+    ):
+        rom = Rom(id=7, platform_id=1, path_hero=self.PATH)
+
+        assert await handler.get_hero(rom, True, None) == self.PATH
+        assert await AnyioPath(stored).exists()
+
+    @pytest.mark.parametrize("rematched", [False, True])
+    async def test_a_failed_replacement_keeps_only_the_same_games_hero(
+        self, handler: FSResourcesHandler, stored: Path, rematched: bool
+    ):
+        rom = Rom(id=7, platform_id=1, path_hero=self.PATH, url_hero="http://old/h.png")
+        response = _FakeResponse()
+        response.status_code = 503
+        url = "http://example.com/h.png"
+
+        with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
+            mock_ctx.get.return_value = _FakeHttpxClient(response)
+            if rematched:
+                assert await handler.replace_matched_hero(rom, url) == {
+                    "url_hero": url,
+                    "path_hero": "",
+                }
+            else:
+                assert await handler.get_hero(rom, True, url) == self.PATH
+
+        assert await AnyioPath(stored).exists() is not rematched
+
+    async def test_a_failed_download_records_no_path(self, handler: FSResourcesHandler):
+        response = _FakeResponse()
+        response.status_code = 404
+
+        with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
+            mock_ctx.get.return_value = _FakeHttpxClient(response)
+            path = await handler.get_hero(
+                Rom(id=7, platform_id=1), True, "http://example.com/h.png"
+            )
+
+        assert path is None

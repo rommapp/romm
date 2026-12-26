@@ -685,6 +685,7 @@ async def _identify_rom(
             "name": fs_rom_handler.get_file_name_with_no_tags(fs_rom["fs_name"]),
             "url_cover": "",
             "url_manual": "",
+            "url_hero": "",
             "url_screenshots": [],
         }
 
@@ -862,6 +863,7 @@ async def _identify_rom(
             previous_url_cover=rom.url_cover,
             previous_url_manual=rom.url_manual,
             previous_url_screenshots=rom.url_screenshots,
+            previous_url_hero=rom.url_hero,
             metadata_sources=metadata_sources,
             previous_media={
                 column: getattr(rom, column) for column, *_ in MEDIA_PROVIDERS

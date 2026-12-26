@@ -1700,6 +1700,66 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
     assert stored.igdb_metadata["youtube_video_id"] == "x"
 
 
+@pytest.mark.parametrize(
+    ("igdb_id", "fetched_hero", "expected"),
+    [
+        pytest.param(
+            MOCK_IGDB_ID, "", ("https://old/hero.png", "old"), id="same-match"
+        ),
+        pytest.param(
+            MOCK_IGDB_ID + 1,
+            "https://new/hero.png",
+            ("https://new/hero.png", "new"),
+            id="new-match",
+        ),
+        pytest.param(MOCK_IGDB_ID + 1, "", ("", ""), id="new-match-without-a-hero"),
+    ],
+)
+def test_update_rom_takes_the_hero_of_a_new_igdb_match(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    igdb_id: int,
+    fetched_hero: str,
+    expected: tuple[str, str],
+):
+    db_rom_handler.update_rom(
+        rom.id,
+        {
+            "igdb_id": MOCK_IGDB_ID,
+            "url_hero": "https://old/hero.png",
+            "path_hero": "old",
+        },
+    )
+
+    with (
+        patch.object(
+            IGDBHandler,
+            "get_rom_by_id",
+            return_value=IGDBRom(igdb_id=igdb_id, url_hero=fetched_hero),
+        ),
+        patch.object(FSResourcesHandler, "store_media_file", return_value=True),
+        patch.object(FSResourcesHandler, "file_exists", return_value=True),
+        patch.object(
+            FSResourcesHandler, "get_media_resources_path", return_value="hero"
+        ),
+        patch.object(FSResourcesHandler, "remove_hero") as remove_hero,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"igdb_id": str(igdb_id)},
+        )
+    assert response.status_code == status.HTTP_200_OK
+
+    stored = db_rom_handler.get_rom(rom.id)
+    assert stored is not None
+    url, path = expected
+    assert stored.url_hero == url
+    assert stored.path_hero == ("hero/hero.png" if path == "new" else path)
+    assert remove_hero.await_count == (0 if path == "old" else 1)
+
+
 @patch.object(FSRomsHandler, "rename_fs_rom")
 def test_update_rom_clears_a_match_id_that_is_not_a_number(
     _rename_fs_rom_mock: AsyncMock,

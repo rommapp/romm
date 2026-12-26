@@ -20,7 +20,6 @@ def mark_list_expanded[T](value: list[ExpandableField[T]]) -> TypeGuard[list[T]]
 # TODO: Add missing structures until all are implemented.
 UnimplementedEntity = NewType("UnimplementedEntity", dict[str, Any])
 AgeRatingContentDescription = UnimplementedEntity
-Artwork = UnimplementedEntity
 CollectionRelation = UnimplementedEntity
 ExternalGame = UnimplementedEntity
 GameEngine = UnimplementedEntity
@@ -483,6 +482,17 @@ class Region(IGDBEntity, total=False):
 
 
 # https://api-docs.igdb.com/#screenshot
+class Artwork(IGDBEntity, total=False):
+    alpha_channel: bool
+    animated: bool
+    checksum: str  # uuid
+    game: ExpandableField[Game]
+    height: int
+    image_id: str
+    url: str
+    width: int
+
+
 class Screenshot(IGDBEntity, total=False):
     alpha_channel: bool
     animated: bool

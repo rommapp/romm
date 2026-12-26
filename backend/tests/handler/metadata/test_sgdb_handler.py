@@ -3,17 +3,21 @@ from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import yarl
 
 from adapters.services.steamgriddb import SteamGridDBService
 from adapters.services.steamgriddb_types import (
     SGDBDimension,
     SGDBGame,
     SGDBGrid,
+    SGDBHero,
+    SGDBHeroDimension,
     SGDBMime,
     SGDBStyle,
     SGDBTag,
     SGDBType,
 )
+from config.config_manager import MetadataMediaType
 from handler.metadata import sgdb_handler
 from handler.metadata.base_handler import CoverResult
 from handler.metadata.sgdb_handler import SGDBBaseHandler
@@ -191,8 +195,10 @@ class FakeSGDB(SteamGridDBService):
         self.searches: dict[str, list[SGDBGame]] = {}
         self.games: dict[int, SGDBGame] = {}
         self.grids: dict[int, list[dict[str, Any]]] = {}
+        self.heroes: dict[int, list[dict[str, Any]]] = {}
         self.terms: list[str] = []
         self.grid_queries: list[dict[str, Any]] = []
+        self.hero_queries: list[dict[str, Any]] = []
 
     async def search_games(self, term: str) -> list[SGDBGame]:
         self.terms.append(term)
@@ -225,6 +231,26 @@ class FakeSGDB(SteamGridDBService):
         )
         for grid in self.grids.get(game_id, []):
             yield cast(SGDBGrid, grid)
+
+    async def get_heroes_for_game(
+        self,
+        game_id: int,
+        *,
+        dimensions: Collection[SGDBHeroDimension] | None = None,
+        types: Collection[SGDBType] | None = None,
+        is_nsfw: bool | Literal["any"] | None = None,
+        is_humor: bool | Literal["any"] | None = None,
+        is_epilepsy: bool | Literal["any"] | None = None,
+    ) -> list[SGDBHero]:
+        self.hero_queries.append(
+            {
+                "types": types,
+                "is_nsfw": is_nsfw,
+                "is_humor": is_humor,
+                "is_epilepsy": is_epilepsy,
+            }
+        )
+        return cast(list[SGDBHero], self.heroes.get(game_id, []))
 
 
 def _game(game_id: int, name: str) -> SGDBGame:
@@ -420,3 +446,117 @@ class TestGetDetailsByNames:
         fake.grids[4] = [_make_grid()]
 
         assert await handler.get_details_by_names(["Doom"]) == {"sgdb_id": None}
+
+
+class TestHeroes:
+    @pytest.fixture
+    def media_types(self, monkeypatch: pytest.MonkeyPatch) -> list[MetadataMediaType]:
+        enabled = [MetadataMediaType.HERO]
+        monkeypatch.setattr(
+            "handler.metadata.ss_handler.get_preferred_media_types", lambda: enabled
+        )
+        return enabled
+
+    @pytest.fixture
+    def matched(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
+    ) -> tuple[SGDBBaseHandler, FakeSGDB]:
+        _, fake = sgdb
+        fake.games[7] = _game(7, "Half-Life")
+        fake.searches["half life"] = [fake.games[7]]
+        fake.grids[7] = [_make_grid(url="https://g/cover.png")]
+        fake.heroes[7] = [
+            _make_grid(url="https://h/locked.png", lock=True),
+            _make_grid(url="https://h/best.png"),
+            _make_grid(url="https://h/next.png"),
+        ]
+        return sgdb
+
+    async def test_both_lookups_take_the_first_safe_unlocked_hero(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
+    ):
+        handler, fake = matched
+        expected = {
+            "sgdb_id": 7,
+            "url_cover": "https://g/cover.png",
+            "url_hero": "https://h/best.png",
+        }
+
+        assert await handler.get_rom_by_id(7) == expected
+        assert await handler.get_details_by_names(["Half-Life"]) == expected
+        assert fake.hero_queries == [SAFE_STATIC, SAFE_STATIC]
+
+    async def test_a_game_without_covers_still_gives_its_hero(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
+    ):
+        handler, fake = matched
+        fake.grids.clear()
+
+        assert await handler.get_details_by_names(["Half-Life"]) == {
+            "sgdb_id": 7,
+            "url_hero": "https://h/best.png",
+        }
+
+        # Another of the ROM's names that does find a cover still comes first.
+        fake.games[8] = _game(8, "Opposing Force")
+        fake.searches["opposing force"] = [fake.games[8]]
+        fake.grids[8] = [_make_grid(url="https://g/other.png")]
+        assert await handler.get_details_by_names(["Half-Life", "Opposing Force"]) == {
+            "sgdb_id": 8,
+            "url_cover": "https://g/other.png",
+        }
+
+    async def test_heroes_are_not_requested_unless_enabled(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
+    ):
+        handler, fake = matched
+        media_types.clear()
+
+        assert "url_hero" not in await handler.get_rom_by_id(7)
+        assert fake.hero_queries == []
+
+    async def test_a_game_without_heroes_keeps_its_cover(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
+    ):
+        handler, fake = matched
+        fake.heroes.clear()
+
+        assert await handler.get_rom_by_id(7) == {
+            "sgdb_id": 7,
+            "url_cover": "https://g/cover.png",
+        }
+
+
+async def test_heroes_are_requested_with_the_content_filters(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    service = SteamGridDBService()
+    request = AsyncMock(return_value={"page": 0, "total": 0, "limit": 50, "data": []})
+    monkeypatch.setattr(service, "_request", request)
+
+    assert (
+        await service.get_heroes_for_game(
+            7,
+            dimensions=(SGDBHeroDimension.STEAM, SGDBHeroDimension.GOG_GALAXY),
+            types=(SGDBType.STATIC,),
+            is_nsfw=False,
+        )
+        == []
+    )
+
+    assert request.await_args is not None
+    url = yarl.URL(request.await_args.args[0])
+    assert url.path == "/api/v2/heroes/game/7"
+    assert dict(url.query) == {
+        "dimensions": "1920x620,1600x650",
+        "types": "static",
+        "nsfw": "false",
+    }

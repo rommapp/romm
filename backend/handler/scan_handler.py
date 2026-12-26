@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict
 
+from config.config_manager import MetadataMediaType
 from config.config_manager import config_manager as cm
 from endpoints.responses.rom import SimpleRomSchema
 from handler.database import db_platform_handler, db_rom_handler
@@ -595,10 +596,11 @@ async def download_rom_resources(
     previous_url_cover: str | None,
     previous_url_manual: str | None,
     previous_url_screenshots: list[str] | None,
+    previous_url_hero: str | None,
     metadata_sources: list[str],
     previous_media: Mapping[str, dict[str, Any] | None] | None = None,
 ) -> None:
-    """Download and persist cover, manual, screenshots and provider media for a rom.
+    """Download and persist cover, manual, screenshots, hero and provider media for a rom.
 
     Shared by the scan socket flow and the manual physical-game endpoint. Only
     re-downloads when the source URL changed, then stores the resulting paths.
@@ -674,6 +676,16 @@ async def download_rom_resources(
                 overwrite=screenshots_changed,
                 url_screenshots=[add_ss_auth_to_url(u) for u in url_screenshots],
             ),
+            fs_resource_handler.get_hero(
+                rom=added_rom,
+                overwrite=added_rom.url_hero != previous_url_hero,
+                # Turning heroes off stops the downloads and keeps what is stored.
+                url_hero=(
+                    added_rom.url_hero
+                    if MetadataMediaType.HERO in preferred_media_types
+                    else None
+                ),
+            ),
         ),
         store_provider_media(),
         fs_resource_handler.store_ra_badges(achievements),
@@ -686,16 +698,18 @@ async def download_rom_resources(
 
     updates: dict[str, Any] = dict(media_updates)
     if not isinstance(paths, BaseException):
-        (path_cover_s, path_cover_l), path_manual, path_screenshots = paths
+        (path_cover_s, path_cover_l), path_manual, path_screenshots, path_hero = paths
         added_rom.path_cover_s = path_cover_s
         added_rom.path_cover_l = path_cover_l
         added_rom.path_screenshots = path_screenshots
         added_rom.path_manual = path_manual
+        added_rom.path_hero = path_hero
         updates.update(
             path_cover_s=path_cover_s,
             path_cover_l=path_cover_l,
             path_screenshots=path_screenshots,
             path_manual=path_manual,
+            path_hero=path_hero,
         )
     if updates:
         db_rom_handler.update_rom(added_rom.id, updates)

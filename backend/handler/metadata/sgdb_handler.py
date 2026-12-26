@@ -2,8 +2,14 @@ import asyncio
 from typing import Final, Literal, NotRequired, TypedDict
 
 from adapters.services.steamgriddb import SteamGridDBService
-from adapters.services.steamgriddb_types import SGDBDimension, SGDBGame, SGDBType
+from adapters.services.steamgriddb_types import (
+    SGDBDimension,
+    SGDBGame,
+    SGDBHeroDimension,
+    SGDBType,
+)
 from config import STEAMGRIDDB_API_KEY
+from config.config_manager import MetadataMediaType
 from logger.logger import log
 
 from .base_handler import CoverResource, CoverResult, MetadataHandler
@@ -12,6 +18,7 @@ from .base_handler import CoverResource, CoverResult, MetadataHandler
 class SGDBRom(TypedDict):
     sgdb_id: int | None
     url_cover: NotRequired[str]
+    url_hero: NotRequired[str]
 
 
 class SGDBBaseHandler(MetadataHandler):
@@ -56,6 +63,8 @@ class SGDBBaseHandler(MetadataHandler):
             result = SGDBRom(sgdb_id=game["id"])
             if first_resource:
                 result["url_cover"] = first_resource["url"]
+            if url_hero := await self._get_hero_url(game["id"]):
+                result["url_hero"] = url_hero
             return result
         except Exception as e:
             log.warning(f"Failed to fetch ROM by SteamGridDB ID {sgdb_id}: {e}")
@@ -93,6 +102,8 @@ class SGDBBaseHandler(MetadataHandler):
         if not self.is_enabled():
             return SGDBRom(sgdb_id=None)
 
+        # A match with a hero but no cover, used when no other name finds a cover.
+        hero_only: SGDBRom | None = None
         try:
             for game_name in game_names:
                 search_term = self.normalize_search_term(
@@ -129,22 +140,54 @@ class SGDBBaseHandler(MetadataHandler):
                     first_resource = next(
                         (res for res in game_details["resources"] if res["url"]), None
                     )
+                    if not first_resource and hero_only:
+                        continue
+
+                    result = SGDBRom(sgdb_id=games_by_name[best_match]["id"])
+                    if url_hero := await self._get_hero_url(
+                        games_by_name[best_match]["id"]
+                    ):
+                        result["url_hero"] = url_hero
                     if first_resource:
                         log.debug(
                             f"Found match for '{search_term}' -> '{best_match}' (score: {best_score:.3f})"
                         )
-                        return SGDBRom(
-                            sgdb_id=games_by_name[best_match]["id"],
-                            url_cover=first_resource["url"],
-                        )
+                        result["url_cover"] = first_resource["url"]
+                        return result
+                    if url_hero:
+                        hero_only = result
         except Exception as e:
             log.error(
                 f"Failed to fetch SteamGridDB details for '{', '.join(game_names)}': {e}"
             )
             raise
 
+        if hero_only:
+            return hero_only
+
         log.debug(f"No good match found for '{', '.join(game_names)}' on SteamGridDB")
         return SGDBRom(sgdb_id=None)
+
+    async def _get_hero_url(self, game_id: int) -> str | None:
+        """The game's best hero, or None when heroes aren't among the media to download."""
+        from handler.metadata.ss_handler import get_preferred_media_types
+
+        if MetadataMediaType.HERO not in get_preferred_media_types():
+            return None
+
+        heroes = await self.sgdb_service.get_heroes_for_game(
+            game_id,
+            dimensions=tuple(SGDBHeroDimension),
+            types=(SGDBType.STATIC,),
+            is_nsfw=False,
+            is_humor=False,
+            is_epilepsy=False,
+        )
+        # Locked heroes serve a DMCA takedown placeholder, as locked grids do.
+        return next(
+            (hero["url"] for hero in heroes if hero["url"] and not hero.get("lock")),
+            None,
+        )
 
     async def _get_game_covers(
         self,
