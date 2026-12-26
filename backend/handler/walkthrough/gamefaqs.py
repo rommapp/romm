@@ -181,12 +181,7 @@ async def _get_page(
     params: dict[str, str] | None = None,
     follow_redirects: bool = False,
 ) -> str:
-    """GET a page's text, reading at most MAX_GUIDE_BYTES of it.
-
-    Raises:
-        BotChallengeError: The site served an anti-bot page.
-        httpx2.HTTPError: The request failed or returned an error status.
-    """
+    """GET a page's text, reading at most MAX_GUIDE_BYTES of it."""
     # The response is streamed so that the cap limits how much is downloaded.
     async with ctx_httpx_client.get().stream(
         "GET",
@@ -264,11 +259,7 @@ async def _fetch_archived_guide(url: str) -> FetchedGuide | None:
 
 
 async def fetch_gamefaqs_guide(url: str) -> FetchedGuide:
-    """Fetch a GameFAQs guide, using the Wayback Machine if GameFAQs blocks the request.
-
-    Raises:
-        GameFAQsFetchError: No guide text could be fetched.
-    """
+    """Fetch a GameFAQs guide, using the Wayback Machine if GameFAQs blocks the request."""
     validate_gamefaqs_url(url)
 
     try:
