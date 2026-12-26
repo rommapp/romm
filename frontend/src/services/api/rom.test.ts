@@ -241,6 +241,26 @@ describe("getRoms game-length range", () => {
   });
 });
 
+describe("getRoms release year range", () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+  });
+
+  it("sends the bounds and omits an unset one", async () => {
+    await romApi.getRoms({ releaseYearMin: 1990, releaseYearMax: 1999 });
+    await romApi.getRoms({ releaseYearMin: 1990 });
+
+    const [both, open] = get.mock.calls.map((call) => call[1].params);
+    expect(both).toMatchObject({
+      release_year_min: 1990,
+      release_year_max: 1999,
+    });
+    expect(open).toMatchObject({ release_year_min: 1990 });
+    expect(open).not.toHaveProperty("release_year_max");
+  });
+});
+
 describe("getRoms platform logic", () => {
   beforeEach(() => {
     get.mockReset();
