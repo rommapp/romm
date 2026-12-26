@@ -563,6 +563,7 @@
   "walkthrough": "Прохождение",
   "walkthrough-add-failed": "Не удалось добавить прохождение: {error}",
   "walkthrough-added": "Прохождение добавлено",
+  "walkthrough-added-archived": "GameFAQs заблокировал запрос, поэтому добавлена архивная копия от {date}",
   "walkthrough-empty": "Прохождений пока нет",
   "walkthrough-remove-failed": "Не удалось удалить прохождение: {error}",
   "walkthrough-removed": "Прохождение удалено",

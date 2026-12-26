@@ -1,4 +1,7 @@
 import io
+import math
+import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -6,7 +9,7 @@ import pytest
 from tests.factories import make_rom, make_rom_file
 
 from config.config_manager import MetadataMediaType
-from handler.database import db_rom_handler
+from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
 from handler.media.overrides import (
     InvalidMediaFileException,
@@ -163,6 +166,36 @@ def test_an_unchanged_folder_changes_nothing(
     sync_platform_overrides(platform)
 
     assert sync_platform_overrides(platform) == set()
+
+
+def test_a_stored_mtime_off_by_a_rounding_error_changes_nothing(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    _put(library, f"{_games_dir(platform)}/bezels/Game.png")
+    sync_platform_overrides(platform)
+    bezel = MetadataMediaType.BEZEL
+    stored = db_rom_media_override_handler.get_override(rom.id, bezel)
+    assert stored is not None
+    rounded = replace(
+        stored, last_modified=math.nextafter(stored.last_modified, math.inf)
+    )
+    db_rom_media_override_handler.set_overrides({rom.id: {bezel: rounded}})
+
+    assert sync_platform_overrides(platform) == set()
+
+
+def test_a_file_replaced_by_one_of_the_same_size_is_recorded_again(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    bezel = _put(library, f"{_games_dir(platform)}/bezels/Game.png", b"old")
+    os.utime(bezel, (1_700_000_000, 1_700_000_000))
+    sync_platform_overrides(platform)
+    bezel.write_bytes(b"new")
+    os.utime(bezel, (1_700_000_000.01, 1_700_000_000.01))
+
+    assert sync_platform_overrides(platform) == {rom.id}
 
 
 def test_a_removed_file_drops_its_override(

@@ -5,6 +5,7 @@
 
 export type { ActionKey } from './models/ActionKey';
 export type { ActivityEntrySchema } from './models/ActivityEntrySchema';
+export type { AddedWalkthroughSchema } from './models/AddedWalkthroughSchema';
 export type { AddFirmwareResponse } from './models/AddFirmwareResponse';
 export type { AdminContainerSchema } from './models/AdminContainerSchema';
 export type { AdminContainersResponse } from './models/AdminContainersResponse';

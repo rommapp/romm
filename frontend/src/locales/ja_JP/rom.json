@@ -563,6 +563,7 @@
   "walkthrough": "攻略ガイド",
   "walkthrough-add-failed": "攻略ガイドを追加できませんでした: {error}",
   "walkthrough-added": "攻略ガイドを追加しました",
+  "walkthrough-added-archived": "GameFAQsにリクエストがブロックされたため、{date}時点のアーカイブ版を追加しました",
   "walkthrough-empty": "攻略ガイドはまだありません",
   "walkthrough-remove-failed": "攻略ガイドの削除に失敗しました: {error}",
   "walkthrough-removed": "攻略ガイドを削除しました",

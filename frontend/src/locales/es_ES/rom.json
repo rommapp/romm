@@ -563,6 +563,7 @@
   "walkthrough": "Guía",
   "walkthrough-add-failed": "No se pudo añadir la guía: {error}",
   "walkthrough-added": "Guía añadida",
+  "walkthrough-added-archived": "GameFAQs bloqueó la solicitud, así que se añadió una copia archivada del {date}",
   "walkthrough-empty": "Aún no hay guías",
   "walkthrough-remove-failed": "No se pudo eliminar la guía: {error}",
   "walkthrough-removed": "Guía eliminada",

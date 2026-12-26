@@ -563,6 +563,7 @@
   "walkthrough": "Detonado",
   "walkthrough-add-failed": "Não foi possível adicionar o detonado: {error}",
   "walkthrough-added": "Detonado adicionado",
+  "walkthrough-added-archived": "O GameFAQs bloqueou a solicitação, então uma cópia arquivada de {date} foi adicionada",
   "walkthrough-empty": "Nenhum detonado ainda",
   "walkthrough-remove-failed": "Falha ao remover o detonado: {error}",
   "walkthrough-removed": "Detonado removido",

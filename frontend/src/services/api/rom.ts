@@ -1,6 +1,7 @@
 import type { AxiosProgressEvent } from "axios";
 import Bowser from "bowser";
 import type {
+  AddedWalkthroughSchema,
   Body_delete_roms_api_roms_delete_post as DeleteRomsInput,
   Body_update_rom_api_roms__id__put as UpdateRomInput,
   BulkOperationResponse,
@@ -1074,7 +1075,10 @@ async function addGamefaqsWalkthrough({
   romId: number;
   url: string;
 }) {
-  return api.post(`/roms/${romId}/walkthroughs/gamefaqs`, { url });
+  return api.post<AddedWalkthroughSchema>(
+    `/roms/${romId}/walkthroughs/gamefaqs`,
+    { url },
+  );
 }
 
 async function getFileProgress({
