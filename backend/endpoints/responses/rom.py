@@ -16,6 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sqlalchemy.orm.attributes import set_committed_value
 
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
@@ -259,6 +260,7 @@ def rom_user_schema_factory() -> RomUserSchema:
         rating=0,
         difficulty=0,
         completion=0,
+        play_time_ms=0,
         status=None,
         pinned_media=None,
     )
@@ -284,14 +286,27 @@ class RomUserSchema(BaseModel):
     """The user's difficulty rating, from 0 to 10. 0 means unset."""
     completion: int
     """The user's completion percentage, from 0 to 100. 0 means unset."""
+    play_time_ms: int
+    """The total length of the user's play sessions on every device, in milliseconds."""
     status: RomUserStatus | None
     pinned_media: list[str] | None
     """The media keys pinned on the overview, in order. Null means the default selection."""
 
     @classmethod
-    def for_user(cls, user_id: int, db_rom: Rom) -> RomUserSchema:
+    def for_user(
+        cls, user_id: int, db_rom: Rom, play_time_ms: int | None = None
+    ) -> RomUserSchema:
+        """The user's own row. Lists pass the playtime they batched, or it is read here."""
+        from handler.database import db_play_session_handler
+
         for n in db_rom.rom_users:
             if n.user_id == user_id:
+                if play_time_ms is None:
+                    play_time_ms = db_play_session_handler.get_total_play_time(
+                        user_id, db_rom.id
+                    )
+                # Deferred on the row, so that nobody else's sessions are summed.
+                set_committed_value(n, "play_time_ms", play_time_ms)
                 return cls.model_validate(n)
 
         # Return a dummy RomUserSchema if the user + rom combination doesn't exist
@@ -647,11 +662,17 @@ class RomSchema(BaseModel):
 
     @classmethod
     def populate_properties(
-        cls, db_rom: Rom, request: Request, has_notes: bool | None = None
+        cls,
+        db_rom: Rom,
+        request: Request,
+        has_notes: bool | None = None,
+        play_time_ms: int | None = None,
     ) -> Rom:
         from handler.media.artwork import resolved_media_urls
 
-        db_rom.rom_user = RomUserSchema.for_user(request.user.id, db_rom)  # type: ignore[attr-defined]
+        db_rom.rom_user = RomUserSchema.for_user(  # type: ignore[attr-defined]
+            request.user.id, db_rom, play_time_ms
+        )
         db_rom.media_urls = resolved_media_urls(db_rom)  # type: ignore[attr-defined]
         # Callers that batched the flag pass it in and never load `Rom.notes`.
         db_rom.has_notes = (  # type: ignore[attr-defined]
@@ -837,9 +858,12 @@ class SimpleRomSchema(RomSchema):
         siblings: Sequence[tuple[Rom, bool]] | None = None,
         screenshot_path: str | None = None,
         has_notes: bool | None = None,
+        play_time_ms: int | None = None,
         with_provider_metadata: bool = True,
     ) -> SimpleRomSchema:
-        db_rom = cls.populate_properties(db_rom, request, has_notes=has_notes)
+        db_rom = cls.populate_properties(
+            db_rom, request, has_notes=has_notes, play_time_ms=play_time_ms
+        )
         db_rom.screenshot_path = screenshot_path  # type: ignore[attr-defined]
 
         # The list endpoint passes pre-fetched `files`/`siblings` (batched via

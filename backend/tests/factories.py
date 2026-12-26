@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from adapters.services.steam_types import SteamPlayerSummary
@@ -7,6 +7,7 @@ from handler.database import (
     db_client_token_handler,
     db_firmware_handler,
     db_platform_handler,
+    db_play_session_handler,
     db_rom_handler,
     db_save_handler,
     db_screenshot_handler,
@@ -20,6 +21,7 @@ from models.assets import Save, Screenshot, State
 from models.client_token import ClientToken
 from models.firmware import Firmware
 from models.platform import Platform
+from models.play_session import PlaySession
 from models.rom import Rom, RomFile
 from models.steam_library import SteamLibraryEntry
 from models.user import User
@@ -152,6 +154,28 @@ def _asset_fields(rom: Rom, user: User, file_name: str, folder: str) -> dict[str
         "file_name": file_name,
         "file_path": f"{rom.platform_slug}/{folder}",
     }
+
+
+def make_play_session(
+    rom: Rom | None, user: User, duration_ms: int, /, **overrides: Any
+) -> PlaySession:
+    """Persist a play session that ended just now, unless `start_time` says otherwise."""
+    start_time = overrides.pop(
+        "start_time", datetime.now(timezone.utc) - timedelta(milliseconds=duration_ms)
+    )
+    (play_session,) = db_play_session_handler.add_sessions(
+        [
+            PlaySession(
+                rom_id=rom.id if rom else None,
+                user_id=user.id,
+                start_time=start_time,
+                end_time=start_time + timedelta(milliseconds=duration_ms),
+                duration_ms=duration_ms,
+                **overrides,
+            )
+        ]
+    )
+    return play_session
 
 
 def make_save(rom: Rom, user: User, file_name: str, /, **overrides: Any) -> Save:

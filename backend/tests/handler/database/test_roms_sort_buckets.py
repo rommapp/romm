@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from tests.factories import make_platform, make_rom
+from tests.factories import make_platform, make_play_session, make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
@@ -87,6 +87,8 @@ def library(platform: Platform, admin_user: User) -> User:
                     "last_played": datetime(2020 + position, 6, 1, tzinfo=UTC),
                 },
             )
+            # Half an hour, then 10 and 20 hours.
+            make_play_session(rom, admin_user, (position * 20 or 1) * 1_800_000)
     return admin_user
 
 
@@ -101,6 +103,7 @@ SORTS = [
     "last_played",
     "rating",
     "difficulty",
+    "play_time_ms",
 ]
 
 
@@ -134,6 +137,7 @@ def test_counting_matches_reading_every_tile(
         # The first game's rating of 0 counts as unset.
         ("rating", {"2": 0, "4": 1, "Unknown": 2}),
         ("difficulty", {"Unknown": 0}),
+        ("play_time_ms", {"<1 h": 0, "5–20 h": 1, "20–50 h": 2, "Unknown": 3}),
     ],
 )
 def test_each_sort_names_its_groups(

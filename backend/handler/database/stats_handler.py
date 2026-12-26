@@ -7,6 +7,7 @@ from decorators.database import INJECTED_SESSION, begin_session
 from endpoints.responses.stats import MetadataCoverageItem, RegionBreakdownItem
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from models.assets import RomAsset, Save, Screenshot, State
+from models.play_session import PlaySession
 from models.rom import (
     METADATA_SOURCE_FACET_COLUMNS,
     Rom,
@@ -87,6 +88,23 @@ class DBStatsHandler(DBBaseHandler):
         if not visibility.is_unrestricted:
             query = query.join(Rom).where(*visibility.clauses())
         return session.scalar(query) or 0
+
+    @begin_session
+    def get_play_time_by_platform(
+        self,
+        user_id: int,
+        visibility: RomVisibilityFilter = UNRESTRICTED,
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Get how long one user has played each platform's ROMs, in milliseconds."""
+        rows = session.execute(
+            select(Rom.platform_id, func.sum(PlaySession.duration_ms))
+            .select_from(PlaySession)
+            .join(Rom, PlaySession.rom_id == Rom.id)
+            .where(PlaySession.user_id == user_id, *visibility.clauses())
+            .group_by(Rom.platform_id)
+        ).all()
+        return {platform_id: int(total) for platform_id, total in rows}
 
     @begin_session
     def get_metadata_coverage_by_platform(

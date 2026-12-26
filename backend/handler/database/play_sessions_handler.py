@@ -10,6 +10,7 @@ from models.play_session import PlaySession
 from models.rom import Rom
 
 from .base_handler import DBBaseHandler, affected_rows
+from .roms_handler import queue_user_cache_bumps
 
 
 class DBPlaySessionsHandler(DBBaseHandler):
@@ -21,6 +22,10 @@ class DBPlaySessionsHandler(DBBaseHandler):
     ) -> list[PlaySession]:
         session.add_all(play_sessions)
         session.flush()
+        # New sessions move the playtime sort even when they are too old to
+        # touch the `rom_user` row.
+        for user_id in {play_session.user_id for play_session in play_sessions}:
+            queue_user_cache_bumps(session, user_id, sort_keys=True)
         return play_sessions
 
     @begin_session
@@ -116,7 +121,24 @@ class DBPlaySessionsHandler(DBBaseHandler):
                 PlaySession.rom_id == rom_id,
             )
         )
-        return result or 0
+        return int(result or 0)
+
+    @begin_session
+    def get_total_play_times(
+        self,
+        user_id: int,
+        rom_ids: Sequence[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Get how long one user has played each ROM, leaving out unplayed ones."""
+        if not rom_ids:
+            return {}
+        rows = session.execute(
+            select(PlaySession.rom_id, func.sum(PlaySession.duration_ms))
+            .where(PlaySession.user_id == user_id, PlaySession.rom_id.in_(rom_ids))
+            .group_by(PlaySession.rom_id)
+        ).all()
+        return {rom_id: int(total) for rom_id, total in rows if rom_id is not None}
 
     @begin_session
     def delete_session(
@@ -135,4 +157,7 @@ class DBPlaySessionsHandler(DBBaseHandler):
                 or_(PlaySession.rom_id.is_(None), PlaySession.rom_id.in_(visible_roms))
             )
         result = session.execute(stmt.execution_options(synchronize_session=False))
-        return affected_rows(result) > 0
+        deleted = affected_rows(result) > 0
+        if deleted:
+            queue_user_cache_bumps(session, user_id, sort_keys=True)
+        return deleted

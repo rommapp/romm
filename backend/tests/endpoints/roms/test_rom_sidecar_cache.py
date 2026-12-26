@@ -33,7 +33,7 @@ from typing import Any, cast
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from tests.factories import make_rom
+from tests.factories import make_play_session, make_rom
 
 from endpoints.roms import (
     build_grouped_page_cache_key,
@@ -372,6 +372,41 @@ def test_last_played_write_refreshes_the_sorted_index(
 
     second = _get_roms(client, access_token, order_by="last_played", order_dir="desc")
     assert second["rom_id_index"] == [second_rom.id, played_rom.id]
+
+
+def test_play_session_writes_refresh_the_play_time_index(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    played_rom: Rom,
+    second_rom: Rom,
+):
+    """Sessions too old to move `last_played` still reorder the index, as does a delete."""
+
+    def index() -> list[int]:
+        page = _get_roms(
+            client, access_token, order_by="play_time_ms", order_dir="desc"
+        )
+        return cast(list[int], page["rom_id_index"])
+
+    db_rom_handler.add_rom_user(second_rom.id, admin_user.id)
+    make_play_session(second_rom, admin_user, 5_000)
+    assert index() == [second_rom.id, played_rom.id]
+
+    backfilled = make_play_session(
+        played_rom,
+        admin_user,
+        9_000,
+        start_time=datetime(2019, 1, 1, tzinfo=timezone.utc),
+    )
+    assert index() == [played_rom.id, second_rom.id]
+
+    response = client.delete(
+        f"/api/play-sessions/{backfilled.id}",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert index() == [second_rom.id, played_rom.id]
 
 
 def test_main_sibling_write_refreshes_grouped_entry(

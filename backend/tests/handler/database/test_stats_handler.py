@@ -6,7 +6,7 @@ extended with the provider match ids) rather than scanning the multi-gigabyte
 through the normal handler and assert the breakdowns read the mirrored values.
 """
 
-from tests.factories import make_platform, make_rom
+from tests.factories import make_platform, make_play_session, make_rom
 
 from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import db_stats_handler
@@ -143,3 +143,35 @@ class TestMetadataCoverage:
         )
 
         assert coverage[platform.id] == [{"source": "igdb", "matched": 1}]
+
+
+class TestPlayTimeByPlatform:
+    def test_sums_the_users_sessions_per_platform(self, admin_user, viewer_user):
+        platform_a = make_platform("platform_a")
+        platform_b = make_platform("platform_b")
+        rom_a1, rom_a2 = make_rom(platform_a, "a1"), make_rom(platform_a, "a2")
+        rom_b = make_rom(platform_b, "b1")
+        make_play_session(rom_a1, admin_user, 1_000)
+        make_play_session(rom_a2, admin_user, 2_000)
+        make_play_session(rom_b, viewer_user, 4_000)
+        # A session whose ROM is gone belongs to no platform.
+        make_play_session(None, admin_user, 8_000)
+
+        assert db_stats_handler.get_play_time_by_platform(admin_user.id) == {
+            platform_a.id: 3_000
+        }
+
+    def test_hidden_roms_and_platforms_are_excluded(self, admin_user):
+        platform_a = make_platform("platform_a")
+        platform_b = make_platform("platform_b")
+        hidden_rom = make_rom(platform_a, "a1")
+        for rom in (hidden_rom, make_rom(platform_a, "a2"), make_rom(platform_b, "b1")):
+            make_play_session(rom, admin_user, 1_000)
+
+        assert db_stats_handler.get_play_time_by_platform(
+            admin_user.id,
+            RomVisibilityFilter(
+                hidden_rom_ids=frozenset({hidden_rom.id}),
+                hidden_platform_ids=frozenset({platform_b.id}),
+            ),
+        ) == {platform_a.id: 1_000}
