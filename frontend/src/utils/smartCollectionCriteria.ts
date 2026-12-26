@@ -16,7 +16,6 @@
 import type { Composer } from "vue-i18n";
 import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import type { Platform } from "@/stores/platforms";
-import { formatBytes } from "@/utils";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/utils/time";
 
@@ -80,8 +79,6 @@ export interface SmartFilterCriteria {
   release_year_max?: number;
   average_rating_min?: number;
   average_rating_max?: number;
-  fs_size_bytes_min?: number;
-  fs_size_bytes_max?: number;
 }
 
 // Subset of `storeGalleryFilter`'s state shape that we read from.
@@ -137,8 +134,6 @@ export interface GalleryFilterSnapshot {
   selectedReleaseYearMax: number | null;
   selectedRatingMin: number | null;
   selectedRatingMax: number | null;
-  selectedSizeMinBytes: number | null;
-  selectedSizeMaxBytes: number | null;
 }
 
 /**
@@ -277,11 +272,6 @@ export function buildSmartFilterCriteria(
   if (snap.selectedRatingMax !== null)
     out.average_rating_max = snap.selectedRatingMax;
 
-  if (snap.selectedSizeMinBytes !== null)
-    out.fs_size_bytes_min = snap.selectedSizeMinBytes;
-  if (snap.selectedSizeMaxBytes !== null)
-    out.fs_size_bytes_max = snap.selectedSizeMaxBytes;
-
   return out;
 }
 
@@ -317,8 +307,7 @@ type FieldKind =
   | "virtual-collection"
   | "smart-collection"
   | "playtime"
-  | "number"
-  | "size";
+  | "number";
 interface FieldSpec {
   storage: keyof SmartFilterCriteria;
   logicStorage?: keyof SmartFilterCriteria;
@@ -633,20 +622,6 @@ const FIELDS: FieldSpec[] = [
     defaultLabel: "Rating at most",
     kind: "number",
   },
-  {
-    storage: "fs_size_bytes_min",
-    icon: "mdi-harddisk",
-    labelKey: "platform.size-at-least",
-    defaultLabel: "Size at least",
-    kind: "size",
-  },
-  {
-    storage: "fs_size_bytes_max",
-    icon: "mdi-harddisk",
-    labelKey: "platform.size-at-most",
-    defaultLabel: "Size at most",
-    kind: "size",
-  },
 ];
 
 export interface SummaryLookups {
@@ -744,13 +719,13 @@ export function summarizeSmartFilterCriteria(
           values: [formatPlaytimeBound(raw, locale)],
         });
       }
-    } else if (f.kind === "number" || f.kind === "size") {
+    } else if (f.kind === "number") {
       if (typeof raw === "number") {
         out.push({
           key: f.storage,
           icon: f.icon,
           label,
-          values: [f.kind === "size" ? formatBytes(raw) : String(raw)],
+          values: [String(raw)],
         });
       }
     } else if (f.kind === "list") {

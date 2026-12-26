@@ -40,7 +40,6 @@
 //   ?lengthMin=…&lengthMax=…   (HowLongToBeat main story, in hours)
 //   ?yearMin=…&yearMax=…   (release year)
 //   ?ratingMin=…&ratingMax=…   (average rating, 0 to 100)
-//   ?sizeMin=…&sizeMax=…   (total file size, in bytes)
 //
 // Direction notes:
 //   * URL → store fires on every `route.query` change (browser back /
@@ -118,11 +117,6 @@ function qRating(v: QueryValue): number | null {
   return n >= 0 && n <= MAX_RATING ? n : null;
 }
 
-function qBytes(v: QueryValue): number | null {
-  const n = Number(qStr(v) ?? Number.NaN);
-  return Number.isSafeInteger(n) && n >= 0 ? n : null;
-}
-
 function eqStrArr(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
@@ -171,8 +165,6 @@ export function useGalleryFilterUrl() {
     selectedReleaseYearMax,
     selectedRatingMin,
     selectedRatingMax,
-    selectedSizeMinBytes,
-    selectedSizeMaxBytes,
     genresLogic,
     franchisesLogic,
     collectionsLogic,
@@ -251,8 +243,6 @@ export function useGalleryFilterUrl() {
       yearMax: qYear(q.yearMax),
       ratingMin: qRating(q.ratingMin),
       ratingMax: qRating(q.ratingMax),
-      sizeMin: qBytes(q.sizeMin),
-      sizeMax: qBytes(q.sizeMax),
     };
 
     if (url.search !== searchTerm.value) searchTerm.value = url.search;
@@ -404,13 +394,6 @@ export function useGalleryFilterUrl() {
     ) {
       filter.setSelectedFilterRating(url.ratingMin, url.ratingMax);
     }
-
-    if (
-      url.sizeMin !== selectedSizeMinBytes.value ||
-      url.sizeMax !== selectedSizeMaxBytes.value
-    ) {
-      filter.setSelectedFilterSizeBytes(url.sizeMin, url.sizeMax);
-    }
   }
 
   // Apply once before the view's setup reads any of the refs.
@@ -552,8 +535,6 @@ export function useGalleryFilterUrl() {
       ["yearMax", selectedReleaseYearMax],
       ["ratingMin", selectedRatingMin],
       ["ratingMax", selectedRatingMax],
-      ["sizeMin", selectedSizeMinBytes],
-      ["sizeMax", selectedSizeMaxBytes],
     ] as const) {
       setOrDelete(key, bound.value === null ? null : String(bound.value));
     }
@@ -623,8 +604,6 @@ export function useGalleryFilterUrl() {
       selectedReleaseYearMax,
       selectedRatingMin,
       selectedRatingMax,
-      selectedSizeMinBytes,
-      selectedSizeMaxBytes,
     ],
     () => pushDebounced(),
     { deep: true },

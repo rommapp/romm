@@ -229,8 +229,6 @@ const {
   selectedReleaseYearMax,
   selectedRatingMin,
   selectedRatingMax,
-  selectedSizeMinBytes,
-  selectedSizeMaxBytes,
 } = storeToRefs(galleryFilterStore);
 
 // Drawer open state, bound to FilterDrawer via v-model.
@@ -301,12 +299,6 @@ const filterActiveCount = computed(() => {
   if (selectedRatingMin.value !== null || selectedRatingMax.value !== null) {
     n += 1;
   }
-  if (
-    selectedSizeMinBytes.value !== null ||
-    selectedSizeMaxBytes.value !== null
-  ) {
-    n += 1;
-  }
   return n;
 });
 
@@ -363,8 +355,6 @@ watch(
     selectedReleaseYearMax,
     selectedRatingMin,
     selectedRatingMax,
-    selectedSizeMinBytes,
-    selectedSizeMaxBytes,
   ],
   () => {
     void galleryRoms.refreshResults(commitRefresh);

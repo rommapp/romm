@@ -931,7 +931,7 @@ describe("galleryRoms length filter", () => {
   });
 });
 
-describe("galleryRoms release year, rating and size filters", () => {
+describe("galleryRoms release year and rating filters", () => {
   beforeEach(() => {
     getRoms.mockReset();
     getRoms.mockImplementation(() => Promise.resolve(windowResponse()));
@@ -950,17 +950,14 @@ describe("galleryRoms release year, rating and size filters", () => {
     expect(getRoms.mock.calls[0]![0].releaseYearMax).toBeNull();
   });
 
-  it("sends the rating and size bounds to the API", () => {
+  it("sends the rating bounds to the API", () => {
     storeGalleryFilter().setSelectedFilterRating(80, 95);
-    storeGalleryFilter().setSelectedFilterSizeBytes(1, 1024);
 
     storeGalleryRoms().syncVisibleWindows([0]);
 
     expect(getRoms.mock.calls[0]![0]).toMatchObject({
       averageRatingMin: 80,
       averageRatingMax: 95,
-      fsSizeBytesMin: 1,
-      fsSizeBytesMax: 1024,
     });
   });
 });

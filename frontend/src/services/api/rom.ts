@@ -224,8 +224,6 @@ export interface GetRomsParams {
   releaseYearMax?: number | null;
   averageRatingMin?: number | null;
   averageRatingMax?: number | null;
-  fsSizeBytesMin?: number | null;
-  fsSizeBytesMax?: number | null;
   // Logic operators for multi-value filters
   platformsLogic?: PlatformFilterLogic | null;
   genresLogic?: string | null;
@@ -301,8 +299,6 @@ export function buildGetRomsQuery({
   releaseYearMax = null,
   averageRatingMin = null,
   averageRatingMax = null,
-  fsSizeBytesMin = null,
-  fsSizeBytesMax = null,
   // Logic operators
   genresLogic = null,
   franchisesLogic = null,
@@ -461,8 +457,6 @@ export function buildGetRomsQuery({
     ...(averageRatingMax !== null
       ? { average_rating_max: averageRatingMax }
       : {}),
-    ...(fsSizeBytesMin !== null ? { fs_size_bytes_min: fsSizeBytesMin } : {}),
-    ...(fsSizeBytesMax !== null ? { fs_size_bytes_max: fsSizeBytesMax } : {}),
     ...(filterMatched !== null ? { matched: filterMatched } : {}),
     ...(filterFavorites !== null ? { favorite: filterFavorites } : {}),
     ...(filterDuplicates !== null ? { duplicate: filterDuplicates } : {}),

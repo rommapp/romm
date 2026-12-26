@@ -1,4 +1,4 @@
-"""Filtering by release year, average rating, file size and game mode."""
+"""Filtering by release year, average rating and game mode."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -7,7 +7,7 @@ import pytest
 from tests.factories import make_rom
 
 from handler.database import db_collection_handler, db_rom_handler
-from handler.database.roms.rom_filters import MAX_FILE_SIZE_BYTES, RomFilterParams
+from handler.database.roms.rom_filters import RomFilterParams
 from models.collection import SmartCollection
 from models.platform import Platform
 from models.user import User
@@ -129,48 +129,6 @@ def test_average_rating_range(
     assert _names(group_by_meta_id=grouped, **bounds) == expected
 
 
-@pytest.fixture
-def sized_library(platform: Platform) -> None:
-    for name, size in {
-        "no_files": 0,
-        "tiny": 40_000,
-        "cd": 700_000_000,
-        "blu_ray": 45_000_000_000,
-    }.items():
-        make_rom(platform, name, fs_size_bytes=size)
-
-
-@pytest.mark.parametrize("grouped", [True, False])
-@pytest.mark.parametrize(
-    ("bounds", "expected"),
-    [
-        ({"fs_size_bytes_max": 700_000_000}, {"tiny", "cd"}),
-        ({"fs_size_bytes_min": 700_000_000}, {"cd", "blu_ray"}),
-        (
-            {"fs_size_bytes_min": 40_001, "fs_size_bytes_max": 44_999_999_999},
-            {"cd"},
-        ),
-        # A game with no files never matches, even with a minimum of zero.
-        ({"fs_size_bytes_min": 0}, {"tiny", "cd", "blu_ray"}),
-        ({"fs_size_bytes_max": 0}, set()),
-        ({"fs_size_bytes_min": 2, "fs_size_bytes_max": 1}, set()),
-        ({"fs_size_bytes_max": MAX_FILE_SIZE_BYTES}, {"tiny", "cd", "blu_ray"}),
-    ],
-)
-def test_file_size_range(
-    sized_library: None, bounds: dict[str, int], expected: set[str], grouped: bool
-) -> None:
-    assert _names(group_by_meta_id=grouped, **bounds) == expected
-
-
-def test_a_group_shows_the_version_that_fits(platform: Platform) -> None:
-    """The size applies before grouping, so a smaller version stands in for its group."""
-    make_rom(platform, "Game (USA)", igdb_id=1, fs_size_bytes=900)
-    make_rom(platform, "Game (Japan)", igdb_id=1, fs_size_bytes=100)
-
-    assert _names(group_by_meta_id=True, fs_size_bytes_max=500) == {"Game (Japan)"}
-
-
 @pytest.mark.parametrize("grouped", [True, False])
 @pytest.mark.parametrize(
     ("logic", "expected"),
@@ -221,8 +179,6 @@ def test_the_filters_combine(library: None) -> None:
         {"release_year_max": 1999},
         {"average_rating_min": 80},
         {"average_rating_max": 80},
-        {"fs_size_bytes_min": 0},
-        {"fs_size_bytes_max": 1},
         {"game_modes": [COOP]},
     ],
 )
@@ -251,24 +207,3 @@ def test_a_smart_collection_saves_the_filters(library: None, admin_user: User) -
     names = _names(smart_collection_id=smart_collection.id, user_id=admin_user.id)
 
     assert names == {"last_of_90s"}
-
-
-def test_a_smart_collection_saves_the_size_range(
-    sized_library: None, admin_user: User
-) -> None:
-    smart_collection = db_collection_handler.add_smart_collection(
-        SmartCollection(
-            name="Fits on a CD",
-            description="",
-            user_id=admin_user.id,
-            is_public=False,
-            filter_criteria={"fs_size_bytes_max": 700_000_000},
-        )
-    )
-
-    refreshed = db_collection_handler.refresh_smart_collection(smart_collection.id)
-
-    assert refreshed is not None
-    assert len(refreshed.rom_ids) == 2
-    names = _names(smart_collection_id=smart_collection.id, user_id=admin_user.id)
-    assert names == {"tiny", "cd"}

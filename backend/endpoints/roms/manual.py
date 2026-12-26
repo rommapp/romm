@@ -16,7 +16,6 @@ from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
 from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.resources_handler import ALLOWED_MANUAL_EXTENSIONS
-from handler.roms.smart_collections import refresh_affected_smart_collections
 from handler.roms.upload import CATEGORY_UPLOAD_FOLDERS
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
@@ -279,7 +278,6 @@ async def delete_rom_manual_file(
         ) from exc
 
     db_rom_handler.delete_rom_file(file_id)
-    refresh_affected_smart_collections([rom.id], membership_only=True)
 
     log.info(
         f"Deleted manual file {hl(rom_file.file_name)} from "

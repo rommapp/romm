@@ -85,8 +85,6 @@ const buildDefaultFilterState = () => ({
   // Average rating bounds, on the metadata providers' scale of 0 to MAX_RATING.
   selectedRatingMin: null as number | null,
   selectedRatingMax: null as number | null,
-  selectedSizeMinBytes: null as number | null,
-  selectedSizeMaxBytes: null as number | null,
   // Logic operators for multi-select filters
   platformsLogic: "any" as PlatformFilterLogic,
   genresLogic: "any" as FilterLogicOperator,
@@ -259,10 +257,6 @@ export default defineStore("galleryFilter", {
     setSelectedFilterRating(min: number | null, max: number | null) {
       this.selectedRatingMin = min;
       this.selectedRatingMax = max;
-    },
-    setSelectedFilterSizeBytes(min: number | null, max: number | null) {
-      this.selectedSizeMinBytes = min;
-      this.selectedSizeMaxBytes = max;
     },
     setFilterMatched(value: boolean | null) {
       this.filterMatched = value;
@@ -527,9 +521,7 @@ export default defineStore("galleryFilter", {
         this.selectedReleaseYearMin !== null ||
         this.selectedReleaseYearMax !== null ||
         this.selectedRatingMin !== null ||
-        this.selectedRatingMax !== null ||
-        this.selectedSizeMinBytes !== null ||
-        this.selectedSizeMaxBytes !== null,
+        this.selectedRatingMax !== null,
       );
     },
     reset() {
@@ -558,8 +550,6 @@ export default defineStore("galleryFilter", {
       this.selectedReleaseYearMax = null;
       this.selectedRatingMin = null;
       this.selectedRatingMax = null;
-      this.selectedSizeMinBytes = null;
-      this.selectedSizeMaxBytes = null;
       this.filterMatched = null;
       this.filterFavorites = null;
       this.filterDuplicates = null;

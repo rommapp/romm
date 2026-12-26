@@ -64,8 +64,6 @@ function emptySnapshot(): GalleryFilterSnapshot {
     selectedReleaseYearMax: null,
     selectedRatingMin: null,
     selectedRatingMax: null,
-    selectedSizeMinBytes: null,
-    selectedSizeMaxBytes: null,
   };
 }
 
@@ -418,26 +416,16 @@ describe("buildSmartFilterCriteria: release year", () => {
   });
 });
 
-describe("buildSmartFilterCriteria: rating and size", () => {
-  it("stores the set bounds, zero included", () => {
+describe("buildSmartFilterCriteria: rating", () => {
+  it("stores the set bounds, zero included, and summarizes them", () => {
     const out = buildSmartFilterCriteria({
       ...emptySnapshot(),
       selectedRatingMin: 0,
-      selectedSizeMaxBytes: 949 * 1024 ** 2,
+      selectedRatingMax: 79.5,
     });
 
-    expect(out).toEqual({
-      average_rating_min: 0,
-      fs_size_bytes_max: 949 * 1024 ** 2,
-    });
-  });
-
-  it("summarizes a size in a readable unit", () => {
-    const summary = summarizeSmartFilterCriteria(
-      { average_rating_min: 80, fs_size_bytes_max: 949 * 1024 ** 2 },
-      tStub,
-    );
-
-    expect(summary.map((row) => row.values)).toEqual([["80"], ["949 MB"]]);
+    expect(out).toEqual({ average_rating_min: 0, average_rating_max: 79.5 });
+    const summary = summarizeSmartFilterCriteria(out, tStub);
+    expect(summary.map((row) => row.values)).toEqual([["0"], ["79.5"]]);
   });
 });

@@ -24,9 +24,6 @@ from logger.logger import log
 from models.collection import VirtualCollectionId
 from models.rom import RomFacets
 
-# The largest value a signed BIGINT column holds.
-MAX_FILE_SIZE_BYTES = 2**63 - 1
-
 
 class FilterKind(StrEnum):
     """How a filter's selected values are matched against its column."""
@@ -478,22 +475,6 @@ class RomFilterParams(BaseModel):
             ge=0,
             le=100,
             allow_inf_nan=False,
-        ),
-    ] = None
-    fs_size_bytes_min: Annotated[
-        int | None,
-        Field(
-            description="Minimum total size of the rom's files, in bytes. Roms without files are excluded.",
-            ge=0,
-            le=MAX_FILE_SIZE_BYTES,
-        ),
-    ] = None
-    fs_size_bytes_max: Annotated[
-        int | None,
-        Field(
-            description="Maximum total size of the rom's files, in bytes. Roms without files are excluded.",
-            ge=0,
-            le=MAX_FILE_SIZE_BYTES,
         ),
     ] = None
 

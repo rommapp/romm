@@ -301,19 +301,17 @@ describe("getRoms by id", () => {
   });
 });
 
-describe("getRoms rating and size ranges", () => {
-  it("sends the set bounds and omits the others", async () => {
+describe("getRoms rating range", () => {
+  it("sends the set bound and omits the other", async () => {
     get.mockReset();
     get.mockResolvedValue({ data: {} });
 
-    await romApi.getRoms({ averageRatingMin: 80, fsSizeBytesMax: 1024 });
+    await romApi.getRoms({ averageRatingMin: 80 });
 
     const params = get.mock.calls[0]![1].params;
     expect(params).toMatchObject({
       average_rating_min: 80,
-      fs_size_bytes_max: 1024,
     });
     expect(params).not.toHaveProperty("average_rating_max");
-    expect(params).not.toHaveProperty("fs_size_bytes_min");
   });
 });

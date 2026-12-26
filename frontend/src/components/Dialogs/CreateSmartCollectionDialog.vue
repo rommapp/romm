@@ -118,8 +118,6 @@ const openHandler = () => {
       selectedReleaseYearMax: galleryFilter.selectedReleaseYearMax,
       selectedRatingMin: galleryFilter.selectedRatingMin,
       selectedRatingMax: galleryFilter.selectedRatingMax,
-      selectedSizeMinBytes: galleryFilter.selectedSizeMinBytes,
-      selectedSizeMaxBytes: galleryFilter.selectedSizeMaxBytes,
       selectedTags: galleryFilter.selectedTags,
       tagsLogic: galleryFilter.tagsLogic,
       selectedReleaseTypes: galleryFilter.selectedReleaseTypes,

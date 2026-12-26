@@ -19,6 +19,7 @@ from endpoints.responses.collection import (
     VirtualCollectionSchema,
 )
 from endpoints.roms import (
+    refresh_affected_smart_collections,
     refresh_scoped_smart_collections,
     reject_local_file_url,
 )
@@ -36,7 +37,6 @@ from handler.database.roms.rom_filters import RomFilterParams
 from handler.filesystem import fs_resource_handler
 from handler.filesystem.assets_handler import validate_image_upload
 from handler.filesystem.base_handler import CoverSize
-from handler.roms.smart_collections import refresh_affected_smart_collections
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

@@ -105,23 +105,20 @@ describe("FilterDrawer release year filter", () => {
   });
 });
 
-describe("FilterDrawer rating and size filters", () => {
-  it("explains what each range hides while it is set, until the reset", async () => {
+describe("FilterDrawer rating filter", () => {
+  it("explains what the range hides while it is set, until the reset", async () => {
     const filter = storeGalleryFilter();
     const wrapper = mountDrawer();
     expect(wrapper.text()).not.toContain("hides-unknown");
 
     filter.setSelectedFilterRating(80, null);
-    filter.setSelectedFilterSizeBytes(null, 1024);
     await nextTick();
     expect(wrapper.text()).toContain("platform.rating-hides-unknown");
-    expect(wrapper.text()).toContain("platform.size-hides-unknown");
 
     await wrapper
       .findAll("button")
       .find((button) => button.text().includes("platform.reset-filters"))!
       .trigger("click");
     expect(filter.selectedRatingMin).toBeNull();
-    expect(filter.selectedSizeMaxBytes).toBeNull();
   });
 });

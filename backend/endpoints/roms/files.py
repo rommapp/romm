@@ -20,7 +20,6 @@ from handler.auth.dependencies import (
 )
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
-from handler.roms.smart_collections import refresh_affected_smart_collections
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -244,7 +243,6 @@ async def delete_rom_file(
         ) from exc
 
     db_rom_handler.delete_rom_file(file_id)
-    refresh_affected_smart_collections([rom.id], membership_only=True)
 
     log.info(
         f"Deleted file {hl(rom_file.file_name)} from "

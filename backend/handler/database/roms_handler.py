@@ -38,7 +38,6 @@ from sqlalchemy.orm import (
     Mapper,
     QueryableAttribute,
     Session,
-    aliased,
     joinedload,
     load_only,
     raiseload,
@@ -1738,22 +1737,6 @@ class DBRomsHandler(DBBaseHandler):
             predicate = not_(predicate)
         return query.filter(predicate)
 
-    def _filter_by_size[S: Select[*tuple[Any, ...]]](
-        self, query: S, *, minimum: int | None, maximum: int | None
-    ) -> S:
-        """Keep the roms whose total file size, in bytes, is within the bounds."""
-        sized = aliased(Rom)
-        # A size of zero means there are no files, as for a physical game.
-        matches = select(sized.id).where(sized.fs_size_bytes > 0)
-        if minimum is not None:
-            matches = matches.where(sized.fs_size_bytes >= minimum)
-        if maximum is not None:
-            matches = matches.where(sized.fs_size_bytes <= maximum)
-        # The gallery's wide indexes don't carry the size, so it is matched off its
-        # own index. DISTINCT keeps MariaDB from merging this into the query.
-        ids = matches.distinct().subquery()
-        return query.join(ids, ids.c.id == Rom.id)
-
     def _rom_user_visibility(self, filters: RomFilterParams) -> ColumnElement[bool]:
         """The per-user predicate a rom must pass to show in the gallery."""
         values = filters.statuses
@@ -2014,16 +1997,6 @@ class DBRomsHandler(DBBaseHandler):
         if filters.average_rating_max is not None:
             query = query.filter(
                 Rom.generated_average_rating <= filters.average_rating_max
-            )
-
-        if (
-            filters.fs_size_bytes_min is not None
-            or filters.fs_size_bytes_max is not None
-        ):
-            query = self._filter_by_size(
-                query,
-                minimum=filters.fs_size_bytes_min,
-                maximum=filters.fs_size_bytes_max,
             )
 
         # One join serves every filter below. It has to land before them: the

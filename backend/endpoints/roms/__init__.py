@@ -136,7 +136,6 @@ from handler.metadata.ss_handler import (
 from handler.recommendation import similar_roms
 from handler.roms.conversion import promote_single_file_to_folder
 from handler.roms.files import assert_name_free
-from handler.roms.smart_collections import refresh_affected_smart_collections
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -255,6 +254,22 @@ router.include_router(patch_router)
 
 # RomUser fields the statuses filter branches on.
 STATUS_MEMBERSHIP_FIELDS = frozenset({"status", "now_playing", "backlogged", "hidden"})
+
+
+def refresh_affected_smart_collections(
+    rom_ids: Sequence[int], membership_only: bool = False
+) -> None:
+    """Follow a change into the cached smart collection membership.
+
+    The write has already been committed, so a stale count is the worst this
+    can cost, and reporting it back as a failed write would be a lie.
+    """
+    try:
+        db_collection_handler.refresh_smart_collections_for_roms(
+            rom_ids, membership_only=membership_only
+        )
+    except Exception as e:
+        log.error(f"Couldn't refresh smart collections for {rom_ids}: {e}")
 
 
 def refresh_scoped_smart_collections(collection_id: int) -> None:
