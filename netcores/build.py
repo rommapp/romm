@@ -54,20 +54,22 @@ def fetch(core: dict, source: Path) -> None:
         run("git", "remote", "add", "origin", core["repo"], cwd=source)
     run("git", "fetch", "-q", "--depth", "1", "origin", core["commit"], cwd=source)
     run("git", "checkout", "-q", "--force", core["commit"], cwd=source)
+    if "patch" in core:
+        run("git", "apply", str(HERE / core["patch"]), cwd=source)
 
 
-def build(name: str, work: Path, out: Path) -> None:
+def build(name: str, work: Path, out: Path, jobs: int) -> None:
     core = CONFIG["cores"][name]
     source = work / name
     fetch(core, source)
     run(
         "emmake",
         "make",
-        f"-j{os.cpu_count()}",
+        f"-j{jobs}",
         "-f",
-        core["makefile"],
+        core["makefile"].format(here=HERE),
         "platform=emscripten",
-        *core.get("make_args", []),
+        *(arg.format(here=HERE) for arg in core.get("make_args", [])),
         cwd=source,
     )
     out.mkdir(parents=True, exist_ok=True)
@@ -100,9 +102,10 @@ def main() -> None:
     parser.add_argument("cores", nargs="*", default=list(CONFIG["cores"]))
     parser.add_argument("--work", type=Path, default=HERE / ".work")
     parser.add_argument("--out", type=Path, default=HERE / "dist")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count())
     args = parser.parse_args()
     for name in args.cores:
-        build(name, args.work.resolve(), args.out.resolve())
+        build(name, args.work.resolve(), args.out.resolve(), args.jobs)
 
 
 if __name__ == "__main__":
