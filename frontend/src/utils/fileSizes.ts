@@ -23,7 +23,7 @@ export function fromBytes(bytes: number, unit: SizeUnit): number {
   return exact;
 }
 
-/** The largest unit that shows `bytes` as at least 1, or MB without a size. */
+/** The largest unit that shows `bytes` as at least 1, or MB when there is no size. */
 export function unitForBytes(bytes: number | null): SizeUnit {
   if (bytes === null) return "MB";
   return SIZE_UNITS.findLast((unit) => bytes >= UNIT_BYTES[unit]) ?? "KB";

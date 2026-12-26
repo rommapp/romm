@@ -23,7 +23,7 @@ export type Kind = "regular" | "virtual" | "smart";
 interface Props {
   name: string;
   romCount?: number;
-  /** Total size of the games' files; left out of the card at zero. */
+  /** Total size of the games' files. The card leaves it out when it is zero. */
   sizeBytes?: number | undefined;
   covers?: (string | null | undefined)[];
   to: string | object;

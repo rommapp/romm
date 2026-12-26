@@ -69,7 +69,7 @@ class TestCollectionSizes:
 
     @pytest.fixture
     def paths(self, admin_user: User, roms: list[Rom]) -> dict[str, str]:
-        """The list route of each kind of collection, with one collection's own route."""
+        """Map each collection kind's list route to the route of one such collection."""
         regular = db_collection_handler.add_collection(
             Collection(
                 name="Racers", description="", is_public=True, user_id=admin_user.id

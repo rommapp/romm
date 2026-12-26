@@ -150,7 +150,7 @@ def sized_library(platform: Platform) -> None:
             {"fs_size_bytes_min": 40_001, "fs_size_bytes_max": 44_999_999_999},
             {"cd"},
         ),
-        # A game with no files has no size, even against a minimum of zero.
+        # A game with no files never matches, even with a minimum of zero.
         ({"fs_size_bytes_min": 0}, {"tiny", "cd", "blu_ray"}),
         ({"fs_size_bytes_max": 0}, set()),
         ({"fs_size_bytes_min": 2, "fs_size_bytes_max": 1}, set()),

@@ -74,7 +74,7 @@ function setUnit(next: SizeUnit) {
 <style scoped>
 .size-range {
   display: grid;
-  /* `minmax(0, …)`: an input's intrinsic width would floor a bare `1fr`. */
+  /* A bare `1fr` can't shrink below an input's intrinsic width. */
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }

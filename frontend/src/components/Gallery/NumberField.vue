@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// NumberField: one end of a numeric range. Emits only a number within bounds
-// or null, and shows the applied number again when left with anything else.
+// NumberField: one end of a numeric range. Emptying it emits null. Text or an
+// out-of-range number is ignored, and the applied number comes back on blur.
 import { ref, watch } from "vue";
 import { RIcon, RTextField } from "@/lib";
 

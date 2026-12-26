@@ -389,7 +389,7 @@ _ROM_USER_WRITE_BATCH_SIZE = 1000
 
 _ROM_FILES_PAGE_SIZE = 2000
 
-# The most ROMs whose sizes are looked up by id rather than read off an index.
+# Above this many ROMs, sizes are read off an index instead of looked up by id.
 ROM_SIZES_BY_ID_LIMIT = 1000
 
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
@@ -1741,7 +1741,7 @@ class DBRomsHandler(DBBaseHandler):
     def _filter_by_size[S: Select[*tuple[Any, ...]]](
         self, query: S, *, minimum: int | None, maximum: int | None
     ) -> S:
-        """Keep the roms whose files total a size within the bounds, in bytes."""
+        """Keep the roms whose total file size, in bytes, is within the bounds."""
         sized = aliased(Rom)
         # A size of zero means there are no files, as for a physical game.
         matches = select(sized.id).where(sized.fs_size_bytes > 0)

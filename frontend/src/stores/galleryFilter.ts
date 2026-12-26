@@ -19,7 +19,7 @@ export type FilterType =
   | "tags"
   | "releaseTypes";
 
-/** Top of the scale the average rating is on. */
+/** The highest possible average rating. */
 export const MAX_RATING = 100;
 
 export type FilterLogicOperator = "any" | "all" | "none";
@@ -82,7 +82,7 @@ const buildDefaultFilterState = () => ({
   selectedLengthMaxHours: null as number | null,
   selectedReleaseYearMin: null as number | null,
   selectedReleaseYearMax: null as number | null,
-  // On the metadata providers' scale of 0 to MAX_RATING.
+  // Average rating bounds, on the metadata providers' scale of 0 to MAX_RATING.
   selectedRatingMin: null as number | null,
   selectedRatingMax: null as number | null,
   selectedSizeMinBytes: null as number | null,

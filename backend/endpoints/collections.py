@@ -84,7 +84,7 @@ def _hide_collection_roms(
 
 
 def _with_sizes[S: BaseCollectionSchema](schemas: list[S]) -> list[S]:
-    """Fill in each collection's size from the roms left in it for the caller."""
+    """Set each collection's size from its `rom_ids`, which must already exclude hidden roms."""
     sizes = db_rom_handler.get_rom_sizes({rid for s in schemas for rid in s.rom_ids})
     for s in schemas:
         s.fs_size_bytes = sum(sizes.get(rid, 0) for rid in s.rom_ids)
