@@ -3122,7 +3122,7 @@ class DBRomsHandler(DBBaseHandler):
         """Return the full path of every ROM entry on a platform."""
         rows = session.execute(
             select(Rom.fs_path, Rom.fs_name).where(Rom.platform_id == platform_id)
-        )
+        ).all()
         return {f"{fs_path}/{fs_name}" for fs_path, fs_name in rows}
 
     @begin_session
