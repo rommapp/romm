@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import datetime, timezone
 
 import httpx2
@@ -108,18 +108,20 @@ GUIDE_HTML = b"<title>Chrono Trigger - GameFAQs</title><pre>Guide body</pre>"
 CDX_PATH = "/cdx/search/cdx"
 TIMESTAMP = "20260405142435"
 
-Handler = Callable[[httpx2.Request], httpx2.Response]
+Handler = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
+Serve = Callable[[Handler], list[httpx2.Request]]
 
 
 @pytest.fixture
-async def serve() -> AsyncGenerator[Callable[[Handler], list[httpx2.Request]]]:
+async def serve() -> AsyncGenerator[Serve]:
     """Answer the shared client's requests from a handler, and record them."""
     requests: list[httpx2.Request] = []
     handlers: list[Handler] = []
 
-    def dispatch(request: httpx2.Request) -> httpx2.Response:
+    async def dispatch(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
-        return handlers[-1](request)
+        response = handlers[-1](request)
+        return response if isinstance(response, httpx2.Response) else await response
 
     def install(handler: Handler) -> list[httpx2.Request]:
         handlers.append(handler)
@@ -146,7 +148,7 @@ def _blocked_with_archive(
     return handler
 
 
-async def test_fetch_stops_reading_at_the_size_cap(serve):
+async def test_fetch_stops_reading_at_the_size_cap(serve: Serve):
     """The cap must bound what is read, not truncate an already-buffered body."""
     oversized = b"<pre>" + b"x" * (MAX_GUIDE_BYTES * 2)
     serve(lambda _: httpx2.Response(200, content=oversized))
@@ -157,7 +159,7 @@ async def test_fetch_stops_reading_at_the_size_cap(serve):
     assert 0 < len(guide["text"]) <= MAX_GUIDE_BYTES
 
 
-async def test_fetch_leaves_the_archive_alone_when_gamefaqs_answers(serve):
+async def test_fetch_leaves_the_archive_alone_when_gamefaqs_answers(serve: Serve):
     requests = serve(lambda _: httpx2.Response(200, content=GUIDE_HTML))
 
     guide = await fetch_gamefaqs_guide(GUIDE_URL)
@@ -176,7 +178,7 @@ async def test_fetch_leaves_the_archive_alone_when_gamefaqs_answers(serve):
         "https://www.gamefaqs.com/snes/563538-chrono-trigger/faqs/1",
     ],
 )
-async def test_blocked_fetch_uses_the_latest_snapshot(serve, url):
+async def test_blocked_fetch_uses_the_latest_snapshot(serve: Serve, url: str):
     requests = serve(
         _blocked_with_archive(
             httpx2.Response(200, text=f"{TIMESTAMP}\n"),
@@ -197,7 +199,7 @@ async def test_blocked_fetch_uses_the_latest_snapshot(serve, url):
     )
 
 
-async def test_snapshot_is_decoded_with_its_declared_charset(serve):
+async def test_snapshot_is_decoded_with_its_declared_charset(serve: Serve):
     serve(
         _blocked_with_archive(
             httpx2.Response(200, text=TIMESTAMP),
@@ -236,7 +238,7 @@ async def test_snapshot_is_decoded_with_its_declared_charset(serve):
     ],
 )
 async def test_blocked_fetch_without_a_usable_snapshot_explains_how_to_recover(
-    serve, cdx, snapshot
+    serve: Serve, cdx: httpx2.Response, snapshot: httpx2.Response | None
 ):
     """A challenge must surface as actionable advice, not an opaque 403."""
     serve(_blocked_with_archive(cdx, snapshot))
@@ -248,7 +250,9 @@ async def test_blocked_fetch_without_a_usable_snapshot_explains_how_to_recover(
     assert "upload" in str(exc.value)
 
 
-async def test_blocked_fetch_gives_up_on_a_slow_archive(serve, monkeypatch):
+async def test_blocked_fetch_gives_up_on_a_slow_archive(
+    serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setattr(gamefaqs, "ARCHIVE_TIMEOUT_SECONDS", 0.01)
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -264,7 +268,7 @@ async def test_blocked_fetch_gives_up_on_a_slow_archive(serve, monkeypatch):
     assert len(requests) == 2
 
 
-async def test_blocked_fetch_of_an_overlong_url_explains_how_to_recover(serve):
+async def test_blocked_fetch_of_an_overlong_url_explains_how_to_recover(serve: Serve):
     """The archive lookup's URL is longer than the guide's, so only it is refused."""
     serve(_blocked_with_archive(httpx2.Response(200, text="")))
 
@@ -272,7 +276,7 @@ async def test_blocked_fetch_of_an_overlong_url_explains_how_to_recover(serve):
         await fetch_gamefaqs_guide(GUIDE_URL + "1" * 65_430)
 
 
-async def test_missing_guide_does_not_use_the_archive(serve):
+async def test_missing_guide_does_not_use_the_archive(serve: Serve):
     requests = serve(lambda _: httpx2.Response(404))
 
     with pytest.raises(GameFAQsFetchError, match="Could not fetch guide"):

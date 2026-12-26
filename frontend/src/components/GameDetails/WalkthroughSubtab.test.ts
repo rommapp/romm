@@ -1,9 +1,14 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { AxiosHeaders, type AxiosResponse } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
+import type { AddedWalkthroughSchema } from "@/__generated__";
 import romApi from "@/services/api/rom";
 import { detailedRomFixture } from "@/utils/rom.fixtures";
 import WalkthroughSubtab from "./WalkthroughSubtab.vue";
+
+// The archive date is shown in local time.
+process.env.TZ = "UTC";
 
 const { success } = vi.hoisted(() => ({ success: vi.fn() }));
 
@@ -26,10 +31,22 @@ vi.mock("@/services/api/rom", () => ({
   default: { addGamefaqsWalkthrough: vi.fn() },
 }));
 
-async function addFromUrl(archivedAt: string | null) {
-  vi.mocked(romApi.addGamefaqsWalkthrough).mockResolvedValue({
+function addedWalkthroughResponse(
+  archivedAt: string | null,
+): AxiosResponse<AddedWalkthroughSchema> {
+  return {
     data: { archived_at: archivedAt },
-  } as Awaited<ReturnType<typeof romApi.addGamefaqsWalkthrough>>);
+    status: 201,
+    statusText: "Created",
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  };
+}
+
+async function addFromUrl(archivedAt: string | null) {
+  vi.mocked(romApi.addGamefaqsWalkthrough).mockResolvedValue(
+    addedWalkthroughResponse(archivedAt),
+  );
   const wrapper = mount(WalkthroughSubtab, {
     props: { rom: detailedRomFixture() },
     global: { stubs: { RDropzone: true } },
