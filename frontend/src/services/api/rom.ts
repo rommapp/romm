@@ -5,6 +5,7 @@ import type {
   Body_update_rom_api_roms__id__put as UpdateRomInput,
   BulkOperationResponse,
   DetailedRomSchema,
+  Html5LaunchSchema,
   LockableField,
   ManualMetadata,
   MetadataMediaType,
@@ -1254,6 +1255,11 @@ async function getFilterValues({
   });
 }
 
+/** Start an HTML5 game; the address it returns is for a sandboxed frame. */
+async function launchHtml5Game({ romId }: { romId: number }) {
+  return api.post<Html5LaunchSchema>(`/roms/${romId}/html5`);
+}
+
 export default {
   uploadRoms,
   getRoms,
@@ -1263,6 +1269,7 @@ export default {
   getRecommendedRoms,
   getRom,
   getRomSimple,
+  launchHtml5Game,
   getRandomRom,
   getRomByMetadataProvider,
   getRomsByRaIds,

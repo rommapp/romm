@@ -57,6 +57,8 @@
   "exit-without-saving": "Вийти без збереження",
   "full-screen": "На весь екран",
   "hide-older-versions": "Сховати старіші версії",
+  "html5-load-failed": "Не вдалося запустити гру.",
+  "html5-screen": "Вікно гри HTML5",
   "https-required": "Потрібне з’єднання HTTPS. Зв’яжіться з власником сайту.",
   "import-refusals-truncated": "Ще {count} проблему не показано | Ще {count} проблеми не показано | Ще {count} проблем не показано",
   "join-closed": "Цей сеанс більше не відкритий для інших гравців.",

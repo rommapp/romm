@@ -57,6 +57,8 @@
   "exit-without-saving": "Выйти без сохранения",
   "full-screen": "Полный экран",
   "hide-older-versions": "Скрыть старые версии",
+  "html5-load-failed": "Не удалось запустить игру.",
+  "html5-screen": "Игровой экран HTML5",
   "https-required": "Требуется запуск через HTTPS. Свяжитесь с владельцем сайта.",
   "import-refusals-truncated": "Ещё {count} проблема не показана | Ещё {count} проблем не показано",
   "join-closed": "Эта сессия больше не открыта для других игроков.",

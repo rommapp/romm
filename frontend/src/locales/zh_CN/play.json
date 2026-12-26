@@ -57,6 +57,8 @@
   "exit-without-saving": "不保存退出",
   "full-screen": "全屏",
   "hide-older-versions": "隐藏旧版本",
+  "html5-load-failed": "无法启动游戏。",
+  "html5-screen": "HTML5 游戏画面",
   "https-required": "必须通过 HTTPS 运行。请联系网站所有者。",
   "import-refusals-truncated": "还有 {count} 个问题未显示 | 还有 {count} 个问题未显示",
   "join-closed": "该会话不再对其他玩家开放。",

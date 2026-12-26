@@ -57,6 +57,8 @@
   "exit-without-saving": "Thoát không lưu",
   "full-screen": "Toàn màn hình",
   "hide-older-versions": "Ẩn các phiên bản cũ",
+  "html5-load-failed": "Không thể khởi động trò chơi.",
+  "html5-screen": "Màn hình trò chơi HTML5",
   "https-required": "Phải chạy qua HTTPS. Hãy liên hệ chủ trang.",
   "import-refusals-truncated": "{count} lỗi khác không hiển thị | {count} lỗi khác không hiển thị",
   "join-closed": "Phiên đó không còn mở cho người chơi khác.",

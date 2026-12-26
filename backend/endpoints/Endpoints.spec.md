@@ -43,6 +43,9 @@ The FastAPI routers and Socket.IO event handlers: parse the request, check scope
 - metadata heartbeat: anyone checks whether one metadata provider answers, rate limited per IP
   handler: metadata_heartbeat in backend/endpoints/heartbeat.py
   trust: visitor
+- html5 game file: a sandboxed game's frame, which sends no session cookie, reads its own files with a launch token in the path
+  handler: get_html5_file in backend/endpoints/roms/html5.py
+  trust: visitor
 - retroarch sync: RetroArch and generic WebDAV clients read and write roms, saves and states through the DAV verbs, each checked by one authorizer
   handler: _authorize in backend/endpoints/sync/retroarch.py
   trust: device

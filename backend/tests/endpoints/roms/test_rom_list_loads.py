@@ -20,6 +20,7 @@ FILE_STAT_FIELDS = (
     "is_easyrpg_game",
     "has_jsdos_bundle",
     "has_if_story",
+    "is_html5_game",
 )
 
 
@@ -177,6 +178,43 @@ def missing_if_story_rom(admin_user: User, platform: Platform) -> Rom:
     return rom
 
 
+@pytest.fixture
+def html5_rom(admin_user: User, platform: Platform) -> Rom:
+    """A single page, its extension in upper case."""
+    rom = _add_rom(admin_user, platform, "2048", fs_extension="HTML")
+    _add_file(rom, "2048.HTML", file_path=rom.fs_path)
+    return rom
+
+
+@pytest.fixture
+def html5_folder_rom(admin_user: User, platform: Platform) -> Rom:
+    """A folder holding a page beside its scripts, and a movie further down."""
+    rom = _add_rom(admin_user, platform, "HexGL", fs_extension="")
+    file_path = f"{rom.fs_path}/HexGL"
+    _add_file(rom, "index.htm", file_path=file_path)
+    _add_file(rom, "game.js", file_path=f"{file_path}/js")
+    _add_file(rom, "sound.swf", file_path=f"{file_path}/js")
+    return rom
+
+
+@pytest.fixture
+def nested_html5_rom(admin_user: User, platform: Platform) -> Rom:
+    """A folder whose only page sits in a subdirectory."""
+    rom = _add_rom(admin_user, platform, "nested_html5", fs_extension="")
+    _add_file(rom, "index.html", file_path=f"{rom.fs_path}/nested_html5/docs")
+    return rom
+
+
+@pytest.fixture
+def flash_wrapper_rom(admin_user: User, platform: Platform) -> Rom:
+    """A Flash movie beside the page that embeds it."""
+    rom = _add_rom(admin_user, platform, "flash_game", fs_extension="")
+    file_path = f"{rom.fs_path}/flash_game"
+    _add_file(rom, "index.html", file_path=file_path)
+    _add_file(rom, "game.SWF", file_path=file_path)
+    return rom
+
+
 def _fetch_one(
     client: TestClient, access_token: str, platform: Platform, *, with_files: bool
 ) -> dict[str, Any]:
@@ -208,6 +246,10 @@ def _fetch_one(
         "if_story_folder_rom",
         "nested_if_story_rom",
         "missing_if_story_rom",
+        "html5_rom",
+        "html5_folder_rom",
+        "nested_html5_rom",
+        "flash_wrapper_rom",
     ],
 )
 def test_file_stats_match_between_derived_and_sql_paths(
@@ -248,6 +290,11 @@ def test_file_stats_match_between_derived_and_sql_paths(
         ("has_if_story", "nested_if_story_rom", False),
         ("has_if_story", "missing_if_story_rom", False),
         ("has_if_story", "folder_rom", False),
+        ("is_html5_game", "html5_rom", True),
+        ("is_html5_game", "html5_folder_rom", True),
+        ("is_html5_game", "nested_html5_rom", False),
+        ("is_html5_game", "flash_wrapper_rom", False),
+        ("is_html5_game", "folder_rom", False),
     ],
 )
 def test_marker_file_flags_need_a_top_level_file(

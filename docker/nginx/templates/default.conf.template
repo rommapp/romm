@@ -46,12 +46,25 @@ map $args $resources_cache_control {
     "~(^|&)(ts|v)=" "public, max-age=31536000, immutable";
 }
 
-# Resources and library files are served sandboxed. PDFs are exempt so the
+# Resources are served sandboxed. PDFs are exempt so the
 # browser's PDF viewer still opens them; an empty value makes add_header skip
 # the header.
 map $uri $resources_csp {
     default     "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
     "~*\.pdf$" "";
+}
+
+# Library files get the same sandbox. Their type comes from the backend, so it, and
+# not the file name, decides what is a PDF.
+map $upstream_http_content_type $library_csp {
+    default           "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+    "application/pdf" "";
+}
+
+# An HTML5 game's frame has an opaque origin, so its fetches are cross-origin.
+map $request_uri $library_allow_origin {
+    default                       "";
+    "~^/api/roms/[0-9]+/html5/" "*";
 }
 
 # Maps a raster image under roms/ or collections/ to its .webp sibling, and any
@@ -180,8 +193,9 @@ server {
     location /library/ {
         internal;
         alias "${ROMM_BASE_PATH}/library/";
+        add_header Access-Control-Allow-Origin $library_allow_origin;
         add_header X-Content-Type-Options nosniff;
-        add_header Content-Security-Policy $resources_csp;
+        add_header Content-Security-Policy $library_csp;
     }
 
     # Internally redirect cached zip file requests (Range-resumable downloads)

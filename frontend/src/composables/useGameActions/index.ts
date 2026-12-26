@@ -99,6 +99,7 @@ export function useGameActions(
     canPlayPico8,
     canPlayEasyRpg,
     canPlayParchment,
+    canPlayHtml5,
     canPlayRuffle,
     canReachStream,
     canPlayStream,
@@ -115,6 +116,7 @@ export function useGameActions(
       canPlayPico8.value ||
       canPlayEasyRpg.value ||
       canPlayParchment.value ||
+      canPlayHtml5.value ||
       canPlayRuffle.value,
   );
 
@@ -397,6 +399,7 @@ export function useGameActions(
     else if (canPlayPico8.value) slug = "pico8";
     else if (canPlayEasyRpg.value) slug = "easyrpg";
     else if (canPlayParchment.value) slug = "parchment";
+    else if (canPlayHtml5.value) slug = "html5";
     else if (canPlayRuffle.value) slug = "ruffle";
     return slug ? playerPath(rom.id, slug) : null;
   }

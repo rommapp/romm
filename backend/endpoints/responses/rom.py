@@ -594,6 +594,8 @@ class RomSchema(BaseModel):
     """True when the ROM is a `.jsdos` bundle, or a folder with one at its top level."""
     has_if_story: bool
     """True when the ROM is an interactive fiction story file by its extension, or a folder with one at its top level."""
+    is_html5_game: bool
+    """True when the ROM is an HTML page, or a folder with one at its top level and no Flash movie beside it."""
     full_path: str
     """The path of the file or folder relative to the library root: `fs_path` joined with `fs_name`."""
     created_at: UTCDatetime
@@ -671,6 +673,11 @@ class RomSchema(BaseModel):
     @field_validator("alternative_names")
     def sort_alternative_names(cls, v: list[str]) -> list[str]:
         return sorted(v)
+
+
+class Html5LaunchSchema(BaseModel):
+    url: str
+    """The address of the game's page, readable without signing in until the launch expires."""
 
 
 class SiblingRomSchema(BaseModel):

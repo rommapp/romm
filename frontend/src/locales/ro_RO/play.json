@@ -57,6 +57,8 @@
   "exit-without-saving": "Ieși fără a salva",
   "full-screen": "Ecran complet",
   "hide-older-versions": "Ascunde versiunile mai vechi",
+  "html5-load-failed": "Jocul nu a putut fi pornit.",
+  "html5-screen": "Ecran de joc HTML5",
   "https-required": "Trebuie rulat prin HTTPS. Contactează proprietarul site-ului.",
   "import-refusals-truncated": "Încă {count} problemă nu este afișată | Încă {count} probleme nu sunt afișate",
   "join-closed": "Acea sesiune nu mai este deschisă altor jucători.",

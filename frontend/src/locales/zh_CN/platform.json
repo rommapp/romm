@@ -75,6 +75,7 @@
   "playable-browser-dosbox": "可通过 DOSBox 在浏览器中游玩",
   "playable-browser-easyrpg": "可通过 EasyRPG 在浏览器中游玩",
   "playable-browser-emulatorjs": "可通过 EmulatorJS 在浏览器中游玩",
+  "playable-browser-html5": "可通过 HTML5 在浏览器中游玩",
   "playable-browser-jsdos": "可通过 js-dos 在浏览器中游玩",
   "playable-browser-parchment": "可通过 Parchment 在浏览器中游玩",
   "playable-browser-pico8": "可通过 PICO-8 在浏览器中游玩",

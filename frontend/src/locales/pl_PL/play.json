@@ -57,6 +57,8 @@
   "exit-without-saving": "Wyjdź bez zapisywania",
   "full-screen": "Pełny ekran",
   "hide-older-versions": "Ukryj starsze wersje",
+  "html5-load-failed": "Nie udało się uruchomić gry.",
+  "html5-screen": "Ekran gry HTML5",
   "https-required": "Musi być uruchomione przez HTTPS. Skontaktuj się z właścicielem strony.",
   "import-refusals-truncated": "Nie pokazano kolejnych problemów: {count} | {count} kolejny problem nie został pokazany | Nie pokazano kolejnych problemów: {count}",
   "join-closed": "Ta sesja nie jest już otwarta dla innych graczy.",

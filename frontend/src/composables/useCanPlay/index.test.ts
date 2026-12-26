@@ -16,6 +16,8 @@ const support = vi.hoisted(() => ({
   easyRpgGame: vi.fn(() => false),
   parchment: vi.fn(() => false),
   parchmentStory: vi.fn(() => false),
+  html5: vi.fn(() => false),
+  html5Game: vi.fn(() => false),
   ruffle: vi.fn(() => false),
   // js-dos also demands its own bundle format; on by default so the engine
   // stubs stay the only variable.
@@ -52,6 +54,8 @@ vi.mock("@/utils", () => ({
   isEasyRpgGame: support.easyRpgGame,
   isParchmentEmulationSupported: support.parchment,
   hasParchmentStory: support.parchmentStory,
+  isHtml5Supported: support.html5,
+  isHtml5Game: support.html5Game,
   isRuffleEmulationSupported: support.ruffle,
   hasJsDosBundle: support.jsDosBundle,
 }));
@@ -74,6 +78,8 @@ beforeEach(() => {
   support.easyRpgGame.mockReturnValue(false);
   support.parchment.mockReturnValue(false);
   support.parchmentStory.mockReturnValue(false);
+  support.html5.mockReturnValue(false);
+  support.html5Game.mockReturnValue(false);
   support.ruffle.mockReturnValue(false);
   support.jsDosBundle.mockReturnValue(true);
   streamContainer.value = null;
@@ -89,6 +95,7 @@ describe("useCanPlay", () => {
     ["PICO-8", "pico8", "canPlayPico8", ["pico8Rom"]],
     ["EasyRPG", "easyRpg", "canPlayEasyRpg", ["easyRpgGame"]],
     ["Parchment", "parchment", "canPlayParchment", ["parchmentStory"]],
+    ["HTML5", "html5", "canPlayHtml5", ["html5Game"]],
     ["Ruffle", "ruffle", "canPlayRuffle", []],
   ] as const)(
     "reports %s support on its own flag",
@@ -173,6 +180,7 @@ describe("useCanPlay", () => {
     ["PICO-8", "pico8", "canPlayPico8", ["pico8Rom"]],
     ["EasyRPG", "easyRpg", "canPlayEasyRpg", ["easyRpgGame"]],
     ["Parchment", "parchment", "canPlayParchment", ["parchmentStory"]],
+    ["HTML5", "html5", "canPlayHtml5", ["html5Game"]],
     ["Ruffle", "ruffle", "canPlayRuffle", []],
   ] as const)(
     "withholds %s without the in-browser play grant",
@@ -234,6 +242,22 @@ describe("useCanPlay", () => {
     expect(canPlayEasyRpg.value).toBe(false);
     expect(canPlay.value).toBe(false);
   });
+
+  it.each([
+    ["an HTML5 game", true, "canPlayHtml5", "canPlayRuffle"],
+    ["a Flash movie", false, "canPlayRuffle", "canPlayHtml5"],
+  ] as const)(
+    "offers %s its own player on the platform they share",
+    (_label, isHtml5, offered, refused) => {
+      support.html5.mockReturnValue(true);
+      support.ruffle.mockReturnValue(true);
+      support.html5Game.mockReturnValue(isHtml5);
+      const result = useCanPlay(() => playableRom());
+
+      expect(result[offered].value).toBe(true);
+      expect(result[refused].value).toBe(false);
+    },
+  );
 
   it("refuses Parchment for a rom without a story file", () => {
     support.parchment.mockReturnValue(true);

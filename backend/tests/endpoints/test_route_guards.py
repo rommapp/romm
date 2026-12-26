@@ -39,6 +39,8 @@ PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
         "endpoints.user.create_user_from_invite",
         # Steam's return hop reads nothing; it only sends the browser on to a guarded route.
         "endpoints.user.steam_login_return",
+        # A sandboxed game can't send the session cookie; its launch token names the user.
+        "endpoints.roms.html5.get_html5_file",
         # RetroArch's WebDAV verbs authenticate through _authorize in their module.
         "endpoints.sync.retroarch.retroarch_sync_copy",
         "endpoints.sync.retroarch.retroarch_sync_delete",
@@ -104,7 +106,13 @@ _ENTITY_PATH = re.compile(
     rf"^/api/({'|'.join(map(re.escape, _ROM_SEGMENTS + _PLATFORM_SEGMENTS))})"
     r"/\{(id|rom_id|file_id)\}"
 )
-_OTHER_PARAMS = {"note_id": "1", "file_name": "x", "path": "x", "media_type": "bezel"}
+_OTHER_PARAMS = {
+    "note_id": "1",
+    "file_name": "x",
+    "path": "x",
+    "media_type": "bezel",
+    "token": "x",
+}
 # Answers that come before the entity lookup, so hidden and missing match vacuously.
 _NOT_REACHED = frozenset(
     {

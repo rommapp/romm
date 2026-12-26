@@ -149,6 +149,7 @@ export type { HeldBySchema } from './models/HeldBySchema';
 export type { HiddenEntitiesSchema } from './models/HiddenEntitiesSchema';
 export type { HiddenEntityCreate } from './models/HiddenEntityCreate';
 export type { HiddenEntitySchema } from './models/HiddenEntitySchema';
+export type { Html5LaunchSchema } from './models/Html5LaunchSchema';
 export type { HTTPValidationError } from './models/HTTPValidationError';
 export type { IGDBAgeRating } from './models/IGDBAgeRating';
 export type { IGDBMetadataMultiplayerMode } from './models/IGDBMetadataMultiplayerMode';
