@@ -12,6 +12,7 @@ import {
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import PlayerShell from "@/components/Player/PlayerShell.vue";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useDeviceSaveSync } from "@/composables/useDeviceSaveSync";
 import { useFullscreenPref } from "@/composables/useFullscreenPref";
 import { useIsAlive } from "@/composables/useIsAlive";
@@ -232,6 +233,13 @@ onBeforeUnmount(teardown);
       <RSwitch v-model="fullscreenOnPlay" :label="t('play.full-screen')" />
     </template>
 
+    <template #brand>
+      <div class="r-html5__brand">
+        <span>HTML5</span>
+        <DocsLink docs="html5" topic="HTML5" />
+      </div>
+    </template>
+
     <template #stage>
       <iframe
         v-if="gameRunning"
@@ -250,6 +258,15 @@ onBeforeUnmount(teardown);
 </template>
 
 <style scoped>
+.r-html5__brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: var(--r-font-size-xs);
+  font-weight: 600;
+  color: var(--r-color-fg-secondary);
+}
 .r-html5__frame {
   display: block;
   width: 100%;
