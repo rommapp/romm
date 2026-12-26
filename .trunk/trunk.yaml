@@ -22,25 +22,6 @@ runtimes:
     - go@1.21.0
     - node@22.16.0
     - python@3.14.4
-# The plugins fetch actionlint from a fork that has no 1.7.x releases, so this
-# definition replaces theirs with the original project's.
-downloads:
-  - name: actionlint
-    version: 1.7.12
-    downloads:
-      - os:
-          linux: linux
-          macos: darwin
-        cpu:
-          x86_64: amd64
-          arm_64: arm64
-        url: https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_${os}_${cpu}.tar.gz
-      - os:
-          windows: windows
-        cpu:
-          x86_64: amd64
-          arm_64: arm64
-        url: https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_${os}_${cpu}.zip
 # This is the section where you manage your linters. (https://docs.trunk.io/check/configuration)
 lint:
   disabled:
@@ -57,7 +38,7 @@ lint:
     - hadolint@2.17.0
     - markdownlint@0.50.1
     - eslint@10.17.0
-    - actionlint@1.7.12
+    - actionlint@1.17.1
     - bandit@1.9.4
     - black@26.12.0
     - checkov@3.4.15
