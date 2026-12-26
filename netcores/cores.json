@@ -1,0 +1,19 @@
+{
+  "emsdk": "4.0.23",
+  "cores": {
+    "fceumm": {
+      "repo": "https://github.com/libretro/libretro-fceumm",
+      "commit": "4eba14e0013ae3b6faa58439ea2159f21d7998c9",
+      "makefile": "Makefile.libretro",
+      "library": "fceumm_libretro_emscripten.bc",
+      "libretro_common": "src/drivers/libretro/libretro-common"
+    },
+    "gambatte": {
+      "repo": "https://github.com/libretro/gambatte-libretro",
+      "commit": "5ab5012179b54dd2f8c142f324d3e714c98cecac",
+      "makefile": "Makefile.libretro",
+      "library": "gambatte_libretro_emscripten.bc",
+      "libretro_common": "libgambatte/libretro-common"
+    }
+  }
+}
