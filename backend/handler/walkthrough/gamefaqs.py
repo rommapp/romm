@@ -187,7 +187,7 @@ async def _get_page(
         BotChallengeError: The site served an anti-bot page.
         httpx2.HTTPError: The request failed or returned an error status.
     """
-    # Streamed so the cap bounds what is read, not a body already buffered in full.
+    # The response is streamed so that the cap limits how much is downloaded.
     async with ctx_httpx_client.get().stream(
         "GET",
         url,
@@ -214,7 +214,7 @@ async def _get_page(
 
 
 async def _latest_snapshot_timestamp(page_url: str) -> str | None:
-    """The Wayback Machine timestamp of a page's newest good capture, if any."""
+    """Return the timestamp of a page's newest good capture, or None if it has none."""
     body = await _get_page(
         WAYBACK_CDX_URL,
         params={
@@ -230,7 +230,7 @@ async def _latest_snapshot_timestamp(page_url: str) -> str | None:
 
 
 async def _fetch_archived_guide(url: str) -> FetchedGuide | None:
-    """Fetch a guide's newest Wayback Machine snapshot, or None without a usable one."""
+    """Fetch a guide's newest archived copy, or return None if none is usable."""
     # Snapshots are filed under the canonical host, without tracking parameters.
     page_url = f"https://{GAMEFAQS_CANONICAL_HOST}{urlparse(url).path.rstrip('/')}"
     try:
@@ -264,7 +264,7 @@ async def _fetch_archived_guide(url: str) -> FetchedGuide | None:
 
 
 async def fetch_gamefaqs_guide(url: str) -> FetchedGuide:
-    """Fetch and parse a GameFAQs guide, from the Wayback Machine if it is blocked.
+    """Fetch a GameFAQs guide, using the Wayback Machine if GameFAQs blocks the request.
 
     Raises:
         GameFAQsFetchError: No guide text could be fetched.

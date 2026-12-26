@@ -121,7 +121,10 @@ async def add_rom_walkthrough_file(
             "description": "The walkthrough could not be saved."
         },
         status.HTTP_502_BAD_GATEWAY: {
-            "description": "GameFAQs did not return a guide, and no archived copy was available."
+            "description": (
+                "No guide could be fetched from GameFAQs or, if GameFAQs blocked the"
+                " request, from the Wayback Machine."
+            )
         },
     },
 )

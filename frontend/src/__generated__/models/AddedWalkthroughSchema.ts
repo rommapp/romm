@@ -4,7 +4,7 @@
 /* eslint-disable */
 export type AddedWalkthroughSchema = {
     /**
-     * When the Wayback Machine captured the stored copy. Null if it came from GameFAQs.
+     * When the Wayback Machine captured the stored copy. Null when the guide came from GameFAQs.
      */
     archived_at?: (string | null);
 };

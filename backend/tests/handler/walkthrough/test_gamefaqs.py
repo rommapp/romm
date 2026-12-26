@@ -135,7 +135,7 @@ async def serve() -> AsyncGenerator[Serve]:
 def _blocked_with_archive(
     cdx: httpx2.Response, snapshot: httpx2.Response | None = None
 ) -> Handler:
-    """GameFAQs serves a challenge, and the Wayback Machine the given answers."""
+    """Serve a challenge for GameFAQs and the given responses for the Wayback Machine."""
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.host != "web.archive.org":
