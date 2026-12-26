@@ -77,27 +77,17 @@ def test_validate_accepts_gamefaqs_urls(url):
     assert validate_gamefaqs_url(url) == url
 
 
-def _response(
-    status: int, headers: dict[str, str], content: bytes = b""
-) -> httpx2.Response:
-    return httpx2.Response(
-        status_code=status,
-        headers=headers,
-        content=content,
-        # raise_for_status() needs the originating request attached.
-        request=httpx2.Request("GET", "https://gamefaqs.gamespot.com/x"),
-    )
-
-
 def test_detects_cloudflare_managed_challenge():
     # Headers as served by GameFAQs behind Cloudflare bot protection.
-    response = _response(403, {"cf-mitigated": "challenge", "server": "cloudflare"})
+    response = httpx2.Response(
+        403, headers={"cf-mitigated": "challenge", "server": "cloudflare"}
+    )
     assert is_bot_challenge(response)
 
 
 @pytest.mark.parametrize("status", [403, 503])
 def test_detects_cloudflare_refusal_without_mitigation_header(status):
-    assert is_bot_challenge(_response(status, {"server": "cloudflare"}))
+    assert is_bot_challenge(httpx2.Response(status, headers={"server": "cloudflare"}))
 
 
 @pytest.mark.parametrize(
@@ -110,7 +100,7 @@ def test_detects_cloudflare_refusal_without_mitigation_header(status):
     ],
 )
 def test_other_responses_are_not_treated_as_challenges(status, headers):
-    assert not is_bot_challenge(_response(status, headers))
+    assert not is_bot_challenge(httpx2.Response(status, headers=headers))
 
 
 GUIDE_URL = "https://gamefaqs.gamespot.com/snes/563538-chrono-trigger/faqs/1"

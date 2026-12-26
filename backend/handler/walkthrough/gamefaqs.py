@@ -187,15 +187,15 @@ async def _get_page(
         BotChallengeError: The site served an anti-bot page.
         httpx2.HTTPError: The request failed or returned an error status.
     """
-    client = ctx_httpx_client.get()
-    request = client.build_request(
-        "GET", url, headers=headers, params=params, timeout=30.0
-    )
     # Streamed so the cap bounds what is read, not a body already buffered in full.
-    response = await client.send(
-        request, stream=True, follow_redirects=follow_redirects
-    )
-    try:
+    async with ctx_httpx_client.get().stream(
+        "GET",
+        url,
+        headers=headers,
+        params=params,
+        timeout=30.0,
+        follow_redirects=follow_redirects,
+    ) as response:
         if is_bot_challenge(response):
             raise BotChallengeError
         response.raise_for_status()
@@ -207,8 +207,6 @@ async def _get_page(
             read += len(chunk)
             if read >= MAX_GUIDE_BYTES:
                 break
-    finally:
-        await response.aclose()
     # Old snapshots can predate UTF-8, so the declared charset wins.
     return b"".join(chunks)[:MAX_GUIDE_BYTES].decode(
         response.encoding or "utf-8", errors="replace"
