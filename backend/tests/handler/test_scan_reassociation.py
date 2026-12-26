@@ -1,13 +1,16 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.factories import make_rom, make_rom_file
 
 from handler.database import db_rom_handler
+from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import ParsedRomFiles, build_empty_fs_rom
 from handler.scan.reassociation import (
     find_missing_rom,
     find_shared_fs_names,
+    list_new_folder_files,
     matched_identity,
 )
 from models.platform import Platform
@@ -128,6 +131,15 @@ def scanned_file(
     )
 
 
+@pytest.fixture
+def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The platform's roms folder in an empty library."""
+    monkeypatch.setattr(fs_rom_handler, "base_path", tmp_path.resolve())
+    roms = tmp_path / FS_PATH
+    roms.mkdir(parents=True)
+    return roms
+
+
 class TestFileMovedIntoFolder:
     """`Game.rar` becomes `Game/Game.rar`, which changes the entry's own name."""
 
@@ -143,13 +155,18 @@ class TestFileMovedIntoFolder:
         return rom
 
     @staticmethod
-    def find(platform: Platform, *files: RomFile, title_id: str = "") -> int | None:
+    def find(
+        platform: Platform,
+        *files: RomFile,
+        title_id: str = "",
+        shared: frozenset[str] = frozenset(),
+    ) -> int | None:
         match = find_missing_rom(
             platform.id,
             make_parsed(*files, title_id=title_id),
             "Game",
             FS_PATH,
-            frozenset(),
+            shared,
         )
         return match.id if match else None
 
@@ -200,6 +217,50 @@ class TestFileMovedIntoFolder:
             )
             is None
         )
+
+    @pytest.mark.parametrize("second_is_flat", [False, True])
+    async def test_skips_a_file_that_two_discovered_roms_hold(
+        self, platform: Platform, library: Path, second_is_flat: bool
+    ):
+        """Whichever is scanned first must not take the entry."""
+        missing = self.add_missing(platform)
+        other = "elsewhere" if second_is_flat else "Other"
+        for folder in ("Game", other):
+            (library / folder).mkdir()
+            (library / folder / "Game.rar").touch()
+        fs_roms = [
+            build_empty_fs_rom("Game", FS_PATH, flat=False),
+            (
+                build_empty_fs_rom("Game.rar", f"{FS_PATH}/{other}", flat=True)
+                if second_is_flat
+                else build_empty_fs_rom(other, FS_PATH, flat=False)
+            ),
+        ]
+
+        shared = find_shared_fs_names(
+            fs_roms, await list_new_folder_files(platform.id, fs_roms, [missing])
+        )
+
+        assert shared == {"Game.rar"}
+        assert (
+            self.find(platform, scanned_file("Game.rar", "Game"), shared=shared) is None
+        )
+
+    async def test_a_folder_with_an_entry_does_not_compete(
+        self, platform: Platform, library: Path
+    ):
+        missing = self.add_missing(platform)
+        make_rom(platform, "Known", fs_extension="")
+        for folder in ("Game", "Known"):
+            (library / folder).mkdir()
+            (library / folder / "Game.rar").touch()
+        fs_roms = [
+            build_empty_fs_rom(name, FS_PATH, flat=False) for name in ("Game", "Known")
+        ]
+
+        assert await list_new_folder_files(platform.id, fs_roms, [missing]) == [
+            "Game.rar"
+        ]
 
     def test_skips_an_entry_still_on_disk(self, platform: Platform):
         rom = self.add_missing(platform)

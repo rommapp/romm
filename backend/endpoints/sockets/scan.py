@@ -85,6 +85,7 @@ from handler.scan.merge import fs_rom_file_attrs
 from handler.scan.reassociation import (
     find_missing_rom,
     find_shared_fs_names,
+    list_new_folder_files,
     matched_identity,
 )
 from handler.scan.sources import (
@@ -1096,8 +1097,10 @@ async def _identify_platform(
     # with its now-missing entry instead of spawning a duplicate. The end-of-scan
     # call below re-syncs and logs, unmarking any entry that got reassociated.
     fs_rom_paths = [fs_rom_full_path(rom) for rom in fs_roms]
-    db_rom_handler.mark_missing_roms(platform.id, fs_rom_paths)
-    shared_fs_names = find_shared_fs_names(fs_roms)
+    unmatched_roms = db_rom_handler.mark_missing_roms(platform.id, fs_rom_paths)
+    shared_fs_names = find_shared_fs_names(
+        fs_roms, await list_new_folder_files(platform.id, fs_roms, unmatched_roms)
+    )
 
     # Create semaphore to limit concurrent ROM scanning
     scan_semaphore = asyncio.Semaphore(SCAN_WORKERS)

@@ -3114,6 +3114,18 @@ class DBRomsHandler(DBBaseHandler):
         )
 
     @begin_session
+    def get_full_paths(
+        self,
+        platform_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> set[str]:
+        """Return the full path of every ROM entry on a platform."""
+        rows = session.execute(
+            select(Rom.fs_path, Rom.fs_name).where(Rom.platform_id == platform_id)
+        )
+        return {f"{fs_path}/{fs_name}" for fs_path, fs_name in rows}
+
+    @begin_session
     def bulk_mark_present(
         self,
         platform_id: int,

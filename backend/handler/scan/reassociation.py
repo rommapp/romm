@@ -4,13 +4,49 @@ from collections import Counter
 from collections.abc import Iterable
 
 from handler.database import db_rom_handler
-from handler.filesystem.roms_handler import FSRom, ParsedRomFiles
+from handler.filesystem import fs_rom_handler
+from handler.filesystem.roms_handler import (
+    FSRom,
+    ParsedRomFiles,
+    fs_rom_full_path,
+)
+from logger.logger import log
 from models.rom import Rom
 
 
-def find_shared_fs_names(fs_roms: Iterable[FSRom]) -> frozenset[str]:
-    """Return the filenames that more than one discovered file uses."""
+async def list_new_folder_files(
+    platform_id: int, fs_roms: Iterable[FSRom], missing_roms: Iterable[Rom]
+) -> list[str]:
+    """Name every file directly inside a folder without an entry that shares its name with a missing ROM."""
+    missing_names = {rom.fs_name for rom in missing_roms}
+    if not missing_names:
+        return []
+
+    known_paths = db_rom_handler.get_full_paths(platform_id)
+    names: list[str] = []
+    for fs_rom in fs_roms:
+        path = fs_rom_full_path(fs_rom)
+        if fs_rom["flat"] or path in known_paths:
+            continue
+        try:
+            files = await fs_rom_handler.list_files(path)
+        except OSError as exc:
+            log.warning(f"Skipping unreadable folder {path}: {exc}")
+            continue
+        names.extend(name for name in files if name in missing_names)
+    return names
+
+
+def find_shared_fs_names(
+    fs_roms: Iterable[FSRom], folder_files: Iterable[str] = ()
+) -> frozenset[str]:
+    """Return the filenames that more than one discovered file uses.
+
+    Args:
+        folder_files: Names of files inside discovered folders, one per file.
+    """
     counts = Counter(fs_rom["fs_name"] for fs_rom in fs_roms)
+    counts.update(folder_files)
     return frozenset(name for name, count in counts.items() if count > 1)
 
 
@@ -39,7 +75,11 @@ def find_missing_rom(
         sha1_hash=parsed.sha1_hash,
         title_id=parsed.identity.title_id,
         fs_name=None if is_shared else fs_name,
-        folder_files=[f for f in parsed.rom_files if f.file_path == folder_path],
+        folder_files=[
+            f
+            for f in parsed.rom_files
+            if f.file_path == folder_path and f.file_name not in shared_fs_names
+        ],
         flat_file=next(
             (
                 f
