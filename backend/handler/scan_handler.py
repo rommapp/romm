@@ -404,7 +404,10 @@ async def scan_rom(
     scanning_rom = rom if newly_added else db_rom_handler.add_rom(Rom(**rom_attrs))
     scanning_rom.is_identifying = True
 
-    if audience:
+    has_lookup = bool(metadata_sources) or not newly_added
+    # Without a lookup the finished rom is reported right after, except by a
+    # hashes scan, which sends no other event.
+    if audience and (has_lookup or scan_type == ScanType.HASHES):
         await emit_scanning_rom(
             audience,
             scanning_rom,
@@ -413,7 +416,7 @@ async def scan_rom(
             identifying=True,
         )
 
-    if newly_added and not metadata_sources:
+    if not has_lookup:
         # No source to ask, and nothing stored that an answer could change.
         _set_pico8_cover(rom_attrs, platform)
         return _unidentified_rom(rom_attrs, rom, set())

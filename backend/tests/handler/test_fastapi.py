@@ -1940,7 +1940,8 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
             scan_type=ScanType.QUICK,
             rom=rom,
             fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
-            metadata_sources=[],
+            # Selected, but the platform has no IGDB id to look up.
+            metadata_sources=[MetadataSource.IGDB],
             newly_added=newly_added,
             # User 2 has an age rule, so the unrated rom is held from them.
             audience=ScanAudience(
@@ -1957,6 +1958,31 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
     assert [(p["is_new"], p["is_identifying"], p["id"], to) for p, to in emits] == [
         (newly_added, True, rom.id, [user_room(1)])
     ]
+
+
+@pytest.mark.parametrize(
+    ("scan_type", "reported"), [(ScanType.QUICK, 0), (ScanType.HASHES, 1)]
+)
+async def test_a_new_rom_without_a_lookup_is_only_reported_once(
+    scan_type: ScanType, reported: int
+):
+    """A hashes scan ends here, so its event can't come from the caller."""
+    platform = make_platform("n64", id=1, name="Nintendo 64")
+    rom = make_rom(platform, "Game", fs_extension="z64", fs_path="n64", tags=[])
+    socket_manager = AsyncMock()
+
+    async with initialize_context():
+        await scan_rom(
+            platform=platform,
+            scan_type=scan_type,
+            rom=rom,
+            fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
+            metadata_sources=[],
+            newly_added=True,
+            audience=ScanAudience(socket_manager, {1: UNRESTRICTED}),
+        )
+
+    assert socket_manager.emit.await_count == reported
 
 
 @pytest.mark.parametrize(
