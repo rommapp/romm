@@ -6,8 +6,9 @@ Create Date: 2024-05-05 11:20:54.243980
 
 """
 
+import json
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import unquote
 
 import sqlalchemy as sa
 from alembic import op
@@ -22,44 +23,55 @@ branch_labels = None
 depends_on = None
 
 
+KINDS = ("cover", "screenshots")
+
+
+class Resources:
+    """Where each stored path leads on disk, and the numbered folder it goes to."""
+
+    def __init__(self) -> None:
+        self.root = Path(RESOURCES_BASE_PATH)
+        self.moves: dict[Path, Path] = {}
+        # Entries of one platform and name shared their files, so others get a copy.
+        self.copies: list[tuple[Path, Path]] = []
+
+    def renumbered(self, path: str, folder: str) -> str:
+        """The new form of a stored path such as `snes/Some%20Name/cover/big.png`."""
+        place, _, query = path.partition("?")
+        # Its own folder names say where a file is: a scan filed it under the
+        # platform's slug, an edit under the name of the platform's folder.
+        parts = place.rsplit("/", 2)
+        if len(parts) != 3 or parts[1] not in KINDS:
+            return path
+        source = self.root / unquote(place)
+        if ".." in source.parts or not source.is_relative_to(self.root):
+            return path
+        new = f"{folder}/{parts[1]}/{parts[2]}"
+        target = self.root / new
+        if source in self.moves:
+            self.copies.append((self.moves[source], target))
+        else:
+            self.moves[source] = target
+        return f"{new}?{query}" if query else new
+
+
 def upgrade() -> None:
-    # Get the database connection
     connection = op.get_bind()
-
-    # Fetch all entries from the roms table
     platforms = connection.execute(
-        sa.text("select id, fs_slug from platforms")
-    ).fetchall()
-    platform_map = {platform.id: platform.fs_slug for platform in platforms}
-
+        sa.text("SELECT id, slug, fs_slug FROM platforms")
+    ).all()
     roms = connection.execute(
         sa.text(
-            "SELECT id, name, platform_id, path_cover_s, path_cover_l, path_screenshots FROM roms"
+            "SELECT id, platform_id, path_cover_s, path_cover_l, path_screenshots FROM roms"
         )
-    ).fetchall()
+    ).all()
 
-    resources = Path(RESOURCES_BASE_PATH)
-    moves: dict[Path, Path] = {}
-    # ROMs of one name shared a folder, so all but the first get a copy.
-    twins: list[tuple[Path, Path]] = []
+    resources = Resources()
     for rom in roms:
-        fs_slug = platform_map.get(rom.platform_id, "")
-        old_folder, new_folder = "", f"{rom.platform_id}/{rom.id}/"
-        if fs_slug and rom.name and ".." not in rom.name.split("/"):
-            old_folder = f"{fs_slug}/{rom.name}/"
-            source, target = resources / old_folder, resources / new_folder
-            if source in moves:
-                twins.append((moves[source], target))
-            else:
-                moves[source] = target
-
-        def renumbered(
-            path: str | None,
-            old: str = old_folder and f"{fs_slug}/{quote(rom.name or '')}/",
-            new: str = new_folder,
-        ) -> str | None:
-            return path.replace(old, new) if path and old else path
-
+        folder = f"{rom.platform_id}/{rom.id}"
+        screenshots = rom.path_screenshots
+        if isinstance(screenshots, str):
+            screenshots = json.loads(screenshots or "[]")
         connection.execute(
             sa.text("""
                 UPDATE roms
@@ -70,23 +82,25 @@ def upgrade() -> None:
             """),
             {
                 "id": rom.id,
-                "path_cover_s": renumbered(rom.path_cover_s),
-                "path_cover_l": renumbered(rom.path_cover_l),
-                "path_screenshots": renumbered(rom.path_screenshots),
+                "path_cover_s": resources.renumbered(rom.path_cover_s or "", folder),
+                "path_cover_l": resources.renumbered(rom.path_cover_l or "", folder),
+                "path_screenshots": json.dumps(
+                    [
+                        resources.renumbered(path, folder)
+                        for path in screenshots or []
+                        if isinstance(path, str)
+                    ]
+                ),
             },
         )
 
-    files.move_all(moves.items())
-    files.copy_all(
-        (path, target / path.relative_to(source))
-        for source, target in twins
-        for path in source.rglob("*")
-    )
+    files.move_all(resources.moves.items())
+    files.copy_all(resources.copies)
     # A platform folder can be a number, like the ones just made, which have to stay.
     numbered = {str(platform.id) for platform in platforms}
-    for platform in platforms:
-        if platform.fs_slug and platform.fs_slug not in numbered:
-            files.remove(resources / platform.fs_slug, resources)
+    for name in {name for p in platforms for name in (p.slug, p.fs_slug) if name}:
+        if name not in numbered:
+            files.remove(resources.root / name, resources.root)
 
 
 def downgrade() -> None:
