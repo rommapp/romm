@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RomFileSchema } from "@/__generated__";
 import { FRONTEND_RESOURCES_PATH } from "@/utils";
 import {
+  archiveSuffix,
   documentViewerKind,
   romFileUrl,
   versionedResourceUrl,
@@ -69,5 +70,16 @@ describe("documentViewerKind", () => {
     expect(documentViewerKind("guide.htm")).toBe("text");
     expect(documentViewerKind("manual.pdf")).toBe("pdf");
     expect(documentViewerKind("cbz")).toBe("pdf");
+  });
+});
+
+describe("archiveSuffix", () => {
+  it.each([
+    ["Game.tar.gz", ".tar.gz"],
+    ["Game.7Z", ".7Z"],
+    ["Game v1.2.rar", ".rar"],
+    ["Game.sfc", ""],
+  ])("reads %s", (name, suffix) => {
+    expect(archiveSuffix(name, [".tar.gz", ".7z", ".rar", ".gz"])).toBe(suffix);
   });
 });

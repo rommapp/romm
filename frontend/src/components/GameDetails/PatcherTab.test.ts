@@ -21,7 +21,12 @@ vi.mock("@/services/socket", () => ({
 vi.mock("@/stores/heartbeat", () => ({
   default: () => ({
     getEnabledMetadataOptions: () => [],
-    value: { ROM_PATCHER: { SUPPORTED_EXTENSIONS: [".bps", ".ips"] } },
+    value: {
+      ROM_PATCHER: {
+        SUPPORTED_EXTENSIONS: [".bps", ".ips"],
+        ARCHIVE_EXTENSIONS: [".zip"],
+      },
+    },
   }),
 }));
 vi.mock("@/stores/platforms", () => ({

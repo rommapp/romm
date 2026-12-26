@@ -12,7 +12,7 @@ export type Body_patch_rom_api_roms__file_id__patch_post = {
      */
     output_file_name?: (string | null);
     /**
-     * File inside a ZIP ROM archive to patch.
+     * File inside an archived ROM to patch.
      */
     archive_member_name?: (string | null);
     /**

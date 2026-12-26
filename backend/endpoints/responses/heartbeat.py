@@ -87,6 +87,7 @@ class SaveSyncDict(TypedDict):
 
 class RomPatcherDict(TypedDict):
     SUPPORTED_EXTENSIONS: list[str]
+    ARCHIVE_EXTENSIONS: list[str]
 
 
 class TasksDict(TypedDict):
