@@ -1,8 +1,7 @@
 const nodeGlobals = Object.fromEntries(
-  ["Buffer", "console", "performance", "process", "setTimeout", "URL"].map((name) => [
-    name,
-    "readonly",
-  ]),
+  ["Buffer", "console", "performance", "process", "setTimeout", "URL"].map(
+    (name) => [name, "readonly"],
+  ),
 );
 
 // No imports: this folder has no packages of its own to resolve.
