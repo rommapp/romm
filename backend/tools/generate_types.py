@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the frontend's API types from this checkout's running backend.
-
-Run it with `npm run generate:branch` from `frontend/`.
-"""
+"""Serves this checkout's backend for `npm run generate:branch` to read API types from."""
 
 import os
 import socket
