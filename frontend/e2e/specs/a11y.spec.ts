@@ -1,4 +1,4 @@
-import type { RouteName } from "../../src/plugins/routeNames";
+import type { RouteName } from "../../src/app/plugins/routeNames";
 import { expectNoA11yViolations } from "../support/a11y";
 import { STORAGE_STATE } from "../support/auth";
 import { isAdminOnly, openPage, PAGES, type PageDef } from "../support/pages";

@@ -28,7 +28,7 @@ import {
 } from "vue";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import {
   type EscapableEntry,
   popEscapable,

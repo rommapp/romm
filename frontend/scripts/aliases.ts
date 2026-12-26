@@ -10,5 +10,8 @@ export const appAliases: Alias[] = [
   { find: "@", replacement: fromRoot("src") },
   // Every md-editor import gets the XSS config on first load.
   // tsconfig.app.json maps it too, so go-to-definition lands on the plugin.
-  { find: /^md-editor-v3$/, replacement: fromRoot("src/plugins/mdeditor.ts") },
+  {
+    find: /^md-editor-v3$/,
+    replacement: fromRoot("src/app/plugins/mdeditor.ts"),
+  },
 ];

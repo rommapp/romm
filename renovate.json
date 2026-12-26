@@ -182,7 +182,7 @@
       "customType": "regex",
       "managerFilePatterns": [
         "/(^|/)Dockerfile$/",
-        "/^frontend/src/views/Player/jsDosRuntime\\.ts$/"
+        "/^frontend/src/app/games/_rom/players/_jsdos/jsDosRuntime\\.ts$/"
       ],
       "matchStrings": [
         "ARG JSDOS_VERSION=(?<currentValue>\\S+)",

@@ -35,4 +35,4 @@ python3 frontend/src/locales/check_i18n_sorted.py   # add --fix to auto-sort
 
 ## Adding a new language
 
-Create a new folder under `frontend/src/locales/` mirroring `en_US/`'s files, then translate. Add its name, written in that language, to `LOCALE_NAMES` in `src/stores/language.ts`; the language selector lists every locale folder, and a unit test fails on a folder without a name. Open the PR against `master` (see the docs/Contributing flow). This is the one i18n change where a new locale directory is expected.
+Create a new folder under `frontend/src/locales/` mirroring `en_US/`'s files, then translate. Add its name, written in that language, to `LOCALE_NAMES` in `src/app/stores/language.ts`; the language selector lists every locale folder, and a unit test fails on a folder without a name. Open the PR against `master` (see the docs/Contributing flow). This is the one i18n change where a new locale directory is expected.

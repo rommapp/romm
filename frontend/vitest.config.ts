@@ -23,8 +23,8 @@ export default defineConfig({
       exclude: [
         "src/__generated__/**",
         "src/locales/**",
-        "src/tokens/**",
-        "src/test-utils/**",
+        "src/lib/tokens/**",
+        "src/**/test-utils/**",
         "src/**/*.{test,spec}.ts",
         "src/**/*.stories.ts",
         "src/**/*.fixtures.ts",

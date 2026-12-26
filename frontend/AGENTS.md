@@ -4,16 +4,20 @@
 
 The UI lives under `frontend/src/`. It has its own design system (tokens), primitive library (`R*` components in `src/lib/`), universal input (mouse/touch/keyboard/gamepad), and responsive system. Everything under `frontend/src/` is imported through the `@/` alias.
 
-| Directory                              | What it holds                                                                                                                       |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `views/`, `layouts/`                   | One component per route, and the shells they render in                                                                              |
-| `components/`                          | Feature composites grouped by feature, plus `shared/` for cross-feature ones                                                        |
-| `lib/`                                 | `R*` primitives: no stores, no API calls                                                                                            |
-| `composables/`, `stores/`, `services/` | Reusable logic, Pinia stores, and the API, cache and socket clients                                                                 |
-| `plugins/`, `router/`                  | Router and guards (`plugins/router.ts`), route names, lazy route components                                                         |
-| `tokens/`, `styles/`                   | Design tokens and the generated `styles/tokens.css`                                                                                 |
-| `__generated__/`                       | Types generated from the backend's OpenAPI schema. Never edited by hand                                                             |
-| `islands/`                             | Features kept apart on purpose, one folder each with its own components, composables, views, `api.ts`, `store.ts` and `owners.yaml` |
+One question decides where a file goes: does it know it's in RomM? If it does, it goes in `app/`. If you could paste it into another project, it goes in `lib/`. `lib` never imports from `app`, and ESLint enforces it.
+
+| Directory                                                                      | What it holds                                                                                                                       |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `app/_*/`, `app/games/_rom/`, `app/sign-in/_login/` and so on                  | A folder that starts with `_` is a route, and holds the page and the parts only that page uses                                      |
+| `app/gallery/`, `app/game-card/`, `app/shell/` and other plain names           | Code that several routes share, in the lowest folder that contains everything using it                                              |
+| `app/shared/`                                                                  | Composites with no specific domain                                                                                                  |
+| `app/composables/`, `app/stores/`, `app/services/`, `app/utils/`, `app/types/` | Reusable logic, Pinia stores, and the API, cache and socket clients                                                                 |
+| `app/plugins/`, `app/router/`                                                  | Router and guards (`plugins/router.ts`), route names, lazy route components                                                         |
+| `app/islands/`                                                                 | Features kept apart on purpose, one folder each with its own components, composables, views, `api.ts`, `store.ts` and `owners.yaml` |
+| `lib/`                                                                         | `R*` primitives, with the composables and utilities that don't know about RomM: no stores, no API calls                             |
+| `lib/tokens/`, `lib/styles/`                                                   | Design tokens and the generated `styles/tokens.css`                                                                                 |
+| `locales/`                                                                     | Translations, one folder per language                                                                                               |
+| `__generated__/`                                                               | Types generated from the backend's OpenAPI schema. Never edited by hand                                                             |
 
 Dependencies point one way: views and components use composables, composables use stores, stores use services.
 
@@ -34,7 +38,7 @@ Stale chunks after a redeploy are handled once, by a guarded reload on `vite:pre
 
 ## Route guard
 
-The global `beforeEach` in `plugins/router.ts`:
+The global `beforeEach` in `app/plugins/router.ts`:
 
 1. If the backend is unreachable, lets navigation through on cached state (a banner explains it and re-routes once the backend answers).
 2. Sends everyone to `/setup` while the setup wizard is pending, and away from it afterwards.

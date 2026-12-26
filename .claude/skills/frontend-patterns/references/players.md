@@ -1,12 +1,12 @@
 # In-browser players
 
-Each engine has a view under `views/Player/` and its own route:
+Each engine has a folder under `app/games/_rom/players/` and its own route. Streaming is the exception: its views are in `app/islands/streaming/views/` and `app/_stream/_desktop/`.
 
 | Route suffix | Engine / view                           | Notes                                                                                                                                                                             |
 | ------------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ejs`        | EmulatorJS (`EmulatorJS.vue`)           | Most consoles, and plain DOS through the `dosbox_pure` core. Cores are served from `frontend/assets/emulatorjs` under `/assets/emulatorjs`.                                       |
 | `jsdos`      | js-dos (`JsDos.vue`)                    | Windows 3.x and 9x (`win3x`, `win9x`), and only `.jsdos` bundles.                                                                                                                 |
-| `pico8`      | PICO-8 (`Pico8.vue`)                    | Own runtime and audio worklet under `utils/`.                                                                                                                                     |
+| `pico8`      | PICO-8 (`Pico8.vue`)                    | Own runtime and audio worklet beside the view.                                                                                                                                    |
 | `easyrpg`    | EasyRPG (`EasyRpg.vue`)                 | Game files are fetched per ROM; nginx (and the Vite dev proxy) rewrite `/assets/easyrpg/games/<rom id>-<user id>/...` to `/api/roms/<rom id>/easyrpg/...`.                        |
 | `parchment`  | Parchment (`Parchment.vue`)             | Interactive fiction (Z-machine, Glulx, Hugo, TADS). The view drives Parchment's own launcher in a same-origin `srcdoc` frame, and reads and writes saves through its file dialog. |
 | `ruffle`     | Ruffle (`Ruffle.vue`)                   | Flash.                                                                                                                                                                            |

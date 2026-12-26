@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import RVirtualScroller from "./RVirtualScroller.vue";
 
 type ScrollerProps = Parameters<typeof RVirtualScroller<{ id: number }>>[0];

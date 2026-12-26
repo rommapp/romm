@@ -16,9 +16,9 @@
 // chevron there, so a narrow viewport still reads as "more tabs this way".
 import { useResizeObserver } from "@vueuse/core";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
-import RIcon from "../../primitives/RIcon/RIcon.vue";
-import RImage from "../../primitives/RImage/RImage.vue";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
+import RIcon from "../RIcon/RIcon.vue";
+import RImage from "../RImage/RImage.vue";
 import type { RTabNavItem } from "./types";
 
 // Width of the faded edge, also the margin kept when scrolling a tab into view

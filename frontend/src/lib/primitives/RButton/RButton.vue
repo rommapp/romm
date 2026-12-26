@@ -32,7 +32,7 @@
 // escapes the rounded silhouette nor masks the elevated shadow.
 import { type Component, computed, ref, useSlots } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
-import { useDelayedFlag } from "@/composables/useDelayedFlag";
+import { useDelayedFlag } from "@/lib/composables/useDelayedFlag";
 import { ROUNDED_MAP, TONE_MAP, solidFill } from "@/lib/style/tokenMaps";
 import RTooltip from "../../structural/RTooltip/RTooltip.vue";
 import RIcon from "../RIcon/RIcon.vue";

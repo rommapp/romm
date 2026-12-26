@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { ref } from "vue";
 import RTextField from "@/lib/forms/RTextField/RTextField.vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
-import { a11yTodoRules } from "@/utils/storyA11y";
+import { a11yTodoRules } from "@/lib/utils/storyA11y";
 import RDrawer from "./RDrawer.vue";
 
 const meta: Meta<typeof RDrawer> = {

@@ -86,7 +86,7 @@ Run from `frontend/`:
 
 **If you touched the backend API:** start the backend, run `npm run generate`, then re-`typecheck`.
 
-**If you touched tokens** (`src/tokens/index.ts`): `npm run build:tokens` (also auto-runs on `predev`/`prebuild`) and confirm `tokens.css` regenerated.
+**If you touched tokens** (`src/lib/tokens/index.ts`): `npm run build:tokens` (also auto-runs on `predev`/`prebuild`) and confirm `tokens.css` regenerated.
 
 **If you touched locales** (`src/locales/**`): `python3 frontend/src/locales/check_i18n_locales.py` must pass with zero missing/extra keys. See the `frontend-i18n` skill.
 

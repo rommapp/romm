@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { ref } from "vue";
-import { useGridNav } from "@/composables/useGridNav";
-import { useSpatialNav } from "@/composables/useSpatialNav";
+import { useGridNav } from "@/app/composables/useGridNav";
+import { useSpatialNav } from "@/app/composables/useSpatialNav";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 
 // Pick an input in the toolbar: "Keyboard" / "Gamepad" show the focus rings;

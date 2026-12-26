@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { type Component, ref } from "vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import RCarousel from "./RCarousel.vue";
 
 // RCarousel is generic (`<T>`), so its component-typed shape doesn't fit

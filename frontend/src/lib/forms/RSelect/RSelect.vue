@@ -36,11 +36,11 @@ import {
   useSlots,
   watch,
 } from "vue";
-import { useInputModality } from "@/composables/useInputModality";
-import { usePopoverDismiss } from "@/composables/usePopoverDismiss";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
+import { useInputModality } from "@/lib/composables/useInputModality";
+import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
 import { TONE_MAP } from "@/lib/style/tokenMaps";
-import { focusFromInput, shouldAutofocusSearch } from "@/utils/autofocus";
+import { focusFromInput, shouldAutofocusSearch } from "@/lib/utils/autofocus";
 import RDivider from "../../primitives/RDivider/RDivider.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RProgressCircular from "../../primitives/RProgressCircular/RProgressCircular.vue";

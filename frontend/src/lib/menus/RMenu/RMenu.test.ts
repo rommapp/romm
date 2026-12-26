@@ -4,7 +4,7 @@ import { defineComponent, nextTick, ref } from "vue";
 import RMenu from "./RMenu.vue";
 
 const modality = ref<"mouse" | "key">("mouse");
-vi.mock("@/composables/useInputModality", () => ({
+vi.mock("@/lib/composables/useInputModality", () => ({
   useInputModality: () => ({ modality }),
 }));
 

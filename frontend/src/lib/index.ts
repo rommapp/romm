@@ -1,7 +1,7 @@
 // RomM v2 Component Library: barrel export.
 //
 // Only design-system *primitives* live here. Specializations (BackButton,
-// PlatformTile, InfoPanel, …) belong under src/components/<feature>/
+// PlatformTile, InfoPanel, …) belong under src/app/<feature>/
 // and are imported directly, not through this barrel.
 //
 // Rule: every export below must be general enough that two or more
@@ -69,5 +69,5 @@ export * from "./data/RTable";
 // Media
 export * from "./media/RBox3D";
 
-// (GameCard lives under components/GameCard/: it's a feature
+// (GameCard lives under app/game-card/: it's a feature
 // composite that depends on stores + useGameActions, not a lib primitive.)

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { ref } from "vue";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import RSlider from "./RSlider.vue";
 
 const meta: Meta<typeof RSlider> = {

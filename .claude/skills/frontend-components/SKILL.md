@@ -27,17 +27,19 @@ Related skills: `frontend-theming` (tokens/colors), `frontend-input` (focus/game
 
 ## The three tiers
 
-| Tier                  | Path                        | Prefix         | Stores/services/router/emitter/i18n | Story     | Domain knowledge                  |
-| --------------------- | --------------------------- | -------------- | ----------------------------------- | --------- | --------------------------------- |
-| **Primitive**         | `src/lib/`                  | `R*` mandatory | **No**                              | Mandatory | None                              |
-| **Shared composite**  | `src/components/shared/`    | no prefix      | Yes                                 | Optional  | Cross-feature, no specific domain |
-| **Feature composite** | `src/components/<feature>/` | no prefix      | Yes                                 | Optional  | Feature-specific                  |
+| Tier                  | Path                 | Prefix         | Stores/services/router/emitter/i18n | Story     | Domain knowledge                  |
+| --------------------- | -------------------- | -------------- | ----------------------------------- | --------- | --------------------------------- |
+| **Primitive**         | `src/lib/`           | `R*` mandatory | **No**                              | Mandatory | None                              |
+| **Shared composite**  | `src/app/shared/`    | no prefix      | Yes                                 | Optional  | Cross-feature, no specific domain |
+| **Feature composite** | `src/app/<feature>/` | no prefix      | Yes                                 | Optional  | Feature-specific                  |
 
 ### A component is a primitive only if all three hold
 
 1. Does not depend on stores, services, router, or emitter.
 2. No knowledge of a product domain (ROM, Platform, Collection, User…). `RAvatar` yes, `UserAvatar` no.
 3. Its API can be described without naming features: generic props/slots/events.
+
+The folder follows the same question: a file that knows it's in RomM goes in `src/app/`, and one you could paste into another project goes in `src/lib/`. `lib` never imports from `app`, and ESLint enforces it. In `app`, a folder that starts with `_` is a route, and shared code sits in the lowest folder that contains everything using it.
 
 If any fails: **shared composite** if generic across features, **feature composite** if owned by one feature. Edge cases get raised to the user, not auto-decided. Consumer count never demotes a primitive.
 
@@ -80,17 +82,17 @@ If any fails: **shared composite** if generic across features, **feature composi
 // 2. v2 primitives
 import { computed, ref } from "vue";
 import type { SimpleRom } from "@/__generated__";
-// 4. v2 feature siblings
-import GameCard from "@/components/GameCard.vue";
 // 3. v2 composables / shared
-import { useCan } from "@/composables/useCan";
-import { RButton, RDialog } from "@/lib";
+import { useCan } from "@/app/composables/useCan";
+// 4. v2 feature siblings
+import GameCard from "@/app/game-card/GameCard.vue";
 // 5. Canonical shared resources
-import storeAuth from "@/stores/auth";
+import storeAuth from "@/app/stores/auth";
+import { RButton, RDialog } from "@/lib";
 ```
 
 - `@/lib`: primitives barrel. `@/...`: anything else under `src/`. Never relative paths (`../../foo`) when an alias exists.
-- Shared types live in `src/types/`; backend types come from `src/__generated__/`.
+- Shared types live in `src/app/types/`; backend types come from `src/__generated__/`.
 
 ### Composables
 

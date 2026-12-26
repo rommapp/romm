@@ -169,7 +169,7 @@ class RepositoryOwnersTest(unittest.TestCase):
             "backend/utils/database.py": ["@sdornan"],
             "frontend/src/lib/forms/RInput.vue": ["@gantoine", "@zurdi15"],
             "backend/islands/streaming/tasks.py": ["@LoneAngelFayt"],
-            "frontend/src/islands/streaming/store.ts": ["@LoneAngelFayt"],
+            "frontend/src/app/islands/streaming/store.ts": ["@LoneAngelFayt"],
             "backend/models/snapshot.py": ["@tmgast"],
         }
         resolutions = assign_reviewers.resolve([*expected, "uv.lock"])

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { ref } from "vue";
 import RTag from "@/lib/primitives/RTag/RTag.vue";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import RCollapsible from "./RCollapsible.vue";
 
 const meta: Meta<typeof RCollapsible> = {

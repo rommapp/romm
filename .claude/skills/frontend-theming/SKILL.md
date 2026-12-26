@@ -1,6 +1,6 @@
 ---
 name: frontend-theming
-description: Theming, design tokens, colors, and visual language in the RomM v2 frontend. Use when styling v2 components, picking colors, adding/using CSS variables, working with light/dark themes, or whenever you'd reach for a hex/rgba literal. Covers the token pipeline (src/tokens/index.ts → build:tokens → tokens.css), the .r-app scope classes, the zero-hex-literal policy, and shared state semantics. Trigger on any color/theme/token work under frontend/src/.
+description: Theming, design tokens, colors, and visual language in the RomM v2 frontend. Use when styling v2 components, picking colors, adding/using CSS variables, working with light/dark themes, or whenever you'd reach for a hex/rgba literal. Covers the token pipeline (src/lib/tokens/index.ts → build:tokens → tokens.css), the .r-app scope classes, the zero-hex-literal policy, and shared state semantics. Trigger on any color/theme/token work under frontend/src/.
 ---
 
 # RomM v2: Tokens, Theming & Visual Language
@@ -11,16 +11,16 @@ description: Theming, design tokens, colors, and visual language in the RomM v2 
 
 ## Token pipeline
 
-`src/tokens/index.ts` is the source. It feeds two consumers:
+`src/lib/tokens/index.ts` is the source. It feeds two consumers:
 
-- **`src/styles/tokens.css`**: _generated_ by `scripts/build-tokens.ts` (`npm run build:tokens`, hooked into `predev`/`prebuild`). **Do not hand-edit.** This is how the vast majority of tokens are consumed: `var(--r-color-...)` in CSS.
+- **`src/lib/styles/tokens.css`**: _generated_ by `scripts/build-tokens.ts` (`npm run build:tokens`, hooked into `predev`/`prebuild`). **Do not hand-edit.** This is how the vast majority of tokens are consumed: `var(--r-color-...)` in CSS.
 - **Direct JS/TS imports** of named exports (`colorCanvas`, `colorCoverArt`, `layout`, …) for the few cases needing a token value in JavaScript: baking colors into an SVG string (`utils/covers`), canvas/QR backgrounds (`Player/Ruffle.vue`, `ShowQRCodeDialog`), and the virtualiser's pixel math (`Gallery/listColumns` reading `layout`).
 
 There is no Vuetify. A themed token is one declaration, `light-dark(<light>, <dark>)`, in `tokens.css`, resolved by the `color-scheme` where it is used. `.r-app` sets `color-scheme: light dark`; `.r-app.r-dark` and `.r-app.r-light` pin it, and `RomM.vue` toggles those classes on `<html>`. The generator pairs the light and dark values by CSS name and fails the build when a token exists in only one palette.
 
 ### Adding a new token
 
-1. Add it to `src/tokens/index.ts` with a **semantic, role-based** name (`--r-color-danger`, not `--r-color-red`).
+1. Add it to `src/lib/tokens/index.ts` with a **semantic, role-based** name (`--r-color-danger`, not `--r-color-red`).
 2. Provide **both** dark and light values (a themed token needs both, or the generator throws).
 3. Consume via `var(--r-...)` (CSS) or the named export (JS).
 4. Run `npm run build:tokens` to regenerate `tokens.css`.
@@ -55,7 +55,7 @@ There is no Vuetify. A themed token is one declaration, `light-dark(<light>, <da
 
 ## Color-literal policy: zero exceptions
 
-Outside `src/tokens/index.ts` (the source-of-truth TS module) and the generated `src/styles/tokens.css`, **no hex or `rgba()` literals exist anywhere in v2.** Everything previously "excepted" is now a token or a `color-mix`:
+Outside `src/lib/tokens/index.ts` (the source-of-truth TS module) and the generated `src/lib/styles/tokens.css`, **no hex or `rgba()` literals exist anywhere in v2.** Everything previously "excepted" is now a token or a `color-mix`:
 
 - Cover-overlay glass → `--r-color-overlay-*` (fixed dark glass; never theme-flips).
 - Cover artwork placeholder & shimmer → `--r-color-cover-placeholder`, `--r-color-cover-placeholder-bright`.

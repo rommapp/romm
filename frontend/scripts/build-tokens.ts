@@ -1,11 +1,11 @@
 /**
- * build-tokens: emits src/styles/tokens.css from src/tokens/index.ts.
+ * build-tokens: emits src/lib/styles/tokens.css from src/lib/tokens/index.ts.
  *
  * The TypeScript module is the single source of truth. This script declares
  * the JS-path → CSS-variable mapping and writes the CSS file. Run it via
  * `npm run build:tokens` (also wired into predev / prebuild).
  *
- * Adding a new token: add it to src/tokens/index.ts, then add a mapping
+ * Adding a new token: add it to src/lib/tokens/index.ts, then add a mapping
  * entry below if the default convention does not produce the desired CSS
  * variable name. Re-run `npm run build:tokens`.
  */
@@ -36,10 +36,10 @@ import {
   radius,
   space,
   zIndex,
-} from "../src/tokens/index.js";
+} from "../src/lib/tokens/index.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const OUTPUT = resolve(__dirname, "../src/styles/tokens.css");
+const OUTPUT = resolve(__dirname, "../src/lib/styles/tokens.css");
 
 function camelToKebab(s: string): string {
   return s.replace(/([A-Z])/g, "-$1").toLowerCase();
@@ -210,7 +210,7 @@ const SHARED_UNTHEMED = SHARED.filter(([n]) => !THEMED.has(n));
 const HEADER = `/*
  * RomM Design Tokens, CSS Custom Properties
  *
- * GENERATED FILE, do not hand-edit. Source: src/tokens/index.ts
+ * GENERATED FILE, do not hand-edit. Source: src/lib/tokens/index.ts
  * Regenerate with: npm run build:tokens
  *
  * Scoped under .r-app. Themed colours are light-dark() pairs; the scheme is

@@ -10,7 +10,7 @@
 //   • After a failed `validate()`, scrolls the first invalid field
 //     into view and focuses it.
 import { computed, ref, useAttrs, watch } from "vue";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import type { RFormField } from "./context";
 import { provideRForm } from "./context";
 

@@ -27,7 +27,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import { isEditable } from "@/utils/editable";
+import { isEditable } from "@/lib/utils/editable";
 import type { RCarouselProps } from "./types";
 
 defineOptions({ inheritAttrs: false });
