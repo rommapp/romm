@@ -721,7 +721,11 @@ async def _identify_rom(
             files_built = True
 
             missing_match = find_missing_rom(
-                platform.id, parsed_rom_files, discovered_fs_name, shared_fs_names
+                platform.id,
+                parsed_rom_files,
+                discovered_fs_name,
+                roms_path,
+                shared_fs_names,
             )
             # Files are identified concurrently, so two can match one entry. Only the
             # file whose claim clears the missing flag moves it.

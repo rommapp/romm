@@ -18,6 +18,7 @@ def find_missing_rom(
     platform_id: int,
     parsed: ParsedRomFiles,
     fs_name: str,
+    fs_path: str,
     shared_fs_names: frozenset[str],
 ) -> Rom | None:
     """Find the missing entry that a discovered file was moved or renamed from.
@@ -28,14 +29,25 @@ def find_missing_rom(
     Returns:
         The single matching entry, or None when there is no unambiguous one.
     """
+    # A filename that several discovered files use identifies none of them.
+    is_shared = fs_name in shared_fs_names
+    folder_path = f"{fs_path}/{fs_name}"
     return db_rom_handler.get_matching_missing_rom(
         platform_id=platform_id,
         crc_hash=parsed.crc_hash,
         md5_hash=parsed.md5_hash,
         sha1_hash=parsed.sha1_hash,
         title_id=parsed.identity.title_id,
-        # A filename that several discovered files use identifies none of them.
-        fs_name=None if fs_name in shared_fs_names else fs_name,
+        fs_name=None if is_shared else fs_name,
+        folder_files=[f for f in parsed.rom_files if f.file_path == folder_path],
+        flat_file=next(
+            (
+                f
+                for f in parsed.rom_files
+                if not is_shared and (f.file_path, f.file_name) == (fs_path, fs_name)
+            ),
+            None,
+        ),
     )
 
 
