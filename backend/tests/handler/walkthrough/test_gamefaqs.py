@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncGenerator, Callable
 from datetime import datetime, timezone
 
@@ -6,6 +7,7 @@ import pytest
 
 from handler.walkthrough import (
     fetch_gamefaqs_guide,
+    gamefaqs,
     parse_gamefaqs_guide,
     validate_gamefaqs_url,
 )
@@ -55,6 +57,7 @@ def test_parse_no_guide_text_returns_empty():
         "https://evil.example.com/x",  # wrong host
         "ftp://gamefaqs.com/x",  # wrong scheme
         "https://notgamefaqs.com/x",  # lookalike host
+        "https://gamefaqs.com/../../web/2020id_/https://evil.example.com/x",
     ],
 )
 def test_validate_rejects_bad_urls(url):
@@ -204,6 +207,23 @@ async def test_blocked_fetch_uses_the_latest_snapshot(serve, url):
     )
 
 
+async def test_snapshot_is_decoded_with_its_declared_charset(serve):
+    serve(
+        _blocked_with_archive(
+            httpx2.Response(200, text=TIMESTAMP),
+            httpx2.Response(
+                200,
+                headers={"content-type": "text/html; charset=ISO-8859-1"},
+                content="<pre>Pokémon</pre>".encode("iso-8859-1"),
+            ),
+        )
+    )
+
+    guide = await fetch_gamefaqs_guide(GUIDE_URL)
+
+    assert guide["text"] == "Pokémon"
+
+
 @pytest.mark.parametrize(
     ("cdx", "snapshot"),
     [
@@ -236,6 +256,30 @@ async def test_blocked_fetch_without_a_usable_snapshot_explains_how_to_recover(
 
     assert "blocking automated requests" in str(exc.value)
     assert "upload" in str(exc.value)
+
+
+async def test_blocked_fetch_gives_up_on_a_slow_archive(serve, monkeypatch):
+    monkeypatch.setattr(gamefaqs, "ARCHIVE_TIMEOUT_SECONDS", 0.01)
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "web.archive.org":
+            await asyncio.sleep(5)
+        return httpx2.Response(403, headers={"cf-mitigated": "challenge"})
+
+    requests = serve(handler)
+
+    with pytest.raises(GameFAQsFetchError, match="blocking automated requests"):
+        await fetch_gamefaqs_guide(GUIDE_URL)
+
+    assert len(requests) == 2
+
+
+async def test_blocked_fetch_of_an_overlong_url_explains_how_to_recover(serve):
+    """The archive lookup's URL is longer than the guide's, so only it is refused."""
+    serve(_blocked_with_archive(httpx2.Response(200, text="")))
+
+    with pytest.raises(GameFAQsFetchError, match="blocking automated requests"):
+        await fetch_gamefaqs_guide(GUIDE_URL + "1" * 65_430)
 
 
 async def test_missing_guide_does_not_use_the_archive(serve):

@@ -9,6 +9,7 @@ SSRF-protected httpx client, with an extra host allowlist below.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -32,6 +33,8 @@ GAMEFAQS_HOSTS = frozenset(
 WAYBACK_CDX_URL: Final = "https://web.archive.org/cdx/search/cdx"
 WAYBACK_WEB_URL: Final = "https://web.archive.org/web"
 _WAYBACK_TIMESTAMP_RE: Final = re.compile(r"[0-9]{14}")
+# Bounds both archive requests together, since the web client gives up after 120s.
+ARCHIVE_TIMEOUT_SECONDS: Final = 60.0
 
 # Cap the response we will read into memory (guides are text; 8 MiB is plenty).
 MAX_GUIDE_BYTES = 8 * 1024 * 1024
@@ -69,6 +72,9 @@ def validate_gamefaqs_url(url: str) -> str:
             "Only GameFAQs guide URLs are supported "
             f"(allowed hosts: {', '.join(sorted(GAMEFAQS_HOSTS))})"
         )
+    # The path is appended to the archive's URL, where ".." would leave the guide.
+    if {".", ".."} & set(parsed.path.split("/")):
+        raise ValueError("Walkthrough URL must not contain relative path segments")
     return url
 
 
@@ -174,8 +180,8 @@ async def _get_page(
     headers: dict[str, str] | None = None,
     params: dict[str, str] | None = None,
     follow_redirects: bool = False,
-) -> bytes:
-    """GET a page, reading at most MAX_GUIDE_BYTES of it.
+) -> str:
+    """GET a page's text, reading at most MAX_GUIDE_BYTES of it.
 
     Raises:
         BotChallengeError: The site served an anti-bot page.
@@ -203,11 +209,10 @@ async def _get_page(
                 break
     finally:
         await response.aclose()
-    return b"".join(chunks)[:MAX_GUIDE_BYTES]
-
-
-def _parse_page(content: bytes) -> ParsedGuide:
-    return parse_gamefaqs_guide(content.decode("utf-8", errors="replace"))
+    # Old snapshots can predate UTF-8, so the declared charset wins.
+    return b"".join(chunks)[:MAX_GUIDE_BYTES].decode(
+        response.encoding or "utf-8", errors="replace"
+    )
 
 
 async def _latest_snapshot_timestamp(page_url: str) -> str | None:
@@ -222,7 +227,7 @@ async def _latest_snapshot_timestamp(page_url: str) -> str | None:
             "limit": "-1",
         },
     )
-    timestamp = body.decode("ascii", errors="replace").strip()
+    timestamp = body.strip()
     return timestamp if _WAYBACK_TIMESTAMP_RE.fullmatch(timestamp) else None
 
 
@@ -231,19 +236,26 @@ async def _fetch_archived_guide(url: str) -> FetchedGuide | None:
     # Snapshots are filed under the canonical host, without tracking parameters.
     page_url = f"https://{GAMEFAQS_CANONICAL_HOST}{urlparse(url).path.rstrip('/')}"
     try:
-        timestamp = await _latest_snapshot_timestamp(page_url)
-        if timestamp is None:
-            return None
-        archived_at = datetime.strptime(timestamp, "%Y%m%d%H%M%S").replace(
-            tzinfo=timezone.utc
-        )
-        # "id_" asks for the page as captured, without the archive's toolbar.
-        content = await _get_page(f"{WAYBACK_WEB_URL}/{timestamp}id_/{page_url}")
-    except (httpx2.HTTPError, BotChallengeError, ValueError) as exc:
+        async with asyncio.timeout(ARCHIVE_TIMEOUT_SECONDS):
+            timestamp = await _latest_snapshot_timestamp(page_url)
+            if timestamp is None:
+                return None
+            archived_at = datetime.strptime(timestamp, "%Y%m%d%H%M%S").replace(
+                tzinfo=timezone.utc
+            )
+            # "id_" asks for the page as captured, without the archive's toolbar.
+            content = await _get_page(f"{WAYBACK_WEB_URL}/{timestamp}id_/{page_url}")
+    except (
+        httpx2.HTTPError,
+        httpx2.InvalidURL,
+        BotChallengeError,
+        TimeoutError,
+        ValueError,
+    ) as exc:
         log.warning(f"Could not fetch an archived copy of {page_url}: {exc!r}")
         return None
 
-    guide = _parse_page(content)
+    guide = parse_gamefaqs_guide(content)
     if not guide["text"]:
         return None
     return FetchedGuide(
@@ -282,7 +294,7 @@ async def fetch_gamefaqs_guide(url: str) -> FetchedGuide:
     except Exception as exc:
         raise GameFAQsFetchError(f"Could not fetch guide: {exc}") from exc
 
-    guide = _parse_page(content)
+    guide = parse_gamefaqs_guide(content)
     if not guide["text"]:
         raise GameFAQsFetchError(
             "No guide text found at that URL. It may be a formatted guide or "
