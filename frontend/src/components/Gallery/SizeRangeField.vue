@@ -14,6 +14,7 @@ import NumberField from "./NumberField.vue";
 
 defineOptions({ inheritAttrs: false });
 
+// In the largest unit this is still a safe integer of bytes.
 const MAX_AMOUNT = 1_000_000;
 
 const min = defineModel<number | null>("min", { required: true });

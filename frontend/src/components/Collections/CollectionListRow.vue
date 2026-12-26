@@ -2,12 +2,11 @@
 // CollectionListRow: single row of the Collections list-mode index.
 //
 // Anatomy mirrors GameListRow: cover mosaic + name on the left, kind
-// chip in the middle, game count and total size on the right. A public collection's
-// cover carries the globe. Click navigates with
-// the same shared-element morph as CollectionTile so grid ↔ list ↔
-// detail-page transitions land on the same animation anchor. Morph
-// name includes the kind so regular/virtual/smart with overlapping
-// numeric ids never collide.
+// chip in the middle, game count and total size on the right. A public
+// collection's cover carries the globe. Click navigates with the same
+// shared-element morph as CollectionTile so grid ↔ list ↔ detail-page
+// transitions land on the same animation anchor. Morph name includes the
+// kind so regular/virtual/smart with overlapping numeric ids never collide.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -31,7 +30,7 @@ interface Props {
   id: number | string;
   name: string;
   romCount?: number;
-  /** Total size of the games' files; left out of the card at zero. */
+  /** Total size of the games' files; zero counts as no size. */
   sizeBytes?: number | undefined;
   covers?: (string | null | undefined)[];
   to: string;

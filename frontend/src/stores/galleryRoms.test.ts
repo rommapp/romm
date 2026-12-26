@@ -931,7 +931,7 @@ describe("galleryRoms length filter", () => {
   });
 });
 
-describe("galleryRoms release year filter", () => {
+describe("galleryRoms release year, rating and size filters", () => {
   beforeEach(() => {
     getRoms.mockReset();
     getRoms.mockImplementation(() => Promise.resolve(windowResponse()));
@@ -941,7 +941,7 @@ describe("galleryRoms release year filter", () => {
     });
   });
 
-  it("sends the bounds to the API", () => {
+  it("sends the release year bounds to the API", () => {
     storeGalleryFilter().setSelectedFilterReleaseYears(1990, null);
 
     storeGalleryRoms().syncVisibleWindows([0]);
