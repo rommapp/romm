@@ -16,6 +16,7 @@
 import type { Composer } from "vue-i18n";
 import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import type { Platform } from "@/stores/platforms";
+import { formatBytes } from "@/utils";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/utils/time";
 
@@ -77,6 +78,10 @@ export interface SmartFilterCriteria {
   hltb_main_story_max?: number;
   release_year_min?: number;
   release_year_max?: number;
+  average_rating_min?: number;
+  average_rating_max?: number;
+  fs_size_bytes_min?: number;
+  fs_size_bytes_max?: number;
 }
 
 // Subset of `storeGalleryFilter`'s state shape that we read from.
@@ -130,6 +135,10 @@ export interface GalleryFilterSnapshot {
   selectedLengthMaxHours: number | null;
   selectedReleaseYearMin: number | null;
   selectedReleaseYearMax: number | null;
+  selectedRatingMin: number | null;
+  selectedRatingMax: number | null;
+  selectedSizeMinBytes: number | null;
+  selectedSizeMaxBytes: number | null;
 }
 
 /**
@@ -263,6 +272,16 @@ export function buildSmartFilterCriteria(
   if (snap.selectedReleaseYearMax !== null)
     out.release_year_max = snap.selectedReleaseYearMax;
 
+  if (snap.selectedRatingMin !== null)
+    out.average_rating_min = snap.selectedRatingMin;
+  if (snap.selectedRatingMax !== null)
+    out.average_rating_max = snap.selectedRatingMax;
+
+  if (snap.selectedSizeMinBytes !== null)
+    out.fs_size_bytes_min = snap.selectedSizeMinBytes;
+  if (snap.selectedSizeMaxBytes !== null)
+    out.fs_size_bytes_max = snap.selectedSizeMaxBytes;
+
   return out;
 }
 
@@ -298,7 +317,8 @@ type FieldKind =
   | "virtual-collection"
   | "smart-collection"
   | "playtime"
-  | "year";
+  | "number"
+  | "size";
 interface FieldSpec {
   storage: keyof SmartFilterCriteria;
   logicStorage?: keyof SmartFilterCriteria;
@@ -590,14 +610,42 @@ const FIELDS: FieldSpec[] = [
     icon: "mdi-calendar-outline",
     labelKey: "platform.release-year-at-least",
     defaultLabel: "Released in or after",
-    kind: "year",
+    kind: "number",
   },
   {
     storage: "release_year_max",
     icon: "mdi-calendar-outline",
     labelKey: "platform.release-year-at-most",
     defaultLabel: "Released in or before",
-    kind: "year",
+    kind: "number",
+  },
+  {
+    storage: "average_rating_min",
+    icon: "mdi-star-outline",
+    labelKey: "platform.rating-at-least",
+    defaultLabel: "Rating at least",
+    kind: "number",
+  },
+  {
+    storage: "average_rating_max",
+    icon: "mdi-star-outline",
+    labelKey: "platform.rating-at-most",
+    defaultLabel: "Rating at most",
+    kind: "number",
+  },
+  {
+    storage: "fs_size_bytes_min",
+    icon: "mdi-harddisk",
+    labelKey: "platform.size-at-least",
+    defaultLabel: "Size at least",
+    kind: "size",
+  },
+  {
+    storage: "fs_size_bytes_max",
+    icon: "mdi-harddisk",
+    labelKey: "platform.size-at-most",
+    defaultLabel: "Size at most",
+    kind: "size",
   },
 ];
 
@@ -696,13 +744,13 @@ export function summarizeSmartFilterCriteria(
           values: [formatPlaytimeBound(raw, locale)],
         });
       }
-    } else if (f.kind === "year") {
+    } else if (f.kind === "number" || f.kind === "size") {
       if (typeof raw === "number") {
         out.push({
           key: f.storage,
           icon: f.icon,
           label,
-          values: [String(raw)],
+          values: [f.kind === "size" ? formatBytes(raw) : String(raw)],
         });
       }
     } else if (f.kind === "list") {

@@ -13,6 +13,7 @@ import {
   useViewTransition,
 } from "@/composables/useViewTransition";
 import { RIcon, RTooltip } from "@/lib";
+import { formatBytes } from "@/utils";
 
 defineOptions({ inheritAttrs: false });
 
@@ -22,6 +23,8 @@ export type Kind = "regular" | "virtual" | "smart";
 interface Props {
   name: string;
   romCount?: number;
+  /** Total size of the games' files; left out of the card at zero. */
+  sizeBytes?: number | undefined;
   covers?: (string | null | undefined)[];
   to: string | object;
   variant?: Variant;
@@ -37,6 +40,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   romCount: 0,
+  sizeBytes: 0,
   covers: () => [],
   variant: "row",
   kind: "regular",
@@ -120,6 +124,7 @@ const morphStyle = computed(() =>
     </div>
     <div class="coll-tile__count">
       {{ t("collection.games-count", romCount, { named: { n: romCount } }) }}
+      <template v-if="sizeBytes"> · {{ formatBytes(sizeBytes, 1) }}</template>
     </div>
   </router-link>
 </template>

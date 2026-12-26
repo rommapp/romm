@@ -3,10 +3,11 @@
 // (body rows) so the title row and every row underneath line up and
 // surface the same sortable columns.
 //
-// Three columns: name (stretches) + kind (120px, standard/smart/virtual)
-// + game count (96px, right-aligned).
+// Four columns: name (stretches) + kind (120px, standard/smart/virtual)
+// + game count + total size (96px each, right-aligned).
 
-export type CollectionListSortKey = "name" | "kind" | "rom_count";
+export type CollectionListSortKey =
+  "name" | "kind" | "rom_count" | "fs_size_bytes";
 
 export interface CollectionListColumn {
   /** Unique column id. */
@@ -27,6 +28,12 @@ export const COLLECTION_LIST_COLUMNS: readonly CollectionListColumn[] = [
     sortKey: "rom_count",
     align: "end",
   },
+  {
+    key: "fs_size_bytes",
+    labelKey: "common.size",
+    sortKey: "fs_size_bytes",
+    align: "end",
+  },
 ];
 
-export const COLLECTION_LIST_GRID_TEMPLATE = "minmax(0, 1fr) 120px 96px";
+export const COLLECTION_LIST_GRID_TEMPLATE = "minmax(0, 1fr) 120px 96px 96px";

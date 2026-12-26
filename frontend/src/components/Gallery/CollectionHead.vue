@@ -22,6 +22,7 @@ import type {
   SmartCollection,
   VirtualCollection,
 } from "@/stores/collections";
+import { formatBytes } from "@/utils";
 import type { DocsTopic } from "@/utils/docsLinks";
 
 defineOptions({ inheritAttrs: false });
@@ -87,6 +88,11 @@ defineEmits<{
         :value="collection.rom_count"
         :label="t('common.games')"
         :remember-as="`collection-${kind}-${collection.id}:games`"
+      />
+      <Stat
+        v-if="collection.fs_size_bytes"
+        :value="formatBytes(collection.fs_size_bytes)"
+        :label="t('common.size')"
       />
     </template>
 

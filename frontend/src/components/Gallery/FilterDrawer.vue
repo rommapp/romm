@@ -16,6 +16,7 @@
 //     an AND/OR/NONE logic toggle.
 //   • Release year: a decade shortcut over an open-ended year range.
 //   • Game length: an open-ended HowLongToBeat main-story range in hours.
+//   • Rating and file size: open-ended ranges.
 //   • Reset button at the bottom.
 //
 // Apply is implicit: the URL composable + galleryRoms watcher refresh
@@ -41,6 +42,7 @@ import {
 } from "@/lib";
 import storeAuth from "@/stores/auth";
 import storeGalleryFilter, {
+  MAX_RATING,
   type FilterLogicOperator,
   type PlatformFilterLogic,
 } from "@/stores/galleryFilter";
@@ -52,6 +54,8 @@ import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
 import { decadeEnd, decadeOfRange, listDecades } from "@/utils/releaseYears";
 import { NO_STATUS_FILTER } from "@/utils/romStatus";
+import NumberField from "./NumberField.vue";
+import SizeRangeField from "./SizeRangeField.vue";
 import YearField from "./YearField.vue";
 
 defineOptions({ inheritAttrs: false });
@@ -136,6 +140,10 @@ const {
   selectedLengthMaxHours,
   selectedReleaseYearMin,
   selectedReleaseYearMax,
+  selectedRatingMin,
+  selectedRatingMax,
+  selectedSizeMinBytes,
+  selectedSizeMaxBytes,
 } = storeToRefs(filter);
 const { allPlatforms } = storeToRefs(platformsStore);
 
@@ -562,6 +570,15 @@ const hasLengthFilter = computed(
     selectedLengthMaxHours.value !== null,
 );
 
+const hasRatingFilter = computed(
+  () => selectedRatingMin.value !== null || selectedRatingMax.value !== null,
+);
+
+const hasSizeFilter = computed(
+  () =>
+    selectedSizeMinBytes.value !== null || selectedSizeMaxBytes.value !== null,
+);
+
 // ── Active-filter count (footer badge) ────────────────────────
 const activeCount = computed(() => {
   let n = 0;
@@ -570,6 +587,8 @@ const activeCount = computed(() => {
   for (const s of multiSections.value) if (s.selected.value.length > 0) n += 1;
   if (hasReleaseYearFilter.value) n += 1;
   if (hasLengthFilter.value) n += 1;
+  if (hasRatingFilter.value) n += 1;
+  if (hasSizeFilter.value) n += 1;
   return n;
 });
 
@@ -587,6 +606,8 @@ function resetAll() {
   }
   filter.setSelectedFilterReleaseYears(null, null);
   filter.setSelectedFilterLengthHours(null, null);
+  filter.setSelectedFilterRating(null, null);
+  filter.setSelectedFilterSizeBytes(null, null);
 }
 
 // Hand off to CreateSmartCollectionDialog: closing the drawer first
@@ -789,6 +810,46 @@ function saveAsSmartCollection() {
       </div>
       <p v-if="hasLengthFilter" class="r-fd__range-note">
         {{ t("platform.length-hides-unknown") }}
+      </p>
+    </section>
+
+    <!-- ── Rating ──────────────────────────────────────────── -->
+    <section class="r-fd__section">
+      <h3 class="r-fd__heading">
+        {{ t("rom.rating") }}
+      </h3>
+      <div class="r-fd__range-row">
+        <NumberField
+          v-model="selectedRatingMin"
+          :label="t('platform.range-min')"
+          icon="mdi-star-outline"
+          :max="MAX_RATING"
+          placeholder="0"
+        />
+        <NumberField
+          v-model="selectedRatingMax"
+          :label="t('platform.range-max')"
+          icon="mdi-star-outline"
+          :max="MAX_RATING"
+          :placeholder="String(MAX_RATING)"
+        />
+      </div>
+      <p v-if="hasRatingFilter" class="r-fd__range-note">
+        {{ t("platform.rating-hides-unknown") }}
+      </p>
+    </section>
+
+    <!-- ── File size ───────────────────────────────────────── -->
+    <section class="r-fd__section">
+      <h3 class="r-fd__heading">
+        {{ t("common.size") }}
+      </h3>
+      <SizeRangeField
+        v-model:min="selectedSizeMinBytes"
+        v-model:max="selectedSizeMaxBytes"
+      />
+      <p v-if="hasSizeFilter" class="r-fd__range-note">
+        {{ t("platform.size-hides-unknown") }}
       </p>
     </section>
 

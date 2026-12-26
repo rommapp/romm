@@ -38,6 +38,7 @@ from sqlalchemy.orm import (
     Mapper,
     QueryableAttribute,
     Session,
+    aliased,
     joinedload,
     load_only,
     raiseload,
@@ -387,6 +388,9 @@ _FILTER_VALUES_BATCH_SIZE = 5000
 _ROM_USER_WRITE_BATCH_SIZE = 1000
 
 _ROM_FILES_PAGE_SIZE = 2000
+
+# The most ROMs whose sizes are looked up by id rather than read off an index.
+ROM_SIZES_BY_ID_LIMIT = 1000
 
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
@@ -1734,6 +1738,22 @@ class DBRomsHandler(DBBaseHandler):
             predicate = not_(predicate)
         return query.filter(predicate)
 
+    def _filter_by_size[S: Select[*tuple[Any, ...]]](
+        self, query: S, *, minimum: int | None, maximum: int | None
+    ) -> S:
+        """Keep the roms whose files total a size within the bounds, in bytes."""
+        sized = aliased(Rom)
+        # A size of zero means there are no files, as for a physical game.
+        matches = select(sized.id).where(sized.fs_size_bytes > 0)
+        if minimum is not None:
+            matches = matches.where(sized.fs_size_bytes >= minimum)
+        if maximum is not None:
+            matches = matches.where(sized.fs_size_bytes <= maximum)
+        # The gallery's wide indexes don't carry the size, so it is matched off its
+        # own index. DISTINCT keeps MariaDB from merging this into the query.
+        ids = matches.distinct().subquery()
+        return query.join(ids, ids.c.id == Rom.id)
+
     def _rom_user_visibility(self, filters: RomFilterParams) -> ColumnElement[bool]:
         """The per-user predicate a rom must pass to show in the gallery."""
         values = filters.statuses
@@ -1994,6 +2014,16 @@ class DBRomsHandler(DBBaseHandler):
         if filters.average_rating_max is not None:
             query = query.filter(
                 Rom.generated_average_rating <= filters.average_rating_max
+            )
+
+        if (
+            filters.fs_size_bytes_min is not None
+            or filters.fs_size_bytes_max is not None
+        ):
+            query = self._filter_by_size(
+                query,
+                minimum=filters.fs_size_bytes_min,
+                maximum=filters.fs_size_bytes_max,
             )
 
         # One join serves every filter below. It has to land before them: the
@@ -2650,6 +2680,27 @@ class DBRomsHandler(DBBaseHandler):
                 ).all()
             )
         return hidden
+
+    @begin_session
+    def get_rom_sizes(
+        self,
+        rom_ids: set[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Map each of `rom_ids` that exists to the total size of its files, in bytes."""
+        if not rom_ids:
+            return {}
+        query = select(Rom.id, Rom.fs_size_bytes)
+        if len(rom_ids) <= ROM_SIZES_BY_ID_LIMIT:
+            query = query.where(Rom.id.in_(rom_ids))
+            return {row.id: row.fs_size_bytes for row in session.execute(query)}
+        # An id lookup reads the wide row, so past the limit it is cheaper to read
+        # every ROM's size off a narrow index.
+        return {
+            row.id: row.fs_size_bytes
+            for row in session.execute(query)
+            if row.id in rom_ids
+        }
 
     @begin_session
     def get_rom_id_index(

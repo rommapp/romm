@@ -824,6 +824,8 @@ def test_get_roms_filter_by_release_year_rating_and_game_mode(
         {"average_rating_min": 100.5},
         {"average_rating_max": 101},
         {"average_rating_max": "nan"},
+        {"fs_size_bytes_min": -1},
+        {"fs_size_bytes_max": 2**63},
     ],
 )
 def test_get_roms_rejects_an_impossible_range_bound(

@@ -300,3 +300,20 @@ describe("getRoms by id", () => {
     expect(get.mock.calls[0]![1].params.rom_ids).toBeUndefined();
   });
 });
+
+describe("getRoms rating and size ranges", () => {
+  it("sends the set bounds and omits the others", async () => {
+    get.mockReset();
+    get.mockResolvedValue({ data: {} });
+
+    await romApi.getRoms({ averageRatingMin: 80, fsSizeBytesMax: 1024 });
+
+    const params = get.mock.calls[0]![1].params;
+    expect(params).toMatchObject({
+      average_rating_min: 80,
+      fs_size_bytes_max: 1024,
+    });
+    expect(params).not.toHaveProperty("average_rating_max");
+    expect(params).not.toHaveProperty("fs_size_bytes_min");
+  });
+});

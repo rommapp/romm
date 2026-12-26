@@ -15,6 +15,8 @@ class BaseCollectionSchema(BaseModel):
     description: str
     rom_ids: set[int]
     """The IDs of the roms in the collection. Roms hidden from the caller are left out."""
+    fs_size_bytes: int = 0
+    """The total size of the files of the roms in `rom_ids`, in bytes."""
     path_cover_small: str | None
     path_cover_large: str | None
     path_covers_small: list[str]

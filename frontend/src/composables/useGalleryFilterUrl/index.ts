@@ -39,6 +39,8 @@
 //   ?releaseTypes=…&releaseTypesLogic=…
 //   ?lengthMin=…&lengthMax=…   (HowLongToBeat main story, in hours)
 //   ?yearMin=…&yearMax=…   (release year)
+//   ?ratingMin=…&ratingMax=…   (average rating, 0 to 100)
+//   ?sizeMin=…&sizeMax=…   (total file size, in bytes)
 //
 // Direction notes:
 //   * URL → store fires on every `route.query` change (browser back /
@@ -54,6 +56,7 @@ import { storeToRefs } from "pinia";
 import { onMounted, onScopeDispose, watch } from "vue";
 import { type LocationQueryValue, useRoute, useRouter } from "vue-router";
 import storeGalleryFilter, {
+  MAX_RATING,
   type FilterLogicOperator,
   type PlatformFilterLogic,
 } from "@/stores/galleryFilter";
@@ -110,6 +113,16 @@ function qYear(v: QueryValue): number | null {
   return parseYear(qStr(v) ?? "");
 }
 
+function qRating(v: QueryValue): number | null {
+  const n = Number(qStr(v) ?? Number.NaN);
+  return n >= 0 && n <= MAX_RATING ? n : null;
+}
+
+function qBytes(v: QueryValue): number | null {
+  const n = Number(qStr(v) ?? Number.NaN);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
 function eqStrArr(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
@@ -156,6 +169,10 @@ export function useGalleryFilterUrl() {
     selectedLengthMaxHours,
     selectedReleaseYearMin,
     selectedReleaseYearMax,
+    selectedRatingMin,
+    selectedRatingMax,
+    selectedSizeMinBytes,
+    selectedSizeMaxBytes,
     genresLogic,
     franchisesLogic,
     collectionsLogic,
@@ -232,6 +249,10 @@ export function useGalleryFilterUrl() {
       lengthMax: qHours(q.lengthMax),
       yearMin: qYear(q.yearMin),
       yearMax: qYear(q.yearMax),
+      ratingMin: qRating(q.ratingMin),
+      ratingMax: qRating(q.ratingMax),
+      sizeMin: qBytes(q.sizeMin),
+      sizeMax: qBytes(q.sizeMax),
     };
 
     if (url.search !== searchTerm.value) searchTerm.value = url.search;
@@ -375,6 +396,20 @@ export function useGalleryFilterUrl() {
       url.yearMax !== selectedReleaseYearMax.value
     ) {
       filter.setSelectedFilterReleaseYears(url.yearMin, url.yearMax);
+    }
+
+    if (
+      url.ratingMin !== selectedRatingMin.value ||
+      url.ratingMax !== selectedRatingMax.value
+    ) {
+      filter.setSelectedFilterRating(url.ratingMin, url.ratingMax);
+    }
+
+    if (
+      url.sizeMin !== selectedSizeMinBytes.value ||
+      url.sizeMax !== selectedSizeMaxBytes.value
+    ) {
+      filter.setSelectedFilterSizeBytes(url.sizeMin, url.sizeMax);
     }
   }
 
@@ -534,6 +569,14 @@ export function useGalleryFilterUrl() {
         ? null
         : String(selectedReleaseYearMax.value),
     );
+    for (const [key, bound] of [
+      ["ratingMin", selectedRatingMin],
+      ["ratingMax", selectedRatingMax],
+      ["sizeMin", selectedSizeMinBytes],
+      ["sizeMax", selectedSizeMaxBytes],
+    ] as const) {
+      setOrDelete(key, bound.value === null ? null : String(bound.value));
+    }
 
     // Only changed keys are written, so a write held back by a same-page
     // navigation can't restore values that navigation replaced.
@@ -598,6 +641,10 @@ export function useGalleryFilterUrl() {
       selectedLengthMaxHours,
       selectedReleaseYearMin,
       selectedReleaseYearMax,
+      selectedRatingMin,
+      selectedRatingMax,
+      selectedSizeMinBytes,
+      selectedSizeMaxBytes,
     ],
     () => pushDebounced(),
     { deep: true },

@@ -9,6 +9,10 @@ export type SmartCollectionSchema = {
      * The IDs of the roms in the collection. Roms hidden from the caller are left out.
      */
     rom_ids: Array<number>;
+    /**
+     * The total size of the files of the roms in `rom_ids`, in bytes.
+     */
+    fs_size_bytes?: number;
     path_cover_small: (string | null);
     path_cover_large: (string | null);
     /**

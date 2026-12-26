@@ -1,4 +1,4 @@
-"""Hidden and age-limited ROMs stay out of virtual collections and stats totals."""
+"""Hidden and age-limited ROMs stay out of collections and stats totals."""
 
 from typing import Any
 
@@ -9,8 +9,10 @@ from sqlalchemy import update
 from tests.auth_helpers import hide, user_headers
 from tests.factories import make_rom, make_save, make_screenshot, make_state
 
+from handler.auth.rom_visibility import UNRESTRICTED
+from handler.database import db_collection_handler, roms_handler
 from handler.database.base_handler import sync_session
-from models.collection import VirtualCollection
+from models.collection import Collection, SmartCollection, VirtualCollection
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
@@ -36,6 +38,95 @@ def _genres(client: TestClient, user: User, **params: Any) -> dict[str, Any]:
     )
     assert resp.status_code == status.HTTP_200_OK
     return {collection["name"]: collection for collection in resp.json()}
+
+
+class TestCollectionSizes:
+    """A collection's size counts the roms its caller can see."""
+
+    @pytest.fixture(params=["by_id", "off_the_index"])
+    def roms(
+        self,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+        viewer_user: User,
+        platform: Platform,
+    ) -> list[Rom]:
+        if request.param == "off_the_index":
+            monkeypatch.setattr(roms_handler, "ROM_SIZES_BY_ID_LIMIT", 0)
+        roms = [
+            make_rom(
+                platform,
+                f"Racer {size}",
+                fs_size_bytes=size,
+                manual_metadata={"genres": ["Racing"]},
+            )
+            for size in (1, 20, 300)
+        ]
+        make_rom(platform, "Not a member", fs_size_bytes=4_000)
+        hide(PermEntity.ROMS, roms[2].id, user_id=viewer_user.id)
+        return roms
+
+    @pytest.fixture
+    def paths(self, admin_user: User, roms: list[Rom]) -> dict[str, str]:
+        """The list route of each kind of collection, with one collection's own route."""
+        regular = db_collection_handler.add_collection(
+            Collection(
+                name="Racers", description="", is_public=True, user_id=admin_user.id
+            ),
+            visibility=UNRESTRICTED,
+        )
+        db_collection_handler.add_roms_to_collection(
+            regular.id, [rom.id for rom in roms], visibility=UNRESTRICTED
+        )
+        smart = db_collection_handler.add_smart_collection(
+            SmartCollection(
+                name="Smart racers",
+                description="",
+                is_public=True,
+                user_id=admin_user.id,
+                filter_criteria={"genres": ["Racing"]},
+            )
+        )
+        db_collection_handler.refresh_smart_collection(smart.id)
+        return {
+            "/api/collections": f"/api/collections/{regular.id}",
+            "/api/collections/smart": f"/api/collections/smart/{smart.id}",
+            "/api/collections/virtual?type=genre": (
+                f"/api/collections/virtual/{_genre_id('Racing')}"
+            ),
+        }
+
+    def test_only_visible_roms_count(
+        self,
+        client: TestClient,
+        admin_user: User,
+        viewer_user: User,
+        paths: dict[str, str],
+    ) -> None:
+        for user, size in ((admin_user, 321), (viewer_user, 21)):
+            for list_path, detail_path in paths.items():
+                listed = client.get(list_path, headers=user_headers(user))
+                detail = client.get(detail_path, headers=user_headers(user))
+
+                assert [c["fs_size_bytes"] for c in listed.json()] == [size], list_path
+                assert detail.json()["fs_size_bytes"] == size, detail_path
+
+    def test_adding_and_removing_roms_returns_the_new_size(
+        self,
+        client: TestClient,
+        admin_user: User,
+        roms: list[Rom],
+        paths: dict[str, str],
+    ) -> None:
+        path = f"{paths['/api/collections']}/roms"
+        headers = user_headers(admin_user)
+        body = {"rom_ids": [roms[1].id]}
+
+        removed = client.request("DELETE", path, headers=headers, json=body)
+        added = client.post(path, headers=headers, json=body)
+
+        assert removed.json()["fs_size_bytes"] == 301
+        assert added.json()["fs_size_bytes"] == 321
 
 
 class TestVirtualCollections:

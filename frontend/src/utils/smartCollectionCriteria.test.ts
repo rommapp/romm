@@ -62,6 +62,10 @@ function emptySnapshot(): GalleryFilterSnapshot {
     selectedLengthMaxHours: null,
     selectedReleaseYearMin: null,
     selectedReleaseYearMax: null,
+    selectedRatingMin: null,
+    selectedRatingMax: null,
+    selectedSizeMinBytes: null,
+    selectedSizeMaxBytes: null,
   };
 }
 
@@ -411,5 +415,29 @@ describe("buildSmartFilterCriteria: release year", () => {
     );
 
     expect(summary.map((row) => row.values)).toEqual([["1990"], ["1999"]]);
+  });
+});
+
+describe("buildSmartFilterCriteria: rating and size", () => {
+  it("stores the set bounds, zero included", () => {
+    const out = buildSmartFilterCriteria({
+      ...emptySnapshot(),
+      selectedRatingMin: 0,
+      selectedSizeMaxBytes: 949 * 1024 ** 2,
+    });
+
+    expect(out).toEqual({
+      average_rating_min: 0,
+      fs_size_bytes_max: 949 * 1024 ** 2,
+    });
+  });
+
+  it("summarizes a size in a readable unit", () => {
+    const summary = summarizeSmartFilterCriteria(
+      { average_rating_min: 80, fs_size_bytes_max: 949 * 1024 ** 2 },
+      tStub,
+    );
+
+    expect(summary.map((row) => row.values)).toEqual([["80"], ["949 MB"]]);
   });
 });

@@ -26,4 +26,12 @@ describe("CollectionTile", () => {
     expect(tile({ isPublic: true }).find(".globe").exists()).toBe(true);
     expect(tile({ isPublic: false }).find(".globe").exists()).toBe(false);
   });
+
+  it("shows the size only when there is one", () => {
+    const count = (sizeBytes: number) =>
+      tile({ sizeBytes }).find(".coll-tile__count").text();
+
+    expect(count(1536 * 1024 ** 2)).toContain("· 1.5 GB");
+    expect(count(0)).not.toContain("·");
+  });
 });

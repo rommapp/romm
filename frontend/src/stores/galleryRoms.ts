@@ -618,6 +618,10 @@ export default defineStore("v2GalleryRoms", {
         ),
         releaseYearMin: galleryFilter.selectedReleaseYearMin,
         releaseYearMax: galleryFilter.selectedReleaseYearMax,
+        averageRatingMin: galleryFilter.selectedRatingMin,
+        averageRatingMax: galleryFilter.selectedRatingMax,
+        fsSizeBytesMin: galleryFilter.selectedSizeMinBytes,
+        fsSizeBytesMax: galleryFilter.selectedSizeMaxBytes,
       };
     },
 
