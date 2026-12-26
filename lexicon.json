@@ -36,6 +36,14 @@
     {
       "name": "device",
       "definition": "A client a user registered (a handheld, a frontend app, RetroArch) that syncs saves and play sessions with RomM, identified by a fingerprint."
+    },
+    {
+      "name": "core",
+      "definition": "An emulator compiled to WebAssembly for one or more platforms; netplay cores are RomM's own pinned builds, separate from the ones EmulatorJS ships."
+    },
+    {
+      "name": "player",
+      "definition": "A person seated in a netplay room, with a slot that says which controller or Game Boy is theirs."
     }
   ]
 }
