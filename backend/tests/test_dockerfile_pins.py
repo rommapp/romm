@@ -1,5 +1,6 @@
 """Assert the dev and production images pin the same toolchain and assets."""
 
+import json
 import re
 import tomllib
 from collections import defaultdict
@@ -10,6 +11,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DOCKERFILES = ("docker/Dockerfile", "Dockerfile")
+NETCORES = REPO_ROOT / "netcores"
 JSDOS_RUNTIME = "frontend/src/views/Player/jsDosRuntime.ts"
 
 ARG_PATTERN = re.compile(r"^ARG ([A-Z0-9_]+)=(\S+)", re.M)
@@ -91,3 +93,16 @@ def test_jsdos_cdn_fallback_matches_the_image() -> None:
     assert (
         match.group(1) == image
     ), f"{JSDOS_RUNTIME} loads js-dos {match.group(1)}, the image ships {image}"
+
+
+def test_netplay_cores_build_with_the_emsdk_they_pin() -> None:
+    cores = json.loads((NETCORES / "cores.json").read_text())
+
+    assert _pin(DOCKERFILES[0], "NETCORES_EMSDK_VERSION") == cores["emsdk"]
+
+
+def test_every_netplay_core_has_a_pinned_build() -> None:
+    cores = json.loads((NETCORES / "cores.json").read_text())["cores"]
+    builds = json.loads((NETCORES / "builds.json").read_text())
+
+    assert builds.keys() == cores.keys()
