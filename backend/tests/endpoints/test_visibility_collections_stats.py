@@ -1,5 +1,6 @@
 """Hidden and age-limited ROMs stay out of collections and stats totals."""
 
+import json
 from typing import Any
 
 import pytest
@@ -127,6 +128,26 @@ class TestCollectionSizes:
 
         assert removed.json()["fs_size_bytes"] == 301
         assert added.json()["fs_size_bytes"] == 321
+
+    def test_saving_a_smart_collection_leaves_hidden_roms_out_of_its_size(
+        self, client: TestClient, editor_user: User, roms: list[Rom]
+    ) -> None:
+        hide(PermEntity.ROMS, roms[2].id, user_id=editor_user.id)
+        headers = user_headers(editor_user)
+        form = {
+            "name": "My racers",
+            "filter_criteria": json.dumps({"genres": ["Racing"]}),
+        }
+
+        created = client.post("/api/collections/smart", headers=headers, data=form)
+        updated = client.put(
+            f"/api/collections/smart/{created.json()['id']}",
+            headers=headers,
+            data={"description": "Fast"},
+        )
+
+        assert created.json()["fs_size_bytes"] == 21
+        assert updated.json()["fs_size_bytes"] == 21
 
 
 class TestVirtualCollections:

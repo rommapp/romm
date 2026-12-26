@@ -13,6 +13,7 @@ from handler.filesystem.resources_handler import ALLOWED_MANUAL_EXTENSIONS
 from handler.filesystem.roms_handler import category_for_path_parts
 from handler.roms.conversion import promote_single_file_to_folder
 from handler.roms.files import refresh_rom_files
+from handler.roms.smart_collections import refresh_affected_smart_collections
 from logger.logger import log
 from models.rom import DocSource, Rom, RomFile, RomFileCategory
 from utils.audio_tags import SOUNDTRACK_EXTENSIONS
@@ -248,6 +249,7 @@ async def commit_upload(
         raise UploadNotRegisteredException(
             "File uploaded but not registered yet, run a quick scan"
         ) from exc
+    refresh_affected_smart_collections([rom.id], membership_only=True)
 
     rom_file = db_rom_handler.get_rom_file_by_path(
         rom_id=rom.id,

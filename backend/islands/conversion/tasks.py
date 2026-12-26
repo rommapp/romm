@@ -37,6 +37,7 @@ from handler.filesystem import fs_rom_handler
 from handler.filesystem.firmware_handler import platform_firmware_dir
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.roms.files import refresh_rom_files
+from handler.roms.smart_collections import refresh_affected_smart_collections
 from islands.conversion.cache import cleanup_stale_conversions
 from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.db import db_snapshot_handler
@@ -465,6 +466,7 @@ class ConvertLibraryTask(Task):
         refreshed = db_rom_handler.get_rom(rom.id)
         if refreshed is not None:
             await refresh_rom_files(refreshed)
+            refresh_affected_smart_collections([rom.id], membership_only=True)
 
     @initialize_context()
     async def run(self, platform_id: int | None = None) -> dict[str, int]:

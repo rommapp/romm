@@ -37,7 +37,6 @@ from endpoints.responses.assets import (
     SlotSummarySchema,
 )
 from endpoints.responses.device import DeviceSyncSchema
-from endpoints.roms import refresh_affected_smart_collections
 from handler.assets.store import (
     assert_backup,
     assert_backups,
@@ -66,6 +65,7 @@ from handler.database import (
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.app_data_handler import APP_DATA_HASH_PATTERN
 from handler.filesystem.assets_handler import check_upload_archive, leaves_save_folder
+from handler.roms.smart_collections import refresh_affected_smart_collections
 from handler.scan_handler import scan_save
 from islands.snapshots.content.restore import (
     ConversionUnavailable,

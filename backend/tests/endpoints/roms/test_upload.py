@@ -13,11 +13,12 @@ from tests.factories import make_platform, make_rom
 from tests.redis_stubs import fail_expire, record_pipelines
 
 from endpoints.roms import upload as upload_endpoint
-from handler.database import db_rom_handler
+from handler.database import db_collection_handler, db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_rom_handler
 from handler.redis_handler import sync_cache
 from handler.roms import upload as rom_upload
+from models.collection import SmartCollection
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
 from models.rom import DocSource, Rom, RomFile, RomFileCategory
@@ -818,6 +819,37 @@ def test_complete_registers_nested_file(
     )
     assert after.fs_size_bytes == len(b"game") + len(b"readme") + len(b"patch bytes")
     assert after.md5_hash == "stored-md5"
+
+
+def test_an_upload_updates_smart_collections_filtering_on_size(
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    admin_user: User,
+    rom_upload_fs: Path,
+):
+    rom = _folder_rom(platform, admin_user, rom_upload_fs, {"game.bin": b"game"})
+    big = db_collection_handler.add_smart_collection(
+        SmartCollection(
+            name="Big games",
+            description="",
+            user_id=admin_user.id,
+            filter_criteria={"fs_size_bytes_min": 10},
+        )
+    )
+
+    response = _upload_into_rom(
+        client,
+        access_token,
+        rom,
+        filename="fix.ips",
+        folder="patches",
+        data=b"patch bytes",
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED
+    after = db_collection_handler.get_smart_collection(big.id)
+    assert after is not None and after.rom_ids == [rom.id]
 
 
 def test_complete_top_level_file_updates_rom_hashes(

@@ -7,8 +7,13 @@ from fastapi.testclient import TestClient
 from tests.auth_helpers import bearer
 from tests.factories import make_rom
 
-from handler.database import db_permission_handler, db_rom_handler
+from handler.database import (
+    db_collection_handler,
+    db_permission_handler,
+    db_rom_handler,
+)
 from handler.filesystem import fs_rom_handler
+from models.collection import SmartCollection
 from models.permission import PermAction, PermEntity
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
@@ -265,6 +270,48 @@ def test_delete_rom_file_shrinks_rom_size(
     after = db_rom_handler.get_rom(rom.id)
     assert after is not None
     assert after.fs_size_bytes == 10
+
+
+@pytest.mark.parametrize(
+    ("route", "category"),
+    [
+        ("files", RomFileCategory.GAME),
+        ("manuals/files", RomFileCategory.MANUAL),
+        ("walkthroughs/files", RomFileCategory.WALKTHROUGH),
+        ("soundtracks", RomFileCategory.SOUNDTRACK),
+        ("screenshots", RomFileCategory.SCREENSHOT),
+    ],
+)
+def test_deleting_a_file_updates_smart_collections_filtering_on_size(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    platform: Platform,
+    files_fs: Path,
+    route: str,
+    category: RomFileCategory,
+):
+    rom = _make_rom(admin_user, platform)
+    _add_file(rom, "kept.bin", RomFileCategory.GAME)
+    deleted = _add_file(rom, "deleted.bin", category)
+    big = db_collection_handler.add_smart_collection(
+        SmartCollection(
+            name="Big games",
+            description="",
+            user_id=admin_user.id,
+            filter_criteria={"fs_size_bytes_min": 15},
+        )
+    )
+    before = db_collection_handler.refresh_smart_collection(big.id)
+    assert before is not None and before.rom_ids == [rom.id]
+
+    response = client.delete(
+        f"/api/roms/{rom.id}/{route}/{deleted.id}", headers=bearer(access_token)
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    after = db_collection_handler.get_smart_collection(big.id)
+    assert after is not None and after.rom_ids == []
 
 
 def test_delete_rom_file_wrong_rom_returns_404(

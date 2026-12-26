@@ -8,7 +8,6 @@ from fastapi.responses import FileResponse
 
 from decorators.auth import protected_route
 from endpoints.responses.assets import StateSchema
-from endpoints.roms import refresh_affected_smart_collections
 from exceptions.endpoint_exceptions import RomNotFoundInDatabaseException
 from handler.assets.store import (
     assert_backup,
@@ -36,6 +35,7 @@ from handler.filesystem.assets_handler import (
     build_asset_file_response,
     check_upload_archive,
 )
+from handler.roms.smart_collections import refresh_affected_smart_collections
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log

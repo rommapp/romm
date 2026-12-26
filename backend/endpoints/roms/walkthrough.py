@@ -21,6 +21,7 @@ from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.roms.conversion import assert_promotable, promote_single_file_to_folder
+from handler.roms.smart_collections import refresh_affected_smart_collections
 from handler.roms.upload import CATEGORY_UPLOAD_FOLDERS
 from handler.walkthrough import fetch_gamefaqs_guide, validate_gamefaqs_url
 from handler.walkthrough.gamefaqs import GameFAQsFetchError
@@ -225,6 +226,8 @@ async def add_rom_gamefaqs_walkthrough(
             detail="There was an error saving the walkthrough",
         ) from exc
 
+    refresh_affected_smart_collections([rom.id], membership_only=True)
+
     log.info(
         f"Saved GameFAQs walkthrough {hl(file_name)} for "
         f"{hl(rom.name or 'ROM', color=BLUE)} [{hl(rom.fs_name)}]"
@@ -284,6 +287,7 @@ async def delete_rom_walkthrough_file(
 
     # doc_meta and rom_file_user rows cascade on the RomFile delete.
     db_rom_handler.delete_rom_file(file_id)
+    refresh_affected_smart_collections([rom.id], membership_only=True)
 
     log.info(
         f"Deleted walkthrough file {hl(rom_file.file_name)} from "
