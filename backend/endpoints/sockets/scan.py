@@ -941,7 +941,8 @@ async def _identify_rom(
         if scan_type == ScanType.HASHES:
             return
 
-        if stored_files is None or await has_resources(_added_rom):
+        # With sources the row was stored without the outcome of the artwork search.
+        if stored_files is None or metadata_sources or await has_resources(_added_rom):
             await download_rom_resources(
                 added_rom=_added_rom,
                 previous_url_cover=rom.url_cover,
