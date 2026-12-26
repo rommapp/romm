@@ -122,6 +122,7 @@ export default defineConfig(({ mode }) => {
           "**/assets/gme/**",
           "**/assets/easyrpg/**",
           "**/assets/parchment/**",
+          "**/assets/netcores/**",
         ],
       },
       proxy,

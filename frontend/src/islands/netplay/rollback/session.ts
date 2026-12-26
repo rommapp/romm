@@ -90,6 +90,8 @@ export class RollbackSession {
   private readonly peerFrame: number[];
   private readonly peerSkew: number[];
   private readonly peerChecks: Map<number, number>[];
+  /** The last frame compared, since every packet repeats the peer's check. */
+  private readonly compared: number[];
   private readonly ownChecks = new Map<number, number>();
   private nextCheck = CHECK_INTERVAL;
   private lastCheck: { frame: number; hash: number } | null = null;
@@ -111,6 +113,7 @@ export class RollbackSession {
     this.needed = perPlayer(() => this.inputDelay);
     this.peerFrame = perPlayer(() => 0);
     this.peerSkew = perPlayer(() => 0);
+    this.compared = perPlayer(() => 0);
     this.peerChecks = perPlayer(() => new Map<number, number>());
     for (const inputs of this.real) {
       for (let f = 0; f < this.inputDelay; f++) inputs.set(f, NEUTRAL);
@@ -177,7 +180,7 @@ export class RollbackSession {
         this.peerSkew[player]! +
         (skew - this.peerSkew[player]!) * SKEW_SMOOTHING;
     }
-    if (packet.check) {
+    if (packet.check && packet.check.frame > this.compared[player]!) {
       this.peerChecks[player]!.set(packet.check.frame, packet.check.hash);
       this.compareChecks();
     }
@@ -265,6 +268,7 @@ export class RollbackSession {
         const own = this.ownChecks.get(frame);
         if (own === undefined) continue;
         checks.delete(frame);
+        this.compared[player] = Math.max(this.compared[player]!, frame);
         this.stats.checked++;
         if (own !== hash) {
           this.stats.desyncs++;

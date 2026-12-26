@@ -1,17 +1,27 @@
 #!/bin/sh
-# Build the test games. Needs cc65 for the NES and gcc-mips-linux-gnu for the N64
-# (Debian packages); a console whose compiler is missing is skipped.
+# Build the test games. Needs cc65, sdcc and gcc-mips-linux-gnu
+# (Debian packages of the same names).
 set -eu
 cd "$(dirname "$0")"
 out="${1:-../dist}"
 mkdir -p "$out"
+cl65 -t none -C nes/nrom.cfg -o "$out/sofa-pong.nes" nes/sofa-pong.s
+rm -f nes/*.o
 
-if command -v cl65 >/dev/null; then
-	cl65 -t none -C nes/nrom.cfg -o "$out/sofa-pong.nes" nes/sofa-pong.s
-	rm -f nes/*.o
-else
-	echo "cc65 is missing: no NES game" >&2
-fi
+objects="$(mktemp -d)"
+trap 'rm -rf "$objects"' EXIT
+sdasgb -o "$objects/crt0.rel" gb/crt0.s
+# game_boy <source> <file> <pack flags> <defines>
+game_boy() {
+	sdcc -msm83 --opt-code-speed $4 -c -o "$objects/game.rel" "gb/$1"
+	sdcc -msm83 --no-std-crt0 --code-loc 0x200 --data-loc 0xc000 \
+		-o "$objects/game.ihx" "$objects/crt0.rel" "$objects/game.rel"
+	python3 gb/pack.py $3 "$objects/game.ihx" "$out/$2"
+}
+game_boy swap-meet.c swap-meet.gb "" ""
+game_boy swap-meet.c swap-meet-double.gbc --color -DCOLOR
+game_boy swap-meet.c swap-meet-fast.gbc --color "-DCOLOR -DFAST"
+game_boy cable-probe.c cable-probe.gb "" ""
 
 n64() {
 	name="$1"
@@ -25,10 +35,6 @@ n64() {
 	rm "$out/$name.elf"
 }
 
-if command -v mips-linux-gnu-gcc >/dev/null; then
-	n64 sofa-hockey
-	# The same game with every spare instruction used, as a slow real one.
-	n64 sofa-hockey-heavy -DHEAVY
-else
-	echo "gcc-mips-linux-gnu is missing: no N64 game" >&2
-fi
+n64 sofa-hockey
+# The same game with every spare instruction used, as a slow real one.
+n64 sofa-hockey-heavy -DHEAVY

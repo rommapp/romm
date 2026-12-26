@@ -58,6 +58,7 @@ frontend/assets/pico8
 frontend/assets/gme
 frontend/assets/easyrpg
 frontend/assets/parchment
+frontend/assets/netcores
 
 # virtualenv
 .venv

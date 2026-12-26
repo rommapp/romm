@@ -116,6 +116,7 @@ describe("RollbackSession", () => {
     expect(desyncs).toEqual([]);
     for (const { stats } of sessions) {
       expect(stats.checked).toBeGreaterThan(40);
+      expect(stats.checked).toBeLessThanOrEqual(3000 / 60);
     }
   });
 

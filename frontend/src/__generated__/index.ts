@@ -203,6 +203,7 @@ export type { MusicTrackSchema } from './models/MusicTrackSchema';
 export type { MuteRequest } from './models/MuteRequest';
 export type { MuteResponse } from './models/MuteResponse';
 export type { NetplayICEServer } from './models/NetplayICEServer';
+export type { NetplayMode } from './models/NetplayMode';
 export type { NotificationActorSchema } from './models/NotificationActorSchema';
 export type { NotificationChannelCodePayload } from './models/NotificationChannelCodePayload';
 export type { NotificationChannelMinLevel } from './models/NotificationChannelMinLevel';

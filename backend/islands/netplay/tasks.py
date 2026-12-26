@@ -1,4 +1,6 @@
-from islands.netplay.room_store import netplay_handler
+import time
+
+from islands.netplay.room_store import drop_expired_seats, netplay_handler
 from logger.logger import log
 from tasks.registry import CLEANUP_NETPLAY_SPEC
 from tasks.tasks import PeriodicTask
@@ -13,6 +15,9 @@ class CleanupNetplayTask(PeriodicTask):
             return
 
         netplay_rooms = await netplay_handler.get_all()
+        now = time.time()
+        for room in netplay_rooms.values():
+            drop_expired_seats(room, now)
         rooms_to_delete = [
             sid for sid, r in netplay_rooms.items() if len(r.get("players", {})) == 0
         ]

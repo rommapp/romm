@@ -56,6 +56,8 @@ const defaultHeartbeat: Heartbeat = {
     DISABLE_PARCHMENT: false,
     EJS_CORES: {},
     EJS_NIGHTLY_CORES: {},
+    ROLLBACK_CORES: {},
+    LINK_CORES: {},
   },
   FRONTEND: {
     DISABLE_USERPASS_LOGIN: false,
