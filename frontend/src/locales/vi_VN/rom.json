@@ -563,6 +563,7 @@
   "walkthrough": "Hướng dẫn chơi",
   "walkthrough-add-failed": "Không thêm được hướng dẫn: {error}",
   "walkthrough-added": "Đã thêm hướng dẫn",
+  "walkthrough-added-archived": "GameFAQs đã chặn yêu cầu, nên bản lưu trữ ngày {date} đã được thêm",
   "walkthrough-empty": "Chưa có hướng dẫn",
   "walkthrough-remove-failed": "Không gỡ được hướng dẫn: {error}",
   "walkthrough-removed": "Đã gỡ hướng dẫn",

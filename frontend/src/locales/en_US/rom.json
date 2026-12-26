@@ -563,6 +563,7 @@
   "walkthrough": "Walkthrough",
   "walkthrough-add-failed": "Could not add walkthrough: {error}",
   "walkthrough-added": "Walkthrough added",
+  "walkthrough-added-archived": "GameFAQs blocked the request, so an archived copy from {date} was added",
   "walkthrough-empty": "No walkthroughs yet",
   "walkthrough-remove-failed": "Failed to remove walkthrough: {error}",
   "walkthrough-removed": "Walkthrough removed",

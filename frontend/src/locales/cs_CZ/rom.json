@@ -563,6 +563,7 @@
   "walkthrough": "Návod",
   "walkthrough-add-failed": "Nepodařilo se přidat návod: {error}",
   "walkthrough-added": "Návod přidán",
+  "walkthrough-added-archived": "GameFAQs požadavek zablokoval, proto byla přidána archivovaná kopie z {date}",
   "walkthrough-empty": "Zatím žádné návody",
   "walkthrough-remove-failed": "Nepodařilo se odstranit návod: {error}",
   "walkthrough-removed": "Návod odstraněn",

@@ -563,6 +563,7 @@
   "walkthrough": "공략",
   "walkthrough-add-failed": "공략을 추가할 수 없습니다: {error}",
   "walkthrough-added": "공략을 추가했습니다",
+  "walkthrough-added-archived": "GameFAQs가 요청을 차단하여 {date}에 보관된 사본을 추가했습니다",
   "walkthrough-empty": "아직 공략이 없습니다",
   "walkthrough-remove-failed": "공략 제거 실패: {error}",
   "walkthrough-removed": "공략을 제거했습니다",

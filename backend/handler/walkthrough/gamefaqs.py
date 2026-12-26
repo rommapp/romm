@@ -9,21 +9,29 @@ SSRF-protected httpx client, with an extra host allowlist below.
 
 from __future__ import annotations
 
+import re
+from datetime import datetime, timezone
 from html.parser import HTMLParser
-from typing import TypedDict
+from typing import Final, TypedDict
 from urllib.parse import urlparse
 
 import httpx2
 
+from logger.logger import log
 from utils.context import ctx_httpx_client
 
+GAMEFAQS_CANONICAL_HOST: Final = "gamefaqs.gamespot.com"
 GAMEFAQS_HOSTS = frozenset(
     {
-        "gamefaqs.gamespot.com",
+        GAMEFAQS_CANONICAL_HOST,
         "www.gamefaqs.com",
         "gamefaqs.com",
     }
 )
+
+WAYBACK_CDX_URL: Final = "https://web.archive.org/cdx/search/cdx"
+WAYBACK_WEB_URL: Final = "https://web.archive.org/web"
+_WAYBACK_TIMESTAMP_RE: Final = re.compile(r"[0-9]{14}")
 
 # Cap the response we will read into memory (guides are text; 8 MiB is plenty).
 MAX_GUIDE_BYTES = 8 * 1024 * 1024
@@ -37,8 +45,17 @@ class ParsedGuide(TypedDict):
     text: str
 
 
+class FetchedGuide(ParsedGuide):
+    source_url: str
+    archived_at: datetime | None
+
+
 class GameFAQsFetchError(Exception):
     """Raised when a GameFAQs guide cannot be fetched or parsed."""
+
+
+class BotChallengeError(Exception):
+    """Raised when a site answers with an anti-bot page."""
 
 
 def validate_gamefaqs_url(url: str) -> str:
@@ -151,57 +168,124 @@ def is_bot_challenge(response: httpx2.Response) -> bool:
     return "cloudflare" in response.headers.get("server", "").lower()
 
 
-async def fetch_gamefaqs_guide(url: str) -> ParsedGuide:
-    """Fetch and parse a GameFAQs guide. Raises GameFAQsFetchError on failure."""
-    validate_gamefaqs_url(url)
+async def _get_page(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    params: dict[str, str] | None = None,
+    follow_redirects: bool = False,
+) -> bytes:
+    """GET a page, reading at most MAX_GUIDE_BYTES of it.
 
+    Raises:
+        BotChallengeError: The site served an anti-bot page.
+        httpx2.HTTPError: The request failed or returned an error status.
+    """
     client = ctx_httpx_client.get()
     request = client.build_request(
-        "GET",
-        url,
-        headers={
-            "User-Agent": "Mozilla/5.0 (compatible; RomM/1.0; +https://romm.app)",
-            "Accept": "text/html,application/xhtml+xml",
-        },
-        timeout=30.0,
+        "GET", url, headers=headers, params=params, timeout=30.0
+    )
+    # Streamed so the cap bounds what is read, not a body already buffered in full.
+    response = await client.send(
+        request, stream=True, follow_redirects=follow_redirects
     )
     try:
-        # Streamed so the size cap bounds what is read, rather than truncating a
-        # body already buffered in full.
-        response = await client.send(request, stream=True, follow_redirects=True)
-    except Exception as exc:
-        raise GameFAQsFetchError(f"Could not fetch guide: {exc}") from exc
-
-    try:
-        # A challenge page carries a 403 and challenge HTML, so it would
-        # otherwise surface as an opaque status error or an empty parse.
         if is_bot_challenge(response):
-            raise GameFAQsFetchError(
-                "GameFAQs is blocking automated requests for this guide. Open "
-                "the guide in your browser, save it as a text file, and upload "
-                "it here instead."
-            )
+            raise BotChallengeError
+        response.raise_for_status()
 
         chunks: list[bytes] = []
         read = 0
-        try:
-            response.raise_for_status()
-            async for chunk in response.aiter_bytes():
-                chunks.append(chunk)
-                read += len(chunk)
-                if read >= MAX_GUIDE_BYTES:
-                    break
-        except Exception as exc:
-            raise GameFAQsFetchError(f"Could not fetch guide: {exc}") from exc
+        async for chunk in response.aiter_bytes():
+            chunks.append(chunk)
+            read += len(chunk)
+            if read >= MAX_GUIDE_BYTES:
+                break
     finally:
         await response.aclose()
+    return b"".join(chunks)[:MAX_GUIDE_BYTES]
 
-    content = b"".join(chunks)[:MAX_GUIDE_BYTES]
-    guide = parse_gamefaqs_guide(content.decode("utf-8", errors="replace"))
 
+def _parse_page(content: bytes) -> ParsedGuide:
+    return parse_gamefaqs_guide(content.decode("utf-8", errors="replace"))
+
+
+async def _latest_snapshot_timestamp(page_url: str) -> str | None:
+    """The Wayback Machine timestamp of a page's newest good capture, if any."""
+    body = await _get_page(
+        WAYBACK_CDX_URL,
+        params={
+            "url": page_url,
+            "matchType": "exact",
+            "filter": "statuscode:200",
+            "fl": "timestamp",
+            "limit": "-1",
+        },
+    )
+    timestamp = body.decode("ascii", errors="replace").strip()
+    return timestamp if _WAYBACK_TIMESTAMP_RE.fullmatch(timestamp) else None
+
+
+async def _fetch_archived_guide(url: str) -> FetchedGuide | None:
+    """Fetch a guide's newest Wayback Machine snapshot, or None without a usable one."""
+    # Snapshots are filed under the canonical host, without tracking parameters.
+    page_url = f"https://{GAMEFAQS_CANONICAL_HOST}{urlparse(url).path.rstrip('/')}"
+    try:
+        timestamp = await _latest_snapshot_timestamp(page_url)
+        if timestamp is None:
+            return None
+        archived_at = datetime.strptime(timestamp, "%Y%m%d%H%M%S").replace(
+            tzinfo=timezone.utc
+        )
+        # "id_" asks for the page as captured, without the archive's toolbar.
+        content = await _get_page(f"{WAYBACK_WEB_URL}/{timestamp}id_/{page_url}")
+    except (httpx2.HTTPError, BotChallengeError, ValueError) as exc:
+        log.warning(f"Could not fetch an archived copy of {page_url}: {exc!r}")
+        return None
+
+    guide = _parse_page(content)
+    if not guide["text"]:
+        return None
+    return FetchedGuide(
+        **guide,
+        source_url=f"{WAYBACK_WEB_URL}/{timestamp}/{page_url}",
+        archived_at=archived_at,
+    )
+
+
+async def fetch_gamefaqs_guide(url: str) -> FetchedGuide:
+    """Fetch and parse a GameFAQs guide, from the Wayback Machine if it is blocked.
+
+    Raises:
+        GameFAQsFetchError: No guide text could be fetched.
+    """
+    validate_gamefaqs_url(url)
+
+    try:
+        content = await _get_page(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; RomM/1.0; +https://romm.app)",
+                "Accept": "text/html,application/xhtml+xml",
+            },
+            follow_redirects=True,
+        )
+    except BotChallengeError as exc:
+        archived = await _fetch_archived_guide(url)
+        if archived is not None:
+            return archived
+        raise GameFAQsFetchError(
+            "GameFAQs is blocking automated requests for this guide, and no "
+            "archived copy could be used. Open the guide in your browser, save "
+            "it as a text file, and upload it here instead."
+        ) from exc
+    except Exception as exc:
+        raise GameFAQsFetchError(f"Could not fetch guide: {exc}") from exc
+
+    guide = _parse_page(content)
     if not guide["text"]:
         raise GameFAQsFetchError(
             "No guide text found at that URL. It may be a formatted guide or "
             "an unsupported page."
         )
-    return guide
+    return FetchedGuide(**guide, source_url=url, archived_at=None)

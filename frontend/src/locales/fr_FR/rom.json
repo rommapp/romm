@@ -563,6 +563,7 @@
   "walkthrough": "Soluce",
   "walkthrough-add-failed": "Impossible d'ajouter la soluce : {error}",
   "walkthrough-added": "Soluce ajoutée",
+  "walkthrough-added-archived": "GameFAQs a bloqué la requête, une copie archivée du {date} a donc été ajoutée",
   "walkthrough-empty": "Aucune soluce pour le moment",
   "walkthrough-remove-failed": "Échec de la suppression de la soluce : {error}",
   "walkthrough-removed": "Soluce supprimée",

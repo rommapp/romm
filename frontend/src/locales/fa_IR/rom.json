@@ -563,6 +563,7 @@
   "walkthrough": "راهنمای مراحل",
   "walkthrough-add-failed": "افزودن راهنمای مراحل ممکن نشد: {error}",
   "walkthrough-added": "راهنمای مراحل افزوده شد",
+  "walkthrough-added-archived": "GameFAQs درخواست را مسدود کرد، بنابراین نسخهٔ بایگانی‌شدهٔ {date} افزوده شد",
   "walkthrough-empty": "هنوز راهنمای مراحلی وجود ندارد",
   "walkthrough-remove-failed": "حذف راهنمای مراحل ناموفق بود: {error}",
   "walkthrough-removed": "راهنمای مراحل حذف شد",

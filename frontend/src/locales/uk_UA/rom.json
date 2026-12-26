@@ -563,6 +563,7 @@
   "walkthrough": "Проходження",
   "walkthrough-add-failed": "Не вдалося додати проходження: {error}",
   "walkthrough-added": "Проходження додано",
+  "walkthrough-added-archived": "GameFAQs заблокував запит, тому додано архівну копію від {date}",
   "walkthrough-empty": "Проходжень ще немає",
   "walkthrough-remove-failed": "Не вдалося вилучити проходження: {error}",
   "walkthrough-removed": "Проходження вилучено",

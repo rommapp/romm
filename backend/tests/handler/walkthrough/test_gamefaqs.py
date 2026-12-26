@@ -1,3 +1,6 @@
+from collections.abc import AsyncGenerator, Callable
+from datetime import datetime, timezone
+
 import httpx2
 import pytest
 
@@ -11,7 +14,7 @@ from handler.walkthrough.gamefaqs import (
     GameFAQsFetchError,
     is_bot_challenge,
 )
-from utils.context import ctx_httpx_client
+from utils.context import ctx_httpx_client, set_context_var
 
 
 def test_parse_extracts_title_author_and_pre_text():
@@ -83,19 +86,6 @@ def _response(
     )
 
 
-class _StreamingClient:
-    """Minimal stand-in for the shared httpx client's streaming interface."""
-
-    def __init__(self, response: httpx2.Response) -> None:
-        self._response = response
-
-    def build_request(self, *_args, **_kwargs):
-        return None
-
-    async def send(self, *_args, **_kwargs):
-        return self._response
-
-
 def test_detects_cloudflare_managed_challenge():
     # Headers as served by GameFAQs behind Cloudflare bot protection.
     response = _response(403, {"cf-mitigated": "challenge", "server": "cloudflare"})
@@ -120,35 +110,138 @@ def test_other_responses_are_not_treated_as_challenges(status, headers):
     assert not is_bot_challenge(_response(status, headers))
 
 
-async def test_fetch_stops_reading_at_the_size_cap():
+GUIDE_URL = "https://gamefaqs.gamespot.com/snes/563538-chrono-trigger/faqs/1"
+GUIDE_HTML = b"<title>Chrono Trigger - GameFAQs</title><pre>Guide body</pre>"
+CDX_PATH = "/cdx/search/cdx"
+TIMESTAMP = "20260405142435"
+
+Handler = Callable[[httpx2.Request], httpx2.Response]
+
+
+@pytest.fixture
+async def serve() -> AsyncGenerator[Callable[[Handler], list[httpx2.Request]]]:
+    """Answer the shared client's requests from a handler, and record them."""
+    requests: list[httpx2.Request] = []
+    handlers: list[Handler] = []
+
+    def dispatch(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return handlers[-1](request)
+
+    def install(handler: Handler) -> list[httpx2.Request]:
+        handlers.append(handler)
+        return requests
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(dispatch)) as client:
+        async with set_context_var(ctx_httpx_client, client):
+            yield install
+
+
+def _blocked_with_archive(
+    cdx: httpx2.Response, snapshot: httpx2.Response | None = None
+) -> Handler:
+    """GameFAQs serves a challenge, and the Wayback Machine the given answers."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host != "web.archive.org":
+            return httpx2.Response(403, headers={"cf-mitigated": "challenge"})
+        if request.url.path == CDX_PATH:
+            return cdx
+        assert snapshot is not None, "no snapshot should be requested"
+        return snapshot
+
+    return handler
+
+
+async def test_fetch_stops_reading_at_the_size_cap(serve):
     """The cap must bound what is read, not truncate an already-buffered body."""
     oversized = b"<pre>" + b"x" * (MAX_GUIDE_BYTES * 2)
-    served = _response(200, {"content-type": "text/html"}, content=oversized)
+    serve(lambda _: httpx2.Response(200, content=oversized))
 
-    token = ctx_httpx_client.set(_StreamingClient(served))  # type: ignore[arg-type]
-    try:
-        guide = await fetch_gamefaqs_guide(
-            "https://gamefaqs.gamespot.com/snes/563538-chrono-trigger/faqs/1"
-        )
-    finally:
-        ctx_httpx_client.reset(token)
+    guide = await fetch_gamefaqs_guide(GUIDE_URL)
 
     # Body is capped, and the guide still parses out of the truncated HTML.
     assert 0 < len(guide["text"]) <= MAX_GUIDE_BYTES
 
 
-async def test_fetch_explains_how_to_recover_from_a_bot_challenge():
-    """A challenge must surface as actionable advice, not an opaque 403."""
-    challenge = _response(403, {"cf-mitigated": "challenge", "server": "cloudflare"})
+async def test_fetch_leaves_the_archive_alone_when_gamefaqs_answers(serve):
+    requests = serve(lambda _: httpx2.Response(200, content=GUIDE_HTML))
 
-    token = ctx_httpx_client.set(_StreamingClient(challenge))  # type: ignore[arg-type]
-    try:
-        with pytest.raises(GameFAQsFetchError) as exc:
-            await fetch_gamefaqs_guide(
-                "https://gamefaqs.gamespot.com/gba/471043-advance-wars/faqs/23604"
-            )
-    finally:
-        ctx_httpx_client.reset(token)
+    guide = await fetch_gamefaqs_guide(GUIDE_URL)
+
+    assert guide["text"] == "Guide body"
+    assert guide["source_url"] == GUIDE_URL
+    assert guide["archived_at"] is None
+    assert [r.url.host for r in requests] == ["gamefaqs.gamespot.com"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        GUIDE_URL,
+        f"{GUIDE_URL}/?utm_source=newsletter#top",
+        "https://www.gamefaqs.com/snes/563538-chrono-trigger/faqs/1",
+    ],
+)
+async def test_blocked_fetch_uses_the_latest_snapshot(serve, url):
+    requests = serve(
+        _blocked_with_archive(
+            httpx2.Response(200, text=f"{TIMESTAMP}\n"),
+            httpx2.Response(200, content=GUIDE_HTML),
+        )
+    )
+
+    guide = await fetch_gamefaqs_guide(url)
+
+    assert guide["title"] == "Chrono Trigger"
+    assert guide["text"] == "Guide body"
+    assert guide["archived_at"] == datetime(2026, 4, 5, 14, 24, 35, tzinfo=timezone.utc)
+    assert guide["source_url"] == f"https://web.archive.org/web/{TIMESTAMP}/{GUIDE_URL}"
+    _, lookup, snapshot = requests
+    assert lookup.url.params["url"] == GUIDE_URL
+    assert (
+        str(snapshot.url) == f"https://web.archive.org/web/{TIMESTAMP}id_/{GUIDE_URL}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("cdx", "snapshot"),
+    [
+        pytest.param(httpx2.Response(200, text=""), None, id="never-archived"),
+        pytest.param(httpx2.Response(503), None, id="archive-down"),
+        pytest.param(httpx2.Response(200, text="<html>"), None, id="bad-index"),
+        pytest.param(
+            httpx2.Response(200, text="99999999999999"), None, id="impossible-date"
+        ),
+        pytest.param(
+            httpx2.Response(200, text=TIMESTAMP),
+            httpx2.Response(200, text="<p>an image map</p>"),
+            id="no-guide-text",
+        ),
+        pytest.param(
+            httpx2.Response(200, text=TIMESTAMP),
+            httpx2.Response(302, headers={"location": "https://example.com/"}),
+            id="redirect",
+        ),
+    ],
+)
+async def test_blocked_fetch_without_a_usable_snapshot_explains_how_to_recover(
+    serve, cdx, snapshot
+):
+    """A challenge must surface as actionable advice, not an opaque 403."""
+    serve(_blocked_with_archive(cdx, snapshot))
+
+    with pytest.raises(GameFAQsFetchError) as exc:
+        await fetch_gamefaqs_guide(GUIDE_URL)
 
     assert "blocking automated requests" in str(exc.value)
     assert "upload" in str(exc.value)
+
+
+async def test_missing_guide_does_not_use_the_archive(serve):
+    requests = serve(lambda _: httpx2.Response(404))
+
+    with pytest.raises(GameFAQsFetchError, match="Could not fetch guide"):
+        await fetch_gamefaqs_guide(GUIDE_URL)
+
+    assert len(requests) == 1

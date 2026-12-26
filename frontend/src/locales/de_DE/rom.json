@@ -563,6 +563,7 @@
   "walkthrough": "Komplettlösung",
   "walkthrough-add-failed": "Komplettlösung konnte nicht hinzugefügt werden: {error}",
   "walkthrough-added": "Komplettlösung hinzugefügt",
+  "walkthrough-added-archived": "GameFAQs hat die Anfrage blockiert, daher wurde eine archivierte Kopie vom {date} hinzugefügt",
   "walkthrough-empty": "Noch keine Komplettlösungen",
   "walkthrough-remove-failed": "Komplettlösung konnte nicht entfernt werden: {error}",
   "walkthrough-removed": "Komplettlösung entfernt",
