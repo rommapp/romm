@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Final
 
+from rq.timeouts import JobTimeoutException
 from sqlalchemy.exc import IntegrityError
 
 from handler.database import db_rom_handler
@@ -17,6 +18,9 @@ MAX_GROUP_ROMS: Final = 100
 MAX_GROUP_FILES: Final = 1000
 # The most a killed scan has to read again, and the longest a read ROM stays unreported.
 MAX_GROUP_DELAY_SECONDS: Final = 0.25
+
+
+type _Pending = tuple[ScannedRom, asyncio.Future[StoredRom | None]]
 
 
 class ReadSlot:
@@ -45,7 +49,7 @@ class NewRomWriter:
         self._slots = slots
         self.grouped = grouped
         self._unread = 0
-        self._pending: list[tuple[ScannedRom, asyncio.Future[StoredRom | None]]] = []
+        self._pending: list[_Pending] = []
         self._pending_files = 0
         self._timer: asyncio.TimerHandle | None = None
 
@@ -100,21 +104,44 @@ class NewRomWriter:
         if not pending:
             return
 
+        try:
+            self._resolve(pending)
+        except Exception as exc:
+            _fail_waiting(pending, exc)
+        finally:
+            # A waiting ROM would otherwise hang the scan.
+            _fail_waiting(pending, RuntimeError("The scan stopped storing its group"))
+
+    @staticmethod
+    def _resolve(pending: list[_Pending]) -> None:
         results: Sequence[StoredRom | None]
         try:
             results = db_rom_handler.add_scanned_roms([rom for rom, _ in pending])
+        except JobTimeoutException:
+            # Raised by a signal, maybe after the commit, when a retry would find every row taken.
+            raise
         except Exception as exc:
             log.debug(f"Storing {len(pending)} ROMs one by one: {exc}")
             for scanned, stored in pending:
                 try:
                     result = store_new_rom(scanned)
+                except JobTimeoutException:
+                    raise
                 except Exception as rom_exc:
-                    stored.set_exception(rom_exc)
+                    _fail_waiting([(scanned, stored)], rom_exc)
                 else:
-                    stored.set_result(result)
+                    if not stored.done():
+                        stored.set_result(result)
             return
         for (_, stored), result in zip(pending, results, strict=True):
-            stored.set_result(result)
+            if not stored.done():
+                stored.set_result(result)
+
+
+def _fail_waiting(pending: list[_Pending], exc: Exception) -> None:
+    for _, stored in pending:
+        if not stored.done():
+            stored.set_exception(exc)
 
 
 def store_new_rom(scanned: ScannedRom) -> StoredRom | None:

@@ -586,7 +586,7 @@ def _should_hash_firmware(
     )
 
 
-# What a scan records for a ROM no source gave artwork for.
+# What a scan with no source records for a ROM without artwork.
 NO_ARTWORK_PATHS: Final[dict[str, Any]] = {
     "path_cover_s": None,
     "path_cover_l": None,
@@ -804,22 +804,43 @@ async def _identify_rom(
                         f"{hl(missing_match.name or missing_match.fs_name, color=BLUE)}, "
                         "but another file claimed it first"
                     )
-                # Stored whole, so a scan that dies before its final write still
-                # leaves a row that rename detection can match.
+                files = fs_rom["files"]
+                # A later quick scan saves covers only for new file rows, so these
+                # rows are written after the lookup, along with their covers.
+                has_track_covers = any(
+                    f.track_meta and f.track_meta.has_embedded_cover for f in files
+                )
+                has_cart_cover = bool(
+                    fs_rom_handler.get_pico8_cover_url(
+                        platform.slug, fs_rom["fs_name"], fs_rom["fs_path"]
+                    )
+                )
+                gets_artwork = (
+                    bool(metadata_sources)
+                    or has_cart_cover
+                    or scan_type == ScanType.HASHES
+                )
                 new_rom = ScannedRom(
-                    {**rom_attrs, **fs_rom_file_attrs(fs_rom), **NO_ARTWORK_PATHS},
-                    fs_rom["files"],
+                    {
+                        **rom_attrs,
+                        **fs_rom_file_attrs(fs_rom),
+                        **({} if gets_artwork else NO_ARTWORK_PATHS),
+                    },
+                    [] if has_track_covers else files,
                 )
-                if writer and writer.grouped:
-                    in_flight.remove()
-                stored = (
-                    await writer.add(new_rom, slot)
-                    if writer
-                    else store_new_rom(new_rom)
-                )
+                # Work left after the insert is lost if the scan dies, so a ROM
+                # with any keeps its slot, which bounds how many are exposed.
+                if writer is None or has_track_covers or has_cart_cover:
+                    stored = store_new_rom(new_rom)
+                else:
+                    if writer.grouped:
+                        in_flight.remove()
+                    stored = await writer.add(new_rom, slot)
                 if stored is None:
                     return
-                rom, stored_files = stored
+                rom = stored.rom
+                if not has_track_covers:
+                    stored_files = stored.files
 
         # Re-read the filename tags onto an existing entry. Written onto the instance
         # rather than through update_rom because scan_rom carries these columns
