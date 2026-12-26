@@ -127,6 +127,15 @@ describe("HTML5 storage bridge", () => {
     expect(saved()).toEqual({});
   });
 
+  it("saves everything a game stores up to the quota", () => {
+    const { game, saved } = openGame(html5FrameName({}));
+    const value = "x".repeat(5 * 1024 * 1024 - "big".length);
+
+    game.localStorage.setItem("big", value);
+
+    expect(saved().big).toHaveLength(value.length);
+  });
+
   it("leaves its writes in the frame's name for the game's next page", () => {
     const first = openGame(html5FrameName({ a: "1" }));
     first.game.localStorage.setItem("b", "2");

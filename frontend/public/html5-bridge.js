@@ -1,7 +1,7 @@
-// Runs first in every page of an HTML5 game. Storage APIs throw in the sandboxed
-// frame, so this stands in for them and posts localStorage writes to the player,
-// which syncs them as a save. src/utils/html5Storage.ts is the player's end.
+// Stands in for the storage APIs, which throw in an HTML5 game's sandboxed frame,
+// and posts localStorage writes to the player's end, src/utils/html5Storage.ts.
 (() => {
+  // Copies of html5Storage.ts, which a plain script can't import. Its tests run both.
   const FRAME_NAME_PREFIX = "romm-html5:";
   const MESSAGE_TYPE = "romm:html5-storage";
   const MAX_CHARS = 5 * 1024 * 1024;

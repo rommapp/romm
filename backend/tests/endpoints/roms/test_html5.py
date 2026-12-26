@@ -39,6 +39,22 @@ def _make_game(library: Path, platform: Platform, name: str, *paths: str) -> Rom
     return rom
 
 
+def _make_lone_page(library: Path, platform: Platform, name: str) -> Rom:
+    rom = make_rom(platform, name, fs_extension="html")
+    db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=rom.id,
+            file_name=rom.fs_name,
+            file_path=rom.fs_path,
+            file_size_bytes=1,
+        )
+    )
+    on_disk = library / rom.full_path
+    on_disk.parent.mkdir(parents=True, exist_ok=True)
+    on_disk.write_bytes(PAGE)
+    return rom
+
+
 @pytest.fixture
 def game(real_library: Path, platform: Platform) -> Rom:
     return _make_game(
@@ -148,18 +164,7 @@ def test_unknown_paths_are_not_found(client: TestClient, headers, game: Rom, pat
 def test_a_lone_page_is_served_by_name(
     client: TestClient, headers, real_library: Path, platform: Platform
 ):
-    rom = make_rom(platform, "2048", fs_extension="html")
-    db_rom_handler.add_rom_file(
-        RomFile(
-            rom_id=rom.id,
-            file_name=rom.fs_name,
-            file_path=rom.fs_path,
-            file_size_bytes=1,
-        )
-    )
-    on_disk = real_library / rom.full_path
-    on_disk.parent.mkdir(parents=True, exist_ok=True)
-    on_disk.write_bytes(PAGE)
+    rom = _make_lone_page(real_library, platform, "2048")
 
     url = _launch(client, headers, rom)
 
@@ -168,12 +173,16 @@ def test_a_lone_page_is_served_by_name(
 
 
 def test_a_token_reads_only_its_own_game(
-    client: TestClient, headers, game: Rom, real_library: Path, platform: Platform
+    client: TestClient, headers, real_library: Path, platform: Platform
 ):
-    other = _make_game(real_library, platform, "Other", "index.html")
-    url = _launch(client, headers, game)
+    # Lone pages share a folder, so only the token tells the two games apart.
+    rom = _make_lone_page(real_library, platform, "2048")
+    other = _make_lone_page(real_library, platform, "Other")
+    url = _launch(client, headers, rom)
 
-    response = client.get(url.replace(f"/roms/{game.id}/", f"/roms/{other.id}/"))
+    response = _file(
+        client, url.replace(f"/roms/{rom.id}/", f"/roms/{other.id}/"), other.fs_name
+    )
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 

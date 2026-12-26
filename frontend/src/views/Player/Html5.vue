@@ -60,9 +60,8 @@ const stage = computed(() => frame.value?.parentElement);
 const { enter: enterFullscreen, exit: exitFullscreen } =
   usePlayerFullscreen(stage);
 
-// A sandbox lets a game send its own frame to another site, with its saves. Only
-// the policy of the page holding it can stop that, and RomM's own page also embeds
-// trailers and streams, so the game gets a page to itself.
+// Only the page holding a sandboxed frame can stop it moving to another site with its
+// saves. RomM's own page has to allow trailers and streams, so the game gets this one.
 const HOLDER_PAGE = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="frame-src 'self'">
 <style>
