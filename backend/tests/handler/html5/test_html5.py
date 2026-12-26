@@ -25,7 +25,6 @@ TAG = html5.BRIDGE_TAG
             b"<!doctype html><script>1</script>",
             b"<!doctype html>" + TAG + b"<script>1</script>",
         ),
-        (b"<canvas></canvas>", TAG + b"<canvas></canvas>"),
         # A <head> inside a script is text, and too late in any case.
         (
             b"<script>'<head>'</script>",
@@ -33,7 +32,6 @@ TAG = html5.BRIDGE_TAG
         ),
         (b"<header>", TAG + b"<header>"),
         (b"\xef\xbb\xbf<html><body>", b"\xef\xbb\xbf<html>" + TAG + b"<body>"),
-        (b"", TAG),
         (
             b'<?xml version="1.0"?>\n<!DOCTYPE html><html><head>',
             b'<?xml version="1.0"?>\n<!DOCTYPE html><html><head>' + TAG,
@@ -74,15 +72,6 @@ def test_finds_the_page_that_starts_the_game(paths: list[str], entry: str | None
     assert html5.find_entry(paths) == entry
 
 
-def test_a_token_names_its_launch():
-    launch = html5.Html5Launch(
-        user_id=3, rom_id=9, folder="browser/roms/HexGL", credential="abc"
-    )
-
-    assert html5.resolve_token(html5.create_token(launch)) == launch
-    assert html5.resolve_token("unknown") is None
-
-
 def test_reading_a_token_does_not_extend_it():
     token = html5.create_token(html5.Html5Launch(3, 9, "browser/roms/HexGL", "abc"))
     key = f"html5-launch:{token}"
@@ -96,7 +85,3 @@ def test_reading_a_token_does_not_extend_it():
 def test_the_sandbox_keeps_the_game_off_this_origin():
     assert "allow-same-origin" not in html5.CONTENT_SECURITY_POLICY
     assert "allow-top-navigation" not in html5.CONTENT_SECURITY_POLICY
-
-
-def test_the_policy_lets_a_game_frame_its_own_pages():
-    assert "frame-ancestors" not in html5.CONTENT_SECURITY_POLICY

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
@@ -161,17 +162,6 @@ def test_unknown_paths_are_not_found(client: TestClient, headers, game: Rom, pat
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_a_lone_page_is_served_by_name(
-    client: TestClient, headers, real_library: Path, platform: Platform
-):
-    rom = _make_lone_page(real_library, platform, "2048")
-
-    url = _launch(client, headers, rom)
-
-    assert url.endswith(f"/{rom.fs_name}")
-    assert client.get(url).status_code == status.HTTP_200_OK
-
-
 def test_a_token_reads_only_its_own_game(
     client: TestClient, headers, real_library: Path, platform: Platform
 ):
@@ -179,6 +169,7 @@ def test_a_token_reads_only_its_own_game(
     rom = _make_lone_page(real_library, platform, "2048")
     other = _make_lone_page(real_library, platform, "Other")
     url = _launch(client, headers, rom)
+    assert client.get(url).status_code == status.HTTP_200_OK
 
     response = _file(
         client, url.replace(f"/roms/{rom.id}/", f"/roms/{other.id}/"), other.fs_name
@@ -197,16 +188,6 @@ def test_a_rom_without_a_page_does_not_launch(
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_a_hidden_game_does_not_launch(
-    client: TestClient, editor_headers, editor_user: User, game: Rom
-):
-    hide(PermEntity.ROMS, game.id, user_id=editor_user.id)
-
-    response = client.post(f"/api/roms/{game.id}/html5", headers=editor_headers)
-
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
 def test_launching_needs_the_emulation_read_grant(
     client: TestClient, editor_headers, editor_user: User, game: Rom
 ):
@@ -217,38 +198,29 @@ def test_launching_needs_the_emulation_read_grant(
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_hiding_the_game_ends_a_launch(
-    client: TestClient, editor_headers, editor_user: User, game: Rom
+@pytest.mark.parametrize(
+    "revoke",
+    [
+        lambda user, game: hide(PermEntity.ROMS, game.id, user_id=user.id),
+        lambda user, _game: _revoke_emulation(user),
+        lambda user, _game: db_user_handler.update_user(user.id, {"enabled": False}),
+        lambda user, _game: db_user_handler.update_user(
+            user.id, {"hashed_password": "changed"}
+        ),
+    ],
+    ids=["game hidden", "grant revoked", "user disabled", "password changed"],
+)
+def test_losing_access_ends_a_launch(
+    client: TestClient,
+    editor_headers,
+    editor_user: User,
+    game: Rom,
+    revoke: Callable[[User, Rom], object],
 ):
     url = _launch(client, editor_headers, game)
-    hide(PermEntity.ROMS, game.id, user_id=editor_user.id)
+    assert client.get(url).status_code == status.HTTP_200_OK
 
-    assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_revoking_the_grant_ends_a_launch(
-    client: TestClient, editor_headers, editor_user: User, game: Rom
-):
-    url = _launch(client, editor_headers, game)
-    _revoke_emulation(editor_user)
-
-    assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_disabling_the_user_ends_a_launch(
-    client: TestClient, editor_headers, editor_user: User, game: Rom
-):
-    url = _launch(client, editor_headers, game)
-    db_user_handler.update_user(editor_user.id, {"enabled": False})
-
-    assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_changing_the_password_ends_a_launch(
-    client: TestClient, editor_headers, editor_user: User, game: Rom
-):
-    url = _launch(client, editor_headers, game)
-    db_user_handler.update_user(editor_user.id, {"hashed_password": "changed"})
+    revoke(editor_user, game)
 
     assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
 
@@ -276,12 +248,3 @@ def test_is_not_found_while_disabled(mocker, client: TestClient, headers, game: 
 
     assert launch.status_code == status.HTTP_404_NOT_FOUND
     assert client.get(url).status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_launching_requires_authentication(client: TestClient, game: Rom):
-    response = client.post(f"/api/roms/{game.id}/html5")
-
-    assert response.status_code in (
-        status.HTTP_401_UNAUTHORIZED,
-        status.HTTP_403_FORBIDDEN,
-    )

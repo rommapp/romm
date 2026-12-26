@@ -182,12 +182,7 @@ describe("Html5", () => {
     expect(frame.attributes("src")).toBe(GAME_URL);
     expect(frame.attributes("sandbox")).toContain("allow-scripts");
     expect(frame.attributes("sandbox")).not.toContain("allow-same-origin");
-    wrapper.unmount();
-  });
-
-  it("keeps the game from sending its frame to another site", async () => {
-    const wrapper = await launch();
-
+    // Stops the game from sending its frame to another site.
     expect(wrapper.get("iframe").attributes("srcdoc")).toContain(
       `http-equiv="Content-Security-Policy" content="frame-src 'self'"`,
     );
@@ -217,9 +212,13 @@ describe("Html5", () => {
     wrapper.unmount();
   });
 
-  it("saves what the game stored before leaving", async () => {
+  it("saves what the game stored before and while leaving", async () => {
     const wrapper = await launch();
     store("level", "4");
+    saveSyncMocks.push.mockImplementationOnce(() => {
+      store("level", "5");
+      return Promise.resolve(true);
+    });
 
     await leave();
 
@@ -230,22 +229,10 @@ describe("Html5", () => {
         bytes: encodeHtml5Storage({ level: "4" }),
       }),
     ]);
-    expect(mocks.routerReplace).toHaveBeenCalledWith("/rom/1");
-    wrapper.unmount();
-  });
-
-  it("saves what the game stored while leaving", async () => {
-    const wrapper = await launch();
-    saveSyncMocks.push.mockImplementationOnce(() => {
-      store("level", "5");
-      return Promise.resolve(true);
-    });
-
-    await leave();
-
     expect(saveSyncMocks.capture).toHaveBeenLastCalledWith([
       expect.objectContaining({ bytes: encodeHtml5Storage({ level: "5" }) }),
     ]);
+    expect(mocks.routerReplace).toHaveBeenCalledWith("/rom/1");
     wrapper.unmount();
   });
 

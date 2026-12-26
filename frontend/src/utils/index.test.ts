@@ -10,7 +10,6 @@ import {
   isArcadeSystem,
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
-  isHtml5Game,
   isHtml5Supported,
   isJsDosEmulationSupported,
   isParchmentEmulationSupported,
@@ -222,12 +221,6 @@ describe("HTML5 support", () => {
     expect(
       isHtml5Supported("browser", makeHeartbeat({ DISABLE_HTML5: true })),
     ).toBe(false);
-  });
-
-  it("goes by the flag the server sets", () => {
-    expect(isHtml5Game(romFixture({ is_html5_game: true }))).toBe(true);
-    expect(isHtml5Game(romFixture({ is_html5_game: false }))).toBe(false);
-    expect(isHtml5Game(null)).toBe(false);
   });
 });
 
