@@ -8,6 +8,7 @@ Create Date: 2024-05-05 11:20:54.243980
 
 import json
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 import sqlalchemy as sa
@@ -35,24 +36,53 @@ class Resources:
         # Entries of one platform and name shared their files, so others get a copy.
         self.copies: list[tuple[Path, Path]] = []
 
-    def renumbered(self, path: str, folder: str) -> str:
-        """The new form of a stored path such as `snes/Some%20Name/cover/big.png`."""
-        place, _, query = path.partition("?")
+    def _places(self, path: str, folder: str) -> tuple[Path, str] | None:
+        """The file behind a path such as `snes/Some%20Name/cover/big.png`, and its new path."""
         # Its own folder names say where a file is: a scan filed it under the
         # platform's slug, an edit under the name of the platform's folder.
+        place = path.partition("?")[0]
         parts = place.rsplit("/", 2)
-        if len(parts) != 3 or parts[1] not in KINDS:
-            return path
         source = self.root / unquote(place)
-        if ".." in source.parts or not source.is_relative_to(self.root):
-            return path
-        new = f"{folder}/{parts[1]}/{parts[2]}"
-        target = self.root / new
+        if (
+            len(parts) != 3
+            or parts[1] not in KINDS
+            or ".." in source.parts
+            or not source.is_relative_to(self.root)
+        ):
+            return None
+        return source, f"{folder}/{parts[1]}/{parts[2]}"
+
+    def plan(self, path: str, folder: str) -> None:
+        places = self._places(path, folder)
+        if places is None:
+            return
+        source, target = places[0], self.root / places[1]
         if source in self.moves:
             self.copies.append((self.moves[source], target))
         else:
             self.moves[source] = target
-        return f"{new}?{query}" if query else new
+
+    def carry_out(self) -> None:
+        files.move_all(self.moves.items())
+        files.copy_all(self.copies)
+
+    def renumbered(self, path: str, folder: str) -> str:
+        """The new path once its file is there. Until then, the old one."""
+        places = self._places(path, folder)
+        if places is None or not (self.root / places[1]).exists():
+            return path
+        _, mark, query = path.partition("?")
+        return f"{places[1]}{mark}{query}"
+
+    def all_moved(self) -> bool:
+        return not any(source.exists() for source in self.moves)
+
+
+def _screenshots(rom: sa.Row[Any]) -> list[str]:
+    paths = rom.path_screenshots
+    if isinstance(paths, str):
+        paths = json.loads(paths or "[]")
+    return [path for path in paths or [] if isinstance(path, str)]
 
 
 def upgrade() -> None:
@@ -68,10 +98,12 @@ def upgrade() -> None:
 
     resources = Resources()
     for rom in roms:
+        for path in (rom.path_cover_s, rom.path_cover_l, *_screenshots(rom)):
+            resources.plan(path or "", f"{rom.platform_id}/{rom.id}")
+    resources.carry_out()
+
+    for rom in roms:
         folder = f"{rom.platform_id}/{rom.id}"
-        screenshots = rom.path_screenshots
-        if isinstance(screenshots, str):
-            screenshots = json.loads(screenshots or "[]")
         connection.execute(
             sa.text("""
                 UPDATE roms
@@ -85,17 +117,13 @@ def upgrade() -> None:
                 "path_cover_s": resources.renumbered(rom.path_cover_s or "", folder),
                 "path_cover_l": resources.renumbered(rom.path_cover_l or "", folder),
                 "path_screenshots": json.dumps(
-                    [
-                        resources.renumbered(path, folder)
-                        for path in screenshots or []
-                        if isinstance(path, str)
-                    ]
+                    [resources.renumbered(path, folder) for path in _screenshots(rom)]
                 ),
             },
         )
 
-    files.move_all(resources.moves.items())
-    files.copy_all(resources.copies)
+    if not resources.all_moved():
+        return
     # A platform folder can be a number, like the ones just made, which have to stay.
     numbered = {str(platform.id) for platform in platforms}
     for name in {name for p in platforms for name in (p.slug, p.fs_slug) if name}:

@@ -10,6 +10,8 @@ Create Date: 2026-06-25 00:00:00.000000
 """
 
 from datetime import datetime
+from itertools import count
+from types import SimpleNamespace
 from typing import Any, NamedTuple
 
 import sqlalchemy as sa
@@ -79,19 +81,17 @@ def _references(conn: sa.Connection) -> list[Reference]:
 
 
 def _free_title(conn: sa.Connection, notes: sa.Table, note: Any, roms: Any) -> str:
-    taken = set(
-        conn.scalars(
-            sa.select(notes.c.title).where(
-                notes.c.rom_id.in_(roms), notes.c.user_id == note.user_id
-            )
+    """A numbered title, unused as far as the database's own comparison goes."""
+    for number in count(2):
+        title = f"{note.title[:390]} ({number})"
+        used = sa.select(notes.c.id).where(
+            notes.c.rom_id.in_(roms),
+            notes.c.user_id == note.user_id,
+            notes.c.title == title,
         )
-    )
-    # MariaDB compares titles without case.
-    lowered = {title.lower() for title in taken}
-    number = 2
-    while f"{note.title[:390]} ({number})".lower() in lowered:
-        number += 1
-    return f"{note.title[:390]} ({number})"
+        if conn.execute(used).first() is None:
+            return title
+    raise AssertionError("unreachable")
 
 
 def _settle_clash(
@@ -127,31 +127,32 @@ def _merge(
     conn: sa.Connection, references: list[Reference], duplicate: int, keep: int
 ) -> None:
     """Point everything attached to `duplicate` at `keep`."""
-    roms = (duplicate, keep)
     for reference in references:
         table, column, uniques = reference
+        kept = table.alias("kept")
         for others in uniques:
-            rows = conn.execute(sa.select(table).where(column.in_(roms))).all()
-            # Oldest first, and of two as old, the kept entry's counts as newer.
-            rows = sorted(
-                rows,
-                key=lambda row: (
-                    str(getattr(row, "updated_at", "")),
-                    getattr(row, column.name) == keep,
-                ),
-            )
-            newest: dict[tuple[Any, ...], Any] = {}
-            for row in rows:
-                values = tuple(
-                    value.lower() if isinstance(value, str) else value
-                    for value in (getattr(row, other.name) for other in others)
+            # Compared by the database, whose collation decides what is equal.
+            clashes = conn.execute(
+                sa.select(
+                    *(table.c[key].label(f"old_{key}") for key in table.c.keys()),
+                    *(kept.c[key].label(f"new_{key}") for key in table.c.keys()),
+                ).where(
+                    column == duplicate,
+                    kept.c[column.name] == keep,
+                    *(other == kept.c[other.name] for other in others),
                 )
-                clash = newest.get(values)
-                if clash is not None and getattr(clash, column.name) != getattr(
-                    row, column.name
-                ):
-                    _settle_clash(conn, reference, clash, row, roms)
-                newest[values] = row
+            ).all()
+            for clash in clashes:
+                values = clash._mapping
+                pair = [
+                    SimpleNamespace(
+                        **{key: values[f"{side}_{key}"] for key in table.c.keys()}
+                    )
+                    for side in ("old", "new")
+                ]
+                # Of two as old, the kept entry's row counts as the newer.
+                pair.sort(key=lambda row: str(getattr(row, "updated_at", "")))
+                _settle_clash(conn, reference, pair[0], pair[1], (duplicate, keep))
         conn.execute(
             sa.update(table).where(column == duplicate).values({column.name: keep})
         )
