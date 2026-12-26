@@ -46,7 +46,6 @@ type CollectionTileEntry = {
   id: string | number;
   name: string;
   rom_count: number;
-  fs_size_bytes: number;
   covers: string[];
   link: string;
   kind: Kind;
@@ -221,7 +220,6 @@ const tiles = computed<CollectionTileEntry[]>(() => {
       id: c.id,
       name: c.name,
       rom_count: c.rom_count,
-      fs_size_bytes: c.fs_size_bytes ?? 0,
       covers: collectionCoverList(c),
       link: `/collection/${c.id}`,
       kind: "regular",
@@ -233,7 +231,6 @@ const tiles = computed<CollectionTileEntry[]>(() => {
       id: c.id,
       name: c.name,
       rom_count: c.rom_count,
-      fs_size_bytes: c.fs_size_bytes ?? 0,
       covers: collectionCoverList(c),
       link: `/collection/smart/${c.id}`,
       kind: "smart",
@@ -246,7 +243,6 @@ const tiles = computed<CollectionTileEntry[]>(() => {
         id: c.id,
         name: c.name,
         rom_count: c.rom_count,
-        fs_size_bytes: c.fs_size_bytes ?? 0,
         covers: collectionCoverList(c),
         link: `/collection/virtual/${c.id}`,
         kind: "virtual",
@@ -280,8 +276,8 @@ const filtered = computed<CollectionTileEntry[]>(() => {
 // Sort comparator driven by the active `sortKey` + `sortDir`. Used by
 // both list mode (column-header sort) and grid mode (toolbar dir
 // toggle, axis stays whatever list-mode last set: default "name").
-// Sort by `name` falls back to localeCompare; ties on the other
-// keys resolve to name asc so the ordering is deterministic.
+// Sort by `name` falls back to localeCompare; ties on `kind` /
+// `rom_count` resolve to name asc so the ordering is deterministic.
 const KIND_ORDER: Record<Kind, number> = { regular: 0, smart: 1, virtual: 2 };
 function compareTiles(a: CollectionTileEntry, b: CollectionTileEntry): number {
   const sign = sortDir.value === "asc" ? 1 : -1;
@@ -289,11 +285,8 @@ function compareTiles(a: CollectionTileEntry, b: CollectionTileEntry): number {
   if (sortKey.value === "kind") {
     cmp = KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
     if (cmp === 0) cmp = a.name.localeCompare(b.name);
-  } else if (
-    sortKey.value === "rom_count" ||
-    sortKey.value === "fs_size_bytes"
-  ) {
-    cmp = a[sortKey.value] - b[sortKey.value];
+  } else if (sortKey.value === "rom_count") {
+    cmp = a.rom_count - b.rom_count;
     if (cmp === 0) cmp = a.name.localeCompare(b.name);
   } else {
     cmp = a.name.localeCompare(b.name);
@@ -476,7 +469,6 @@ const showList = computed(
         :to="c.link"
         :name="c.name"
         :rom-count="c.rom_count"
-        :size-bytes="c.fs_size_bytes"
         :covers="c.covers"
         :kind="c.kind"
         :is-public="c.isPublic"
@@ -533,7 +525,6 @@ const showList = computed(
                   :to="c.link"
                   :name="c.name"
                   :rom-count="c.rom_count"
-                  :size-bytes="c.fs_size_bytes"
                   :covers="c.covers"
                   :kind="c.kind"
                   :is-public="c.isPublic"
@@ -552,7 +543,6 @@ const showList = computed(
               :to="c.link"
               :name="c.name"
               :rom-count="c.rom_count"
-              :size-bytes="c.fs_size_bytes"
               :covers="c.covers"
               :kind="c.kind"
               :is-public="c.isPublic"
@@ -603,7 +593,6 @@ const showList = computed(
                   :to="c.link"
                   :name="c.name"
                   :rom-count="c.rom_count"
-                  :size-bytes="c.fs_size_bytes"
                   :covers="c.covers"
                   :kind="c.kind"
                   :is-public="c.isPublic"
@@ -622,7 +611,6 @@ const showList = computed(
               :to="c.link"
               :name="c.name"
               :rom-count="c.rom_count"
-              :size-bytes="c.fs_size_bytes"
               :covers="c.covers"
               :kind="c.kind"
               :is-public="c.isPublic"

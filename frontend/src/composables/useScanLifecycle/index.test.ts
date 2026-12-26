@@ -3,7 +3,6 @@ import mitt from "mitt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, reactive } from "vue";
 import type { ScanStats } from "@/__generated__";
-import collectionApi from "@/services/api/collection";
 import platformApi from "@/services/api/platform";
 import taskApi from "@/services/api/task";
 import storeCollections from "@/stores/collections";
@@ -11,7 +10,6 @@ import storePlatforms, { type Platform } from "@/stores/platforms";
 import storeRoms, { type SimpleRom } from "@/stores/roms";
 import storeScanning from "@/stores/scanning";
 import type { Events } from "@/types/emitter";
-import { collectionFixture } from "@/utils/collection.fixtures";
 import { platformFixture } from "@/utils/platform.fixtures";
 import { romFixture } from "@/utils/rom.fixtures";
 import { installScanLifecycle } from "./index";
@@ -40,13 +38,6 @@ vi.mock("@/services/api/platform", () => ({
   default: {
     getPlatform: vi.fn(() => Promise.resolve({ data: { id: 1 } })),
     getPlatforms: vi.fn(() => Promise.resolve({ data: [] })),
-  },
-}));
-
-vi.mock("@/services/api/collection", () => ({
-  default: {
-    getCollections: vi.fn(() => Promise.resolve({ data: [] })),
-    getSmartCollections: vi.fn(() => Promise.resolve({ data: [] })),
   },
 }));
 
@@ -216,24 +207,6 @@ describe("installScanLifecycle", () => {
     fire("scan:done", makeStats({ scanned_roms: 100 }));
 
     expect(refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("re-reads the collections, whose sizes a scan can change", async () => {
-    const collections = storeCollections();
-    collections.setCollections([
-      collectionFixture({ id: 1, fs_size_bytes: 10 }),
-    ]);
-    vi.mocked(collectionApi.getCollections).mockResolvedValueOnce({
-      data: [collectionFixture({ id: 1, fs_size_bytes: 20 })],
-    } as Awaited<ReturnType<typeof collectionApi.getCollections>>);
-    vi.mocked(collectionApi.getSmartCollections).mockClear();
-    install();
-
-    fire("scan:done", makeStats());
-    await flushPromises();
-
-    expect(collections.allCollections[0]?.fs_size_bytes).toBe(20);
-    expect(collectionApi.getSmartCollections).toHaveBeenCalledOnce();
   });
 
   it("counts only the ROMs a scan added toward the platform's games", async () => {

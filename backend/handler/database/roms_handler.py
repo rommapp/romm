@@ -388,9 +388,6 @@ _ROM_USER_WRITE_BATCH_SIZE = 1000
 
 _ROM_FILES_PAGE_SIZE = 2000
 
-# Above this many ROMs, sizes are read off an index instead of looked up by id.
-ROM_SIZES_BY_ID_LIMIT = 1000
-
 # Statuses only the user sets, which the RetroAchievements sync never replaces.
 _USER_OWNED_ROM_USER_STATUSES = (RomUserStatus.RETIRED, RomUserStatus.NEVER_PLAYING)
 
@@ -2653,26 +2650,6 @@ class DBRomsHandler(DBBaseHandler):
                 ).all()
             )
         return hidden
-
-    @begin_session
-    def get_rom_sizes(
-        self,
-        rom_ids: set[int],
-        session: Session = INJECTED_SESSION,
-    ) -> dict[int, int]:
-        """Map each of `rom_ids` that exists to the total size of its files, in bytes."""
-        if not rom_ids:
-            return {}
-        query = select(Rom.id, Rom.fs_size_bytes)
-        # An id lookup reads the wide row, so past the limit it is cheaper to read
-        # every ROM's size off a narrow index.
-        if len(rom_ids) <= ROM_SIZES_BY_ID_LIMIT:
-            query = query.where(Rom.id.in_(rom_ids))
-        return {
-            row.id: row.fs_size_bytes
-            for row in session.execute(query).all()
-            if row.id in rom_ids
-        }
 
     @begin_session
     def get_rom_id_index(

@@ -14,8 +14,7 @@
 //   * `scan:update_stats`:      periodic progress; keep `scanStats` fresh.
 //   * `scan:done`:              scan finished; persist the final stats,
 //                                flip `scanning` off so the indicator hides,
-//                                then refetch platforms and collections to
-//                                reconcile counts and sizes.
+//                                then refetch platforms to reconcile counts.
 //   * `scan:done_ko`:           scan errored; flip `scanning` off.
 //
 // Only the tab that started the scan toasts its end; other affected users
@@ -209,11 +208,6 @@ export function installScanLifecycle() {
     // already running may predate the scan, so this one starts after it.
     void platformsStore.fetchPlatforms({ force: true });
     void collectionsStore.refreshVirtualCollections();
-    // The store logs a failed load.
-    void Promise.allSettled([
-      collectionsStore.fetchCollections(),
-      collectionsStore.fetchSmartCollections(),
-    ]);
     if (!startedHere) return;
     emitter?.emit("snackbarShow", {
       msg: i18n.global.t("notifications.scan-completed"),

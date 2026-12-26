@@ -130,7 +130,6 @@ type CollectionTileEntry = {
   key: string;
   name: string;
   rom_count: number;
-  fs_size_bytes: number;
   covers: string[];
   link: string;
   kind: Kind;
@@ -148,7 +147,6 @@ const userCollectionTiles = computed<CollectionTileEntry[]>(() =>
       key: c.is_smart ? `smart-${c.id}` : `regular-${c.id}`,
       name: full?.name ?? c.name,
       rom_count: full?.rom_count ?? 0,
-      fs_size_bytes: full?.fs_size_bytes ?? 0,
       covers: full ? collectionCoverList(full) : [],
       link: c.is_smart ? `/collection/smart/${c.id}` : `/collection/${c.id}`,
       kind: c.is_smart ? "smart" : "regular",
@@ -278,7 +276,6 @@ const coverSource = computed(() => {
             :to="c.link"
             :name="c.name"
             :rom-count="c.rom_count"
-            :size-bytes="c.fs_size_bytes"
             :covers="c.covers"
             :kind="c.kind"
             :is-public="c.isPublic"

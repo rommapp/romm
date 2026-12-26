@@ -2,7 +2,7 @@ import json
 from collections.abc import Iterable
 from datetime import datetime
 from io import BytesIO
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, TypeVar
 
 from fastapi import Body, File, Form, HTTPException
 from fastapi import Path as PathVar
@@ -13,7 +13,6 @@ from pydantic import ValidationError as PydanticValidationError
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
 from endpoints.responses.collection import (
-    BaseCollectionSchema,
     CollectionSchema,
     SmartCollectionSchema,
     VirtualCollectionSchema,
@@ -59,6 +58,12 @@ router = APIRouter(
 COLLECTION_ARTWORK_FILE = File(default=None, description="Collection artwork file.")
 ROM_IDS_ADAPTER: Final = TypeAdapter(list[int])
 
+CollectionSchemaT = TypeVar(
+    "CollectionSchemaT",
+    CollectionSchema,
+    SmartCollectionSchema,
+)
+
 
 def _hidden_rom_ids(request: Request, rom_ids: Iterable[int]) -> set[int]:
     """Of `rom_ids`, the ones hidden from the caller."""
@@ -70,8 +75,8 @@ def _hidden_rom_ids(request: Request, rom_ids: Iterable[int]) -> set[int]:
 
 
 def _hide_collection_roms(
-    schemas: list[SmartCollectionSchema], request: Request
-) -> list[SmartCollectionSchema]:
+    schemas: list[CollectionSchemaT], request: Request
+) -> list[CollectionSchemaT]:
     """Drop roms hidden from the caller from each collection's ids, count and covers."""
     hidden = _hidden_rom_ids(request, (rid for s in schemas for rid in s.rom_ids))
     if not hidden:
@@ -83,23 +88,10 @@ def _hide_collection_roms(
     return schemas
 
 
-def _with_sizes[S: BaseCollectionSchema](schemas: list[S]) -> list[S]:
-    """Set each collection's size from its `rom_ids`, which must already exclude hidden roms."""
-    sizes = db_rom_handler.get_rom_sizes({rid for s in schemas for rid in s.rom_ids})
-    for s in schemas:
-        s.fs_size_bytes = sum(sizes.get(rid, 0) for rid in s.rom_ids)
-    return schemas
-
-
-def _collection_response(collection: Collection) -> CollectionSchema:
-    return _with_sizes([CollectionSchema.model_validate(collection)])[0]
-
-
-def _smart_collection_response(
-    collection: SmartCollection, request: Request
-) -> SmartCollectionSchema:
-    schemas = [SmartCollectionSchema.model_validate(collection)]
-    return _with_sizes(_hide_collection_roms(schemas, request))[0]
+def _hide_single_collection_roms(
+    schema: CollectionSchemaT, request: Request
+) -> CollectionSchemaT:
+    return _hide_collection_roms([schema], request)[0]
 
 
 def _without_covers(urls: list[str], hidden: set[int]) -> list[str]:
@@ -292,7 +284,7 @@ async def add_collection(
     )
 
     _record_collection(request, AuditAction.COLLECTION_CREATE, created_collection)
-    return _collection_response(created_collection)
+    return CollectionSchema.model_validate(created_collection)
 
 
 @protected_route(
@@ -348,7 +340,9 @@ async def add_smart_collection(
     )
     _record_collection(request, AuditAction.SMART_COLLECTION_CREATE, smart_collection)
 
-    return _smart_collection_response(smart_collection, request)
+    return _hide_single_collection_roms(
+        SmartCollectionSchema.model_validate(smart_collection), request
+    )
 
 
 @protected_route(router.get, "", [Scope.COLLECTIONS_READ])
@@ -369,7 +363,7 @@ def get_collections(
         visibility=get_rom_visibility_filter(request),
     )
 
-    return _with_sizes(CollectionSchema.for_user(request.user.id, collections))
+    return CollectionSchema.for_user(request.user.id, collections)
 
 
 @protected_route(router.get, "/identifiers", [Scope.COLLECTIONS_READ])
@@ -413,9 +407,7 @@ def get_virtual_collections(
         type=type, limit=limit, visibility=get_rom_visibility_filter(request)
     )
 
-    return _with_sizes(
-        [VirtualCollectionSchema.model_validate(vc) for vc in virtual_collections]
-    )
+    return [VirtualCollectionSchema.model_validate(vc) for vc in virtual_collections]
 
 
 @protected_route(router.get, "/virtual/identifiers", [Scope.COLLECTIONS_READ])
@@ -449,8 +441,9 @@ def get_smart_collections(
         request.user.id, updated_after=updated_after
     )
 
-    schemas = SmartCollectionSchema.for_user(request.user.id, smart_collections)
-    return _with_sizes(_hide_collection_roms(schemas, request))
+    return _hide_collection_roms(
+        SmartCollectionSchema.for_user(request.user.id, smart_collections), request
+    )
 
 
 @protected_route(router.get, "/smart/identifiers", [Scope.COLLECTIONS_READ])
@@ -481,7 +474,7 @@ def get_collection(request: Request, id: CollectionIdPath) -> CollectionSchema:
         id,
     )
 
-    return _collection_response(collection)
+    return CollectionSchema.model_validate(collection)
 
 
 @protected_route(
@@ -505,7 +498,7 @@ def get_virtual_collection(
     if not virtual_collection:
         raise CollectionNotFoundInDatabaseException(id)
 
-    return _with_sizes([VirtualCollectionSchema.model_validate(virtual_collection)])[0]
+    return VirtualCollectionSchema.model_validate(virtual_collection)
 
 
 @protected_route(
@@ -525,7 +518,9 @@ def get_smart_collection(
         request, db_collection_handler.get_smart_collection(id), id
     )
 
-    return _smart_collection_response(smart_collection, request)
+    return _hide_single_collection_roms(
+        SmartCollectionSchema.model_validate(smart_collection), request
+    )
 
 
 @protected_route(
@@ -679,7 +674,7 @@ async def update_collection(
             },
         )
 
-    return _collection_response(updated_collection)
+    return CollectionSchema.model_validate(updated_collection)
 
 
 @protected_route(
@@ -710,7 +705,7 @@ def update_collection_visibility(
     if collection.is_public != is_public:
         refresh_scoped_smart_collections(id)
 
-    return _collection_response(updated_collection)
+    return CollectionSchema.model_validate(updated_collection)
 
 
 class CollectionRomsPayload(BaseModel):
@@ -751,7 +746,7 @@ async def add_roms_to_collection(
             collection,
             {"count": len(added), "rom_ids": added},
         )
-    return _collection_response(updated_collection)
+    return CollectionSchema.model_validate(updated_collection)
 
 
 @protected_route(
@@ -789,7 +784,7 @@ async def remove_roms_from_collection(
             collection,
             {"count": len(removed), "rom_ids": removed},
         )
-    return _collection_response(updated_collection)
+    return CollectionSchema.model_validate(updated_collection)
 
 
 @protected_route(
@@ -866,7 +861,9 @@ async def update_smart_collection(
     )
     _record_collection(request, AuditAction.SMART_COLLECTION_EDIT, smart_collection)
 
-    return _smart_collection_response(smart_collection, request)
+    return _hide_single_collection_roms(
+        SmartCollectionSchema.model_validate(smart_collection), request
+    )
 
 
 @protected_route(
@@ -889,8 +886,10 @@ def update_smart_collection_visibility(
     """Share or unshare a smart collection (owner only), leaving its filters."""
     _owned_or_error(request, db_collection_handler.get_smart_collection(id), id)
 
-    return _smart_collection_response(
-        db_collection_handler.update_smart_collection(id, {"is_public": is_public}),
+    return _hide_single_collection_roms(
+        SmartCollectionSchema.model_validate(
+            db_collection_handler.update_smart_collection(id, {"is_public": is_public})
+        ),
         request,
     )
 

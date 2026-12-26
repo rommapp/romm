@@ -2,11 +2,12 @@
 // CollectionListRow: single row of the Collections list-mode index.
 //
 // Anatomy mirrors GameListRow: cover mosaic + name on the left, kind
-// chip in the middle, game count and total size on the right. A public
-// collection's cover carries the globe. Click navigates with the same
-// shared-element morph as CollectionTile so grid ↔ list ↔ detail-page
-// transitions land on the same animation anchor. Morph name includes the
-// kind so regular/virtual/smart with overlapping numeric ids never collide.
+// chip in the middle, game count on the right. A public collection's
+// cover carries the globe. Click navigates with
+// the same shared-element morph as CollectionTile so grid ↔ list ↔
+// detail-page transitions land on the same animation anchor. Morph
+// name includes the kind so regular/virtual/smart with overlapping
+// numeric ids never collide.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
@@ -19,7 +20,6 @@ import {
   useViewTransition,
 } from "@/composables/useViewTransition";
 import { RIcon, RTooltip } from "@/lib";
-import { formatBytes } from "@/utils";
 import { COLLECTION_LIST_GRID_TEMPLATE } from "./collectionListColumns";
 
 defineOptions({ inheritAttrs: false });
@@ -30,8 +30,6 @@ interface Props {
   id: number | string;
   name: string;
   romCount?: number;
-  /** Total size of the games' files; zero counts as no size. */
-  sizeBytes?: number | undefined;
   covers?: (string | null | undefined)[];
   to: string;
   kind?: Kind;
@@ -42,7 +40,6 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   romCount: 0,
-  sizeBytes: 0,
   covers: () => [],
   kind: "regular",
   isPublic: undefined,
@@ -118,10 +115,6 @@ function onRowClick(e: MouseEvent) {
         <span>{{
           t("collection.games-count", romCount, { named: { n: romCount } })
         }}</span>
-        <template v-if="sizeBytes">
-          <span class="r-list-compact__dot">·</span>
-          <span>{{ formatBytes(sizeBytes, 1) }}</span>
-        </template>
       </div>
     </div>
   </a>
@@ -173,10 +166,6 @@ function onRowClick(e: MouseEvent) {
 
     <div role="cell" class="coll-list-row__cell coll-list-row__cell--end">
       {{ t("collection.games-count", romCount, { named: { n: romCount } }) }}
-    </div>
-
-    <div role="cell" class="coll-list-row__cell coll-list-row__cell--end">
-      {{ sizeBytes ? formatBytes(sizeBytes, 1) : "—" }}
     </div>
   </div>
 </template>
