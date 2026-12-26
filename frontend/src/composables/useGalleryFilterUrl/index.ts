@@ -545,31 +545,11 @@ export function useGalleryFilterUrl() {
       "statusesLogic",
       selectedStatuses.value.length > 0 ? statusesLogic.value : null,
     );
-    setOrDelete(
-      "lengthMin",
-      selectedLengthMinHours.value === null
-        ? null
-        : String(selectedLengthMinHours.value),
-    );
-    setOrDelete(
-      "lengthMax",
-      selectedLengthMaxHours.value === null
-        ? null
-        : String(selectedLengthMaxHours.value),
-    );
-    setOrDelete(
-      "yearMin",
-      selectedReleaseYearMin.value === null
-        ? null
-        : String(selectedReleaseYearMin.value),
-    );
-    setOrDelete(
-      "yearMax",
-      selectedReleaseYearMax.value === null
-        ? null
-        : String(selectedReleaseYearMax.value),
-    );
     for (const [key, bound] of [
+      ["lengthMin", selectedLengthMinHours],
+      ["lengthMax", selectedLengthMaxHours],
+      ["yearMin", selectedReleaseYearMin],
+      ["yearMax", selectedReleaseYearMax],
       ["ratingMin", selectedRatingMin],
       ["ratingMax", selectedRatingMax],
       ["sizeMin", selectedSizeMinBytes],
