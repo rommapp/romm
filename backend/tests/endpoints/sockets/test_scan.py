@@ -1315,7 +1315,7 @@ def created_attrs(db: Mock) -> dict[str, Any]:
     """The columns the scan's only new ROM was stored with."""
     db.add_scanned_roms.assert_called_once()
     ((scanned,),) = db.add_scanned_roms.call_args.args
-    return scanned.attrs
+    return dict(scanned.attrs)
 
 
 def patch_identify_rom(
