@@ -2693,12 +2693,12 @@ class DBRomsHandler(DBBaseHandler):
         query = select(Rom.id, Rom.fs_size_bytes)
         if len(rom_ids) <= ROM_SIZES_BY_ID_LIMIT:
             query = query.where(Rom.id.in_(rom_ids))
-            return {row.id: row.fs_size_bytes for row in session.execute(query)}
+            return {row.id: row.fs_size_bytes for row in session.execute(query).all()}
         # An id lookup reads the wide row, so past the limit it is cheaper to read
         # every ROM's size off a narrow index.
         return {
             row.id: row.fs_size_bytes
-            for row in session.execute(query)
+            for row in session.execute(query).all()
             if row.id in rom_ids
         }
 

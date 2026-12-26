@@ -39,6 +39,13 @@ describe("SizeRangeField", () => {
     expect(mountField(200 * MB, 900 * MB).values()).toEqual(["200", "900"]);
   });
 
+  it("shows a minimum far below the maximum's unit", () => {
+    const { values } = mountField(40 * 1024, 4 * GB);
+
+    expect(Number(values()[0])).toBeGreaterThan(0);
+    expect(values()[1]).toBe("4");
+  });
+
   it("keeps the typed numbers when the unit changes", async () => {
     const { wrapper, values } = mountField(null, 4 * MB);
 

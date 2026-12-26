@@ -12,9 +12,15 @@ export function toBytes(value: number, unit: SizeUnit): number {
   return Math.round(value * UNIT_BYTES[unit]);
 }
 
-/** Convert bytes to `unit`, dropping the digits `toBytes` rounding adds. */
+/** The shortest number in `unit` that `toBytes` turns back into `bytes`. */
 export function fromBytes(bytes: number, unit: SizeUnit): number {
-  return Number((bytes / UNIT_BYTES[unit]).toFixed(4));
+  const exact = bytes / UNIT_BYTES[unit];
+  // Ten decimals tell single bytes apart in the largest unit.
+  for (let decimals = 0; decimals < 10; decimals += 1) {
+    const rounded = Number(exact.toFixed(decimals));
+    if (toBytes(rounded, unit) === bytes) return rounded;
+  }
+  return exact;
 }
 
 /** The largest unit that shows `bytes` as at least 1, or MB without a size. */
