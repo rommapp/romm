@@ -135,7 +135,7 @@ jobs:
           git add --intent-to-add frontend/src/__generated__
           if ! git diff --exit-code --stat HEAD -- frontend/src/__generated__; then
             git diff HEAD -- frontend/src/__generated__
-            echo "::error::frontend/src/__generated__ is out of date with the backend schema. Run \`npm run generate\` against a running backend and commit the result."
+            echo "::error::frontend/src/__generated__ is out of date with the backend schema. Run \`npm run generate:branch\` in frontend/ and commit the result."
             exit 1
           fi
 

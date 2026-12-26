@@ -81,8 +81,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      # actionlint doesn't know the code-quality scope yet.
-      # trunk-ignore(actionlint)
       code-quality: write
     steps:
       - name: Download coverage report
