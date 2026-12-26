@@ -519,6 +519,9 @@ MAX_ASSET_UPLOAD_SIZE_BYTES: Final[int] = safe_int(
 APPDATA_MAX_USER_BYTES: Final[int] = max(
     1, safe_int(_get_env("APPDATA_MAX_USER_BYTES"), 16 * 1024 * 1024)  # 16 MiB
 )
+APPDATA_MAX_REVISION_BYTES: Final[int] = max(
+    1, safe_int(_get_env("APPDATA_MAX_REVISION_BYTES"), 64 * 1024 * 1024)  # 64 MiB
+)
 MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
     1, safe_int(_get_env("MAX_AUTOCLEANUP_LIMIT"), 100)
 )

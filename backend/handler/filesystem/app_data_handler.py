@@ -12,7 +12,11 @@ from typing import Final
 
 from anyio import Path as AnyioPath
 
-from config import APPDATA_MAX_USER_BYTES, MAX_ASSET_UPLOAD_SIZE_BYTES
+from config import (
+    APPDATA_MAX_REVISION_BYTES,
+    APPDATA_MAX_USER_BYTES,
+    MAX_ASSET_UPLOAD_SIZE_BYTES,
+)
 from models.user import User
 
 from .assets_handler import FSAssetsHandler
@@ -29,8 +33,11 @@ APP_DATA_MAX_USER_ENTRIES: Final = 1000
 APP_DATA_MAX_VALUE_BYTES: Final = min(
     1024 * 1024, MAX_ASSET_UPLOAD_SIZE_BYTES or 1024 * 1024
 )
+# Room for every current value and an equal number of archived values, including empty ones.
+APP_DATA_MAX_REVISIONS: Final = APP_DATA_MAX_USER_ENTRIES * 2
 
 _NAME_RE: Final = re.compile(APP_DATA_NAME_PATTERN)
+_HASH_RE: Final = re.compile(APP_DATA_HASH_PATTERN)
 
 
 class AppDataPreconditionFailed(Exception):
@@ -50,12 +57,26 @@ class AppDataEntry:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class AppDataRevision:
+    path: AnyioPath
+    namespace: str
+    key: str
+    content_hash: str
+    size_bytes: int
+    mtime: float
+
+
 def _md5(data: bytes) -> str:
     return hashlib.md5(data, usedforsecurity=False).hexdigest()
 
 
 def _is_name(name: str, max_length: int) -> bool:
     return len(name) <= max_length and bool(_NAME_RE.fullmatch(name))
+
+
+def _is_hash(value: str) -> bool:
+    return bool(_HASH_RE.fullmatch(value))
 
 
 def etag_matches(header: str, content_hash: str | None) -> bool:
@@ -72,7 +93,7 @@ def etag_matches(header: str, content_hash: str | None) -> bool:
 
 
 class FSAppDataHandler:
-    """Per-user app data, one file per key under the user's assets folder."""
+    """Per-user app data, one current file per key plus immutable revisions."""
 
     def __init__(self, assets: FSAssetsHandler) -> None:
         self._assets = assets
@@ -88,12 +109,25 @@ class FSAppDataHandler:
     def _root(self, user: User) -> Path:
         return self._assets.validate_path(self._root_path(user))
 
+    def _revision_root_path(self, user: User) -> str:
+        return os.path.join(self._assets.user_folder_path(user), "appdata_revisions")
+
+    def _revision_root(self, user: User) -> Path:
+        return self._assets.validate_path(self._revision_root_path(user))
+
     def _file(self, user: User, namespace: str, key: str) -> Path:
         if not _is_name(namespace, APP_DATA_NAMESPACE_MAX_LENGTH) or not _is_name(
             key, APP_DATA_KEY_MAX_LENGTH
         ):
             raise ValueError("The namespace or key is not a valid name.")
         return self._root(user) / namespace / key
+
+    def _revision_file(
+        self, user: User, namespace: str, key: str, content_hash: str
+    ) -> Path:
+        if not _is_hash(content_hash):
+            raise ValueError("The revision hash is not a valid MD5.")
+        return self._revision_root(user) / namespace / key / content_hash
 
     @staticmethod
     def _entry(namespace: str, key: str, data: bytes, mtime: float) -> AppDataEntry:
@@ -132,6 +166,41 @@ class FSAppDataHandler:
                 if _is_name(file.name, APP_DATA_KEY_MAX_LENGTH):
                     yield file
 
+    async def _revision_files(self, user: User) -> AsyncIterator[AppDataRevision]:
+        root = AnyioPath(self._revision_root(user))
+        if not await root.is_dir():
+            return
+        async for ns_dir in root.iterdir():
+            if not _is_name(ns_dir.name, APP_DATA_NAMESPACE_MAX_LENGTH):
+                continue
+            try:
+                key_dirs = [k async for k in ns_dir.iterdir()]
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            for key_dir in key_dirs:
+                if not _is_name(key_dir.name, APP_DATA_KEY_MAX_LENGTH):
+                    continue
+                try:
+                    files = [f async for f in key_dir.iterdir()]
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                for file in files:
+                    if not _is_hash(file.name):
+                        continue
+                    try:
+                        info = await file.stat()
+                    except FileNotFoundError:
+                        continue
+                    if S_ISREG(info.st_mode):
+                        yield AppDataRevision(
+                            path=file,
+                            namespace=ns_dir.name,
+                            key=key_dir.name,
+                            content_hash=file.name,
+                            size_bytes=info.st_size,
+                            mtime=info.st_mtime,
+                        )
+
     async def _usage(self, user: User) -> tuple[int, int]:
         """Return the bytes and the number of values the user has stored."""
         total, count = 0, 0
@@ -155,6 +224,81 @@ class FSAppDataHandler:
         self, user: User, namespace: str, key: str
     ) -> tuple[bytes, AppDataEntry] | None:
         return await self._load(self._file(user, namespace, key), namespace, key)
+
+    async def read_revision(
+        self, user: User, namespace: str, key: str, content_hash: str
+    ) -> tuple[bytes, AppDataEntry] | None:
+        return await self._load(
+            self._revision_file(user, namespace, key, content_hash), namespace, key
+        )
+
+    async def _store_revision(
+        self, user: User, namespace: str, key: str, data: bytes, content_hash: str
+    ) -> bool:
+        path = self._revision_file(user, namespace, key, content_hash)
+        existing = await self._load(path, namespace, key)
+        if existing:
+            if existing[1].content_hash == content_hash:
+                return False
+            raise AppDataPreconditionFailed()
+        await self._assets.write_file(
+            data,
+            os.path.join(self._revision_root_path(user), namespace, key),
+            content_hash,
+        )
+        return True
+
+    async def _referenced_revisions(
+        self,
+        user: User,
+        namespace: str,
+        key: str,
+        pending_hash: str,
+        replaced_hash: str | None,
+    ) -> tuple[set[tuple[str, str, str]], set[str]]:
+        current_references = {
+            (entry.namespace, entry.key, entry.content_hash)
+            for entry in await self.list_entries(user)
+        }
+        from handler.database import db_save_handler
+
+        save_hashes = db_save_handler.get_appdata_hashes(user.id)
+        current_references.add((namespace, key, pending_hash))
+        if replaced_hash is not None and replaced_hash != pending_hash:
+            current_references.discard((namespace, key, replaced_hash))
+        return current_references, save_hashes
+
+    async def _prune_revisions(
+        self,
+        user: User,
+        namespace: str,
+        key: str,
+        pending_hash: str,
+        replaced_hash: str | None,
+    ) -> None:
+        revisions = [r async for r in self._revision_files(user)]
+        current_references, save_hashes = await self._referenced_revisions(
+            user, namespace, key, pending_hash, replaced_hash
+        )
+        total = sum(r.size_bytes for r in revisions)
+        count = len(revisions)
+        to_prune: list[AppDataRevision] = []
+        for revision in sorted(revisions, key=lambda r: (r.mtime, str(r.path))):
+            if total <= APPDATA_MAX_REVISION_BYTES and count <= APP_DATA_MAX_REVISIONS:
+                break
+            reference = (revision.namespace, revision.key, revision.content_hash)
+            if reference in current_references or revision.content_hash in save_hashes:
+                continue
+            to_prune.append(revision)
+            total -= revision.size_bytes
+            count -= 1
+        if total > APPDATA_MAX_REVISION_BYTES or count > APP_DATA_MAX_REVISIONS:
+            raise AppDataQuotaExceeded()
+        for revision in to_prune:
+            with suppress(FileNotFoundError):
+                await revision.path.unlink()
+            with suppress(OSError):
+                await revision.path.parent.rmdir()
 
     async def write(
         self,
@@ -186,6 +330,22 @@ class FSAppDataHandler:
                 raise AppDataQuotaExceeded()
             if current is None and count >= APP_DATA_MAX_USER_ENTRIES:
                 raise AppDataQuotaExceeded()
+
+            content_hash = _md5(data)
+            created_revision = await self._store_revision(
+                user, namespace, key, data, content_hash
+            )
+            try:
+                await self._prune_revisions(
+                    user, namespace, key, content_hash, current_hash
+                )
+            except AppDataQuotaExceeded:
+                if created_revision:
+                    with suppress(FileNotFoundError):
+                        await AnyioPath(
+                            self._revision_file(user, namespace, key, content_hash)
+                        ).unlink()
+                raise
 
             await self._assets.write_file(
                 data, os.path.join(self._root_path(user), namespace), key
@@ -222,4 +382,6 @@ class FSAppDataHandler:
         async with self._lock(user):
             with suppress(FileNotFoundError):
                 await self._assets.remove_directory(self._root_path(user))
+            with suppress(FileNotFoundError):
+                await self._assets.remove_directory(self._revision_root_path(user))
         self._locks.pop(user.id, None)

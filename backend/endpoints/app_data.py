@@ -10,6 +10,7 @@ from endpoints.responses.app_data import AppDataEntrySchema, AppDataUsageSchema
 from handler.auth.constants import Scope
 from handler.filesystem import fs_app_data_handler
 from handler.filesystem.app_data_handler import (
+    APP_DATA_HASH_PATTERN,
     APP_DATA_KEY_MAX_LENGTH,
     APP_DATA_MAX_VALUE_BYTES,
     APP_DATA_NAME_PATTERN,
@@ -45,6 +46,12 @@ IfMatchHeader = Annotated[
     str | None,
     Header(
         description="Act only if the stored value has this ETag. Send `*` to act if any value is stored."
+    ),
+]
+RevisionHashPath = Annotated[
+    str,
+    PathVar(
+        description="The revision's MD5 content hash.", pattern=APP_DATA_HASH_PATTERN
     ),
 ]
 
@@ -125,6 +132,56 @@ async def get_app_data(
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             detail="No value is stored under this namespace and key.",
+        )
+    data, entry = loaded
+    headers = {"ETag": _etag(entry.content_hash)}
+    if if_none_match is not None and etag_matches(if_none_match, entry.content_hash):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(
+        content=data, media_type="application/octet-stream", headers=headers
+    )
+
+
+@protected_route(
+    router.get,
+    "/{namespace}/{key}/revisions/{content_hash}",
+    [Scope.ME_READ],
+    response_class=Response,
+    responses={
+        status.HTTP_200_OK: {
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+            "description": "The archived revision's bytes, with the ETag header set.",
+        },
+        status.HTTP_304_NOT_MODIFIED: {
+            "description": "The archived revision's ETag matches `If-None-Match`."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No revision has this content hash for the namespace and key."
+        },
+    },
+)
+async def get_app_data_revision(
+    request: Request,
+    namespace: NamespacePath,
+    key: KeyPath,
+    content_hash: RevisionHashPath,
+    if_none_match: Annotated[
+        str | None,
+        Header(description="Skip the download if the archived revision has this ETag."),
+    ] = None,
+) -> Response:
+    """Download an archived app-data revision."""
+    loaded = await fs_app_data_handler.read_revision(
+        request.user, namespace, key, content_hash
+    )
+    if loaded is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="No revision is stored under this namespace, key and content hash.",
         )
     data, entry = loaded
     headers = {"ETag": _etag(entry.content_hash)}

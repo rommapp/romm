@@ -2,12 +2,15 @@
 
 import asyncio
 import hashlib
+import os
 
 import pytest
 from fastapi import status
 from tests.auth_helpers import bearer
+from tests.factories import make_rom, make_save
 
 from config import APPDATA_MAX_USER_BYTES
+from handler.database import db_save_handler
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
 
@@ -201,3 +204,157 @@ async def test_delete_all_waits_for_a_write_in_progress(
     await asyncio.gather(write, delete)
 
     assert await fs_app_data_handler.list_entries(admin_user) == []
+
+
+def test_revision_download_survives_replacement_and_delete(
+    client, access_token, assets_dir
+):
+    _put(client, access_token)
+    _put(client, access_token, content=b"TWO!")
+    revision_url = (
+        f"{URL}/argosy/movable.sed/revisions/{hashlib.md5(b'ONE').hexdigest()}"
+    )
+
+    response = client.get(revision_url, headers=bearer(access_token))
+    assert response.status_code == status.HTTP_200_OK
+    assert response.content == b"ONE"
+    assert response.headers["etag"] == _etag(b"ONE")
+
+    deleted = client.delete(f"{URL}/argosy/movable.sed", headers=bearer(access_token))
+    assert deleted.status_code == status.HTTP_204_NO_CONTENT
+    response = client.get(revision_url, headers=bearer(access_token))
+    assert response.status_code == status.HTTP_200_OK
+    assert response.content == b"ONE"
+
+    not_modified = client.get(
+        revision_url,
+        headers={**bearer(access_token), "If-None-Match": _etag(b"ONE")},
+    )
+    assert not_modified.status_code == status.HTTP_304_NOT_MODIFIED
+
+
+def test_revisions_are_private_and_hash_validated(
+    client, access_token, viewer_access_token, assets_dir
+):
+    _put(client, access_token)
+    revision_url = (
+        f"{URL}/argosy/movable.sed/revisions/{hashlib.md5(b'ONE').hexdigest()}"
+    )
+    other = client.get(revision_url, headers=bearer(viewer_access_token))
+    assert other.status_code == status.HTTP_404_NOT_FOUND
+
+    invalid = client.get(
+        f"{URL}/argosy/movable.sed/revisions/{'A' * 32}",
+        headers=bearer(access_token),
+    )
+    assert invalid.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+async def test_revision_pruning_keeps_save_references(
+    client, access_token, admin_user, platform, assets_dir, monkeypatch
+):
+    monkeypatch.setattr(app_data_module, "APP_DATA_MAX_REVISIONS", 2)
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_REVISION_BYTES", 4)
+    _put(client, access_token, path="argosy/key", content=b"aa")
+    _put(client, access_token, path="argosy/key", content=b"bb")
+    _put(client, access_token, path="argosy/key", content=b"cc")
+
+    rom = make_rom(platform, "Test Game")
+    make_save(rom, admin_user, "game.sav", appdata_hash=hashlib.md5(b"bb").hexdigest())
+    response = _put(client, access_token, path="argosy/key", content=b"dd")
+
+    revisions = [r async for r in fs_app_data_handler._revision_files(admin_user)]
+    assert {r.content_hash for r in revisions} == {
+        hashlib.md5(b"bb").hexdigest(),
+        hashlib.md5(b"dd").hexdigest(),
+    }
+
+    response = client.get(
+        f"{URL}/argosy/key/revisions/{hashlib.md5(b'bb').hexdigest()}",
+        headers=bearer(access_token),
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.content == b"bb"
+
+
+def test_referenced_revision_over_budget_does_not_overwrite_current(
+    client, access_token, admin_user, platform, assets_dir, monkeypatch
+):
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_REVISION_BYTES", 1)
+    rom = make_rom(platform, "Test Game")
+    make_save(rom, admin_user, "game.sav", appdata_hash=hashlib.md5(b"aa").hexdigest())
+
+    response = _put(client, access_token, path="argosy/a", content=b"aa")
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+    assert (
+        client.get(f"{URL}/argosy/a", headers=bearer(access_token)).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert (
+        client.get(
+            f"{URL}/argosy/a/revisions/{hashlib.md5(b'aa').hexdigest()}",
+            headers=bearer(access_token),
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+
+
+async def test_identical_content_is_deduplicated(
+    client, access_token, admin_user, assets_dir
+):
+    _put(client, access_token, path="argosy/key", content=b"same")
+    _put(client, access_token, path="argosy/key", content=b"same")
+    revisions = [r async for r in fs_app_data_handler._revision_files(admin_user)]
+    assert len(revisions) == 1
+    assert revisions[0].content_hash == hashlib.md5(b"same").hexdigest()
+
+
+async def test_replacement_only_unreferences_the_outgoing_key(
+    client, access_token, admin_user, assets_dir, monkeypatch
+):
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_REVISION_BYTES", 8)
+    _put(client, access_token, path="argosy/a", content=b"same")
+    _put(client, access_token, path="argosy/z", content=b"same")
+    same_hash = hashlib.md5(b"same").hexdigest()
+    other_path = fs_app_data_handler._revision_file(
+        admin_user, "argosy", "a", same_hash
+    )
+    os.utime(other_path, (1, 1))
+
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_REVISION_BYTES", 7)
+    response = _put(client, access_token, path="argosy/z", content=b"new")
+    assert response.status_code == status.HTTP_200_OK
+
+    revisions = [r async for r in fs_app_data_handler._revision_files(admin_user)]
+    assert {(r.key, r.content_hash) for r in revisions} == {
+        ("a", same_hash),
+        ("z", hashlib.md5(b"new").hexdigest()),
+    }
+    other_revision = client.get(
+        f"{URL}/argosy/a/revisions/{same_hash}", headers=bearer(access_token)
+    )
+    assert other_revision.status_code == status.HTTP_200_OK
+    assert other_revision.content == b"same"
+
+
+async def test_delete_all_removes_revisions(
+    client, access_token, admin_user, assets_dir
+):
+    _put(client, access_token)
+    await fs_app_data_handler.delete_all(admin_user)
+    response = client.get(
+        f"{URL}/argosy/movable.sed/revisions/{hashlib.md5(b'ONE').hexdigest()}",
+        headers=bearer(access_token),
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_appdata_hashes_are_distinct_per_owner(
+    client, access_token, admin_user, viewer_user, platform, assets_dir
+):
+    rom = make_rom(platform, "Test Game")
+    make_save(rom, admin_user, "one.sav", appdata_hash="a" * 32)
+    make_save(rom, admin_user, "two.sav", appdata_hash="b" * 32)
+    make_save(rom, viewer_user, "other.sav", appdata_hash="c" * 32)
+
+    assert db_save_handler.get_appdata_hashes(admin_user.id) == {"a" * 32, "b" * 32}
