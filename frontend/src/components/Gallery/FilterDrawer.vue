@@ -14,6 +14,7 @@
 //     companies / age-ratings / regions / languages / tags /
 //     player-counts / metadata-providers / statuses): each paired with
 //     an AND/OR/NONE logic toggle.
+//   • Release year: a decade shortcut over an open-ended year range.
 //   • Game length: an open-ended HowLongToBeat main-story range in hours.
 //   • Reset button at the bottom.
 //
@@ -49,7 +50,9 @@ import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
+import { decadeEnd, decadeOfRange, listDecades } from "@/utils/releaseYears";
 import { NO_STATUS_FILTER } from "@/utils/romStatus";
+import YearField from "./YearField.vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -131,6 +134,8 @@ const {
   statusesLogic,
   selectedLengthMinHours,
   selectedLengthMaxHours,
+  selectedReleaseYearMin,
+  selectedReleaseYearMax,
 } = storeToRefs(filter);
 const { allPlatforms } = storeToRefs(platformsStore);
 
@@ -499,6 +504,31 @@ const selectedPlatformIds = computed({
   },
 });
 
+// ── Release year ───────────────────────────────────────────────
+
+const decadeItems = computed(() =>
+  listDecades().map((decade) => ({
+    title: t("recommendations.reason-decade", [decade]),
+    value: decade,
+  })),
+);
+
+const selectedDecade = computed<number | null>({
+  get: () =>
+    decadeOfRange(selectedReleaseYearMin.value, selectedReleaseYearMax.value),
+  set: (decade) =>
+    filter.setSelectedFilterReleaseYears(
+      decade,
+      decade === null ? null : decadeEnd(decade),
+    ),
+});
+
+const hasReleaseYearFilter = computed(
+  () =>
+    selectedReleaseYearMin.value !== null ||
+    selectedReleaseYearMax.value !== null,
+);
+
 // ── Game length (HowLongToBeat main story) ─────────────────────
 // Typed in hours; the API layer converts to the seconds the backend stores.
 function lengthBoundInput(value: number | null): string {
@@ -538,6 +568,7 @@ const activeCount = computed(() => {
   for (const f of boolFilters.value) if (f.value.value !== null) n += 1;
   if (selectedPlatforms.value.length > 0) n += 1;
   for (const s of multiSections.value) if (s.selected.value.length > 0) n += 1;
+  if (hasReleaseYearFilter.value) n += 1;
   if (hasLengthFilter.value) n += 1;
   return n;
 });
@@ -554,6 +585,7 @@ function resetAll() {
     s.selected.value = [];
     s.setLogic("any");
   }
+  filter.setSelectedFilterReleaseYears(null, null);
   filter.setSelectedFilterLengthHours(null, null);
 }
 
@@ -687,12 +719,47 @@ function saveAsSmartCollection() {
       </div>
     </section>
 
+    <!-- ── Release year ────────────────────────────────────── -->
+    <section class="r-fd__section">
+      <h3 class="r-fd__heading">
+        {{ t("platform.release-year") }}
+      </h3>
+      <RSelect
+        v-model="selectedDecade"
+        :items="decadeItems"
+        clearable
+        hide-details
+        prefix-label="stacked"
+        :placeholder="t('platform.release-year-any')"
+      >
+        <template #prefix-label>
+          <RIcon icon="mdi-calendar-range" size="14" />
+          {{ t("platform.release-decade") }}
+        </template>
+      </RSelect>
+      <div class="r-fd__range-row">
+        <YearField
+          v-model="selectedReleaseYearMin"
+          :label="t('platform.release-year-from')"
+          :placeholder="t('platform.release-year-any')"
+        />
+        <YearField
+          v-model="selectedReleaseYearMax"
+          :label="t('platform.release-year-to')"
+          :placeholder="t('platform.release-year-any')"
+        />
+      </div>
+      <p v-if="hasReleaseYearFilter" class="r-fd__range-note">
+        {{ t("platform.release-year-hides-unknown") }}
+      </p>
+    </section>
+
     <!-- ── Game length ─────────────────────────────────────── -->
     <section class="r-fd__section">
       <h3 class="r-fd__heading">
         {{ t("platform.game-length") }}
       </h3>
-      <div class="r-fd__length-row">
+      <div class="r-fd__range-row">
         <RTextField
           :model-value="lengthBoundInput(selectedLengthMinHours)"
           type="number"
@@ -720,7 +787,7 @@ function saveAsSmartCollection() {
           </template>
         </RTextField>
       </div>
-      <p v-if="hasLengthFilter" class="r-fd__length-note">
+      <p v-if="hasLengthFilter" class="r-fd__range-note">
         {{ t("platform.length-hides-unknown") }}
       </p>
     </section>
@@ -825,14 +892,14 @@ function saveAsSmartCollection() {
 .r-fd__multi-select {
   min-width: 0;
 }
-/* ── Game length ─────────────────────────────────────────────── */
-.r-fd__length-row {
+/* ── Ranges ──────────────────────────────────────────────────── */
+.r-fd__range-row {
   display: grid;
   /* `minmax(0, …)`: a number input's intrinsic width would floor a bare `1fr`. */
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.r-fd__length-note {
+.r-fd__range-note {
   margin: 0;
   padding: 0 2px;
   font-size: 11px;

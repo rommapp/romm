@@ -225,6 +225,8 @@ const {
   statusesLogic,
   selectedLengthMinHours,
   selectedLengthMaxHours,
+  selectedReleaseYearMin,
+  selectedReleaseYearMax,
 } = storeToRefs(galleryFilterStore);
 
 // Drawer open state, bound to FilterDrawer via v-model.
@@ -286,6 +288,12 @@ const filterActiveCount = computed(() => {
   ) {
     n += 1;
   }
+  if (
+    selectedReleaseYearMin.value !== null ||
+    selectedReleaseYearMax.value !== null
+  ) {
+    n += 1;
+  }
   return n;
 });
 
@@ -338,6 +346,8 @@ watch(
     statusesLogic,
     selectedLengthMinHours,
     selectedLengthMaxHours,
+    selectedReleaseYearMin,
+    selectedReleaseYearMax,
   ],
   () => {
     void galleryRoms.refreshResults(commitRefresh);

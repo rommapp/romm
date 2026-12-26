@@ -220,6 +220,8 @@ export interface GetRomsParams {
   // HowLongToBeat main-story bounds, in seconds (the unit the backend stores).
   hltbMainStoryMin?: number | null;
   hltbMainStoryMax?: number | null;
+  releaseYearMin?: number | null;
+  releaseYearMax?: number | null;
   // Logic operators for multi-value filters
   platformsLogic?: PlatformFilterLogic | null;
   genresLogic?: string | null;
@@ -291,6 +293,8 @@ export function buildGetRomsQuery({
   selectedStatuses = null,
   hltbMainStoryMin = null,
   hltbMainStoryMax = null,
+  releaseYearMin = null,
+  releaseYearMax = null,
   // Logic operators
   genresLogic = null,
   franchisesLogic = null,
@@ -441,6 +445,8 @@ export function buildGetRomsQuery({
     ...(hltbMainStoryMax !== null
       ? { hltb_main_story_max: hltbMainStoryMax }
       : {}),
+    ...(releaseYearMin !== null ? { release_year_min: releaseYearMin } : {}),
+    ...(releaseYearMax !== null ? { release_year_max: releaseYearMax } : {}),
     ...(filterMatched !== null ? { matched: filterMatched } : {}),
     ...(filterFavorites !== null ? { favorite: filterFavorites } : {}),
     ...(filterDuplicates !== null ? { duplicate: filterDuplicates } : {}),

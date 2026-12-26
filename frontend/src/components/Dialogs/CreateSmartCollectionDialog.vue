@@ -114,6 +114,8 @@ const openHandler = () => {
       metadataProvidersLogic: galleryFilter.metadataProvidersLogic,
       selectedLengthMinHours: galleryFilter.selectedLengthMinHours,
       selectedLengthMaxHours: galleryFilter.selectedLengthMaxHours,
+      selectedReleaseYearMin: galleryFilter.selectedReleaseYearMin,
+      selectedReleaseYearMax: galleryFilter.selectedReleaseYearMax,
       selectedTags: galleryFilter.selectedTags,
       tagsLogic: galleryFilter.tagsLogic,
       selectedReleaseTypes: galleryFilter.selectedReleaseTypes,
