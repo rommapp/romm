@@ -488,7 +488,7 @@ class MissingRomIdentities(NamedTuple):
     hashes: set[tuple[str, str, str]]
     title_ids: set[str]
     fs_names: set[str]
-    folder_file_names: set[str]
+    file_names: set[str]
 
 
 class SyncedRomFiles(NamedTuple):
@@ -4370,13 +4370,16 @@ class DBRomsHandler(DBBaseHandler):
             if title_id:
                 found.title_ids.add(title_id)
             found.fs_names.add(fs_name)
-        found.folder_file_names.update(
+        found.file_names.update(
             session.scalars(
                 select(RomFile.file_name)
                 .join(Rom, Rom.id == RomFile.rom_id)
                 .where(
                     is_missing,
-                    RomFile.file_path == func.concat(Rom.fs_path, "/", Rom.fs_name),
+                    or_(
+                        RomFile.file_path == Rom.fs_path,
+                        RomFile.file_path == func.concat(Rom.fs_path, "/", Rom.fs_name),
+                    ),
                 )
             )
         )

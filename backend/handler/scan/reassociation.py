@@ -47,29 +47,36 @@ class MissingRoms:
             else None
         )
         if self._identities:
-            # A database may compare ids and names ignoring case and trailing spaces.
+            self._hashes = {
+                tuple(map(_loose, hashes)) for hashes in self._identities.hashes
+            }
             self._title_ids = set(map(_loose, self._identities.title_ids))
-            self._fs_names = set(map(_loose, self._identities.fs_names))
-            self._folder_files = set(map(_loose, self._identities.folder_file_names))
 
     def may_hold(self, parsed: ParsedRomFiles, fs_name: str) -> bool:
         """Whether `find_missing_rom` could find an entry for these files."""
         if self._identities is None:
             return False
+        hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
         title_id = parsed.identity.title_id
-        name = _loose(fs_name)
         return (
-            (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
-            in self._identities.hashes
-            or bool(title_id and _loose(title_id) in self._title_ids)
-            or name in self._fs_names
-            or name in self._folder_files
-            or any(_loose(f.file_name) in self._fs_names for f in parsed.rom_files)
+            tuple(map(_loose, hashes)) in self._hashes
+            or bool(title_id and self._may_hold_title_id(title_id))
+            or fs_name in self._identities.fs_names
+            or any(f.file_name in self._identities.file_names for f in parsed.rom_files)
         )
 
+    def _may_hold_title_id(self, title_id: str) -> bool:
+        key = _loose(title_id)
+        return key is None or key in self._title_ids or None in self._title_ids
 
-def _loose(value: str) -> str:
-    return value.casefold().rstrip()
+
+def _loose(value: str) -> str | None:
+    """`value` as a collation ignoring case and trailing spaces compares it.
+
+    Returns:
+        None for a value with accents, which only the database can compare.
+    """
+    return value.lower().rstrip(" ") if value.isascii() else None
 
 
 def find_shared_fs_names(
