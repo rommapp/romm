@@ -141,6 +141,7 @@ from handler.scan.sources import (
     SCAN_CLAIMS_KEY,
     MetadataSource,
     ScanType,
+    usable_answer,
 )
 from handler.scan_handler import (
     MEDIA_PROVIDERS,
@@ -2286,7 +2287,7 @@ async def _refetch_changed_matches(
             continue
         new_id = cleaned_data[refetch.id_field]
         if new_id:
-            fetched = await refetch.fetch(rom, new_id)
+            fetched = usable_answer(refetch.source, await refetch.fetch(rom, new_id))
             if fetched.get(refetch.id_field):
                 cleaned_data.update(fetched)
             elif refetch.metadata_field:

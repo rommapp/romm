@@ -3187,6 +3187,34 @@ class TestUpdateMetadataIDs:
         assert body["ss_id"] == MOCK_SS_ID
         assert get_rom_by_id_mock.called
 
+    @patch.object(
+        SSHandler,
+        "get_rom_by_id",
+        return_value=SSRom(
+            ss_id=MOCK_SS_ID,
+            url_cover="file://n64/roms/private.z64",
+            ss_metadata={"logo_url": "file://n64/roms/private.z64"},  # type: ignore[typeddict-item]
+        ),
+    )
+    def test_a_refetched_match_cannot_name_a_local_file(
+        self,
+        _get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"ss_id": str(MOCK_SS_ID)},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        updated = db_rom_handler.get_rom(rom.id)
+        assert updated is not None
+        assert not updated.url_cover
+        assert updated.ss_metadata == {"logo_url": ""}
+
     @patch.object(SSHandler, "get_rom_by_id", return_value=SSRom(ss_id=None))
     def test_update_rom_ss_id_persists_when_handler_disabled(
         self,

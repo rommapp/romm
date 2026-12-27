@@ -39,10 +39,11 @@ from utils.images import (
 )
 from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS, IMAGE_EXT_BY_MIME_TYPE
 from utils.rate_limiter import ConcurrencyLimiter
+from utils.urls import LOCAL_SCHEMES
 
 from .base_handler import CoverSize, FSHandler
 
-LOCAL_FILE_SCHEMES = ("file://", "launchbox-file://")
+LOCAL_FILE_SCHEMES = tuple(f"{scheme}://" for scheme in LOCAL_SCHEMES)
 
 ALLOWED_MANUAL_EXTENSIONS = (
     frozenset({".pdf", ".md", ".txt"}) | ALLOWED_COMIC_ARCHIVE_EXTENSIONS
