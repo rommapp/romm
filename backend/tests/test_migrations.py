@@ -2211,13 +2211,14 @@ def scratch_database() -> Iterator[sa.Engine]:
     server = sa.create_engine(url, isolation_level="AUTOCOMMIT", poolclass=sa.NullPool)
     quoted = server.dialect.identifier_preparer.quote(name)
     force = " WITH (FORCE)" if server.dialect.name == "postgresql" else ""
+    drop = sa.text(f"DROP DATABASE IF EXISTS {quoted}{force}")
     with server.connect() as conn:
-        conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quoted}{force}"))
+        conn.execute(drop)
         conn.execute(sa.text(f"CREATE DATABASE {quoted}"))
     engine = sa.create_engine(url.set(database=name), poolclass=sa.NullPool)
     yield engine
     with server.connect() as conn:
-        conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quoted}{force}"))
+        conn.execute(drop)
 
 
 @pytest.fixture

@@ -28,7 +28,6 @@ depends_on = None
 INDEX_NAME = "idx_roms_platform_id_fs_name"
 INDEX_COLUMNS = ["platform_id", "fs_name"]
 
-
 # Never combined from two rows, so that no private note turns public.
 KEPT_AS_IS = {
     "created_at",
@@ -80,7 +79,9 @@ def _references(conn: sa.Connection) -> list[Reference]:
     return found
 
 
-def _free_title(conn: sa.Connection, notes: sa.Table, note: Any, roms: Any) -> str:
+def _free_title(
+    conn: sa.Connection, notes: sa.Table, note: Any, roms: tuple[int, int]
+) -> str:
     """A numbered title, unused as far as the database's own comparison goes."""
     for number in count(2):
         title = f"{note.title[:390]} ({number})"
@@ -95,7 +96,11 @@ def _free_title(conn: sa.Connection, notes: sa.Table, note: Any, roms: Any) -> s
 
 
 def _settle_clash(
-    conn: sa.Connection, reference: Reference, older: Any, newer: Any, roms: Any
+    conn: sa.Connection,
+    reference: Reference,
+    older: Any,
+    newer: Any,
+    roms: tuple[int, int],
 ) -> None:
     """Make one row out of two that can't both belong to the kept entry."""
     table = reference.table
@@ -152,25 +157,20 @@ def _merge(
         if table.name == "rom_user":
             _unhide(conn, table, (duplicate, keep))
         kept = table.alias("kept")
+        names = table.c.keys()
         for others in uniques:
             # Compared by the database, whose collation decides what is equal.
             clashes = conn.execute(
-                sa.select(
-                    *(table.c[key].label(f"old_{key}") for key in table.c.keys()),
-                    *(kept.c[key].label(f"new_{key}") for key in table.c.keys()),
-                ).where(
+                sa.select(*table.c, *kept.c).where(
                     column == duplicate,
                     kept.c[column.name] == keep,
                     *(other == kept.c[other.name] for other in others),
                 )
             ).all()
             for clash in clashes:
-                values = clash._mapping
                 pair = [
-                    SimpleNamespace(
-                        **{key: values[f"{side}_{key}"] for key in table.c.keys()}
-                    )
-                    for side in ("old", "new")
+                    SimpleNamespace(**dict(zip(names, row, strict=True)))
+                    for row in (clash[: len(names)], clash[len(names) :])
                 ]
                 # Of two as old, the kept entry's row counts as the newer.
                 pair.sort(key=lambda row: str(getattr(row, "updated_at", "")))
