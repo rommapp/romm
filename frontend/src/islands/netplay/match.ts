@@ -7,6 +7,7 @@ import {
   type Launch,
   type PeerMessage,
 } from "./messages";
+import { pack, unpack } from "./pack";
 import { FrameClock } from "./rollback/clock";
 import type { Machine } from "./rollback/core";
 import type { PadInput } from "./rollback/protocol";
@@ -69,6 +70,32 @@ const RESYNC_WINDOW_MS = 60_000;
 const MAX_RESYNCS = 5;
 /** Launch numbers carry the seat that made them, so two at once never tie. */
 const SEATS = 4;
+
+function bodySize({ stateSize, saveSizes }: Launch): number {
+  return saveSizes.reduce<number>(
+    (sum, size) => sum + (size ?? 0),
+    stateSize ?? 0,
+  );
+}
+
+/** Loads what a launch carries, and keeps it as the first frame. */
+function restore(
+  machine: Machine,
+  { stateSize, saveSizes }: Launch,
+  body: Uint8Array,
+): void {
+  let at = stateSize ?? 0;
+  machine.setSaves(
+    saveSizes.map((size) => {
+      if (size === null) return null;
+      at += size;
+      return body.slice(at - size, at);
+    }),
+  );
+  // Everyone loads the same bytes, whoever sent them, so nothing a state leaves out stays behind.
+  if (stateSize !== null) machine.setState(0, body.subarray(0, stateSize));
+  machine.save(0);
+}
 
 /** Agrees with the peers on a machine, runs it in step, and joins it again when it drifts. */
 export class Match {
@@ -300,7 +327,7 @@ export class Match {
           message.generation > this.generation &&
           this.mayLaunch(peer, message)
         ) {
-          void this.follow(message, body);
+          void this.follow(message, body, message.stateSize !== null);
         }
         break;
       case "launched":
@@ -370,7 +397,11 @@ export class Match {
     if (this.phase !== "playing" || this.options.link) return;
     if (this.authority() !== this.options.self) return;
     const newcomer = this.players.find(
-      (id) => !this.seats.includes(id) && this.mismatch(id) === null,
+      (id) =>
+        !this.seats.includes(id) &&
+        // The server lists a dropped player for a while, and nobody would answer.
+        this.options.lines.path(id) !== "silent" &&
+        this.mismatch(id) === null,
     );
     const { missing } = this;
     const at = this.seats.findIndex(
@@ -451,8 +482,19 @@ export class Match {
       body.set(part, at);
       at += part.length;
     }
-    this.tell(launch, body);
+    if (from.state) void this.sendState(launch, body);
+    else this.tell(launch, body);
     void this.follow(launch, body);
+  }
+
+  private async sendState(
+    launch: Launch,
+    body: Uint8Array<ArrayBuffer>,
+  ): Promise<void> {
+    const packed = await pack(body);
+    if (this.generation === launch.generation && !this.isOver()) {
+      this.tell(launch, packed);
+    }
   }
 
   /** Enough frames to cover the slowest line, as far as memory allows. */
@@ -461,14 +503,21 @@ export class Match {
       id && id !== this.options.self ? (this.options.lines.rtt(id) ?? 0) : 0,
     );
     const wanted = MIN_ROLLBACK + Math.ceil(Math.max(...rtts) / FRAME_MS);
-    const size = this.machine?.stateSize;
+    const size = this.machine?.slotSize;
     const fits = size ? Math.floor(MAX_STATE_BYTES / size) - 3 : MAX_ROLLBACK;
     return Math.max(4, Math.min(wanted, MAX_ROLLBACK, fits));
   }
 
+  /**
+   * Puts this side on the machine a launch describes.
+   *
+   * Args:
+   *   packed: whether `body` came over the line, where a state travels packed.
+   */
   private async follow(
     launch: Launch,
     body: Uint8Array<ArrayBuffer>,
+    packed = false,
   ): Promise<void> {
     const { self, link } = this.options;
     const { generation } = launch;
@@ -492,27 +541,17 @@ export class Match {
         this.seat,
         launch,
       );
+      if (packed) body = await unpack(body, bodySize(launch));
+      // A newer launch came in while the machine booted.
+      if (this.generation !== generation || this.isOver()) return;
+      restore(this.machine, launch, body);
     } catch (error) {
-      console.error("Booting the netplay core failed", error);
+      console.error("Starting the netplay core failed", error);
       this.tell({ type: "failed", generation });
       this.end("refused");
       return;
     }
-    // A newer launch came in while the machine booted.
-    if (this.generation !== generation || this.isOver()) return;
     const { machine } = this;
-    let at = launch.stateSize ?? 0;
-    const saves = launch.saveSizes.map((size) => {
-      if (size === null) return null;
-      at += size;
-      return body.slice(at - size, at);
-    });
-    machine.setSaves(saves);
-    // Everyone loads the same bytes, whoever sent them, so nothing a state leaves out stays behind.
-    if (launch.stateSize !== null) {
-      machine.setState(0, body.subarray(0, launch.stateSize));
-    }
-    machine.save(0);
     const hash = machine.hash(0) >>> 0;
     if (link && launch.stateSize === null) this.pact.begin(machine.saves());
     this.tell({ type: "launched", generation, hash });

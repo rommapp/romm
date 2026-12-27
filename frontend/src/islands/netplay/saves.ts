@@ -110,6 +110,11 @@ export class BatterySave {
     sendPushOnUnload(this.session.build(this.content(bytes)));
   }
 
+  /** Resolves once every write so far has gone one way or the other. */
+  async settled(): Promise<void> {
+    await this.queue;
+  }
+
   close(): void {
     void this.queue.then(this.releasePending);
   }

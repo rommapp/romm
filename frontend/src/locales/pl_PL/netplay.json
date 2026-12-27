@@ -25,6 +25,7 @@
   "error-password": "Nieprawidłowe hasło.",
   "error-their-game": "Nie możesz otworzyć gry drugiego gracza na tym serwerze.",
   "error-unknown": "Nie udało się wejść do pokoju.",
+  "experimental": "Gra online jest nowością na tej konsoli. Niektóre gry mogą działać wolno lub się rozjeżdżać.",
   "game-menu": "Menu gry",
   "hint": "Każdy uruchamia grę na swoim urządzeniu, więc twoje przyciski reagują tak szybko jak w grze solo.",
   "host": "Gospodarz",

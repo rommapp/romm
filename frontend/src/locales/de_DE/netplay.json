@@ -25,6 +25,7 @@
   "error-password": "Falsches Passwort.",
   "error-their-game": "Du kannst das Spiel der anderen Person auf diesem Server nicht öffnen.",
   "error-unknown": "Der Raum konnte nicht betreten werden.",
+  "experimental": "Online-Spiel ist für diese Konsole neu. Manche Spiele laufen vielleicht langsam oder auseinander.",
   "game-menu": "Spielmenü",
   "hint": "Alle führen das Spiel auf ihrem eigenen Gerät aus, daher reagieren deine Tasten so schnell wie beim Alleinspielen.",
   "host": "Gastgeber",

@@ -25,6 +25,7 @@
   "error-password": "Password errata.",
   "error-their-game": "Non puoi aprire il gioco dell'altro giocatore su questo server.",
   "error-unknown": "Impossibile entrare nella stanza.",
+  "experimental": "Il gioco online è nuovo per questa console. Alcuni giochi possono essere lenti o perdere la sincronia.",
   "game-menu": "Menu di gioco",
   "hint": "Ognuno esegue il gioco sul proprio dispositivo, quindi i tuoi tasti rispondono velocemente come quando giochi da solo.",
   "host": "Host",

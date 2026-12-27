@@ -25,6 +25,7 @@
   "error-password": "Mot de passe incorrect.",
   "error-their-game": "Vous ne pouvez pas ouvrir le jeu de l'autre joueur sur ce serveur.",
   "error-unknown": "Impossible d'entrer dans le salon.",
+  "experimental": "Le jeu en ligne est nouveau pour cette console. Certains jeux peuvent être lents ou se désynchroniser.",
   "game-menu": "Menu du jeu",
   "hint": "Chacun fait tourner le jeu sur son propre appareil : vos boutons répondent aussi vite qu'en solo.",
   "host": "Hôte",

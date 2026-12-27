@@ -25,6 +25,7 @@
   "error-password": "Yanlış parola.",
   "error-their-game": "Diğer oyuncunun oyununu bu sunucuda açamazsınız.",
   "error-unknown": "Odaya girilemedi.",
+  "experimental": "Çevrimiçi oyun bu konsol için yeni. Bazı oyunlar yavaş çalışabilir veya birbirinden kopabilir.",
   "game-menu": "Oyun menüsü",
   "hint": "Herkes oyunu kendi cihazında çalıştırır, bu yüzden tuşlarınız tek başına oynarken olduğu kadar hızlı yanıt verir.",
   "host": "Ev sahibi",

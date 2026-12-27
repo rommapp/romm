@@ -2,6 +2,11 @@ import type { NetcoreFactory } from "./rollback/core";
 
 const CORES_PATH = "/assets/netcores";
 
+/** Cores that no commercial game has been tested on yet. */
+export const EXPERIMENTAL_CORES: ReadonlySet<string> = new Set([
+  "mupen64plus_next",
+]);
+
 /** A core build as `netcores/build.py` describes it. */
 interface CoreManifest {
   core: string;

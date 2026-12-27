@@ -21,7 +21,11 @@ import {
   controlsFor,
   type TouchState,
 } from "@/islands/netplay/controls";
-import { loadCore, type LoadedCore } from "@/islands/netplay/cores";
+import {
+  EXPERIMENTAL_CORES,
+  loadCore,
+  type LoadedCore,
+} from "@/islands/netplay/cores";
 import {
   downloadGame,
   UnreadableGame,
@@ -318,6 +322,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
         const settings = {
           // Emscripten may detach what it is given, and a room can boot twice.
           wasmBinary: loaded.wasmBinary.slice(0),
+          canvas: document.createElement("canvas"),
           options,
         };
         return link
@@ -513,12 +518,14 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     drawn = now.frame;
     const picture = machine.picture();
     if (!picture) return;
-    const { width, height, pixels } = picture;
+    const { width, height } = picture;
     const { canvas: element } = canvas;
     if (element.width !== width || element.height !== height) {
       Object.assign(element, { width, height });
     }
-    canvas.putImageData(new ImageData(pixels, width, height), 0, 0);
+    if ("canvas" in picture) canvas.drawImage(picture.canvas, 0, 0);
+    else
+      canvas.putImageData(new ImageData(picture.pixels, width, height), 0, 0);
   }
 
   function onPlaying(machine: Machine) {
@@ -622,6 +629,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
         const own = settledSave(at);
         if (own) await store(at.battery, own);
         if (at.match.savePending) await untilAgreed(at);
+        await at.battery.settled();
       }
     } finally {
       standUp();
@@ -659,6 +667,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     game.phase = "lobby";
     if (!at) return;
     at.match.leave();
+    at.match.machine?.close();
     at.battery.close();
     setTimeout(() => {
       at.mesh.close();
@@ -697,6 +706,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   return {
     linkAvailable: computed(() => linkCore.value !== null),
     soloAvailable: computed(() => core.value !== null),
+    experimental: computed(() => EXPERIMENTAL_CORES.has(core.value ?? "")),
     rooms,
     loadingRooms,
     step,

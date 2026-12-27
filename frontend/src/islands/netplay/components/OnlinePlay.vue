@@ -116,6 +116,13 @@ onBeforeRouteLeave(() => play.leave());
         />
         <template v-if="step === 'browse'">
           <p class="online-play__hint">{{ t("netplay.hint") }}</p>
+          <RAlert
+            v-if="play.experimental.value"
+            type="warning"
+            density="compact"
+            icon="mdi-flask-outline"
+            :text="t('netplay.experimental')"
+          />
           <RoomBrowser
             :rooms="rooms"
             :loading="loadingRooms"

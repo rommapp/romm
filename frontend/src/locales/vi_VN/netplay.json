@@ -25,6 +25,7 @@
   "error-password": "Sai mật khẩu.",
   "error-their-game": "Bạn không thể mở trò chơi của người chơi kia trên máy chủ này.",
   "error-unknown": "Không vào được phòng.",
+  "experimental": "Chơi trực tuyến còn mới với máy này. Một số trò chơi có thể chạy chậm hoặc bị lệch nhau.",
   "game-menu": "Menu trò chơi",
   "hint": "Mỗi người chạy trò chơi trên thiết bị của mình, nên nút bấm của bạn phản hồi nhanh như khi chơi một mình.",
   "host": "Chủ phòng",

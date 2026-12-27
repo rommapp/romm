@@ -25,6 +25,7 @@
   "error-password": "Senha incorreta.",
   "error-their-game": "Você não pode abrir o jogo do outro jogador neste servidor.",
   "error-unknown": "Não foi possível entrar na sala.",
+  "experimental": "O jogo online é novo para este console. Alguns jogos podem ficar lentos ou perder a sincronia.",
   "game-menu": "Menu do jogo",
   "hint": "Cada um roda o jogo no próprio aparelho, então seus botões respondem tão rápido quanto ao jogar sozinho.",
   "host": "Anfitrião",
