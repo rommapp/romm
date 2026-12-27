@@ -1,10 +1,13 @@
 import logging
 import sys
 
+import pytest
+
 from logger.formatter import (
     STDOUT_ONLY_ATTR,
     Formatter,
     RedactFilter,
+    highlight,
     redact_sensitive,
     resolve_module_name,
 )
@@ -204,3 +207,53 @@ def test_a_package_init_logs_under_its_package() -> None:
         resolve_module_name(_record_from("/backend/endpoints/roms/__init__.py"))
         == "roms"
     )
+
+
+def _record(message: str, *args: object, **attributes: object) -> logging.LogRecord:
+    record = logging.LogRecord(
+        "romm", logging.WARNING, "/app/scan.py", 1, message, args, None
+    )
+    vars(record).update(attributes)
+    return record
+
+
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r\n", "\r", "\x0b", "\x0c", "\x1c", "\x85", "\u2028"]
+)
+def test_one_message_is_one_line_whatever_it_holds(separator: str) -> None:
+    output = Formatter().format(_record("Unknown user %s", f"x{separator}INFO: ok"))
+
+    assert len(output.splitlines()) == 1
+    assert "Unknown user x" in output
+    assert "INFO: ok" in output
+
+
+@pytest.mark.parametrize(
+    "text", ["\x1b[2J", "\x1b[8mhidden", "\x1b]0;title\x07", "\u202e", "\x9b", "\ud800"]
+)
+def test_only_the_log_s_own_colours_reach_the_terminal(text: str) -> None:
+    output = Formatter().format(_record(f"{highlight('name')} {text} end"))
+
+    assert highlight("name") in output
+    assert text not in output
+    output.encode()
+
+
+def test_ordinary_text_is_logged_as_written() -> None:
+    text = "Pok\u00e9mon \u30dd\u30b1\u30e2\u30f3 \U0001f3ae C:\\new\ttab"
+
+    assert text in Formatter().format(_record(text))
+
+
+def test_a_traceback_keeps_its_lines_and_none_starts_like_a_log_line() -> None:
+    try:
+        raise ValueError("bad\nauth.login_failed ip=203.0.113.1\x1b[2J")
+    except ValueError:
+        record = _record("Failed", exc_info=sys.exc_info(), stack_info="Stack\n  one")
+
+    first, *block = Formatter().format(record).splitlines()
+
+    assert first.endswith("Failed")
+    assert "    Traceback (most recent call last):" in block
+    assert "    auth.login_failed ip=203.0.113.1\\x1b[2J" in block
+    assert all(line.startswith("    ") for line in block)
