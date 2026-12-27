@@ -398,6 +398,44 @@ class TestFSResourcesHandler:
             assert big.size == FRAME_SIZE
         assert (tmp_path / path_cover_s).is_file()
 
+    async def test_store_artwork_leaves_the_event_loop_free(
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
+    ):
+        handler.base_path = tmp_path
+        threads: set[int] = set()
+        opened = Image.open
+
+        def record(*args: Any, **kwargs: Any) -> Any:
+            threads.add(threading.get_ident())
+            return opened(*args, **kwargs)
+
+        with patch.object(Image, "open", record):
+            paths = await handler.store_artwork(
+                rom, BytesIO(_png_bytes((64, 64))), "png"
+            )
+
+        assert None not in paths
+        assert threads
+        assert threading.get_ident() not in threads
+
+    @pytest.mark.parametrize("size", [(1, 1), (1, 4000), (4000, 1)])
+    async def test_store_artwork_keeps_a_thin_cover_a_pixel_wide(
+        self,
+        handler: FSResourcesHandler,
+        rom: Rom,
+        tmp_path: Path,
+        size: tuple[int, int],
+    ):
+        handler.base_path = tmp_path
+
+        _, path_cover_s = await handler.store_artwork(
+            rom, BytesIO(_png_bytes(size)), "png"
+        )
+
+        assert path_cover_s is not None
+        with Image.open(tmp_path / path_cover_s) as small:
+            assert min(small.size) == 1
+
     async def test_store_artwork_rejects_a_corrupt_jpeg_xl(
         self, handler: FSResourcesHandler, rom: Rom, tmp_path: Path
     ):
