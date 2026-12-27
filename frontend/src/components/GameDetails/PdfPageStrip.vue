@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // PdfPageStrip: the PdfViewer sidebar, a strip of thumbnails that mounts only
 // the ones near its view.
-import { computed, useTemplateRef, watch } from "vue";
+import { computed, onMounted, useTemplateRef, watch } from "vue";
 import PdfThumbnail from "@/components/GameDetails/PdfThumbnail.vue";
 import { RVirtualScroller } from "@/lib";
 import type { PDFDocumentProxy } from "@/utils/pdfjs";
@@ -32,6 +32,7 @@ function revealPage() {
   }
 }
 
+onMounted(revealPage);
 watch(() => props.page, revealPage, { flush: "post" });
 </script>
 

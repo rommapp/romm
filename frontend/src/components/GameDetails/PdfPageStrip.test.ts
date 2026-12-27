@@ -11,9 +11,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
 });
 
-function mountStrip(numPages: number) {
+function mountStrip(numPages: number, page = 1) {
   return mount(PdfPageStrip, {
-    props: { document: { numPages } as PDFDocumentProxy, page: 1 },
+    props: { document: { numPages } as PDFDocumentProxy, page },
   });
 }
 
@@ -25,6 +25,13 @@ describe("PdfPageStrip", () => {
     const thumbnails = wrapper.findAll("button");
     expect(thumbnails.length).toBeGreaterThan(0);
     expect(thumbnails.length).toBeLessThan(20);
+  });
+
+  it("opens at the current page", async () => {
+    const wrapper = mountStrip(5000, 3000);
+    await nextTick();
+
+    expect(wrapper.find("[aria-current='page']").text()).toBe("3000");
   });
 
   it("asks for the page of a clicked thumbnail", async () => {
