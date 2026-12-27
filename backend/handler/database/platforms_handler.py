@@ -157,6 +157,12 @@ class DBPlatformsHandler(DBBaseHandler):
         return list(session.scalars(query.with_only_columns(Platform.id)).all())
 
     @begin_session
+    def get_fs_slugs_by_id(self, session: Session = INJECTED_SESSION) -> dict[int, str]:
+        """Every platform's folder name, keyed by platform id."""
+        rows = session.execute(select(Platform.id, Platform.fs_slug))
+        return {row.id: row.fs_slug for row in rows}
+
+    @begin_session
     @with_firmware
     def get_platform_by_fs_slug(
         self,
