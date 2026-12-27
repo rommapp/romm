@@ -118,6 +118,10 @@ class Engine(ABC):
         The last thing it commits is the marker's step to RESTORED.
         """
 
+    def cannot_put_back(self) -> list[str]:
+        """What a restore would have to drop without the right to make it again."""
+        return []
+
     @abstractmethod
     def migration_running(self) -> bool:
         """Whether a session on the server is still marked as the one migrating."""

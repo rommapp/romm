@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 from upgrade import mysql, postgres
 from upgrade.archive import read_statements
-from upgrade.engine import MARKER_TABLE, Engine, Marker, Phase, Snapshot
+from upgrade.engine import MARKER_TABLE, Engine, Snapshot
 from upgrade.locks import take_migration_lock
 from upgrade.runner import MAX_INTERRUPTIONS, Runner, UpgradeError
 from upgrade.store import State, Store
@@ -598,14 +598,36 @@ def test_a_broken_lock_is_taken_again(make_runner, engine: Engine, mocker, head:
     assert engine.revisions() == {head}
 
 
+CONFIG = """
+with files.edited(config) as draft:
+    draft.write_text(draft.read_text() + "added: true\\n")
+"""
+
+
+def test_a_config_the_migration_wrote_goes_back(make_runner, config_file: Path):
+    with pytest.raises(UpgradeError):
+        make_runner(CONFIG + "raise ValueError('no')").upgrade()
+    assert config_file.read_text() == "exclude: {}\n"
+
+
 def test_a_config_edited_since_is_left_alone(make_runner, mocker, config_file: Path):
-    runner = make_runner(HARM)
+    runner = make_runner(CONFIG)
     _cut_off(mocker, runner, "undo", runner)
+    assert config_file.read_text() == "exclude: {}\nadded: true\n"
     config_file.write_text("edited: true\n")
     with pytest.raises(UpgradeError):
         make_runner("raise ValueError('no')").upgrade()
     assert config_file.read_text() == "edited: true\n"
-    assert (runner.store.backups()[0].path / "config.yml").exists()
+
+
+def test_views_nobody_could_make_again_stop_the_upgrade_first(
+    make_runner, engine: Engine, mocker
+):
+    mocker.patch.object(engine, "cannot_put_back", return_value=["view stats.top"])
+    runner = make_runner(TO_HEAD)
+    with pytest.raises(UpgradeError, match=r"stats\.top.*Nothing was changed"):
+        runner.upgrade()
+    assert runner.store.backups() == []
 
 
 def test_an_older_version_undoes_tables_only_the_newer_one_knows(

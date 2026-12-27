@@ -324,9 +324,8 @@ class MySQLEngine(Engine):
 
             if VERSION_TABLE in present:
                 self._run(conn, f"DELETE FROM {VERSION_TABLE}")  # nosec B608
-                self._run(
-                    conn, f"INSERT INTO {VERSION_TABLE} VALUES ('{HALF_RESTORED}')"
-                )
+                half = f"INSERT INTO {VERSION_TABLE} VALUES ('{HALF_RESTORED}')"  # nosec B608
+                self._run(conn, half)
                 self._run(conn, "COMMIT")
             for name, kind in present.items():
                 if quote(name) not in keep and name != VERSION_TABLE:
@@ -380,8 +379,7 @@ class MySQLEngine(Engine):
                     )
                 if sql.startswith("CREATE TABLE "):
                     self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
-                    names = iter(range(10_000))
-                    body = _CONSTRAINT.sub(lambda _: f"{TRIAL}_{next(names)}", sql)
+                    body = _CONSTRAINT.sub(lambda m: f"{TRIAL}_{m.start()}", sql)
                     self._run(
                         conn, re.sub(r"`(?:[^`]|``)+`", lambda _: TRIAL, body, count=1)
                     )
