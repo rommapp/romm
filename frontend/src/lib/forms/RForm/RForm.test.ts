@@ -5,7 +5,7 @@ import RForm from "./RForm.vue";
 function mountForm() {
   return mount(RForm, {
     slots: {
-      default: `<input data-test="field" /><button type="button" data-test="button">Test</button><a href="#" data-test="link">Help</a>`,
+      default: `<input data-test="field" /><button type="button" data-test="button">Test</button><a href="#" data-test="link">Help</a><div contenteditable="true" data-test="editor"></div>`,
     },
   });
 }
@@ -22,8 +22,8 @@ describe("RForm Enter-to-submit", () => {
     expect(wrapper.emitted("submit")).toHaveLength(1);
   });
 
-  it.each(["button", "link"])(
-    "leaves Enter on a %s to that control",
+  it.each(["button", "link", "editor"])(
+    "leaves Enter in a %s to that control",
     async (control) => {
       const wrapper = mountForm();
 
