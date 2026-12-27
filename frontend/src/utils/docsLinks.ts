@@ -67,6 +67,7 @@ export const DOCS_PATHS = {
   "memory-cards": "using/emulator-streaming/#memory-cards",
   "metadata-priority": "reference/configuration-file/#scanprioritymetadata",
   "metadata-providers": "getting-started/metadata-providers/",
+  netplay: "using/netplay/",
   notes: "using/notes/",
   "notification-apprise": "using/notifications/#apprise",
   "notification-channels": "using/notifications/#channels",

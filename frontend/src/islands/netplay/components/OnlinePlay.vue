@@ -5,6 +5,7 @@ import { useIntervalFn } from "@vueuse/core";
 import { computed, toRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
+import DocsLink from "@/components/shared/DocsLink.vue";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
 import {
   useOnlinePlay,
@@ -109,6 +110,9 @@ onBeforeRouteLeave(() => play.leave());
         {{ title }}
         <RChip size="x-small" color="primary">{{ t("common.beta") }}</RChip>
       </span>
+    </template>
+    <template #header-actions>
+      <DocsLink dialog docs="netplay" :topic="t('netplay.play-online')" />
     </template>
     <template #content>
       <div class="online-play">
