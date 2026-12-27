@@ -418,6 +418,7 @@ def _fewer_rights(trial: Trial, right: str) -> list[str]:
     else:
         lab.admin("ALTER TABLE roms OWNER TO postgres", DATABASE)
         lab.admin(f"GRANT ALL ON roms TO {USER}", DATABASE)
+    before = lab.read()
     try:
         code = lab.run("good")
         now = lab.read()
@@ -430,7 +431,7 @@ def _fewer_rights(trial: Trial, right: str) -> list[str]:
             lab.admin(
                 "UPDATE pg_class SET relacl = NULL WHERE relname = 'roms'", DATABASE
             )
-    problems = [] if code == 0 else trial.before.problems(now)
+    problems = [] if code == 0 else before.problems(now)
     if code == 0:
         problems = trial.after.problems(now, trial.volatile)
     return problems + trial.completed()
