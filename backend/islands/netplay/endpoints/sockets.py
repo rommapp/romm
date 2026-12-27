@@ -326,6 +326,15 @@ async def open_room(sid: str, data: RoomData) -> str | None:
         if await netplay_handler.get(session_id):
             return "Room already exists"
         await netplay_handler.set(session_id, new_room)
+        # A change that listed the rooms before this one was stored didn't check it.
+        if (
+            await _rom_access(
+                sid, access.rom_id, PermAction.READ, PermAction.WRITE, owned=True
+            )
+            is None
+        ):
+            await netplay_handler.delete([session_id])
+            return "Not authorized to open a room for this game"
         await _enter_room(sid, session_id, player_id, new_room)
     return None
 

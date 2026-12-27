@@ -280,6 +280,25 @@ class TestOpenRoomAuthorization:
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
         server.emit.assert_awaited_once()
 
+    async def test_a_rom_hidden_while_the_room_is_stored_opens_none(
+        self, server, rooms, authorized
+    ):
+        """A change that lists the rooms just before this one is stored misses it."""
+        store = rooms.handler.set.side_effect
+
+        async def hide_then_store(session_id: str, room: NetplayRoom) -> None:
+            rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+            await close_unplayable_rooms([1])
+            await store(session_id, room)
+
+        rooms.handler.set.side_effect = hide_then_store
+
+        result = await open_room("sid", _open())
+
+        assert result is not None and "Not authorized" in result
+        rooms.handler.delete.assert_awaited_once_with(["room-1"])
+        server.enter_room.assert_not_awaited()
+
     async def test_keeps_the_connect_identity_in_the_room_session(
         self, mocker, server, rooms
     ):
