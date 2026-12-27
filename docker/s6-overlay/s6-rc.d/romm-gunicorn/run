@@ -35,7 +35,7 @@ exec "${wrap[@]}" gunicorn \
 	--bind=0.0.0.0:"${DEV_PORT:-5000}" \
 	--no-control-socket \
 	--forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7}" \
-	--worker-class uvicorn_worker.UvicornWorker \
+	--worker-class web_worker.WebWorker \
 	--workers "${WEB_SERVER_CONCURRENCY:-2}" \
 	--config /etc/gunicorn/gunicorn.conf.py \
 	--timeout "${WEB_SERVER_TIMEOUT:-300}" \

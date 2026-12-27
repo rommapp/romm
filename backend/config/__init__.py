@@ -36,6 +36,9 @@ def _get_env_set(var: str, fallback: str | None = None) -> frozenset[str]:
 ROMM_BASE_URL: Final[str] = _get_env("ROMM_BASE_URL", "http://0.0.0.0")
 ROMM_PORT: Final[int] = safe_int(_get_env("ROMM_PORT"), 8080)
 
+# The largest Socket.IO message a client may send, attachments included.
+MAX_SOCKET_MESSAGE_BYTES: Final = 1_000_000
+
 # GUNICORN
 DEV_MODE: Final[bool] = safe_str_to_bool(_get_env("DEV_MODE"))
 DEV_HOST: Final[str] = _get_env("DEV_HOST", "127.0.0.1")

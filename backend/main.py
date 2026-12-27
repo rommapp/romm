@@ -22,6 +22,7 @@ from config import (
     DISABLE_CSRF_PROTECTION,
     IS_PYTEST_RUN,
     MAX_ASSET_UPLOAD_SIZE_BYTES,
+    MAX_SOCKET_MESSAGE_BYTES,
     OIDC_ENABLED,
     ROMM_AUTH_SECRET_KEY,
     ROMM_CORS_ALLOWED_ORIGINS,
@@ -271,4 +272,11 @@ if __name__ == "__main__":
     asyncio.run(main())
 
     # Run application
-    uvicorn.run("main:app", host=DEV_HOST, port=DEV_PORT, reload=True, access_log=False)
+    uvicorn.run(
+        "main:app",
+        host=DEV_HOST,
+        port=DEV_PORT,
+        reload=True,
+        access_log=False,
+        ws_max_size=MAX_SOCKET_MESSAGE_BYTES,
+    )

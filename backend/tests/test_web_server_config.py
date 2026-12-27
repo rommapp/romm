@@ -1,9 +1,12 @@
 """Guards the serving-layer settings that live outside Python."""
 
+import importlib
 import re
 from pathlib import Path
 
 import pytest
+
+from config import MAX_SOCKET_MESSAGE_BYTES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NGINX_CONF = REPO_ROOT / "docker" / "nginx" / "default.conf"
@@ -86,6 +89,15 @@ def test_env_template_documents_the_same_keepalive_default() -> None:
     match = re.search(r"^WEB_SERVER_KEEPALIVE=(\d+)", ENV_TEMPLATE.read_text(), re.M)
     assert match, "env.template is missing WEB_SERVER_KEEPALIVE"
     assert int(match.group(1)) == _gunicorn_keepalive()
+
+
+def test_gunicorn_bounds_the_websocket_messages_it_buffers() -> None:
+    match = re.search(r"--worker-class (\S+)", GUNICORN_RUN.read_text())
+    assert match, "could not read the gunicorn --worker-class"
+    module, name = match.group(1).rsplit(".", 1)
+    worker = getattr(importlib.import_module(module), name)
+
+    assert worker.CONFIG_KWARGS["ws_max_size"] == MAX_SOCKET_MESSAGE_BYTES
 
 
 def test_image_ships_compiled_bytecode() -> None:

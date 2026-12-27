@@ -10,6 +10,7 @@ from config import REDIS_URL, ROMM_CORS_ALLOWED_ORIGINS, SESSION_MAX_AGE_SECONDS
 from handler.redis_handler import REDIS_CLIENT_OPTIONS, as_text, async_cache
 from logger.logger import log
 from utils import json_module
+from utils.socket_packet import BoundedSocketServer
 
 if TYPE_CHECKING:
     from models.user import User
@@ -82,7 +83,7 @@ async def emit_to_rooms(
 class SocketHandler:
     def __init__(self, path: str, channel: str = "socketio") -> None:
         self.channel = channel
-        self.socket_server = socketio.AsyncServer(
+        self.socket_server = BoundedSocketServer(
             cors_allowed_origins=is_allowed_origin,
             async_mode="asgi",
             json=json_module,
@@ -93,7 +94,6 @@ class SocketHandler:
             ),
             ping_timeout=60,
             ping_interval=25,
-            max_http_buffer_size=1e6,  # 1MB
             cors_credentials=True,
         )
 
