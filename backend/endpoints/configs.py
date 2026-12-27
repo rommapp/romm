@@ -81,7 +81,6 @@ NonEmptySlug = Annotated[
     AfterValidator(_plain_text),
 ]
 EXCLUSION_MAX_LENGTH: Final = 1024
-CODE_PRIORITY_MAX_ITEMS: Final = 500
 
 
 class PlatformBindingPayload(BaseModel):
@@ -117,8 +116,8 @@ class ScanSettingsPayload(BaseModel):
     cover_priority: ValueList[str] | None = None
     screenshot_priority: ValueList[str] | None = None
     manual_priority: ValueList[str] | None = None
-    region_priority: list[ConfigText] = Field(max_length=CODE_PRIORITY_MAX_ITEMS)
-    language_priority: list[ConfigText] = Field(max_length=CODE_PRIORITY_MAX_ITEMS)
+    region_priority: ValueList[ConfigText]
+    language_priority: ValueList[ConfigText]
     media: ValueList[MetadataMediaType]
     gamelist_export: bool
     gamelist_thumbnail: MetadataMediaType
