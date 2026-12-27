@@ -61,7 +61,7 @@ class TestHeartbeat:
             call(
                 "activity:update",
                 body,
-                to=[f"activity:user:{admin_user.id}"],
+                to=[f"roms.user.read:user:{admin_user.id}"],
                 namespace=DEVICES_NAMESPACE,
             ),
         ]
@@ -206,7 +206,7 @@ class TestClear:
             call(
                 "activity:clear",
                 payload,
-                to=[f"activity:user:{admin_user.id}"],
+                to=[f"roms.user.read:user:{admin_user.id}"],
                 namespace=DEVICES_NAMESPACE,
             ),
         ]

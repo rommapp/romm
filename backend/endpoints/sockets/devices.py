@@ -15,7 +15,7 @@ from handler.redis_handler import async_cache
 from handler.socket_handler import (
     DEVICES_NAMESPACE,
     client_token_sockets_key,
-    device_activity_room,
+    device_scope_room,
     raw_client_token,
     socket_handler,
     user_room,
@@ -131,16 +131,13 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
         sid, device_room(device_id), namespace=DEVICES_NAMESPACE
     )
     # Each room carries events that REST serves only under that scope.
-    if Scope.ME_READ in bound.scopes:
-        await socket_handler.socket_server.enter_room(
-            sid, user_room(bound.user_id), namespace=DEVICES_NAMESPACE
-        )
-    if Scope.ROMS_USER_READ in bound.scopes:
-        await socket_handler.socket_server.enter_room(
-            sid,
-            device_activity_room(user_room(bound.user_id)),
-            namespace=DEVICES_NAMESPACE,
-        )
+    for scope in Scope:
+        if scope in bound.scopes:
+            await socket_handler.socket_server.enter_room(
+                sid,
+                device_scope_room(user_room(bound.user_id), scope),
+                namespace=DEVICES_NAMESPACE,
+            )
     fire_and_forget(_keep_tracked(sid, bound))
 
 
@@ -206,5 +203,8 @@ async def emit_install_cancelled(request: InstallRequestSchema) -> None:
 async def emit_install_updated(request: InstallRequestSchema) -> None:
     """Tell the owner's open tabs and connected devices a request changed."""
     await socket_handler.emit_to_user(
-        request.user_id, "install:updated", request.model_dump(mode="json")
+        request.user_id,
+        "install:updated",
+        request.model_dump(mode="json"),
+        scope=Scope.ROMS_READ,
     )

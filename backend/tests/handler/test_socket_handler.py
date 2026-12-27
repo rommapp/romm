@@ -7,6 +7,7 @@ import pytest
 import socketio
 from tests.redis_stubs import fail_expire, record_pipelines
 
+from handler.auth.constants import Scope
 from handler.database import db_user_handler
 from handler.redis_handler import REDIS_CLIENT_OPTIONS, async_cache, sync_cache
 from handler.socket_handler import (
@@ -136,7 +137,9 @@ class TestEmitToUser:
         make = mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
         handler = SocketHandler(path="/test", channel="test-channel")
 
-        await handler.emit_to_user(5, "notifications:read", {"ids": None})
+        await handler.emit_to_user(
+            5, "notifications:read", {"ids": None}, scope=Scope.ME_READ
+        )
 
         assert make.call_args.kwargs == {
             "channel": "test-channel",
@@ -146,7 +149,7 @@ class TestEmitToUser:
         }
         assert [c.kwargs for c in manager.emit.await_args_list] == [
             {"room": "user:5"},
-            {"room": "user:5", "namespace": DEVICES_NAMESPACE},
+            {"room": "me.read:user:5", "namespace": DEVICES_NAMESPACE},
         ]
 
     async def test_reuses_one_client_on_the_same_loop(self, mocker):
@@ -155,8 +158,12 @@ class TestEmitToUser:
         handler = SocketHandler(path="/test")
         make.reset_mock()
 
-        await handler.emit_to_user(5, "notifications:read", {"ids": None})
-        await handler.emit_to_user(6, "notifications:read", {"ids": None})
+        await handler.emit_to_user(
+            5, "notifications:read", {"ids": None}, scope=Scope.ME_READ
+        )
+        await handler.emit_to_user(
+            6, "notifications:read", {"ids": None}, scope=Scope.ME_READ
+        )
 
         make.assert_called_once()
         assert manager.emit.await_count == 4
@@ -166,7 +173,9 @@ class TestEmitToUser:
         mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
         handler = SocketHandler(path="/test")
 
-        await handler.emit_to_user(5, "notifications:read", {"ids": None})
+        await handler.emit_to_user(
+            5, "notifications:read", {"ids": None}, scope=Scope.ME_READ
+        )
 
 
 @pytest.fixture

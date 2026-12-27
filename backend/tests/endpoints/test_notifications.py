@@ -6,6 +6,7 @@ from fastapi import status
 from tests.auth_helpers import bearer
 
 from handler.auth.base_handler import oauth_handler
+from handler.auth.constants import Scope
 from handler.database import db_notification_handler
 from handler.socket_handler import socket_handler
 from models.notification import (
@@ -76,7 +77,10 @@ class TestMarkRead:
         assert read[first.id] is not None
         assert read[second.id] is None
         emit.assert_awaited_once_with(
-            admin_user.id, "notifications:read", {"ids": [first.id]}
+            admin_user.id,
+            "notifications:read",
+            {"ids": [first.id]},
+            scope=Scope.ME_READ,
         )
 
     def test_null_marks_everything(self, client, access_token, admin_user, emit):
@@ -119,7 +123,10 @@ class TestDismiss:
         remaining = db_notification_handler.get_notifications(admin_user.id)
         assert [n.id for n in remaining] == [kept.id]
         emit.assert_awaited_once_with(
-            admin_user.id, "notifications:dismissed", {"ids": [gone.id]}
+            admin_user.id,
+            "notifications:dismissed",
+            {"ids": [gone.id]},
+            scope=Scope.ME_READ,
         )
 
     def test_someone_elses_is_not_found(self, client, access_token, viewer_user, emit):
@@ -146,7 +153,7 @@ class TestDismiss:
         assert db_notification_handler.get_notifications(admin_user.id) == []
         assert len(db_notification_handler.get_notifications(viewer_user.id)) == 1
         emit.assert_awaited_once_with(
-            admin_user.id, "notifications:dismissed", {"ids": None}
+            admin_user.id, "notifications:dismissed", {"ids": None}, scope=Scope.ME_READ
         )
 
 

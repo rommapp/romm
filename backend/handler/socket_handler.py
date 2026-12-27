@@ -13,6 +13,7 @@ from utils import json_module
 from utils.socket_packet import BoundedSocketServer
 
 if TYPE_CHECKING:
+    from handler.auth.constants import Scope
     from models.user import User
 
 # Where a socket's own session records the login session that opened it.
@@ -63,9 +64,9 @@ def user_room(user_id: int) -> str:
     return f"user:{user_id}"
 
 
-def device_activity_room(room: str) -> str:
-    """The ``/devices`` room that gets the activity events sent to a user's room."""
-    return f"activity:{room}"
+def device_scope_room(room: str, scope: "Scope") -> str:
+    """The ``/devices`` room for a user's events that need ``scope`` over REST."""
+    return f"{scope}:{room}"
 
 
 async def emit_to_rooms(
@@ -140,14 +141,21 @@ class SocketHandler:
         return self._write_manager
 
     async def emit_to_user(
-        self, user_id: int, event: str, payload: dict[str, Any]
+        self, user_id: int, event: str, payload: dict[str, Any], *, scope: "Scope"
     ) -> None:
-        """Push an event to every open tab and connected device of one user, logging a failure."""
+        """Push an event to one user's open tabs and connected devices, logging a failure.
+
+        Args:
+            scope: what a device's token must hold to receive it, as over REST.
+        """
         try:
             manager = self.write_manager()
             await manager.emit(event, payload, room=user_room(user_id))
             await manager.emit(
-                event, payload, room=user_room(user_id), namespace=DEVICES_NAMESPACE
+                event,
+                payload,
+                room=device_scope_room(user_room(user_id), scope),
+                namespace=DEVICES_NAMESPACE,
             )
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
