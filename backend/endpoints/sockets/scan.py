@@ -38,11 +38,13 @@ from exceptions.socket_exceptions import (
 )
 from handler.audit_handler import AuditActor, record
 from handler.auth.constants import Scope
+from handler.auth.permissions import resolve_permissions
 from handler.database import (
     db_collection_handler,
     db_firmware_handler,
     db_platform_handler,
     db_rom_handler,
+    db_user_handler,
 )
 from handler.filesystem import (
     fs_firmware_handler,
@@ -1250,6 +1252,14 @@ async def scan_platforms(
     if not platform_fs_slugs:
         platform_fs_slugs = []
 
+    # What the caller may name. A scan that names nothing covers the whole library.
+    starter = (
+        db_user_handler.get_user(started_by_user_id)
+        if started_by_user_id is not None
+        else None
+    )
+    permissions = resolve_permissions(starter) if starter else None
+
     audit_actor = AuditActor.for_user_id(started_by_user_id)
     record(
         AuditAction.SCAN_START,
@@ -1308,6 +1318,9 @@ async def scan_platforms(
     scoped_roms_by_platform: dict[int, list[Rom]] = {}
     if roms_ids:
         for rom in db_rom_handler.get_roms_by_ids(roms_ids):
+            # Dropped rather than refused, as an unknown id is.
+            if permissions is not None and not permissions.can_see_rom(rom):
+                continue
             scoped_roms_by_platform.setdefault(rom.platform_id, []).append(rom)
 
     # ScreenScraper's scan state is process-global, so a scan that never touches
@@ -1390,9 +1403,18 @@ async def scan_platforms(
         total_roms = sum(len(roms) for roms in scoped_roms_by_platform.values())
     else:
         # Selected platforms arrive as database ids and/or filesystem slugs.
-        selected_slugs = [p.fs_slug for p in db_platforms if p.id in platform_ids]
+        hidden_slugs = {
+            p.fs_slug
+            for p in db_platforms
+            if permissions is not None and not permissions.can_see_platform(p.id)
+        }
+        selected_slugs = [
+            p.fs_slug
+            for p in db_platforms
+            if p.id in platform_ids and p.fs_slug not in hidden_slugs
+        ]
         for fs_slug in platform_fs_slugs:
-            if fs_slug in selected_slugs:
+            if fs_slug in selected_slugs or fs_slug in hidden_slugs:
                 continue
             if fs_slug in db_platforms_by_slug or fs_slug in fs_platforms:
                 selected_slugs.append(fs_slug)

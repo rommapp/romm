@@ -54,6 +54,7 @@ from handler.database import (
     db_permission_handler,
     db_platform_handler,
     db_rom_handler,
+    db_user_handler,
 )
 from handler.database.roms_handler import SyncedRomFiles
 from handler.filesystem import (
@@ -2562,6 +2563,31 @@ class TestScopedScanSkipsLibraryWork:
 
         patched["refresh_scoped"].assert_called_once_with([7])
         patched["refresh_all"].assert_not_called()
+
+    @pytest.mark.parametrize("visible", [True, False])
+    async def test_a_hidden_rom_or_platform_is_skipped_like_a_missing_one(
+        self, patched, mocker, visible
+    ):
+        mocker.patch.object(db_user_handler, "get_user", return_value=MagicMock(id=3))
+        permissions = mocker.patch.object(scan_module, "resolve_permissions")
+        permissions.return_value.can_see_rom.return_value = visible
+        permissions.return_value.can_see_platform.return_value = visible
+        patched["get_platforms"].return_value = ["test"]
+
+        for named in (
+            {"platform_ids": [], "roms_ids": [7]},
+            {"platform_ids": [1]},
+            {"platform_ids": [], "platform_fs_slugs": ["test"]},
+        ):
+            await scan_platforms(
+                metadata_sources=[],
+                scan_type=ScanType.COMPLETE,
+                started_by_user_id=3,
+                **named,
+            )
+
+        assert patched["scoped"].await_count == int(visible)
+        assert patched["identify_platform"].await_count == 2 * visible
 
     async def test_a_library_scan_still_recounts_everything(self, patched, mocker):
         mocker.patch.object(
