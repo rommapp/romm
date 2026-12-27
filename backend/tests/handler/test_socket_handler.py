@@ -509,6 +509,14 @@ class TestAuthenticate:
 
         assert await handler.authenticate("sid-1", {}) is None
 
+    async def test_rejects_a_session_it_cannot_bind_to(
+        self, mocker, handler, bind, user
+    ):
+        self._session(mocker, iss="romm:auth", sub="sam")
+
+        assert await handler.authenticate("sid-1", {}) is None
+        bind.assert_not_awaited()
+
     async def test_rejects_a_foreign_issuer(self, mocker, handler, bind, user):
         self._session(mocker, iss="other", sub="sam", session_id="s1")
 

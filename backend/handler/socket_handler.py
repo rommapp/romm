@@ -194,8 +194,9 @@ class SocketHandler:
         if not user or not user.enabled:
             return None
 
+        # An unbound socket would outlive its login session, so it gets no user.
         session_id = session.get("session_id")
-        if session_id and not await self.bind_to_login_session(sid, session_id):
+        if not session_id or not await self.bind_to_login_session(sid, session_id):
             return None
         return user
 
