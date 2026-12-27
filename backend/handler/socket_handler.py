@@ -19,11 +19,15 @@ if TYPE_CHECKING:
 # Where a socket's own session records the login session that opened it.
 LOGIN_SESSION_ID_KEY: Final = "login_session_id"
 DEVICES_NAMESPACE: Final = "/devices"
+# Gets the live server log.
+ADMIN_ROOM: Final = "admin"
 
 
-def is_allowed_origin(origin: str, environ: dict[str, Any]) -> bool:
+def is_allowed_origin(origin: str | None, environ: dict[str, Any]) -> bool:
     """Whether a handshake comes from this instance's own host or a configured origin."""
     # Browsers send the cookie on same-site handshakes from any origin, unchecked by CORS.
+    if origin is None:
+        return False
     if "*" in ROMM_CORS_ALLOWED_ORIGINS or origin in ROMM_CORS_ALLOWED_ORIGINS:
         return True
     host = environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_HOST", "")
@@ -268,6 +272,26 @@ class SocketHandler:
                 await self.untrack(self._login_session_sockets_key(session_id), sid)
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to unbind socket {sid}", exc_info=True)
+
+    async def user_sids(self, username: str) -> list[str]:
+        """The sockets the user's login sessions opened, on any worker."""
+        session_ids = await async_cache.smembers(f"user_sessions:{username}")
+        keys = [self._login_session_sockets_key(as_text(s)) for s in session_ids]
+        if not keys:
+            return []
+        return [as_text(sid) for sid in await async_cache.sunion(keys)]
+
+    async def set_user_room(self, username: str, room: str, *, joined: bool) -> None:
+        """Put the user's open sockets in a room or take them out, on any worker, logging a failure."""
+        server = self.socket_server
+        try:
+            for sid in await self.user_sids(username):
+                if joined:
+                    await server.enter_room(sid, room)
+                else:
+                    await server.leave_room(sid, room)
+        except Exception:  # noqa: BLE001
+            log.warning(f"Failed to update who is in room {room}", exc_info=True)
 
     async def close_login_sessions(self, session_ids: Iterable[str]) -> None:
         """Disconnect every socket the given login sessions opened, on any worker.

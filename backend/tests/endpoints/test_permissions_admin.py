@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 from tests.auth_helpers import bearer, user_headers
 from tests.factories import make_device_token
 
-from endpoints import permissions as permissions_endpoints
+from handler.auth import permission_events
 from handler.database import db_user_handler
 from handler.database.base_handler import sync_session
 from handler.database.permissions_handler import DBPermissionsHandler
@@ -203,7 +203,7 @@ def test_a_permission_change_closes_the_users_device_sockets(
 ):
     token, _ = make_device_token(viewer_user, None, scopes="devices.read")
     close = mocker.patch.object(
-        permissions_endpoints, "close_client_token_sockets", AsyncMock()
+        permission_events, "close_client_token_sockets", AsyncMock()
     )
 
     response = client.put(
@@ -234,7 +234,7 @@ def test_a_group_edit_closes_every_members_device_sockets_at_once(
         viewer_token, _ = make_device_token(viewer_user, None, scopes="devices.read")
         editor_token, _ = make_device_token(editor_user, None, scopes="devices.read")
         close = mocker.patch.object(
-            permissions_endpoints, "close_client_token_sockets", AsyncMock()
+            permission_events, "close_client_token_sockets", AsyncMock()
         )
 
         response = client.put(

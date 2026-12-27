@@ -39,5 +39,6 @@ Files under `/assets/romm/resources/` are served by nginx without auth and are o
 ## Sessions
 
 - The session cookie is `romm_session`. It is `HttpOnly`, and its `SameSite` is `lax` with OIDC and `strict` otherwise.
-- A password change calls `clear_user_sessions(user_id)`, which clears all of the user's sessions.
+- A password change or disabling the account revokes all of the user's sessions, OAuth tokens and reset links (`apply_user_update`).
+- A role change calls `apply_role_change(user)`, which also moves the user's open sockets in or out of the admins' room.
 - Removing a session (logout, revoke) disconnects the sockets it opened on both `/ws` and `/netplay`, which would otherwise keep their `user:{id}` and `admin` rooms or their netplay access.

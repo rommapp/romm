@@ -78,7 +78,8 @@ async def _authenticated_user_id(sid: str) -> int | None:
 
 
 async def get_authenticated_user(sid: str) -> User | None:
-    """Return the ``User`` resolved for this socket at connect time, or ``None``.
+    """Return the ``User`` resolved for this socket at connect time, or ``None``
+    when there is none or the account is disabled.
 
     Identity comes from the server-resolved session stored on connect, never
     from the client, so socket event handlers can enforce authorization.
@@ -86,7 +87,8 @@ async def get_authenticated_user(sid: str) -> User | None:
     user_id = await _authenticated_user_id(sid)
     if user_id is None:
         return None
-    return db_user_handler.get_user(user_id)
+    user = db_user_handler.get_user(user_id)
+    return user if user and user.enabled else None
 
 
 async def _store_session(sid: str, user_id: int, device_id: str) -> None:

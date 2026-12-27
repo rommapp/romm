@@ -28,10 +28,10 @@ from tests.ra_connect_stub import (
 from tests.utils.test_images import jxl_image_bytes
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
-from endpoints import permissions as permissions_endpoints
 from endpoints import user as user_endpoints
 from endpoints.responses.identity import UserSchema
 from handler.auth import base_handler as auth_handler_module
+from handler.auth import permission_events
 from handler.auth.base_handler import auth_handler, oauth_handler
 from handler.auth.constants import SESSION_COOKIE_NAME
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
@@ -43,6 +43,7 @@ from handler.database import (
 from handler.database.users_handler import DBUsersHandler
 from handler.device_install import device_install_handler
 from handler.redis_handler import async_cache, redis_client
+from handler.socket_handler import ADMIN_ROOM, socket_handler
 from islands.streaming.containers.ra_login import ra_login_for_activate
 from models.device import Device
 from models.notification import NotificationKind
@@ -553,7 +554,7 @@ def test_changing_a_users_role_closes_their_device_sockets(
 ):
     token, _ = make_device_token(editor_user, None, scopes="devices.read")
     close = mocker.patch.object(
-        permissions_endpoints, "close_client_token_sockets", mock.AsyncMock()
+        permission_events, "close_client_token_sockets", mock.AsyncMock()
     )
 
     response = client.put(
@@ -1529,3 +1530,36 @@ def test_the_serialized_user_says_only_whether_a_login_is_linked(
         assert sealed not in text
         assert "tok456secret" not in text
         assert "ra_login_sealed" not in text
+
+
+async def test_disabling_a_user_ends_their_sessions(
+    client, access_token: str, editor_user: User
+):
+    credentials = base64.b64encode(
+        f"{editor_user.username}:test_editor_password".encode()
+    ).decode()
+    login = client.post("/api/login", headers={"Authorization": f"Basic {credentials}"})
+    session_key = f"session:{login.cookies[SESSION_COOKIE_NAME]}"
+    client.cookies.clear()
+    assert await async_cache.exists(session_key)
+
+    response = client.put(
+        f"/api/users/{editor_user.id}",
+        data={"enabled": "false"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert not await async_cache.exists(session_key)
+
+
+@pytest.mark.parametrize("role, joined", [(Role.ADMIN, True), (Role.USER, False)])
+async def test_a_role_change_moves_open_sockets_in_or_out_of_the_admin_room(
+    mocker, editor_user: User, role: Role, joined: bool
+):
+    move = mocker.patch.object(socket_handler, "set_user_room", mock.AsyncMock())
+    user = db_user_handler.update_user(editor_user.id, {"role": role})
+
+    await permission_events.apply_role_change(user)
+
+    move.assert_awaited_once_with(user.username, ADMIN_ROOM, joined=joined)

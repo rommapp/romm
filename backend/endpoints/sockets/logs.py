@@ -21,13 +21,12 @@ import socketio
 from config import DISABLE_LOGS_VIEWER
 from endpoints.sockets.activity import activity_on_disconnect, store_authenticated_user
 from handler.redis_handler import async_cache
-from handler.socket_handler import socket_handler, user_room
+from handler.socket_handler import ADMIN_ROOM, socket_handler, user_room
 from logger.log_stream_handler import LOG_BUFFER_KEY, LOG_CHANNEL
 from logger.logger import log
 from models.user import Role
 from utils import json_module
 
-ADMIN_ROOM: Final = "admin"
 FORWARDER_LOCK_KEY: Final = "romm:logs:forwarder"
 FORWARDER_LOCK_TTL: Final = 30  # seconds
 

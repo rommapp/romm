@@ -54,7 +54,9 @@ def publish_clear(mocker):
 async def signed_in(sessions, mocker) -> MagicMock:
     """User 7, who owns the "deck" device and sees every ROM. Returns the permissions."""
     await activity.store_authenticated_user(SID, 7)
-    mocker.patch.object(db_user_handler, "get_user", return_value=MagicMock(id=7))
+    mocker.patch.object(
+        db_user_handler, "get_user", return_value=MagicMock(id=7, enabled=True)
+    )
     mocker.patch.object(
         db_device_handler,
         "get_device",
@@ -262,3 +264,27 @@ async def test_an_unauthenticated_socket_has_no_user(sessions, mocker):
 
     assert await activity.get_authenticated_user(SID) is None
     get_user.assert_not_called()
+
+
+async def test_a_disabled_account_has_no_user(signed_in, mocker):
+    mocker.patch.object(
+        db_user_handler, "get_user", return_value=MagicMock(id=7, enabled=False)
+    )
+
+    assert await activity.get_authenticated_user(SID) is None
+
+
+@pytest.mark.parametrize(
+    "event", [activity.activity_start, activity.activity_heartbeat]
+)
+async def test_a_disabled_account_is_not_shown_as_playing(
+    signed_in, build_entry, publish_active, mocker, event
+):
+    mocker.patch.object(
+        db_user_handler, "get_user", return_value=MagicMock(id=7, enabled=False)
+    )
+
+    await event(SID, {"rom_id": 42, "device_id": "deck"})
+
+    build_entry.assert_not_awaited()
+    publish_active.assert_not_awaited()

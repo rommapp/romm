@@ -94,6 +94,11 @@ class TestIsAllowedOrigin:
         mocker.patch("handler.socket_handler.ROMM_CORS_ALLOWED_ORIGINS", ["*"])
         assert is_allowed_origin("https://other.example.com", {"HTTP_HOST": "x"})
 
+    def test_a_handshake_without_an_origin_gets_no_cors_origin(self, mocker):
+        mocker.patch("handler.socket_handler.ROMM_CORS_ALLOWED_ORIGINS", [])
+        environ = {"wsgi.url_scheme": "http", "HTTP_HOST": "localhost:3000"}
+        assert not is_allowed_origin(None, environ)
+
     def test_the_servers_check_the_origin(self):
         for handler in (socket_handler, netplay_socket_handler):
             server = handler.socket_server.eio
@@ -319,6 +324,32 @@ class TestLoginSessionSockets:
 
         assert await cache.smembers("session_sockets:netplay:s1") == {b"sid-1"}
         assert not await cache.exists("session_sockets:socketio:s1")
+
+
+class TestUserRooms:
+    async def test_every_open_socket_of_the_user_changes_rooms(self, mocker, cache):
+        handler = SocketHandler(path="/test")
+        enter = mocker.patch.object(handler.socket_server, "enter_room", AsyncMock())
+        leave = mocker.patch.object(handler.socket_server, "leave_room", AsyncMock())
+        await cache.sadd("user_sessions:maria", "s1", "s2")
+        await cache.sadd("user_sessions:other", "s3")
+        for number in (1, 2, 3):
+            await cache.sadd(f"session_sockets:socketio:s{number}", f"sid-{number}")
+
+        await handler.set_user_room("maria", "admin", joined=False)
+
+        assert {c.args for c in leave.await_args_list} == {
+            ("sid-1", "admin"),
+            ("sid-2", "admin"),
+        }
+        enter.assert_not_awaited()
+
+        await handler.set_user_room("maria", "admin", joined=True)
+
+        assert enter.await_count == 2
+
+    async def test_a_user_without_sessions_has_no_sockets(self, cache):
+        assert await SocketHandler(path="/test").user_sids("maria") == []
 
 
 class TestTrackedSockets:

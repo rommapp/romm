@@ -1,4 +1,3 @@
-import asyncio
 from typing import Annotated, Any, Final
 
 from fastapi import Body, HTTPException, Request, status
@@ -20,18 +19,13 @@ from endpoints.responses.permission import (
 from handler.audit_handler import AuditTarget, record
 from handler.auth.constants import Scope
 from handler.auth.dependencies import assert_admin, get_permissions
+from handler.auth.permission_events import emit_permissions_changed
 from handler.database import (
-    db_client_token_handler,
     db_permission_handler,
     db_platform_handler,
     db_rom_handler,
     db_user_handler,
 )
-from handler.smart_collections import queue_smart_collections_refresh
-from handler.socket_handler import close_client_token_sockets, socket_handler
-from islands.netplay.endpoints.sockets import close_unplayable_rooms
-from islands.streaming.sessions.lifecycle import end_hidden_sessions
-from logger.logger import log
 from models.audit_event import AuditAction, AuditTargetType
 from models.permission import (
     OWNABLE_PERM_ENTITIES,
@@ -39,7 +33,6 @@ from models.permission import (
     PermEntity,
     PermissionGroup,
 )
-from utils.background_tasks import fire_and_forget
 from utils.router import APIRouter
 
 router = APIRouter(
@@ -56,41 +49,6 @@ GROUP_NOT_FOUND_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
 USER_NOT_FOUND_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
     status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."}
 }
-
-
-async def _broadcast_permissions_changed(user_id: int) -> None:
-    try:
-        await socket_handler.socket_server.emit(
-            "permissions:changed", {"user_id": user_id}
-        )
-    except Exception as e:  # noqa: BLE001
-        log.warning(f"Failed to broadcast permissions:changed for user {user_id}: {e}")
-
-
-async def emit_permissions_changed(*user_ids: int) -> None:
-    """Notify clients that the users' effective permissions changed.
-
-    Broadcast (Redis-backed fan-out); the frontend re-fetches `/permissions/me`
-    only when the affected user is the current user. Call this from any path that
-    mutates a user's role, group, overrides, hidden entities or age settings.
-    """
-    # The gallery's cached id index, letter index and filter values are computed
-    # per user with visibility applied, so they go stale with it.
-    db_rom_handler.invalidate_filter_values_cache()
-    if not user_ids:
-        return
-    # Cached smart collection membership leaves out what the owner can't see.
-    queue_smart_collections_refresh(user_ids)
-    await asyncio.gather(*(_broadcast_permissions_changed(u) for u in user_ids))
-    await close_unplayable_rooms(user_ids)
-    # In the background, since stopping a container collects its saves first.
-    fire_and_forget(end_hidden_sessions(user_ids))
-    try:
-        token_ids = db_client_token_handler.get_token_ids_by_users(user_ids)
-    except Exception:  # noqa: BLE001
-        log.warning(f"Failed to look up the tokens of users {user_ids}", exc_info=True)
-        return
-    await close_client_token_sockets(token_ids, netplay=False)
 
 
 @protected_route(router.get, "/me", [Scope.ME_READ])

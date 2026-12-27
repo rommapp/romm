@@ -15,7 +15,6 @@ from adapters.services.steam import SteamOpenIDService
 from config import STEAM_API_KEY
 from decorators.auth import protected_route
 from endpoints.forms.identity import UserForm
-from endpoints.permissions import emit_permissions_changed
 from endpoints.responses import TaskExecutionResponse
 from endpoints.responses.base import BaseModel
 from endpoints.responses.identity import (
@@ -41,6 +40,7 @@ from handler.auth.dependencies import (
     get_permissions,
 )
 from handler.auth.oidc_avatar import discard_oidc_avatar
+from handler.auth.permission_events import apply_role_change
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -656,12 +656,15 @@ async def update_user(
         creds_updated = cleaned_data.get("username") or cleaned_data.get(
             "hashed_password"
         )
+        disabled = cleaned_data.get("enabled") is False
 
         try:
             await auth_handler.apply_user_update(
                 id,
                 cleaned_data,
-                revoke_sessions_for=previous_username if creds_updated else None,
+                revoke_sessions_for=(
+                    previous_username if creds_updated or disabled else None
+                ),
                 keep_an_admin=True,
             )
         except LastAdminError as exc:
@@ -685,7 +688,8 @@ async def update_user(
 
         # A role change alters the user's effective permissions; tell their UI.
         if "role" in cleaned_data:
-            await emit_permissions_changed(id)
+            if changed_user := db_user_handler.get_user(id):
+                await apply_role_change(changed_user)
             if cleaned_data["role"] != db_user.role:
                 await notify(
                     id,
@@ -695,7 +699,7 @@ async def update_user(
                     actor_id=request.user.id,
                 )
 
-        if cleaned_data.get("enabled") is False:
+        if disabled:
             await close_client_token_sockets(
                 db_client_token_handler.get_token_ids_by_users([id])
             )
