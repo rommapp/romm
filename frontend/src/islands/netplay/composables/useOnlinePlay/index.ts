@@ -15,7 +15,11 @@ import type { RoomsResponse } from "@/__generated__";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { fetchRooms } from "@/islands/netplay/api";
-import { RoomRefused, type Refusal } from "@/islands/netplay/contract";
+import {
+  RoomRefused,
+  type Refusal,
+  type RoomPlayers,
+} from "@/islands/netplay/contract";
 import {
   ControlReader,
   controlsFor,
@@ -120,6 +124,9 @@ interface Seat {
   link: boolean;
   cartridges: Map<string, Cartridge>;
 }
+
+const inSeatOrder = (players: RoomPlayers) =>
+  Object.keys(players).sort((a, b) => players[a]!.slot - players[b]!.slot);
 
 const cartridgeKey = (tag: GameTag) => `${tag.romId}:${tag.hash}`;
 
@@ -280,9 +287,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const cartridges = new Map<string, Cartridge>();
     const room: RoomClient = new RoomClient(createNetplaySocket(), self, {
       onPlayers: (players) => {
-        const ids = Object.keys(players).sort(
-          (a, b) => players[a]!.slot - players[b]!.slot,
-        );
+        const ids = inSeatOrder(players);
         for (const id of ids) names.set(id, players[id]!.player_name);
         for (const id of ids) if (id !== self) mesh.add(id);
         for (const id of mesh.links.keys()) {
@@ -439,17 +444,15 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const { self } = room;
     lobby.isHost = match.host === self;
     lobby.isReady = match.ready;
-    lobby.seats = Object.keys(room.players)
-      .sort((a, b) => room.players[a]!.slot - room.players[b]!.slot)
-      .map((id) => ({
-        id,
-        name: names.get(id) ?? "",
-        isSelf: id === self,
-        isHost: id === match.host,
-        mismatch: match.mismatch(id),
-        path: mesh.links.get(id)?.path ?? "silent",
-        ping: mesh.links.get(id)?.rtt ?? null,
-      }));
+    lobby.seats = inSeatOrder(room.players).map((id) => ({
+      id,
+      name: names.get(id) ?? "",
+      isSelf: id === self,
+      isHost: id === match.host,
+      mismatch: match.mismatch(id),
+      path: mesh.links.get(id)?.path ?? "silent",
+      ping: mesh.links.get(id)?.rtt ?? null,
+    }));
     if (link) void loadTheirGame(seat);
     const hasAll =
       !link ||

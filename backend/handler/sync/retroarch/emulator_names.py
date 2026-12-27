@@ -113,13 +113,15 @@ def retroarch_aliases(romm_emulator: str | None) -> tuple[str | None, ...]:
     )
 
 
+def _web_player_platforms(core: str) -> frozenset[str]:
+    return frozenset(
+        slug for slug, cores in EJS_CORES_BY_PLATFORM.items() if core in cores
+    )
+
+
 _SNES = frozenset({UPS.SNES, UPS.SFAM, UPS.SATELLAVIEW, UPS.SUFAMI_TURBO})
-_SNES_MODELS = frozenset(
-    slug for slug, cores in EJS_CORES_BY_PLATFORM.items() if "snes9x" in cores
-)
-_GENESIS_MODELS = frozenset(
-    slug for slug, cores in EJS_CORES_BY_PLATFORM.items() if "genesis_plus_gx" in cores
-)
+_SNES_MODELS = _web_player_platforms("snes9x")
+_GENESIS_MODELS = _web_player_platforms("genesis_plus_gx")
 _NES = frozenset({UPS.NES, UPS.FAMICOM, UPS.FDS})
 _GB = frozenset({UPS.GB, UPS.GBC})
 _FINALBURN = ARCADE_SET_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}

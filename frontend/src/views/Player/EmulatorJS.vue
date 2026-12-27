@@ -82,7 +82,12 @@ import {
   formatRelativeDate,
   getSupportedEJSCores,
 } from "@/utils";
-import { emulatorKey, isCoreCompatible, type AssetType } from "@/utils/assets";
+import {
+  emulatorKey,
+  isCoreCompatible,
+  newest,
+  type AssetType,
+} from "@/utils/assets";
 import {
   resolveBezelHost,
   resolveStoredBezelVisible,
@@ -317,13 +322,11 @@ function onPlayOnline() {
 
 const onlineSave = computed<SaveChoice>(() => {
   // Without a save of its own, a selected state stands for the latest progress.
-  const newest = resume.value.state
-    ? [...(rom.value?.user_saves ?? [])].sort((a, b) =>
-        b.updated_at.localeCompare(a.updated_at),
-      )[0]
-    : undefined;
+  const latest = resume.value.state
+    ? newest(rom.value?.user_saves ?? [])
+    : null;
   return {
-    save: resume.value.save ?? newest ?? null,
+    save: resume.value.save ?? latest,
     snapshot: bootSnapshot.value,
     slot: saveSlot.value ?? AUTOSAVE_SLOT,
   };
@@ -624,9 +627,7 @@ async function refreshSaves() {
   const known = new Set(rom.value.user_saves.map(({ id }) => id));
   const { data } = await romApi.getRom({ romId });
   rom.value = data;
-  const [stored] = data.user_saves
-    .filter(({ id }) => !known.has(id))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const stored = newest(data.user_saves.filter(({ id }) => !known.has(id)));
   if (stored) selectSave(stored);
 }
 watch(onlineRunning, (running) => {

@@ -125,16 +125,18 @@ async def _authenticated_identity(sid: str) -> tuple[User, set[str]] | None:
     return user, {str(scope) for scope in user.oauth_scopes}
 
 
-async def _playable_rom_id(
-    sid: str, game_id: Any, *actions: PermAction, owned: bool
+def _playable_rom_id(
+    authenticated: tuple[User, set[str]] | None,
+    game_id: Any,
+    *actions: PermAction,
+    owned: bool,
 ) -> int | None:
-    """The ROM id if the socket's user may play it in the browser, else None.
+    """The ROM id if the authenticated user may play it in the browser, else None.
 
     Args:
         actions: the emulation grants needed besides the ROM gate.
         owned: whether the room is the user's own, where an "own items only" grant counts.
     """
-    authenticated = await _authenticated_identity(sid)
     if authenticated is None:
         return None
     user, scopes = authenticated
@@ -330,20 +332,21 @@ async def open_room(sid: str, data: RoomData) -> str | None:
     if not session_id or not player_id:
         return "Invalid data: sessionId and playerId required"
 
-    rom_id = await _playable_rom_id(
-        sid, extra_data.get("game_id"), PermAction.READ, PermAction.WRITE, owned=True
+    authenticated = await _authenticated_identity(sid)
+    rom_id = _playable_rom_id(
+        authenticated,
+        extra_data.get("game_id"),
+        PermAction.READ,
+        PermAction.WRITE,
+        owned=True,
     )
-    if rom_id is None:
+    if authenticated is None or rom_id is None:
         log.warning("Netplay room creation rejected: not authorized for this rom")
         return NOT_AUTHORIZED_TO_OPEN
 
     refusal = _open_refusal(data, session_id, player_id, rom_id)
     if refusal is not None:
         return refusal
-
-    authenticated = await _authenticated_identity(sid)
-    if authenticated is None:
-        return NOT_AUTHORIZED_TO_OPEN
 
     await leave_room(sid)
 
@@ -431,7 +434,7 @@ async def join_room(
                 return "Room not found"
 
             refusal, replaced_sid = await _take_seat(
-                sid, data, session_id, player_id, current_room, authenticated[0]
+                sid, data, session_id, player_id, current_room, authenticated
             )
             if refusal is not None:
                 return refusal
@@ -478,7 +481,7 @@ async def _take_seat(
     session_id: str,
     player_id: str,
     room: NetplayRoom,
-    user: User,
+    authenticated: tuple[User, set[str]],
 ) -> tuple[str | None, str | None]:
     """Seat a joining player, who will run the game too.
 
@@ -486,6 +489,7 @@ async def _take_seat(
         why they were refused, and the still open socket their seat was taken over from
     """
     extra_data = data["extra"]
+    user = authenticated[0]
     drop_expired_seats(room, time.time())
     if not room["players"]:
         await netplay_handler.delete([session_id])
@@ -496,7 +500,7 @@ async def _take_seat(
     owned = resumed is not None and resumed["socketId"] == room["owner"]
 
     game_id = extra_data.get("game_id") if room["link"] else room["game_id"]
-    own_rom_id = await _playable_rom_id(sid, game_id, PermAction.READ, owned=owned)
+    own_rom_id = _playable_rom_id(authenticated, game_id, PermAction.READ, owned=owned)
     if own_rom_id is None or not _games_are_shared(user, room, own_rom_id):
         log.warning("Netplay join rejected: not authorized for this rom")
         return NOT_AUTHORIZED_TO_JOIN, None

@@ -7,12 +7,12 @@ import {
   type Launch,
   type PeerMessage,
 } from "./messages";
-import { pack, unpack } from "./pack";
+import { joined, pack, unpack } from "./pack";
 import { FrameClock } from "./rollback/clock";
 import type { Machine } from "./rollback/core";
 import type { PadInput } from "./rollback/protocol";
 import { RollbackSession, type SessionStats } from "./rollback/session";
-import { SavePact } from "./savePact";
+import { SavePact, type Saves } from "./savePact";
 import type { Path } from "./transport";
 
 /** The lines to the other players, as a match uses them. */
@@ -36,8 +36,6 @@ export type EndReason =
 
 /** What keeps a player in the lobby from starting. */
 export type Mismatch = "protocol" | "core" | "game" | "loading" | "unready";
-
-type Saves = (Uint8Array<ArrayBuffer> | null)[];
 
 export interface MatchOptions {
   self: string;
@@ -547,15 +545,9 @@ export class Match {
       stateSize: from.state?.length ?? null,
       saveSizes: from.saves.map((save) => save?.length ?? null),
     };
-    const parts = [from.state, ...from.saves].filter((part) => part !== null);
-    const body = new Uint8Array(
-      parts.reduce((sum, part) => sum + part.length, 0),
+    const body = joined(
+      [from.state, ...from.saves].filter((part) => part !== null),
     );
-    let at = 0;
-    for (const part of parts) {
-      body.set(part, at);
-      at += part.length;
-    }
     if (from.state) void this.sendState(launch, body);
     else this.tell(launch, body);
     void this.follow(launch, body);

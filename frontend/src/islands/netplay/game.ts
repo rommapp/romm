@@ -3,6 +3,7 @@ import type { SimpleRom } from "@/stores/roms";
 import { getDownloadPath } from "@/utils/downloadPath";
 import { looksLikeZip, saveContentHash } from "@/utils/saveSync/hash";
 import type { GameTag } from "./messages";
+import { joined } from "./pack";
 
 /** A game's bytes, read from the server and named for the others in the room. */
 export interface Cartridge extends GameTag {
@@ -36,13 +37,7 @@ async function readBody(
     size += value.length;
     onProgress(Math.min(1, size / total));
   }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const part of parts) {
-    bytes.set(part, at);
-    at += part.length;
-  }
-  return bytes;
+  return joined(parts);
 }
 
 /** The game inside a zip: its largest file, past any readme beside it. */

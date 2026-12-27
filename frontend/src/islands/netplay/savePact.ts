@@ -8,7 +8,8 @@ export interface SavePactMessage {
   hash: string;
 }
 
-type Saves = (Uint8Array<ArrayBuffer> | null)[];
+/** The battery save of each seat, null for a cartridge without one. */
+export type Saves = (Uint8Array<ArrayBuffer> | null)[];
 
 /** Checks a save must sit unchanged through, so one still being written is not kept. */
 const STILL_CHECKS = 2;

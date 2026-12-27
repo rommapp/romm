@@ -1,3 +1,5 @@
+import { joined } from "./pack";
+
 const DATA = 0;
 const ACK = 1;
 const HEADER = 6;
@@ -110,13 +112,7 @@ export class ReliableStream {
     const { received } = this;
     this.received = 0;
     if (received > MAX_MESSAGE_BYTES) return;
-    const size = this.parts.reduce((sum, part) => sum + part.length, 0);
-    const message = new Uint8Array(size);
-    let at = 0;
-    for (const part of this.parts) {
-      message.set(part, at);
-      at += part.length;
-    }
+    const message = joined(this.parts);
     this.parts = [];
     this.options.onMessage(message);
   }
