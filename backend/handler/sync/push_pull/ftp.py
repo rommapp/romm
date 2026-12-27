@@ -7,12 +7,15 @@ import contextlib
 
 # Consoles serve their files over plain FTP only, and only on the LAN.
 import ftplib  # nosec B402
+import socket
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import IO, TypeVar
 
 from handler.sync.push_pull.remote import (
+    MAX_LIST_ENTRIES,
     RemoteEntry,
     RemoteFileTooLarge,
     RemoteNotFound,
@@ -24,8 +27,6 @@ FTP_TIMEOUT_SECONDS = 15
 PROBE_TIMEOUT_SECONDS = 5
 # How long a whole connection test may take, however the server paces its replies.
 PROBE_DEADLINE_SECONDS = 15
-# Far more than any console's folder holds; bounds a hostile server's listing.
-MAX_LIST_ENTRIES = 10_000
 _MLSD_FACTS = ("type", "size", "sizd", "modify")
 
 # webMAN sends names as raw bytes; latin-1 round-trips any of them unchanged.
@@ -69,6 +70,43 @@ def _parse_size(facts: dict[str, str]) -> int:
         return 0
 
 
+class _DeadlineFtp(ftplib.FTP):  # nosec B321
+    """An FTP client whose connections are cut at a deadline.
+
+    A socket timeout starts over with every byte, so a server that sends one now
+    and then would hold a blocking call for as long as it likes.
+    """
+
+    def __init__(self, socket_timeout: float, deadline: float | None) -> None:
+        super().__init__(encoding=WIRE_ENCODING, timeout=socket_timeout)
+        self._data: socket.socket | None = None
+        self._timer: threading.Timer | None = None
+        if deadline is not None:
+            self._timer = threading.Timer(
+                max(deadline - time.monotonic(), 0), self._cut
+            )
+            self._timer.daemon = True
+            self._timer.start()
+
+    def ntransfercmd(
+        self, cmd: str, rest: int | str | None = None
+    ) -> tuple[socket.socket, int | None]:
+        self._data, size = super().ntransfercmd(cmd, rest)
+        return self._data, size
+
+    def _cut(self) -> None:
+        for connection in (self._data, self.sock):
+            if connection is not None:
+                # Already closed when its transfer is over.
+                with contextlib.suppress(OSError):
+                    connection.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+        super().close()
+
+
 class ConsoleFtp:
     """A blocking FTP session; `FtpRemote` runs it off the event loop."""
 
@@ -85,7 +123,7 @@ class ConsoleFtp:
         socket_timeout: float = FTP_TIMEOUT_SECONDS,
         deadline: float | None = None,
     ) -> ConsoleFtp:
-        ftp = ftplib.FTP(encoding=WIRE_ENCODING, timeout=socket_timeout)  # nosec B321
+        ftp = _DeadlineFtp(socket_timeout, deadline)
         try:
             ftp.connect(host, port)
             # webMAN accepts any login, and anonymous is what other clients send.
@@ -118,7 +156,9 @@ class ConsoleFtp:
         def _collect(line: str) -> None:
             self._check_deadline()
             if len(lines) >= MAX_LIST_ENTRIES:
-                raise RemoteFileTooLarge(path)
+                raise RemoteFileTooLarge(
+                    f"{path} holds over {MAX_LIST_ENTRIES} entries"
+                )
             lines.append(line)
 
         try:
@@ -222,7 +262,10 @@ class FtpRemote:
 
     async def _run(self, func: Callable[[], T]) -> T:
         async with self._lock:
-            return await asyncio.to_thread(func)
+            try:
+                return await asyncio.to_thread(func)
+            except TimeoutError as exc:
+                raise RemoteUnreachable("The console stopped answering") from exc
 
     async def list(self, path: str) -> list[RemoteEntry]:
         return await self._run(lambda: self._ftp.list(path))

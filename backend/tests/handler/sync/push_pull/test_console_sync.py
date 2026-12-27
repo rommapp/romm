@@ -5,7 +5,7 @@ import ipaddress
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from tests.factories import make_platform, make_rom, make_save
@@ -413,7 +413,7 @@ class TestSyncConsoleDevice:
         result = await sync_device(ps4_device)
 
         assert result["status"] == "completed" and result["pulled"] == 1
-        connect.assert_awaited_once_with("192.168.1.177", 2121)
+        connect.assert_awaited_once_with("192.168.1.177", 2121, deadline=ANY)
         [session] = db_sync_session_handler.get_sessions(
             user_id=ps4_device.user_id, device_id=ps4_device.id
         )

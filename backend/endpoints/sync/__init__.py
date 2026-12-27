@@ -30,8 +30,12 @@ from handler.database import (
     db_save_handler,
     db_sync_session_handler,
 )
+from handler.jobs.push_pull import (
+    MAX_ACTIVE_SYNCS_PER_USER,
+    TooManySyncs,
+    enqueue_push_pull,
+)
 from handler.play_session_handler import ingest_play_sessions
-from handler.redis_handler import high_prio_queue
 from handler.sync.comparison import (
     ChannelPosition,
     compare_missing_server_save,
@@ -46,7 +50,6 @@ from models.assets import Save
 from models.deleted_asset import DeletedAsset
 from models.device import SyncMode
 from models.sync_session import SyncSession, SyncSessionStatus
-from tasks.registry import SYNC_PUSH_PULL_SPEC
 from utils.auth import (
     require_device,
     require_token_device,
@@ -661,13 +664,19 @@ def get_sync_session(
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no device with this ID that it can see."
         },
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "description": "The caller has too many syncs of other devices open."
+        },
     },
 )
-def trigger_push_pull(
+async def trigger_push_pull(
     request: Request,
     device_id: str,
 ) -> SyncSessionSchema:
-    """Manually trigger a push-pull sync for a specific device."""
+    """Manually trigger a push-pull sync for a specific device.
+
+    While a sync of the device is waiting or running, its session is returned.
+    """
     device = require_device(request, device_id)
 
     if device.sync_mode != SyncMode.PUSH_PULL:
@@ -682,19 +691,14 @@ def trigger_push_pull(
             detail="Sync is disabled for this device",
         )
 
-    # Create a session and enqueue the job
-    sync_session = db_sync_session_handler.create_session(
-        device_id=device.id, user_id=request.user.id
-    )
-
-    high_prio_queue.enqueue(
-        "tasks.sync_push_pull_task.run_push_pull_sync",
-        device_id=device.id,
-        session_id=sync_session.id,
-        force=True,
-        job_timeout=SYNC_PUSH_PULL_SPEC.timeout,
-        meta=SYNC_PUSH_PULL_SPEC.job_meta("sync_push_pull"),
-    )
-
-    log.info(f"Enqueued push-pull sync for device {device.id}")
+    try:
+        sync_session = await enqueue_push_pull(device)
+    except TooManySyncs as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Only {MAX_ACTIVE_SYNCS_PER_USER} syncs can be open at once."
+                " Try again when one of them ends."
+            ),
+        ) from exc
     return SyncSessionSchema.model_validate(sync_session)

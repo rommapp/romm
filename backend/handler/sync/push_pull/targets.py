@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -18,7 +19,7 @@ from handler.sync.push_pull.consoles import (
 )
 from handler.sync.push_pull.ftp import FtpRemote
 from handler.sync.push_pull.locations import SaveLocation
-from handler.sync.push_pull.remote import RemoteFs
+from handler.sync.push_pull.remote import DEVICE_SYNC_SECONDS, RemoteFs
 from handler.sync.push_pull.sftp import SftpRemote
 from handler.sync.ssh_handler import get_ssh_sync_handler
 from logger.formatter import highlight as hl
@@ -94,7 +95,11 @@ def _console_target(device: Device, profile: ConsoleProfile) -> SyncTarget:
         raise TargetInvalid(f"The library has no {profile.title} platform")
 
     async def connect() -> RemoteFs:
-        return await FtpRemote.connect(address, config.ftp_port)
+        return await FtpRemote.connect(
+            address,
+            config.ftp_port,
+            deadline=time.monotonic() + DEVICE_SYNC_SECONDS,
+        )
 
     return SyncTarget(
         locations=[

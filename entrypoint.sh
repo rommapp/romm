@@ -136,6 +136,10 @@ start_rq_worker rq_worker RomMWorker high default low
 echo "Starting RQ scan worker..."
 start_rq_worker rq_scan_worker RomMWorker scans
 
+# Push-pull syncs get a worker of their own, see SYNC_QUEUE_NAME.
+echo "Starting RQ sync worker..."
+start_rq_worker rq_sync_worker RomMWorker sync
+
 # Streaming teardowns get a worker of their own, see STREAMING_QUEUE_NAME. It
 # preloads the reaper, which runs every minute when streaming is on.
 if [[ ${streaming_worker_enabled} == "true" ]]; then
