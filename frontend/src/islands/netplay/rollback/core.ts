@@ -23,6 +23,8 @@ export interface NetcoreModule {
   _nc_run(show: number): void;
   _nc_state_size(): number;
   _nc_slot(slot: number): number;
+  /** Takes in what was written over the copy `_nc_slot` gave. */
+  _nc_slot_written(slot: number): number;
   _nc_save(slot: number): number;
   _nc_load(slot: number): number;
   _nc_hash(slot: number): number;
@@ -36,13 +38,15 @@ export interface NetcoreModule {
 }
 
 export type NetcoreFactory<Module extends NetcoreModule = NetcoreModule> =
-  (options?: { wasmBinary?: ArrayBuffer }) => Promise<Module>;
+  (options?: {
+    wasmBinary?: ArrayBuffer;
+    canvas?: HTMLCanvasElement;
+  }) => Promise<Module>;
 
-export interface Picture {
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-  width: number;
-  height: number;
-}
+/** A shown frame: its pixels, or the canvas a WebGL core drew it on. */
+export type Picture = { width: number; height: number } & (
+  { pixels: Uint8ClampedArray<ArrayBuffer> } | { canvas: HTMLCanvasElement }
+);
 
 /** Two signed bytes become the two signed 16-bit axes libretro reads. */
 function axes(pair: number): number {
@@ -57,6 +61,8 @@ export interface Machine extends RollbackCore {
   /** Width over height of the picture as shown. */
   readonly aspect: number;
   readonly stateSize: number;
+  /** Memory each kept state takes, about none where states share what they have in common. */
+  readonly slotSize: number;
   /** A copy of the state in `slot`. */
   state(slot: number): Uint8Array<ArrayBuffer>;
   /** Puts the machine in `bytes`, a state from the same build and game, through `slot`. */
@@ -66,6 +72,8 @@ export interface Machine extends RollbackCore {
   setSaves(saves: readonly (Uint8Array | null)[]): void;
   picture(): Picture | null;
   sound(): Int16Array;
+  /** Frees what the browser holds only a few of; the machine is of no use after. */
+  close(): void;
 }
 
 export interface GameImage {
@@ -75,18 +83,18 @@ export interface GameImage {
 
 export interface BootSettings {
   wasmBinary?: ArrayBuffer;
+  /** Where a WebGL core draws; a fresh one, since its context is the core's for good. */
+  canvas?: HTMLCanvasElement;
   options?: Record<string, string>;
 }
 
 /** A fresh module with its options set, and no game yet. */
 export async function openModule<Module extends NetcoreModule>(
   factory: NetcoreFactory<Module>,
-  settings: BootSettings,
+  { options = {}, ...given }: BootSettings,
 ): Promise<Module> {
-  const module = await factory(
-    settings.wasmBinary ? { wasmBinary: settings.wasmBinary } : {},
-  );
-  for (const [key, value] of Object.entries(settings.options ?? {})) {
+  const module = await factory(given);
+  for (const [key, value] of Object.entries(options)) {
     const pair = [key, value].map((text) => module.stringToNewUTF8(text));
     module._nc_set_option(pair[0]!, pair[1]!);
     pair.forEach((pointer) => module._free(pointer));
@@ -107,9 +115,11 @@ export function copyIn(
 /** One emulated machine, stepped by a session instead of by a clock. */
 export class Netcore implements Machine {
   protected readonly module: NetcoreModule;
+  private readonly canvas: HTMLCanvasElement | undefined;
 
-  protected constructor(module: NetcoreModule) {
+  protected constructor(module: NetcoreModule, canvas?: HTMLCanvasElement) {
     this.module = module;
+    this.canvas = canvas;
   }
 
   /** Boots `game`; every player must pass the same bytes and options. */
@@ -122,7 +132,7 @@ export class Netcore implements Machine {
     if (!module._nc_load_game(...copyIn(module, game))) {
       throw new Error("The core refused the game");
     }
-    return new Netcore(module);
+    return new Netcore(module, settings.canvas);
   }
 
   get fps(): number {
@@ -144,6 +154,12 @@ export class Netcore implements Machine {
     return this.module._nc_state_size();
   }
 
+  get slotSize(): number {
+    // Slots of shared memory pages are both exported to the one flat copy.
+    const shared = this.module._nc_slot(0) === this.module._nc_slot(1);
+    return shared ? 0 : this.stateSize;
+  }
+
   state(slot: number): Uint8Array<ArrayBuffer> {
     const at = this.module._nc_slot(slot);
     return this.module.HEAPU8.slice(at, at + this.stateSize);
@@ -153,7 +169,12 @@ export class Netcore implements Machine {
     if (bytes.length !== this.stateSize) {
       throw new Error("The state is from another build");
     }
-    this.module.HEAPU8.set(bytes, this.module._nc_slot(slot));
+    // The call may grow the memory, which replaces HEAPU8.
+    const at = this.module._nc_slot(slot);
+    this.module.HEAPU8.set(bytes, at);
+    if (!this.module._nc_slot_written(slot)) {
+      throw new Error("The core refused the state");
+    }
     this.load(slot);
   }
 
@@ -207,16 +228,36 @@ export class Netcore implements Machine {
 
   /** The last shown frame, in memory the next one overwrites. */
   picture(): Picture | null {
-    const at = this.module._nc_video();
-    if (!at) return null;
     const width = this.module._nc_video_width();
     const height = this.module._nc_video_height();
+    const at = this.module._nc_video();
+    if (!at) return this.drawnPicture(width, height);
     const pixels = new Uint8ClampedArray(
       this.module.HEAPU8.buffer,
       at,
       width * height * 4,
     );
     return { pixels, width, height };
+  }
+
+  private drawnPicture(width: number, height: number): Picture | null {
+    const { canvas } = this;
+    if (!canvas || !width || !height) return null;
+    if (canvas.width !== width || canvas.height !== height) {
+      // This frame was cut to the old size; the next one fits.
+      Object.assign(canvas, { width, height });
+      return null;
+    }
+    return { canvas, width, height };
+  }
+
+  close(): void {
+    const drew = !this.module._nc_video() && this.module._nc_video_width() > 0;
+    if (!drew) return;
+    this.canvas
+      ?.getContext("webgl2")
+      ?.getExtension("WEBGL_lose_context")
+      ?.loseContext();
   }
 
   /** Interleaved stereo of the last shown frame, in memory the next one overwrites. */

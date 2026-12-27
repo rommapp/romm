@@ -101,6 +101,8 @@ ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "famicom": ["fceumm"],
     "game-televisison": ["fceumm"],
     "new-style-nes": ["fceumm"],
+    "n64": ["mupen64plus_next"],
+    "ique-player": ["mupen64plus_next"],
 }
 
 # The netplay cores that run both ends of a link cable, each with its own game.

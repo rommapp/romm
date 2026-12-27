@@ -1,7 +1,7 @@
 import type { SavePactMessage } from "./savePact";
 
 /** Bumped when the messages or the input packets change meaning. */
-export const PEER_PROTOCOL = 1;
+export const PEER_PROTOCOL = 2;
 
 /** The cartridge a player loaded, named so others can tell whether it is theirs. */
 export interface GameTag {
@@ -23,7 +23,10 @@ export interface Hello {
   playing: boolean;
 }
 
-/** Starts everyone on the same machine at once, from saves or from a running state. */
+/**
+ * Starts everyone on the same machine at once, from saves or from a running state.
+ * With a state, the body is packed whole.
+ */
 export interface Launch {
   type: "launch";
   generation: number;

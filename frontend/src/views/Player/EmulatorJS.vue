@@ -618,6 +618,24 @@ watch(inGame, (running, prev) => {
   if (prev && !running) endSession();
 });
 
+/** Picks up the save an online game stored, so the next game starts from it. */
+async function refreshSaves() {
+  if (!rom.value) return;
+  const known = new Set(rom.value.user_saves.map(({ id }) => id));
+  const { data } = await romApi.getRom({ romId });
+  rom.value = data;
+  const [stored] = data.user_saves
+    .filter(({ id }) => !known.has(id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  if (stored) selectSave(stored);
+}
+watch(onlineRunning, (running) => {
+  if (running) return;
+  refreshSaves().catch((error: unknown) => {
+    console.error("Refreshing the saves after online play failed", error);
+  });
+});
+
 // Y toggles the saves/states tab, view-local binding wired through
 // the `gamepad:buttondown` window event dispatched by useGamepad.
 function onGamepadButton(e: CustomEvent<{ name?: string }>) {
@@ -1429,6 +1447,12 @@ html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__assets {
 /* The hero cannot shrink, so on a short viewport it scrolls instead of clipping. */
 html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__hero {
   overflow-y: auto;
+}
+/* The second button takes the room the cover has to give on such a viewport. */
+html[data-bp~="lg-and-up"][data-bp~="tall"]
+  .r-ejs__hero:has(.r-ejs__online)
+  .r-ejs__cover {
+  max-width: clamp(110px, calc((100dvh - 530px) * 2 / 3), 220px);
 }
 
 /* ── Responsive ──────────────────────────────────────────── */

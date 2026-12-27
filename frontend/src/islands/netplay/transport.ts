@@ -132,8 +132,10 @@ export class PeerLink {
   }
 
   /** Bytes of this peer's message stream, from either path. */
-  receiveStream(bytes: Uint8Array): void {
+  receiveStream(bytes: Uint8Array, direct = false): void {
     this.heardAt = this.now();
+    // A big state holds up the pings behind it, and proves the path as well.
+    if (direct) this.directAt = this.heardAt;
     this.stream.receive(bytes);
     this.updatePath();
   }
@@ -288,7 +290,7 @@ export class PeerLink {
     this.inputs.onmessage = ({ data }: MessageEvent<ArrayBuffer>) =>
       this.receiveDatagram(new Uint8Array(data), true);
     this.messages.onmessage = ({ data }: MessageEvent<ArrayBuffer>) =>
-      this.receiveStream(new Uint8Array(data));
+      this.receiveStream(new Uint8Array(data), true);
     return connection;
   }
 

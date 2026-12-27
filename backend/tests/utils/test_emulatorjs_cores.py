@@ -36,3 +36,13 @@ def test_netplay_cores_are_offered_only_where_the_player_exists():
     }
 
     assert netplay_platforms <= EJS_CORES_BY_PLATFORM.keys()
+
+
+def test_a_rollback_core_is_one_the_platform_plays_alone_too():
+    for slug, cores in emulatorjs_cores.ROLLBACK_CORES_BY_PLATFORM.items():
+        assert set(cores) <= set(EJS_CORES_BY_PLATFORM[slug])
+
+
+def test_the_nintendo_64_plays_online_through_its_rollback_core():
+    cores = emulatorjs_cores.ROLLBACK_CORES_BY_PLATFORM
+    assert cores[UPS.N64] == ["mupen64plus_next"]

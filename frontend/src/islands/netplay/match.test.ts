@@ -10,6 +10,7 @@ class FakeMachine implements Machine {
   readonly sampleRate = 48000;
   readonly aspect = 1;
   readonly stateSize = 8;
+  readonly slotSize = 8;
   value = 1;
   batteries: number[];
   private readonly held: PadInput[] = [];
@@ -76,6 +77,7 @@ class FakeMachine implements Machine {
   sound() {
     return new Int16Array(0);
   }
+  close() {}
 }
 
 const NEUTRAL = { buttons: 0, sticks: 0 };
@@ -169,6 +171,10 @@ class Room {
       this.wire = this.wire.filter(({ at }) => at > this.frame);
       for (const { go } of due) go();
       await Promise.resolve();
+      // A state is packed by the platform, which takes real time.
+      if ([...this.matches.values()].some(({ phase }) => phase === "syncing")) {
+        await new Promise((done) => setTimeout(done, 1));
+      }
       for (const [id, match] of this.matches) {
         match.tick(this.frame * (1000 / 60), () => pad(id, this.frame));
       }
@@ -319,6 +325,26 @@ describe("Match", () => {
     b!.pause(false);
     await room.run(60);
     expect(a!.stats!.frame).toBeGreaterThan(frame + 30);
+  });
+
+  it("plays on without a silent player the room still lists", async () => {
+    const room = new Room(["a", "b", "c"]);
+    await room.play("a");
+    room.cut.add("c");
+    await room.run(60);
+    room.matches.get("a")!.dropMissing();
+    await room.run(200, mash);
+    for (const id of ["a", "b"]) {
+      const match = room.matches.get(id)!;
+      expect(match.seats).toEqual(["a", "b", null]);
+      expect(match.phase).toBe("playing");
+      expect(match.stats!.frame).toBeGreaterThan(60);
+    }
+    room.cut.delete("c");
+    for (const match of room.matches.values()) match.linesChanged();
+    await room.run(200, mash);
+    expect(room.matches.get("a")!.seats).toEqual(["a", "b", "c"]);
+    expect(room.matches.get("c")!.phase).toBe("playing");
   });
 });
 

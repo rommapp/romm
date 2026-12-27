@@ -25,6 +25,7 @@
   "error-password": "Fel lösenord.",
   "error-their-game": "Du kan inte öppna den andra spelarens spel på den här servern.",
   "error-unknown": "Det gick inte att gå in i rummet.",
+  "experimental": "Onlinespel är nytt för den här konsolen. Vissa spel kan gå långsamt eller glida isär.",
   "game-menu": "Spelmeny",
   "hint": "Alla kör spelet på sin egen enhet, så dina knappar svarar lika snabbt som när du spelar ensam.",
   "host": "Värd",

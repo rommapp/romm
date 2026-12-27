@@ -25,6 +25,7 @@
   "error-password": "Nesprávné heslo.",
   "error-their-game": "Hru druhého hráče na tomto serveru nemůžeš otevřít.",
   "error-unknown": "Do místnosti se nepodařilo vstoupit.",
+  "experimental": "Online hraní je pro tuto konzoli nové. Některé hry můžou běžet pomalu nebo se rozejít.",
   "game-menu": "Herní nabídka",
   "hint": "Každému běží hra na vlastním zařízení, takže tvá tlačítka reagují stejně rychle jako při hře o samotě.",
   "host": "Hostitel",

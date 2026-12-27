@@ -324,7 +324,9 @@ function leave() {
   padding: 12px max(16px, var(--r-safe-r)) max(16px, var(--r-safe-b))
     max(16px, var(--r-safe-l));
 }
-.online-stage__menu {
+.online-stage .online-stage__menu {
+  background-color: var(--r-color-overlay-border);
+  color: var(--r-color-overlay-fg);
   position: absolute;
   top: max(12px, var(--r-safe-t));
   right: max(12px, var(--r-safe-r));

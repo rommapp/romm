@@ -25,6 +25,7 @@
   "error-password": "Wrong password.",
   "error-their-game": "You can't open the other player's game on this server.",
   "error-unknown": "Couldn't enter the room.",
+  "experimental": "Online play is new for this console. Some games may run slowly or drift apart.",
   "game-menu": "Game menu",
   "hint": "Everyone runs the game on their own device, so your buttons respond as fast as when you play alone.",
   "host": "Host",
