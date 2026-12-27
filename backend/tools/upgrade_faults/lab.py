@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import signal
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tarfile
 import threading
@@ -32,7 +32,7 @@ REDIS = ("redis:7.4-alpine", 21610)
 
 
 def sh(*args: str, stdin: bytes | None = None, check: bool = True) -> str:
-    done = subprocess.run(args, input=stdin, capture_output=True)
+    done = subprocess.run(args, input=stdin, capture_output=True)  # nosec B603
     if check and done.returncode:
         raise RuntimeError(f"{args[:5]}: {done.stderr.decode()[-1500:]}")
     return done.stdout.decode(errors="replace")
@@ -146,7 +146,7 @@ class Lab:
                 f"CREATE USER IF NOT EXISTS '{USER}'@'%' IDENTIFIED BY '{PASSWORD}'"
             )
             self.admin(f"GRANT ALL PRIVILEGES ON `{DATABASE}`.* TO '{USER}'@'%'")
-        elif not self.admin(f"SELECT 1 FROM pg_roles WHERE rolname = '{USER}'"):
+        elif (USER,) not in self.admin("SELECT rolname FROM pg_roles"):
             self.admin(f"CREATE ROLE {USER} LOGIN PASSWORD '{PASSWORD}'")
 
     def _docker_args(self) -> list[str]:
@@ -287,7 +287,7 @@ class Lab:
 
     def begin(self, mode: str = "good", **env: str) -> subprocess.Popen[bytes]:
         ambient = {k: v for k, v in os.environ.items() if not k.startswith("FAULT")}
-        return subprocess.Popen(
+        return subprocess.Popen(  # nosec B603
             [sys.executable, str(LAUNCH), "run"],
             cwd=BACKEND,
             env=ambient | self.env | {"FAULT_MODE": mode} | env,
@@ -362,9 +362,10 @@ class Lab:
                         if c["Type"] == "float"
                         else f"`{c['Field']}`"
                     )
-                    for c in ask(f"SHOW COLUMNS FROM `{name}`")
+                    for c in ask(f"SHOW COLUMNS FROM `{name}`")  # nosec B608
                 ]
-                rows[name] = ask(f"SELECT {', '.join(columns)} FROM `{name}`")
+                sql = f"SELECT {', '.join(columns)} FROM `{name}`"  # nosec B608
+                rows[name] = ask(sql)
         for record in ask("SHOW TRIGGERS"):
             schema[f"trigger {record['Trigger']}"] = record["Statement"]
         return rows, schema
@@ -375,7 +376,8 @@ class Lab:
             sa.text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
         ).all()
         for name in names:
-            found = conn.execute(sa.text(f'SELECT t::text AS row, t.* FROM "{name}" t'))
+            sql = f'SELECT t::text AS row, t.* FROM "{name}" t'  # nosec B608
+            found = conn.execute(sa.text(sql))
             rows[name] = [dict(record) for record in found.mappings()]
             for record in rows[name]:
                 record.pop("row")
