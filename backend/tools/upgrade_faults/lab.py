@@ -218,6 +218,10 @@ class Lab:
         source = self.fixtures / self.kind / release
         self.unlock_backups()
         self.empty_balloons()
+        if self.mysql:
+            # A hundred cases would fill the disk with binary logs.
+            is_mysql = self.kind == "mysql"
+            self.admin("RESET BINARY LOGS AND GTIDS" if is_mysql else "RESET MASTER")
         for folder in (self.romm, self.small):
             folder.mkdir(exist_ok=True)
             self.empty(folder)
