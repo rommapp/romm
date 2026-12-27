@@ -617,7 +617,7 @@ async def update_user(
         try:
             ui_settings = json.loads(form_data.ui_settings)
             if not isinstance(ui_settings, dict):
-                msg = f"Invalid ui_settings JSON: {ui_settings}"
+                msg = "Invalid ui_settings JSON: not an object"
                 log.error(msg)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,

@@ -1,17 +1,13 @@
 import asyncio
-import json
 import logging.config
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 
 import uvicorn
-from fastapi import FastAPI, Request, status
-from fastapi.encoders import jsonable_encoder
-from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.authentication import AuthenticationMiddleware
-from starlette.responses import Response
 from startup import main
 
 import endpoints.sockets.activity  # noqa

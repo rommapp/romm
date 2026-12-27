@@ -573,7 +573,7 @@ def test_create_setup_platforms_handles_permission_errors(
         with patch(
             "endpoints.heartbeat.fs_platform_handler.add_platform"
         ) as mock_add_platform:
-            mock_add_platform.side_effect = PermissionError("Permission denied")
+            mock_add_platform.side_effect = PermissionError("no access to /srv/library")
 
             response = client.post(
                 "/api/setup/platforms",
@@ -582,7 +582,8 @@ def test_create_setup_platforms_handles_permission_errors(
             )
 
             assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-            assert "Failed to create some platform folders" in response.json()["detail"]
+            detail = response.json()["detail"]
+            assert detail == "Failed to create some platform folders: n64"
 
 
 def test_create_setup_platforms_refuses_a_path(client, admin_user, access_token):

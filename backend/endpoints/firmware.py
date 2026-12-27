@@ -346,8 +346,9 @@ async def delete_firmware(
 
             successful_items += 1
         except Exception as e:
+            log.error(f"Failed to delete firmware {id}: {e}", exc_info=True)
             failed_ids.append(id)
-            errors.append(f"Failed to delete firmware {id}: {str(e)}")
+            errors.append(f"Failed to delete firmware {id}")
         finally:
             # The row is gone whatever became of its file.
             if deleted:

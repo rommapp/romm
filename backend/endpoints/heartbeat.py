@@ -527,7 +527,8 @@ async def create_setup_platforms(
             except PlatformAlreadyExistsException:
                 continue
             except (PermissionError, OSError) as e:
-                failed_platforms.append(f"{fs_slug}: {str(e)}")
+                log.error(f"Failed to create platform folder {fs_slug}: {e}")
+                failed_platforms.append(fs_slug)
 
         if failed_platforms:
             raise HTTPException(
@@ -544,7 +545,8 @@ async def create_setup_platforms(
     except HTTPException:
         raise
     except Exception as e:
+        log.exception("Failed to create platform folders")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error creating platform folders: {str(e)}",
+            detail="Error creating platform folders",
         ) from e

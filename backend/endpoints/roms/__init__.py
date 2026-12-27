@@ -2751,7 +2751,7 @@ async def update_rom(
             )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update ROM {id}: {exc}",
+            detail=f"Failed to update ROM {id}",
         ) from exc
 
     if url_screenshots:
@@ -2931,8 +2931,9 @@ async def delete_roms(
 
             deleted_ids.append(id)
         except Exception as e:
+            log.error(f"Failed to delete ROM {id}: {e}", exc_info=True)
             failed_ids.append(id)
-            errors.append(f"Failed to delete ROM {id}: {str(e)}")
+            errors.append(f"Failed to delete ROM {id}")
 
     record_many(audit_drafts)
     if deleted_ids:
