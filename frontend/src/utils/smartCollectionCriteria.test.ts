@@ -62,6 +62,8 @@ function emptySnapshot(): GalleryFilterSnapshot {
     selectedLengthMaxHours: null,
     selectedReleaseYearMin: null,
     selectedReleaseYearMax: null,
+    selectedRatingMin: null,
+    selectedRatingMax: null,
   };
 }
 
@@ -411,5 +413,19 @@ describe("buildSmartFilterCriteria: release year", () => {
     );
 
     expect(summary.map((row) => row.values)).toEqual([["1990"], ["1999"]]);
+  });
+});
+
+describe("buildSmartFilterCriteria: rating", () => {
+  it("stores the set bounds, zero included, and summarizes them", () => {
+    const out = buildSmartFilterCriteria({
+      ...emptySnapshot(),
+      selectedRatingMin: 0,
+      selectedRatingMax: 79.5,
+    });
+
+    expect(out).toEqual({ average_rating_min: 0, average_rating_max: 79.5 });
+    const summary = summarizeSmartFilterCriteria(out, tStub);
+    expect(summary.map((row) => row.values)).toEqual([["0"], ["79.5"]]);
   });
 });

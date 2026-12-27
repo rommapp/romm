@@ -104,3 +104,21 @@ describe("FilterDrawer release year filter", () => {
     expect(decadeSelect(wrapper).props("modelValue")).toBeNull();
   });
 });
+
+describe("FilterDrawer rating filter", () => {
+  it("explains what the range hides while it is set, until the reset", async () => {
+    const filter = storeGalleryFilter();
+    const wrapper = mountDrawer();
+    expect(wrapper.text()).not.toContain("hides-unknown");
+
+    filter.setSelectedFilterRating(80, null);
+    await nextTick();
+    expect(wrapper.text()).toContain("platform.rating-hides-unknown");
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("platform.reset-filters"))!
+      .trigger("click");
+    expect(filter.selectedRatingMin).toBeNull();
+  });
+});
