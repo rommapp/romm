@@ -28,7 +28,7 @@ vi.mock("@/stores/heartbeat", () => ({
   }),
 }));
 vi.mock("@/stores/roms", () => ({ default: () => ({ currentRom: null }) }));
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ lgAndUp: ref(true) }),
 }));
 vi.mock("@/composables/useRomSync", () => ({

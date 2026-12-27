@@ -13,7 +13,7 @@ vi.mock("vue-router", async (importOriginal) => ({
   useRoute: () => ({ meta: routeMeta.value }),
 }));
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ mdAndUp: ref(mdAndUp.value) }),
 }));
 

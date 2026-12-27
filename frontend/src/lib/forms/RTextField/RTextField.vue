@@ -31,7 +31,7 @@ import {
 } from "vue";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import { TONE_MAP } from "@/lib/style/tokenMaps";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RProgressCircular from "../../primitives/RProgressCircular/RProgressCircular.vue";
 import RTooltip from "../../structural/RTooltip/RTooltip.vue";

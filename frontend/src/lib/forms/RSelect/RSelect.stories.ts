@@ -5,8 +5,8 @@ import RMenu from "@/lib/menus/RMenu/RMenu.vue";
 import RMenuItem from "@/lib/menus/RMenuItem/RMenuItem.vue";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import { padActivationTarget } from "@/utils/gamepad";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { padActivationTarget } from "@/lib/utils/gamepad";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import RSelect from "./RSelect.vue";
 
 const ROLES = [

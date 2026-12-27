@@ -9,7 +9,7 @@ import {
   watchEffect,
 } from "vue";
 import { useBrowserLocale } from "@/composables/useBrowserLocale";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import { applyThemeAccent } from "@/utils/themePalette";
 import { themedArt } from "@/utils/themedArt";
 

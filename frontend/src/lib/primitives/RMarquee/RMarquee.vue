@@ -3,7 +3,7 @@
 // still when it fits. Under reduced motion the loop becomes a plain scroll.
 import { useElementSize } from "@vueuse/core";
 import { computed, ref } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 
 defineOptions({ inheritAttrs: false });
 

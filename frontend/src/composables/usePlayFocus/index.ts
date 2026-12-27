@@ -2,8 +2,11 @@
 // setup screen that has no spatial navigation.
 import { useTimeoutFn } from "@vueuse/core";
 import { nextTick, toValue, watch, type MaybeRefOrGetter } from "vue";
-import { useInputModality } from "@/composables/useInputModality";
-import { focusFromInput, shouldClaimFocusOnModality } from "@/utils/autofocus";
+import { useInputModality } from "@/lib/composables/useInputModality";
+import {
+  focusFromInput,
+  shouldClaimFocusOnModality,
+} from "@/lib/utils/autofocus";
 
 export function usePlayFocus(
   /** CSS selector for the CTA. A query survives the button's lazy render

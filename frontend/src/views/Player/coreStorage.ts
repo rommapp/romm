@@ -1,4 +1,4 @@
-import { userStorage } from "@/composables/useUserLocalStorage";
+import { userStorage } from "@/lib/composables/useUserLocalStorage";
 
 // The core a game is played with is remembered twice: under the game, and
 // under its platform as the default for every other game on that platform.

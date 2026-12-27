@@ -1,7 +1,7 @@
 import { mount, RouterLinkStub } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import RSegmentedControl from "./RSegmentedControl.vue";
 
 describe("RSegmentedControl resize", () => {

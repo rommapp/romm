@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, defineComponent, watch } from "vue";
 import {
   useInputModality,
   type InputModality,
-} from "../src/composables/useInputModality";
+} from "../src/lib/composables/useInputModality";
 
 export const INPUT_GLOBAL = "input";
 

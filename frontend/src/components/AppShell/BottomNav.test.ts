@@ -39,7 +39,7 @@ vi.mock("vue-router", () => ({
     },
   }),
 }));
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown: ref(true) }),
 }));
 

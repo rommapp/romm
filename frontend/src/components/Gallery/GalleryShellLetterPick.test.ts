@@ -2,8 +2,8 @@ import { flushPromises, shallowMount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { h, ref, type SetupContext } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import storeGalleryRoms from "@/stores/galleryRoms";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import AlphaJumpMenu from "./AlphaJumpMenu.vue";
 import GalleryShell from "./GalleryShell.vue";
 import { LIST_HEADER_HEIGHT_PX } from "./listColumns";
@@ -18,7 +18,7 @@ vi.mock("vue-router", async (importOriginal) => ({
 }));
 vi.mock("@/services/api/rom", () => ({ default: { getRoms } }));
 // The jump menu only renders on phones and tablets.
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({
     xs: ref(false),
     smAndDown: ref(true),

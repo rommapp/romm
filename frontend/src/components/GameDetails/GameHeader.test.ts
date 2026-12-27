@@ -15,7 +15,7 @@ vi.mock("@/composables/useUISettings", () => ({
   useUISettings: () => ({ showLogoTitle }),
 }));
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown: ref(false), xs }),
 }));
 

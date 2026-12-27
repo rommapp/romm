@@ -34,19 +34,19 @@
 import { useEventListener } from "@vueuse/core";
 import { nextTick, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useInputModality } from "@/composables/useInputModality";
 import {
   NAV_TARGETS,
   navDestinationAt,
 } from "@/composables/useNavDestinations";
 import { usePadRafFn } from "@/composables/usePadRafFn";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import { hasOpenEscapable } from "@/lib/overlays/RDialog/escapeStack.js";
-import storePlaying from "@/stores/playing";
 import {
   hasUsablePad,
   isUsablePad,
   padActivationTarget,
-} from "@/utils/gamepad";
+} from "@/lib/utils/gamepad";
+import storePlaying from "@/stores/playing";
 
 // Routes where useGamepad's built-in actions (back, activate, section
 // nav, user menu) must NOT fire, so every button stays inspectable in

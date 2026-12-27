@@ -18,11 +18,11 @@ import { usePlayingWhile } from "@/composables/useStageActive";
 import { useThemeMode } from "@/composables/useThemeMode";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
 import { RSpinner, RSwitch } from "@/lib";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import romApi from "@/services/api/rom";
 import storeAuth from "@/stores/auth";
 import type { DetailedRom } from "@/stores/roms";
 import { getDownloadPath } from "@/utils";
-import { focusFromInput } from "@/utils/autofocus";
 import {
   openParchment,
   parchmentDocument,

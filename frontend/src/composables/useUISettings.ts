@@ -2,7 +2,7 @@ import type { RemovableRef } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { effectScope, watch, ref } from "vue";
 import type { UserSchema } from "@/__generated__";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import userApi from "@/services/api/user";
 import storeAuth from "@/stores/auth";
 

@@ -25,11 +25,11 @@ import {
 } from "@vueuse/core";
 import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import type { GamepadButtonEventDetail } from "@/composables/useGamepad";
-import { useInputModality } from "@/composables/useInputModality";
 import { useThemeMode } from "@/composables/useThemeMode";
 import { useVirtualScrollDebug } from "@/composables/useVirtualScrollDebug";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useInputModality } from "@/lib/composables/useInputModality";
 
 // Breakpoint + viewport ------------------------------------------------
 const { xs, smAndUp, mdAndUp, lgAndUp, xlAndUp } = useBreakpoint();

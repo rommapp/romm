@@ -31,11 +31,11 @@ import PageHeader from "@/components/shared/PageHeader.vue";
 import { useGalleryMode } from "@/composables/useGalleryMode";
 import { useGalleryViewModeUrl } from "@/composables/useGalleryViewModeUrl";
 import { useGridNav } from "@/composables/useGridNav";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/composables/useTileSearchUrl";
 import { useUISettings } from "@/composables/useUISettings";
 import { REmptyState, RLetterHeading, RSkeletonBlock, RIcon } from "@/lib";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import storeCollections from "@/stores/collections";
 import { collectionCoverList } from "@/utils/collectionCovers";
 

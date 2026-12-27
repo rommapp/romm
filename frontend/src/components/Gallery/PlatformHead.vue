@@ -17,13 +17,13 @@ import { useI18n } from "vue-i18n";
 import InfoPanel from "@/components/Gallery/InfoPanel.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
 import Stat from "@/components/shared/Stat.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import {
   playTooltip,
   usePlatformPlayable,
 } from "@/composables/usePlatformPlayable";
 import { RButton, RChip, RTabNav } from "@/lib";
 import type { RTabNavItem } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import type { Platform } from "@/stores/platforms";
 import type { StatRow } from "@/types/stats";
 

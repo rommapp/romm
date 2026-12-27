@@ -28,11 +28,11 @@ import {
 } from "@floating-ui/vue";
 import type { Placement } from "@floating-ui/vue";
 import { computed, nextTick, ref, useAttrs, useId, useSlots, watch } from "vue";
-import { usePopoverDismiss } from "@/composables/usePopoverDismiss";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
+import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
 import RTag from "@/lib/primitives/RTag/RTag.vue";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import { useRFormRegistration } from "../RForm/context";
 
 defineOptions({ inheritAttrs: false });

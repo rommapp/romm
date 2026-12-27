@@ -17,8 +17,8 @@ import ControllerPad from "@/components/ControllerDebug/ControllerPad.vue";
 import type { GamepadSnapshot } from "@/components/ControllerDebug/types";
 import SettingsSection from "@/components/Settings/SettingsSection.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useInputModality } from "@/composables/useInputModality";
 import { RButton, RIcon } from "@/lib";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import { ROUTES } from "@/plugins/routeNames";
 
 defineOptions({ inheritAttrs: false });

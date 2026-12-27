@@ -7,7 +7,6 @@ import type {
   InstallStatus,
 } from "@/__generated__";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -20,6 +19,7 @@ import {
   RIcon,
   RSpinner,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import deviceApi from "@/services/api/device";
 import deviceInstallApi from "@/services/api/device-install";
 import type { SimpleRom } from "@/stores/roms";

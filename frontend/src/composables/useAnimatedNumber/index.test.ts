@@ -6,7 +6,7 @@ import { useAnimatedNumber } from "./index";
 // Reduced motion lands on the value in one step, which is what makes the
 // state machine readable without chasing frames.
 const reduced = ref(true);
-vi.mock("@/composables/useReducedMotion", () => ({
+vi.mock("@/lib/composables/useReducedMotion", () => ({
   useReducedMotion: () => ({ enabled: computed(() => reduced.value) }),
 }));
 

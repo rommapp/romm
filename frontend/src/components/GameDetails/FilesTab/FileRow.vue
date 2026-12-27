@@ -17,8 +17,8 @@ import { useI18n } from "vue-i18n";
 import type { RomFileCategory, RomFileSchema } from "@/__generated__";
 import HashChip from "@/components/shared/HashChip.vue";
 import MissingFSBadge from "@/components/shared/MissingFSBadge.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { RButton, RCheckbox, RChip, RIcon } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { formatBytes } from "@/utils";
 
 defineOptions({ inheritAttrs: false });

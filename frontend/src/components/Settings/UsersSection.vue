@@ -15,7 +15,6 @@ import { computed, inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PermissionGroupSchema } from "@/__generated__";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -30,6 +29,7 @@ import {
   type RTableColumn,
   type RTableSortPayload,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import userApi from "@/services/api/user";
 import storeAuth from "@/stores/auth";
 import storePermissionGroups from "@/stores/permissionGroups";

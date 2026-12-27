@@ -8,8 +8,8 @@ import {
   hasOpenEscapable,
   topEscapablePanel,
 } from "@/lib/overlays/RDialog/escapeStack";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import storePlaying from "@/stores/playing";
-import { focusFromInput } from "@/utils/autofocus";
 import {
   ARROW_DIRECTIONS,
   FOCUSABLE_SELECTOR,

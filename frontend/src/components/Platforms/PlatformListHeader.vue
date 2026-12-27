@@ -8,8 +8,8 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import ListSortMenu from "@/components/shared/ListSortMenu.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { RSortHeader, type RSortDir } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { PLATFORM_COLUMNS, type PlatformSortKey } from "./platformListColumns";
 
 interface Props {

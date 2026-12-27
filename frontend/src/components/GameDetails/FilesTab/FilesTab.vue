@@ -50,7 +50,6 @@ import SubtabNav, {
   type SubtabNavItem,
 } from "@/components/GameDetails/SubtabNav.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useCan } from "@/composables/useCan";
 import { useClipboard } from "@/composables/useClipboard";
 import { useConfirm } from "@/composables/useConfirm";
@@ -61,6 +60,7 @@ import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useSubtabQuery } from "@/composables/useSubtabQuery";
 import { RButton, RCheckbox, REmptyState } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import romApi from "@/services/api/rom";
 import type { Events } from "@/types/emitter";
 import { getDownloadLink } from "@/utils";

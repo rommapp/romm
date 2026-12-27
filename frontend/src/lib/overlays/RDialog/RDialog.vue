@@ -28,7 +28,7 @@ import {
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import { createBodyScrollLock, overlayCount } from "../bodyScrollLock";
 import {
   type EscapableEntry,

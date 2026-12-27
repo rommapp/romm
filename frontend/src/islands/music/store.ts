@@ -2,7 +2,7 @@ import { useThrottleFn } from "@vueuse/core";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
 import type { TrackMetaSchema } from "@/__generated__";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import type { DetailedRom } from "@/stores/roms";
 import { isCDBasedSystem, shuffled } from "@/utils";
 import { artworkSlotUrl } from "@/utils/pinnedMedia";

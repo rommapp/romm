@@ -11,7 +11,7 @@
 // localStorage and media-query listeners.
 import { usePreferredDark } from "@vueuse/core";
 import { computed, type ComputedRef } from "vue";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 const themeSetting = useUserLocalStorage<"auto" | "dark" | "light">(
   "settings.theme",

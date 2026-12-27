@@ -8,7 +8,7 @@ import {
 import { RESULT_ID_ATTR, useResultsTransition } from "./index";
 
 const reduced = ref(false);
-vi.mock("@/composables/useReducedMotion", () => ({
+vi.mock("@/lib/composables/useReducedMotion", () => ({
   useReducedMotion: () => ({ enabled: reduced }),
 }));
 const morphRunning = ref(false);

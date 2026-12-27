@@ -9,10 +9,10 @@ import {
   vi,
 } from "vitest";
 import { defineComponent, ref } from "vue";
-import { setStorageUser } from "@/composables/useUserLocalStorage";
 import useSoundtrackPlayer, {
   type SoundtrackSession,
 } from "@/islands/music/store";
+import { setStorageUser } from "@/lib/composables/useUserLocalStorage";
 import storeAuth from "@/stores/auth";
 import { userFixture } from "@/utils/user.fixtures";
 import {

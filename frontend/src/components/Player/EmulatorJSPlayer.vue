@@ -19,7 +19,6 @@ import type {
 } from "@/__generated__";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/composables/useSnackbar";
-import { userStorage } from "@/composables/useUserLocalStorage";
 import { fetchOpenRooms } from "@/islands/netplay/api";
 import {
   installNetplayHostAudioTap,
@@ -35,6 +34,7 @@ import {
   type SnapshotContent,
 } from "@/islands/snapshots/session";
 import { AUTO_STATE_SLOT, MANUAL_STATE_SLOT } from "@/islands/snapshots/utils";
+import { userStorage } from "@/lib/composables/useUserLocalStorage";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import {

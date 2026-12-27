@@ -2,7 +2,7 @@
 import { useEventListener, useTimeoutFn } from "@vueuse/core";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { usePlayerFullscreen } from "@/composables/usePlayerFullscreen";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 
 // The surface a streaming session renders into: the container's iframe, the
 // auto-hiding control bar over it, and the focus handling the emulator needs

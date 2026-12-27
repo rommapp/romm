@@ -1,6 +1,6 @@
 import { useEventListener } from "@vueuse/core";
 import type { Ref } from "vue";
-import { useEscapable } from "@/composables/useEscapable";
+import { useEscapable } from "@/lib/composables/useEscapable";
 import { isInsideEscapableAbove } from "@/lib/overlays/RDialog/escapeStack";
 
 export interface PopoverDismissOptions {

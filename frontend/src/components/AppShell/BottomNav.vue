@@ -5,7 +5,6 @@ import { useEventListener } from "@vueuse/core";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import {
   NAV_FILLED_ICONS,
   useNavDestinations,
@@ -15,6 +14,7 @@ import type {
   NavDestinationId,
 } from "@/composables/useNavDestinations";
 import { RIcon, RSegmentedControl } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { isUnderOpenEscapable } from "@/lib/overlays/RDialog/escapeStack";
 import { skipTransitionTo } from "@/plugins/transition";
 

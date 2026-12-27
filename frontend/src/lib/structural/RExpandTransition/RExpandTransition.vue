@@ -24,7 +24,7 @@
 //
 // Only handles vertical (height) expansion: width transitions are
 // rare enough to not justify a sibling primitive yet.
-import { useReducedMotion } from "@/composables/useReducedMotion";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 
 defineOptions({ inheritAttrs: false });
 

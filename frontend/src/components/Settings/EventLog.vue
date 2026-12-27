@@ -24,11 +24,9 @@ import {
 } from "@/components/Settings/eventLogLayout";
 import DocsLink from "@/components/shared/DocsLink.vue";
 import { useAuditLog } from "@/composables/useAuditLog";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useDebouncedSearch } from "@/composables/useDebouncedSearch";
 import { useGridNav } from "@/composables/useGridNav";
 import { useIsAlive } from "@/composables/useIsAlive";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
   type Bounds,
@@ -41,6 +39,8 @@ import {
   RTextField,
   RVirtualScroller,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import storeUsers from "@/stores/users";
 import { toBrowserLocale } from "@/utils";
 import {

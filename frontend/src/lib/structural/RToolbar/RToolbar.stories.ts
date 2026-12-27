@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import RButton from "@/lib/primitives/RButton/RButton.vue";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import RToolbar from "./RToolbar.vue";
 
 const meta: Meta<typeof RToolbar> = {

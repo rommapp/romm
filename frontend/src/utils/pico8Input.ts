@@ -2,7 +2,7 @@
 // snapshot FAKE-08 expects, so the view is left with DOM plumbing only.
 import { ref, type Ref } from "vue";
 import { AXIS_THRESHOLD, PAD_BUTTON } from "@/composables/useGamepad";
-import { isUsablePad } from "@/utils/gamepad";
+import { isUsablePad } from "@/lib/utils/gamepad";
 import {
   PICO8_HEIGHT,
   PICO8_INPUT_BITS,

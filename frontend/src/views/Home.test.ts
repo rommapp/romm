@@ -2,11 +2,11 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, ref } from "vue";
-import { SKELETON_DELAY_MS } from "@/composables/useLoadingPhase";
 import {
   useStreamingStore,
   type JoinableSession,
 } from "@/islands/streaming/store";
+import { SKELETON_DELAY_MS } from "@/lib/composables/useLoadingPhase";
 import {
   RECENT_PLAYED_ROMS_LIMIT,
   RECENT_ROMS_LIMIT,

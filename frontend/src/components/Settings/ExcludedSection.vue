@@ -12,7 +12,6 @@ import { storeToRefs } from "pinia";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useCan } from "@/composables/useCan";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
@@ -24,6 +23,7 @@ import {
   type RTableColumn,
   type RTableSortPayload,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 import configApi from "@/services/api/config";
 import storeConfig from "@/stores/config";

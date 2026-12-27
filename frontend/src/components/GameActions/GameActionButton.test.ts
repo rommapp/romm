@@ -11,7 +11,7 @@ const needsLaunchConfirm = { value: false };
 
 vi.mock("vue-i18n");
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown: ref(false) }),
 }));
 

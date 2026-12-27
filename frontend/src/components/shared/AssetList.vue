@@ -20,9 +20,9 @@ import AssetLabels from "@/components/shared/AssetLabels.vue";
 import AssetOwnerChip from "@/components/shared/AssetOwnerChip.vue";
 import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGroupFold } from "@/composables/useGroupFold";
 import { RButton, RCheckbox, REmptyState, RIcon } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { AUTOSAVE_SLOT } from "@/services/api/save";
 import {
   byFavoriteFirst,

@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, watch } from "vue";
 import { useUISettings } from "@/composables/useUISettings";
-import { setStorageUser } from "@/composables/useUserLocalStorage";
+import { setStorageUser } from "@/lib/composables/useUserLocalStorage";
 import storeAuth from "@/stores/auth";
 import { userFixture } from "@/utils/user.fixtures";
 

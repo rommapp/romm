@@ -10,11 +10,11 @@ import AssetTimestamp from "@/components/shared/AssetTimestamp.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useGridNav } from "@/composables/useGridNav";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { RAvatar, RButton, REmptyState, RSkeletonBlock } from "@/lib";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import storeNotificationInbox from "@/stores/notificationInbox";
-import { focusFromInput } from "@/utils/autofocus";
 import { describeNotification } from "@/utils/notifications";
 import { userAvatarUrl } from "@/utils/userAvatar";
 

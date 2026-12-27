@@ -35,9 +35,9 @@
 import { useEventListener, useMutationObserver } from "@vueuse/core";
 import { onBeforeUnmount, onMounted, watch, type Ref } from "vue";
 import { useRoute } from "vue-router";
-import { useInputModality } from "@/composables/useInputModality";
+import { useInputModality } from "@/lib/composables/useInputModality";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import storeFocusRestoration from "@/stores/focusRestoration";
-import { focusFromInput } from "@/utils/autofocus";
 import { FOCUSABLE_SELECTOR } from "@/utils/spatialNav";
 
 export interface UseGridNavOptions {

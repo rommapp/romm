@@ -13,9 +13,9 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import ListSortMenu from "@/components/shared/ListSortMenu.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGallerySelectAll } from "@/composables/useGallerySelectAll";
 import { RCheckbox, RSortHeader, type RSortDir } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import storeGallerySelection from "@/stores/gallerySelection";
 import {
   getListColumns,

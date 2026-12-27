@@ -5,11 +5,11 @@ import { useEventListener, watchDebounced, whenever } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { onMounted, onScopeDispose, watch } from "vue";
 import { useUISettings } from "@/composables/useUISettings";
-import { userStorage } from "@/composables/useUserLocalStorage";
 import useSoundtrackPlayer, {
   type PlayerTrack,
   type SoundtrackSession,
 } from "@/islands/music/store";
+import { userStorage } from "@/lib/composables/useUserLocalStorage";
 import storeAuth from "@/stores/auth";
 
 export const SOUNDTRACK_SESSION_KEY = "soundtrack.session";

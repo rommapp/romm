@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import { ROUTES } from "@/plugins/routeNames";
 
 const mainBarCollapsed = useUserLocalStorage("ui.mainBarCollapsed", false);

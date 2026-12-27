@@ -9,7 +9,7 @@ import { useListExpansion } from "./index";
 
 // Reduced motion skips the roll, so the panel lands on its final height in
 // one step and the state machine can be read without chasing frames.
-vi.mock("@/composables/useReducedMotion", () => ({
+vi.mock("@/lib/composables/useReducedMotion", () => ({
   useReducedMotion: () => ({ enabled: computed(() => true) }),
 }));
 

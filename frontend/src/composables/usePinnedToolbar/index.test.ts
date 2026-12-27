@@ -2,7 +2,7 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { useNavGlass } from "@/composables/useNavGlass";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import { usePinnedToolbar } from "./index";
 
 const NAV_H = 58;

@@ -17,7 +17,6 @@ import FolderMappingPlatformCell from "@/components/Settings/FolderMappingPlatfo
 import FolderMappingTypeCell from "@/components/Settings/FolderMappingTypeCell.vue";
 import type { Row, RowType } from "@/components/Settings/folderMappingRow";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { prefetchPlatformIcons } from "@/composables/usePlatformIconCache";
 import { useSnackbar } from "@/composables/useSnackbar";
 import {
@@ -29,6 +28,7 @@ import {
   type RTableColumn,
   type RTableSortPayload,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import configApi from "@/services/api/config";
 import platformApi from "@/services/api/platform";
 import storeAuth from "@/stores/auth";

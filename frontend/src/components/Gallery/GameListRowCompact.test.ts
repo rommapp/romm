@@ -14,7 +14,7 @@ vi.mock("vue-router", async (importOriginal) => ({
 }));
 
 const smAndDown = ref(true);
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown }),
 }));
 

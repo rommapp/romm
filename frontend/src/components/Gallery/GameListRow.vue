@@ -21,7 +21,6 @@ import GameCard from "@/components/GameCard/GameCard.vue";
 import SiblingBadge from "@/components/GameCard/SiblingBadge.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
 import { useBackgroundArtPreview } from "@/composables/useBackgroundArt";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput";
 import { useStaggeredEntrance } from "@/composables/useStaggeredEntrance";
 import { useViewTransition } from "@/composables/useViewTransition";
@@ -33,6 +32,7 @@ import {
   RSkeletonBlock,
   RTooltip,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import storeCollections from "@/stores/collections";
 import storeGalleryRoms, { type SimpleRom } from "@/stores/galleryRoms";
 import storeGallerySelection from "@/stores/gallerySelection";

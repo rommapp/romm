@@ -5,7 +5,7 @@
 // optional `actions` slot for CTAs and `corner` slot for a small control
 // at the top right (primitive contract: text via
 // props/slots, no i18n inside).
-import RIcon from "../../primitives/RIcon/RIcon.vue";
+import RIcon from "../RIcon/RIcon.vue";
 
 defineOptions({ inheritAttrs: false });
 

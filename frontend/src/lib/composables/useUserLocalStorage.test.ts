@@ -5,7 +5,7 @@ import {
   userStorage,
   userStorageKey,
   useUserLocalStorage,
-} from "@/composables/useUserLocalStorage";
+} from "@/lib/composables/useUserLocalStorage";
 
 let scope: EffectScope;
 

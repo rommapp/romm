@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { effectScope } from "vue";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import { useCssLength } from "./index";
 
 function probes(): HTMLElement[] {

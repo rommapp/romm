@@ -25,6 +25,7 @@ export default defineConfig({
         "src/locales/**",
         "src/tokens/**",
         "src/test-utils/**",
+        "src/lib/test-utils/**",
         "src/**/*.{test,spec}.ts",
         "src/**/*.stories.ts",
         "src/**/*.fixtures.ts",

@@ -1,6 +1,6 @@
 // trunk-ignore-all(eslint/@typescript-eslint/no-explicit-any)
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import api from "@/services/api";
 
 interface CacheEntry {

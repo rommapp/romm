@@ -1,4 +1,4 @@
-import { isEditable } from "@/utils/editable";
+import { isEditable } from "@/lib/utils/editable";
 
 // Firefox keeps disconnected entries in getGamepads(), and their stale axes
 // drift across the press threshold with no input (#3851).

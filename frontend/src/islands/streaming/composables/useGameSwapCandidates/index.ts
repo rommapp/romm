@@ -3,8 +3,8 @@
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import { isAxiosError } from "axios";
 import { ref, watch, type Ref } from "vue";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
 import streamingApi, { type SwapCandidate } from "@/islands/streaming/api";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 export const SWAP_REFRESH_MS = 30_000;
 

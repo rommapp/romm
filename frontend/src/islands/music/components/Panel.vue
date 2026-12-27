@@ -5,9 +5,7 @@
 import { storeToRefs } from "pinia";
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useCan } from "@/composables/useCan";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import AmbientArt from "@/islands/music/components/AmbientArt.vue";
 import NowPlayingChips from "@/islands/music/components/NowPlayingChips.vue";
@@ -30,6 +28,8 @@ import {
   RSpinner,
   RVirtualScroller,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import { formatTrackTime } from "@/utils/time";
 import TrackRow from "./TrackRow.vue";
 

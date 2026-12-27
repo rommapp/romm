@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
-import { useInputModality } from "@/composables/useInputModality";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import { usePlayFocus } from "./index";
 
 const { setModality } = useInputModality();

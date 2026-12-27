@@ -6,7 +6,7 @@
 // footer pinned to the bottom edge.
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { RButton } from "@/lib";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import MetadataProviderCard from "./MetadataProviderCard.vue";
 import type { ProviderCardStatus } from "./types";
 

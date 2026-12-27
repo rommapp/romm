@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RButton, RDivider, RIcon, RMenu, RMenuItem } from "@/lib";
-import { shouldAutofocusSearch } from "@/utils/autofocus";
+import { shouldAutofocusSearch } from "@/lib/utils/autofocus";
 import { tabId, tabPanelId } from "@/utils/tabIds";
 
 export interface SubtabNavItem<Id extends string = string> {

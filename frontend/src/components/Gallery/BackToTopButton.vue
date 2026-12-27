@@ -4,9 +4,9 @@
 import { useEventListener, useWindowSize } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useReducedMotion } from "@/composables/useReducedMotion";
 import { RButton } from "@/lib";
-import { focusFromInput } from "@/utils/autofocus";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import { FOCUSABLE_SELECTOR } from "@/utils/spatialNav";
 
 interface Props {

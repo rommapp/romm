@@ -30,6 +30,14 @@ const heavyImports = [
   },
 ];
 
+const libZone = {
+  target: "./src/lib",
+  from: "./src",
+  except: ["./lib"],
+  message:
+    "lib/ imports only from lib/. Pass in what it needs, or move this file out of lib/.",
+};
+
 const romTypes = [
   "SimpleRom",
   "DetailedRom",
@@ -237,6 +245,12 @@ export default withVueTs(
       ],
     },
   },
+  {
+    files: ["src/lib/**/*.stories.ts", "src/lib/**/*.test.ts"],
+    rules: {
+      "import-x/no-restricted-paths": ["error", { zones: [libZone] }],
+    },
+  },
   // v2 primitives: no stores, services, i18n, emitter, or product domain.
   {
     files: ["src/lib/**/*.ts", "src/lib/**/*.vue"],
@@ -279,7 +293,7 @@ export default withVueTs(
                 "Backend types are product domain; primitives take generic props.",
             },
             {
-              from: "./src/types/emitter.d.ts",
+              from: "./src/types/emitter",
               message: "Primitives do not use the emitter.",
             },
             {
@@ -288,17 +302,10 @@ export default withVueTs(
                 "Primitives take text via props, slots, or useChromeLabels().",
             },
             {
-              from: "./src/plugins/router.ts",
+              from: "./src/plugins/router",
               message: "Primitives accept a RouterLink `to`, not the router.",
             },
-            {
-              from: [
-                "./src/components",
-                "./src/composables/usePlatformIconCache",
-              ],
-              message:
-                "Primitives cannot depend on composites or domain composables.",
-            },
+            libZone,
           ].map((zone) => ({ target: "./src/lib", ...zone })),
         },
       ],
@@ -337,7 +344,7 @@ export default withVueTs(
     ignores: [
       "**/*.stories.ts",
       "**/*.test.ts",
-      "src/composables/useUserLocalStorage.ts",
+      "src/lib/composables/useUserLocalStorage.ts",
     ],
     plugins: { romm },
     rules: { "romm/no-unscoped-local-storage": "error" },
@@ -350,7 +357,7 @@ export default withVueTs(
   },
   {
     files: ["src/**/*.ts", "src/**/*.vue"],
-    ignores: ["**/*.stories.ts", "**/*.test.ts", "src/utils/autofocus.ts"],
+    ignores: ["**/*.stories.ts", "**/*.test.ts", "src/lib/utils/autofocus.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",

@@ -16,8 +16,8 @@ import {
   matchKey,
   type MatchedSource,
 } from "@/components/MatchRom/types";
-import { useEscapable } from "@/composables/useEscapable";
 import { RButton, REmptyState, RIcon, RProgressCircular } from "@/lib";
+import { useEscapable } from "@/lib/composables/useEscapable";
 import type { SearchRom, SimpleRom } from "@/stores/roms";
 
 defineOptions({ inheritAttrs: false });

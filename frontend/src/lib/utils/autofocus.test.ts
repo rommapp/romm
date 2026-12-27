@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useInputModality } from "@/composables/useInputModality";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import {
   focusFromInput,
   shouldAutofocusSearch,

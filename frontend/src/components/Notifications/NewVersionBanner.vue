@@ -17,8 +17,8 @@ import { useEventListener } from "@vueuse/core";
 import semver from "semver";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
 import { RButton, RIcon } from "@/lib";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import storeHeartbeat from "@/stores/heartbeat";
 
 defineOptions({ inheritAttrs: false });

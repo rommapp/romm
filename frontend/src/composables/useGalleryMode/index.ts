@@ -18,7 +18,7 @@
 // groupBy state) would break the "one consistent reading mode" contract
 // this composable is built around, so we accept the minor inconsistency.
 import type { RemovableRef } from "@vueuse/core";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 export type GroupByMode =
   "letter" | "family" | "category" | "generation" | "playable" | "none";

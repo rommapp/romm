@@ -23,8 +23,8 @@
 //                     Both list slots render only when `listMode` is true.
 //   * default:       index content (grid / panels / loading and empty states).
 import PageHeadBand from "@/components/shared/PageHeadBand.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { usePinnedToolbar } from "@/composables/usePinnedToolbar";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 
 interface Props {
   /** Enables the list header and rows. */

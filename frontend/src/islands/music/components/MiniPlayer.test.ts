@@ -11,7 +11,7 @@ const smAndDown = await vi.hoisted(async () => {
   const { ref } = await import("vue");
   return ref(false);
 });
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown }),
 }));
 

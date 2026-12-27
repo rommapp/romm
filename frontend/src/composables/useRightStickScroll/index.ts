@@ -14,7 +14,7 @@
 //     of "page down via dpad" without overshoot.
 import type { Ref } from "vue";
 import { usePadRafFn } from "@/composables/usePadRafFn";
-import { readRightStick } from "@/utils/gamepad";
+import { readRightStick } from "@/lib/utils/gamepad";
 
 const DEADZONE = 0.15;
 const SCROLL_PER_FRAME = 25;

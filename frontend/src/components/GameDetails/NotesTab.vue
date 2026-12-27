@@ -19,7 +19,6 @@ import {
   AsyncMdEditor as MdEditor,
   AsyncMdPreview as MdPreview,
 } from "@/components/shared/asyncMarkdown";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useRomSync } from "@/composables/useRomSync";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -32,10 +31,11 @@ import {
   RTooltip,
   RDivider,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import romApi from "@/services/api/rom";
 import storeAuth from "@/stores/auth";
 import type { DetailedRom } from "@/stores/roms";
-import { focusFromInput } from "@/utils/autofocus";
 import { syncQueryParam } from "@/utils/routeQuery";
 import { userAvatarUrl } from "@/utils/userAvatar";
 

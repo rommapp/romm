@@ -6,12 +6,12 @@ import GalleryToolbar from "./GalleryToolbar.vue";
 vi.mock("vue-i18n");
 
 const smAndUp = ref(true);
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndUp }),
 }));
 
 const modality = ref<"mouse" | "pad">("mouse");
-vi.mock("@/composables/useInputModality", () => ({
+vi.mock("@/lib/composables/useInputModality", () => ({
   useInputModality: () => ({ modality }),
 }));
 

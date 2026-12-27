@@ -8,13 +8,13 @@ import { useRouter } from "vue-router";
 import { prettifyPlatformCategory } from "@/components/Platforms/platformListColumns";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
 import Tile from "@/components/shared/Tile.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { usePlatformPlayable } from "@/composables/usePlatformPlayable";
 import {
   pendingMorphName,
   useViewTransition,
 } from "@/composables/useViewTransition";
 import { RImage } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { shippedPlatformIconUrl } from "@/utils/platformIcons";
 import PlayModeBadge from "./PlayModeBadge.vue";
 

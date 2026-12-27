@@ -23,7 +23,7 @@ vi.mock("@/plugins/router", () => ({
   },
 }));
 
-vi.mock("@/composables/useReducedMotion", () => ({
+vi.mock("@/lib/composables/useReducedMotion", () => ({
   useReducedMotion: () => ({ enabled: { value: false } }),
 }));
 

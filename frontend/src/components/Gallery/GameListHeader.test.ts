@@ -6,7 +6,7 @@ import GameListHeader from "./GameListHeader.vue";
 vi.mock("vue-i18n");
 
 const smAndDown = ref(false);
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown }),
 }));
 

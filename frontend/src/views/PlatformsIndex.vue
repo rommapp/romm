@@ -40,11 +40,11 @@ import PageHeader from "@/components/shared/PageHeader.vue";
 import { useGalleryMode } from "@/composables/useGalleryMode";
 import { useGalleryViewModeUrl } from "@/composables/useGalleryViewModeUrl";
 import { useGridNav } from "@/composables/useGridNav";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { usePlatformPlayableChecker } from "@/composables/usePlatformPlayable";
 import { useRouteQueryParam } from "@/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/composables/useTileSearchUrl";
 import { REmptyState, RLetterHeading, RSkeletonBlock } from "@/lib";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import storePlatforms, { type Platform } from "@/stores/platforms";
 import {
   type FacetOption,

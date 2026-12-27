@@ -14,7 +14,6 @@ import ActivityCard from "@/components/Activity/ActivityCard.vue";
 import { useActivityImages } from "@/composables/useActivityImages";
 import { useCan } from "@/composables/useCan";
 import { useGridNav } from "@/composables/useGridNav";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import streamingApi, {
@@ -29,6 +28,7 @@ import {
   RTextField,
   RTooltip,
 } from "@/lib";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import { ROUTES } from "@/plugins/router";
 import type { ActivityEntry } from "@/services/api/activity";
 import storeActivity from "@/stores/activity";

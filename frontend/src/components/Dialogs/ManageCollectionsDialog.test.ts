@@ -44,7 +44,7 @@ vi.mock("@/composables/useSnackbar", () => ({
   }),
 }));
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ mdAndUp: ref(true) }),
 }));
 

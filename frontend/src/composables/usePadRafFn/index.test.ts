@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
-import { gamepadFixture } from "@/utils/gamepad.fixtures";
+import { gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import { usePadRafFn } from "./index";
 
 describe("usePadRafFn", () => {

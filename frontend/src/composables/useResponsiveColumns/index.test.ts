@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import { useResponsiveColumns } from "./index";
 
 let observer: ReturnType<typeof stubResizeObserver>;

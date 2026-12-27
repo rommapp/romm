@@ -9,13 +9,13 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { usePlatformPlayable } from "@/composables/usePlatformPlayable";
 import { useStaggeredEntrance } from "@/composables/useStaggeredEntrance";
 import {
   pendingMorphName,
   useViewTransition,
 } from "@/composables/useViewTransition";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
 import RTooltip from "@/lib/structural/RTooltip/RTooltip.vue";
 import PlayModeBadge from "./PlayModeBadge.vue";

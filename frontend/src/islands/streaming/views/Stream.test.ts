@@ -211,7 +211,7 @@ vi.mock("@/composables/useMultiplayerPref", async () => {
   return { useMultiplayerPref: () => ({ multiplayerOnPlay: ref(false) }) };
 });
 
-vi.mock("@/composables/useInputModality", async () => {
+vi.mock("@/lib/composables/useInputModality", async () => {
   const { ref } = await import("vue");
   return { useInputModality: () => ({ modality: ref("mouse") }) };
 });

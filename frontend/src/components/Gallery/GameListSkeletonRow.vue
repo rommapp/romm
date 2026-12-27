@@ -12,8 +12,8 @@
 // before its position resolves) using the same per-column shapes, so
 // both flavours stay visually identical.
 import { computed } from "vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { RSkeletonBlock } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import {
   getListColumns,
   getListGridTemplate,

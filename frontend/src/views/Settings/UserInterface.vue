@@ -24,9 +24,9 @@ import { useAppLaunch } from "@/composables/useAppLaunch";
 import { isBoxartStyle } from "@/composables/useCoverArt";
 import { useCrtMode } from "@/composables/useCrtMode";
 import { useDebugMode } from "@/composables/useDebugMode";
-import { useReducedMotion } from "@/composables/useReducedMotion";
 import { useUISettings } from "@/composables/useUISettings";
 import { RButton, RIcon, RSelect, RSegmentedControl } from "@/lib";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import storeCollections from "@/stores/collections";
 
 const { t } = useI18n();

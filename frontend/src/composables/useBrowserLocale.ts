@@ -1,7 +1,7 @@
 import { usePreferredLanguages } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { computed, watch } from "vue";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import i18n, { loadLocale } from "@/locales";
 import storeLanguage from "@/stores/language";
 

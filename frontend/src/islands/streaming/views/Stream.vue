@@ -47,7 +47,6 @@ import { useActivityPresence } from "@/composables/useActivityPresence";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
 import { useCoverArt } from "@/composables/useCoverArt";
 import { useFullscreenPref } from "@/composables/useFullscreenPref";
-import { useInputModality } from "@/composables/useInputModality";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useMultiplayerPref } from "@/composables/useMultiplayerPref";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -59,7 +58,6 @@ import { useSnackbar } from "@/composables/useSnackbar";
 import { useSocketEvent } from "@/composables/useSocketEvent";
 import { usePlayingWhile, useStageActive } from "@/composables/useStageActive";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
 import snapshotsApi from "@/islands/snapshots/api";
 import streamingApi, {
   type ContainerBusyDetail,
@@ -99,6 +97,8 @@ import {
   RSwitch,
   RTooltip,
 } from "@/lib";
+import { useInputModality } from "@/lib/composables/useInputModality";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
 import { ROUTES } from "@/plugins/router";
 import { skipTransitionTo } from "@/plugins/transition";

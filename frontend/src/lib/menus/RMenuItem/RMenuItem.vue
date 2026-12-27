@@ -17,7 +17,7 @@
 // is visually emphasized").
 import { type Component, computed } from "vue";
 import { RouterLink } from "vue-router";
-import { opensInNewContext } from "@/utils/mouseGestures";
+import { opensInNewContext } from "@/lib/utils/mouseGestures";
 
 defineOptions({ inheritAttrs: false });
 

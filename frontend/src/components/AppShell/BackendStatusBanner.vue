@@ -18,10 +18,10 @@ import { storeToRefs } from "pinia";
 import { computed, inject } from "vue";
 import { useI18n } from "vue-i18n";
 import { backendStatusBannerStoryKey } from "@/components/AppShell/backendStatusBannerStoryKey";
-import { useDelayedFlag } from "@/composables/useDelayedFlag";
 import { useServerConnection } from "@/composables/useServerConnection";
 import { useSocketTransportHealth } from "@/composables/useSocketTransportHealth";
 import { RButton, RIcon, RTooltip } from "@/lib";
+import { useDelayedFlag } from "@/lib/composables/useDelayedFlag";
 import storePlaying from "@/stores/playing";
 
 defineOptions({ inheritAttrs: false });

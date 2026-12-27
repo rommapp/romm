@@ -24,7 +24,7 @@
 //   * Browser without `document.startViewTransition` → just navigate.
 import { nextTick, ref } from "vue";
 import type { RouteLocationNormalized, Router } from "vue-router";
-import { useReducedMotion } from "@/composables/useReducedMotion";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import { ROUTES } from "@/plugins/router";
 import {
   absorbPreemptionSkip,

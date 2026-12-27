@@ -1,8 +1,8 @@
 // Animates a gallery result swap with a view transition. Only the named
 // cards animate; the root opts out so the search box stays live.
 import { getCurrentScope, nextTick, onScopeDispose } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
 import { isMorphRunning, isSupported } from "@/composables/useViewTransition";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import {
   hasOpenEscapable,
   onEscapableOpen,

@@ -19,7 +19,7 @@
     "noFallthroughCasesInSwitch": true,
     "paths": {
       "@/*": ["./src/*"],
-      "md-editor-v3": ["./src/plugins/mdeditor.ts"]
+      "md-editor-v3": ["./src/plugins/mdeditor"]
     },
     "types": ["vite/client"]
   },

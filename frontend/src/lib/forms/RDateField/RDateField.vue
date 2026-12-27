@@ -24,9 +24,9 @@ import {
   useFloating,
 } from "@floating-ui/vue";
 import { computed, nextTick, ref, useId, watch } from "vue";
-import { usePopoverDismiss } from "@/composables/usePopoverDismiss";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
-import { focusFromInput } from "@/utils/autofocus";
+import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import RButton from "../../primitives/RButton/RButton.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RTextField from "../RTextField/RTextField.vue";

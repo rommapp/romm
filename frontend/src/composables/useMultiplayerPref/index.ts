@@ -3,7 +3,7 @@
 // screen remembers how the user plays. The consequence is deliberate: leaving
 // it on keeps later sessions advertised until it is turned off again.
 import type { RemovableRef } from "@vueuse/core";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 const multiplayerOnPlay = useUserLocalStorage<boolean>(
   "emulation.multiplayerOnPlay",

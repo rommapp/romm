@@ -6,12 +6,12 @@ import type { ComponentPublicInstance, Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useSocketEvent } from "@/composables/useSocketEvent";
 import { RButton, RImage } from "@/lib";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import storeAuth from "@/stores/auth";
 import type { SimpleRom } from "@/stores/roms";
 import { toBrowserLocale } from "@/utils";
-import { focusFromInput } from "@/utils/autofocus";
 import WidgetCard from "./WidgetCard.vue";
 
 defineOptions({ inheritAttrs: false });

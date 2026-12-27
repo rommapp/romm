@@ -14,7 +14,7 @@ vi.mock("@vueuse/core", async (importOriginal) => ({
 }));
 
 const reducedMotion = { value: false };
-vi.mock("@/composables/useReducedMotion", () => ({
+vi.mock("@/lib/composables/useReducedMotion", () => ({
   useReducedMotion: () => ({ enabled: reducedMotion }),
 }));
 

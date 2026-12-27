@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, userEvent, within, waitFor } from "storybook/test";
 import { ref } from "vue";
+import { a11yTodoRules } from "@/lib/utils/storyA11y";
 import type { Platform } from "@/stores/platforms";
 import { platformFixture } from "@/utils/platform.fixtures";
-import { a11yTodoRules } from "@/utils/storyA11y";
 import PlatformSelect from "./PlatformSelect.vue";
 import {
   formatPlatformRomCount,

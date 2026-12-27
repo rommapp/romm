@@ -34,11 +34,11 @@ import {
 import type { Placement } from "@floating-ui/vue";
 import { useTimeoutFn } from "@vueuse/core";
 import { computed, nextTick, provide, ref, useAttrs, watch } from "vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
-import { useInputModality } from "@/composables/useInputModality";
-import { usePopoverDismiss } from "@/composables/usePopoverDismiss";
-import { focusFromInput } from "@/utils/autofocus";
-import { opensInNewContext } from "@/utils/mouseGestures";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useInputModality } from "@/lib/composables/useInputModality";
+import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
+import { focusFromInput } from "@/lib/utils/autofocus";
+import { opensInNewContext } from "@/lib/utils/mouseGestures";
 import RTextField from "../../forms/RTextField/RTextField.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import { RMenuCloseKey } from "./context";

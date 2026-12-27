@@ -16,7 +16,6 @@ import type {
   MatchVariant,
   SourceName,
 } from "@/components/MatchRom/types";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useRomSync } from "@/composables/useRomSync";
@@ -30,6 +29,7 @@ import {
   RSpinner,
   RTextField,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import romApi from "@/services/api/rom";
 import storeHeartbeat from "@/stores/heartbeat";
 import type { SimpleRom, SearchRom } from "@/stores/roms";

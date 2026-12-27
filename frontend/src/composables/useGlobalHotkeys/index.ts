@@ -14,9 +14,9 @@
 import { useEventListener } from "@vueuse/core";
 import { onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
+import { isEditable } from "@/lib/utils/editable";
 import { ROUTES } from "@/plugins/router";
 import storePlaying from "@/stores/playing";
-import { isEditable } from "@/utils/editable";
 
 let installed = false;
 

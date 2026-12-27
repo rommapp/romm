@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { ref } from "vue";
 import AssetActions from "@/components/shared/AssetActions.vue";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import type { Asset, AssetType } from "@/utils/assets";
 import {
   IDENTICAL_STATE_PREFIX,
@@ -18,7 +19,6 @@ import {
   downloadButtons,
   selectableItems,
 } from "@/utils/saveStates.plays";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
 import AssetList from "./AssetList.vue";
 
 const meta: Meta<typeof AssetList> = {

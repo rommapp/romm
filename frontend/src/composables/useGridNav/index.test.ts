@@ -10,7 +10,7 @@ import {
   vi,
 } from "vitest";
 import { defineComponent, h, nextTick, type PropType, ref } from "vue";
-import { useInputModality } from "@/composables/useInputModality";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import storeFocusRestoration from "@/stores/focusRestoration";
 import { useGridNav } from "./index";
 

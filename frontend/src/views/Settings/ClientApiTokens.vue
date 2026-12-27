@@ -6,7 +6,6 @@ import type { DeviceSchema } from "@/__generated__/models/DeviceSchema";
 import CreateClientTokenDialog from "@/components/Settings/CreateClientTokenDialog.vue";
 import ScopeCell from "@/components/Settings/ScopeCell.vue";
 import DocsLink from "@/components/shared/DocsLink.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -20,6 +19,7 @@ import {
   type RTableColumn,
   type RTableSortPayload,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import clientTokenApi, {
   type ClientTokenSchema,
 } from "@/services/api/client-token";

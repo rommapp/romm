@@ -27,7 +27,6 @@ import type { RelatedGameSource } from "@/components/GameDetails/RelatedGameCard
 import SaveDataTab from "@/components/GameDetails/SaveDataTab.vue";
 import { type Provider, PROVIDERS } from "@/components/GameDetails/providers";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useRightStickScroll } from "@/composables/useRightStickScroll";
@@ -38,6 +37,7 @@ import { useUISettings } from "@/composables/useUISettings";
 import { saveDataCounts } from "@/islands/snapshots/utils";
 import { useStreamingStore } from "@/islands/streaming/store";
 import { RTabNav, type RTabNavItem } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import romApi from "@/services/api/rom";
 import { pendingAssetKinds } from "@/services/pending-asset";
 import storeAuth from "@/stores/auth";

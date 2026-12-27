@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { gamepadFixture } from "@/utils/gamepad.fixtures";
+import { gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import RBox3D from "./RBox3D.vue";
 
 describe("RBox3D", () => {

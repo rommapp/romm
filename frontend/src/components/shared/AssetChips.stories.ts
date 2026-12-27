@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import { makeSave } from "@/utils/saveStates.fixtures";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
 import AssetChips from "./AssetChips.vue";
 
 // Chip content per prop is covered by AssetChips.test.ts.

@@ -68,7 +68,7 @@ const { setBgArt } = vi.hoisted(() => ({ setBgArt: vi.fn() }));
 vi.mock("@/composables/useBackgroundArt", () => ({
   useBackgroundArt: () => setBgArt,
 }));
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown: ref(false) }),
 }));
 vi.mock("@/composables/useRightStickScroll", () => ({

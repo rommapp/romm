@@ -1,7 +1,7 @@
 import {
   type InputModality,
   useInputModality,
-} from "@/composables/useInputModality";
+} from "@/lib/composables/useInputModality";
 
 // Whether a search field should grab focus as soon as it appears (a dropdown
 // panel opening, the Search view mounting). Desktop users want type-to-filter

@@ -21,12 +21,12 @@ import PlatformTile from "@/components/Platforms/PlatformTile.vue";
 import CardRow from "@/components/shared/CardRow.vue";
 import RecommendationReason from "@/components/shared/RecommendationReason.vue";
 import { useGridNav } from "@/composables/useGridNav";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useUISettings } from "@/composables/useUISettings";
 import { useVisiblePoll } from "@/composables/useVisiblePoll";
 import LiveSessionCard from "@/islands/streaming/components/LiveSessionCard.vue";
 import { useStreamingStore } from "@/islands/streaming/store";
 import { RChip, RDivider, RIcon, RSkeletonBlock } from "@/lib";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import { ROUTES } from "@/plugins/router";
 import romApi, {
   RECENT_PLAYED_ROMS_LIMIT,

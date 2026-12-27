@@ -7,11 +7,11 @@ import AuthLayout from "./AuthLayout.vue";
 
 vi.mock("vue-i18n");
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   installBreakpointAttribute: vi.fn(),
 }));
 
-vi.mock("@/composables/useInputModality", () => ({
+vi.mock("@/lib/composables/useInputModality", () => ({
   useInputModality: () => ({ install: vi.fn() }),
 }));
 

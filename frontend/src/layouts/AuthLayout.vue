@@ -5,8 +5,8 @@
 import { onMounted } from "vue";
 import NotificationHost from "@/components/Notifications/NotificationHost.vue";
 import AuthFooter from "@/components/shared/AuthFooter.vue";
-import { installBreakpointAttribute } from "@/composables/useBreakpoint";
-import { useInputModality } from "@/composables/useInputModality";
+import { installBreakpointAttribute } from "@/lib/composables/useBreakpoint";
+import { useInputModality } from "@/lib/composables/useInputModality";
 
 // The auth / setup flow runs under THIS layout, not AppLayout, so it must
 // install the same `<html>` mirrors. Without them no `data-bp` responsive

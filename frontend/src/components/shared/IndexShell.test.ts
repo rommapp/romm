@@ -4,7 +4,7 @@ import { ref } from "vue";
 import IndexShell from "./IndexShell.vue";
 
 const smAndDown = ref(false);
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown }),
 }));
 

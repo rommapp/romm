@@ -3,6 +3,7 @@ import { expect, spyOn, waitFor, within } from "storybook/test";
 import { useRouter } from "vue-router";
 import type { DetailedRomSchema } from "@/__generated__";
 import snapshotApi from "@/islands/snapshots/api";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import storeAuth from "@/stores/auth";
 import {
   mixedCommunitySaves,
@@ -10,7 +11,6 @@ import {
   storyDetailedRom,
 } from "@/utils/saveStates.fixtures";
 import { downloadButtons, pickSaveDataSubtab } from "@/utils/saveStates.plays";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
 import { userFixture } from "@/utils/user.fixtures";
 import SaveDataTab from "./SaveDataTab.vue";
 

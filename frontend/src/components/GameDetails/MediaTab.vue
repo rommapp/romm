@@ -14,7 +14,6 @@ import { useI18n } from "vue-i18n";
 import SubtabNav, {
   type SubtabNavItem,
 } from "@/components/GameDetails/SubtabNav.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useCan } from "@/composables/useCan";
 import {
   ROM_UPLOAD_FOLDERS,
@@ -26,6 +25,7 @@ import { useRomSoundtrack } from "@/islands/music/composables/useRomSoundtrack";
 import { useSoundtrackActions } from "@/islands/music/composables/useSoundtrackActions";
 import { SOUNDTRACK_ACCEPT } from "@/islands/music/utils/soundtrackTracks";
 import { RButton, RDropzone, REmptyState } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import type { DetailedRom } from "@/stores/roms";
 import { tabId, tabPanelId } from "@/utils/tabIds";
 

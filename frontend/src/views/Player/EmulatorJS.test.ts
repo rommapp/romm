@@ -132,7 +132,7 @@ vi.mock("@/composables/useFullscreenPref", async () => {
   return { useFullscreenPref: () => ({ fullscreenOnPlay: ref(false) }) };
 });
 
-vi.mock("@/composables/useInputModality", async () => {
+vi.mock("@/lib/composables/useInputModality", async () => {
   const { ref } = await import("vue");
   return { useInputModality: () => ({ modality: ref("mouse") }) };
 });

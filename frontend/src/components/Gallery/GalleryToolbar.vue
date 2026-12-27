@@ -12,13 +12,11 @@ import type { Ref } from "vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { sharedGroupByItems } from "@/components/Gallery/groupByItems";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import type {
   GroupByMode,
   LayoutMode,
   ToolbarPosition,
 } from "@/composables/useGalleryMode";
-import { useInputModality } from "@/composables/useInputModality";
 import {
   RBadge,
   RButton,
@@ -29,7 +27,9 @@ import {
   RSegmentedControl,
   RTextField,
 } from "@/lib";
-import { shouldAutofocusSearch } from "@/utils/autofocus";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useInputModality } from "@/lib/composables/useInputModality";
+import { shouldAutofocusSearch } from "@/lib/utils/autofocus";
 import type { ListSortKey, SortOption } from "./listColumns";
 
 defineOptions({ inheritAttrs: false });

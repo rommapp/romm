@@ -6,7 +6,7 @@
 //   await clipboard.copy(token, { successMessage: t("settings.client-token-copied") });
 import { useI18n } from "vue-i18n";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { focusFromInput } from "@/utils/autofocus";
+import { focusFromInput } from "@/lib/utils/autofocus";
 
 export interface CopyOptions {
   /** Success toast message. If omitted, no success toast is shown. */

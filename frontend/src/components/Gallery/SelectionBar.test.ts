@@ -1,12 +1,12 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import storeAuth from "@/stores/auth";
 import storeCollections, { type Collection } from "@/stores/collections";
 import storeGalleryRoms from "@/stores/galleryRoms";
 import storeGallerySelection from "@/stores/gallerySelection";
 import type { SimpleRom } from "@/stores/roms";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import { collectionFixture } from "@/utils/collection.fixtures";
 import { romFixture } from "@/utils/rom.fixtures";
 import { userFixture } from "@/utils/user.fixtures";
@@ -84,7 +84,7 @@ vi.mock("@/composables/useCan", () => ({
   useCan: () => ({ value: true }),
 }));
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ xs: ref(false) }),
 }));
 

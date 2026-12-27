@@ -5,7 +5,7 @@
 // machine. That's why it lives here as a singleton ref (mirroring the
 // useCrtMode / useUiVersion pattern) instead of inside UI_SETTINGS_KEYS,
 // which two-way syncs to the backend.
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 const enabled = useUserLocalStorage("settings.v2.debugMode", false);
 

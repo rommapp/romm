@@ -9,7 +9,6 @@ import DocsLink from "@/components/shared/DocsLink.vue";
 import PlatformSelect from "@/components/shared/PlatformSelect.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useFetchState } from "@/composables/useFetchState";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useTaskCompletion } from "@/composables/useTaskCompletion";
 import {
@@ -21,6 +20,7 @@ import {
   RSkeletonBlock,
   RTag,
 } from "@/lib";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import firmwareApi from "@/services/api/firmware";
 import taskApi from "@/services/api/task";
 import storePlatforms, { type Platform } from "@/stores/platforms";

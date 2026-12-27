@@ -19,7 +19,7 @@
 // at module load and every consumer shares the reactive refs.
 import { useMediaQuery } from "@vueuse/core";
 import { computed, type WritableComputedRef } from "vue";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 // null = no explicit choice yet (follow the system); true/false = user
 // override. An explicit serializer is required: with a null default vueuse

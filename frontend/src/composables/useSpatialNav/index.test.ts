@@ -11,7 +11,7 @@ import {
 } from "vitest";
 import { defineComponent, h, onMounted, ref } from "vue";
 import { useGridNav } from "@/composables/useGridNav";
-import { useInputModality } from "@/composables/useInputModality";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import {
   type EscapableEntry,
   popEscapable,

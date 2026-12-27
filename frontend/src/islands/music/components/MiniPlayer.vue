@@ -12,7 +12,6 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useSnackbar } from "@/composables/useSnackbar";
 import NowPlayingCard from "@/islands/music/components/NowPlayingCard.vue";
 import { useMediaSession } from "@/islands/music/composables/useMediaSession";
@@ -23,6 +22,7 @@ import useSoundtrackPlayer, {
 } from "@/islands/music/store";
 import { ChiptunePlayer } from "@/islands/music/utils/chiptunePlayer";
 import { isChiptuneFile } from "@/islands/music/utils/soundtrackTracks";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import storePlaying from "@/stores/playing";
 import { releaseMedia } from "@/utils/releaseMedia";
 

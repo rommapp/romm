@@ -20,7 +20,7 @@ import { computed } from "vue";
 import { useRoute } from "vue-router";
 import SettingsSidebar from "@/components/Settings/SettingsSidebar.vue";
 import { useBackgroundArt } from "@/composables/useBackgroundArt";
-import { useBreakpoint } from "@/composables/useBreakpoint";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 
 defineOptions({ inheritAttrs: false });
 

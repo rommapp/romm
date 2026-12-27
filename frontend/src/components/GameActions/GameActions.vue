@@ -17,9 +17,9 @@ import { useI18n } from "vue-i18n";
 import GameActionButton from "@/components/GameActions/GameActionButton.vue";
 import MetricMenuButton from "@/components/GameActions/MetricMenuButton.vue";
 import { METRICS } from "@/components/GameActions/metrics";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useGameActions } from "@/composables/useGameActions";
 import { useGridNav } from "@/composables/useGridNav";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import type { SimpleRom } from "@/stores/roms";
 
 defineOptions({ inheritAttrs: false });

@@ -47,10 +47,6 @@ import { useSaveStateTabs } from "@/composables/useSaveStateTabs";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { usePlayingWhile, useStageActive } from "@/composables/useStageActive";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
-import {
-  userStorage,
-  useUserLocalStorage,
-} from "@/composables/useUserLocalStorage";
 import snapshotApi from "@/islands/snapshots/api";
 import {
   AUTO_STATE_SLOT,
@@ -68,6 +64,10 @@ import {
   RSwitch,
   RTextField,
 } from "@/lib";
+import {
+  userStorage,
+  useUserLocalStorage,
+} from "@/lib/composables/useUserLocalStorage";
 import firmwareApi from "@/services/api/firmware";
 import romApi from "@/services/api/rom";
 import { AUTOSAVE_SLOT, SAVE_SLOT_MAX_LENGTH } from "@/services/api/save";

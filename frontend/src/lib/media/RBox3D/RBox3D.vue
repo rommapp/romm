@@ -22,8 +22,8 @@
 // when a rom actually has all three faces and feeds them in.
 import { useEventListener, useRafFn, useResizeObserver } from "@vueuse/core";
 import { computed, onMounted, ref, type Ref } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
-import { readRightStick } from "@/utils/gamepad";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
+import { readRightStick } from "@/lib/utils/gamepad";
 
 defineOptions({ inheritAttrs: false });
 

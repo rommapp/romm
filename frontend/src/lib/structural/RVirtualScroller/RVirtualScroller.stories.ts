@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
-import { a11yTodoRules } from "@/utils/storyA11y";
+import { a11yTodoRules } from "@/lib/utils/storyA11y";
 import Scroller from "./RVirtualScroller.vue";
 
 // A generic component with required slots doesn't fit Storybook's `component`

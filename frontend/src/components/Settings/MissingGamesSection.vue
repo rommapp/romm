@@ -39,12 +39,10 @@ import {
   type ListSortKey,
 } from "@/components/Gallery/listColumns";
 import CachedPlatformIcon from "@/components/shared/CachedPlatformIcon.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConfirm } from "@/composables/useConfirm";
 import { useGallerySelectionInput } from "@/composables/useGallerySelectionInput";
 import { useGridNav } from "@/composables/useGridNav";
 import { useListExpansion } from "@/composables/useListExpansion";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { useTaskCompletion } from "@/composables/useTaskCompletion";
 import {
@@ -59,6 +57,8 @@ import {
   RTag,
   RVirtualScroller,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import taskApi from "@/services/api/task";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import storeGalleryRoms, { NO_SIDECARS } from "@/stores/galleryRoms";

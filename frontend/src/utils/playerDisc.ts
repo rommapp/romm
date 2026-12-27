@@ -11,7 +11,7 @@
 // zipped with a generated .m3u when they carry none, which EmulatorJS boots with
 // its in-game disc switcher (issue #3985). That choice is stored as `ALL_DISCS`.
 import type { RomFileCategory } from "@/__generated__";
-import { userStorage } from "@/composables/useUserLocalStorage";
+import { userStorage } from "@/lib/composables/useUserLocalStorage";
 import { fileExtension } from "@/utils/romFiles";
 
 export const ALL_DISCS = "all";

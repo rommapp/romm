@@ -1,8 +1,8 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick, ref, type Ref } from "vue";
+import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import romApi from "@/services/api/rom";
-import { stubResizeObserver } from "@/test-utils/resizeObserver";
 import { useReadingProgress } from "./index";
 
 vi.mock("@/services/api/rom", () => ({

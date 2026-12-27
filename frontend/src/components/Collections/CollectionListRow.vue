@@ -13,13 +13,13 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import CollectionMosaic from "@/components/Collections/CollectionMosaic.vue";
 import PublicBadge from "@/components/shared/PublicBadge.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useStaggeredEntrance } from "@/composables/useStaggeredEntrance";
 import {
   pendingMorphName,
   useViewTransition,
 } from "@/composables/useViewTransition";
 import { RIcon, RTooltip } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { COLLECTION_LIST_GRID_TEMPLATE } from "./collectionListColumns";
 
 defineOptions({ inheritAttrs: false });

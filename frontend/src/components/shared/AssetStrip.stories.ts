@@ -4,6 +4,7 @@ import { expect, userEvent, within } from "storybook/test";
 import { ref } from "vue";
 import type { StateSchema } from "@/__generated__";
 import AssetActions from "@/components/shared/AssetActions.vue";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import {
   makeState,
   manyStates,
@@ -11,7 +12,6 @@ import {
   screenshotFixture,
 } from "@/utils/saveStates.fixtures";
 import { downloadButtons, selectableItems } from "@/utils/saveStates.plays";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
 import AssetStrip from "./AssetStrip.vue";
 
 const meta: Meta<typeof AssetStrip> = {

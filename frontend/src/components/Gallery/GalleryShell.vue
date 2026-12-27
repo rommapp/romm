@@ -62,7 +62,6 @@ import {
 } from "@/components/Gallery/listColumns";
 import { GameCard, GameCardSkeleton } from "@/components/GameCard";
 import PageHeadBand from "@/components/shared/PageHeadBand.vue";
-import { useBreakpoint } from "@/composables/useBreakpoint";
 import { coverRatio, isBoxartStyle } from "@/composables/useCoverArt";
 import { useCssLength } from "@/composables/useCssLength";
 import { useDebouncedSearch } from "@/composables/useDebouncedSearch";
@@ -99,6 +98,8 @@ import {
   RLetterHeading,
   RVirtualScroller,
 } from "@/lib";
+import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { isEditable } from "@/lib/utils/editable";
 import storeGalleryFilter from "@/stores/galleryFilter";
 import storeGalleryRoms, {
   DEFAULT_ORDER_BY,
@@ -108,7 +109,6 @@ import storeGalleryRoms, {
 } from "@/stores/galleryRoms";
 import storeGallerySelection from "@/stores/gallerySelection";
 import storeScrollRestoration from "@/stores/scrollRestoration";
-import { isEditable } from "@/utils/editable";
 
 interface Props {
   /** Whether the header slot has content to render. False suppresses

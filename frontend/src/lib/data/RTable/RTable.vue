@@ -28,7 +28,7 @@
 // owns the actual sort state; RTable is pure UI.
 import { useTimeoutFn } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
-import { useLoadingPhase } from "@/composables/useLoadingPhase";
+import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 import RSortHeader from "@/lib/data/RSortHeader/RSortHeader.vue";
 import REmptyState from "@/lib/primitives/REmptyState/REmptyState.vue";
 import RSkeletonBlock from "@/lib/primitives/RSkeletonBlock/RSkeletonBlock.vue";

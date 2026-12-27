@@ -13,11 +13,11 @@ import CachedPlatformIcon from "@/components/shared/CachedPlatformIcon.vue";
 import GameCover from "@/components/shared/GameCover.vue";
 import { useUISettings } from "@/composables/useUISettings";
 import { RButton } from "@/lib";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import { ROUTES } from "@/plugins/router";
 import romApi from "@/services/api/rom";
 import { NO_SIDECARS } from "@/stores/galleryRoms";
 import type { SimpleRom } from "@/stores/roms";
-import { focusFromInput } from "@/utils/autofocus";
 import { anniversaryQuery, releaseYear } from "@/utils/time";
 import WidgetCard from "./WidgetCard.vue";
 

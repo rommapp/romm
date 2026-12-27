@@ -4,7 +4,7 @@
 // Reduced motion comes from `useReducedMotion` rather than the global CSS
 // guard, which cannot reach a ref driven by requestAnimationFrame.
 import { onScopeDispose, ref, watch, type Ref } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import { motion } from "@/tokens";
 import { tween } from "@/utils/tween";
 

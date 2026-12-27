@@ -11,7 +11,7 @@ import {
   LIST_ROW_DETAIL_HEIGHT_PX,
   listRowHeight,
 } from "@/components/Gallery/listColumns";
-import { useReducedMotion } from "@/composables/useReducedMotion";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import { motion } from "@/tokens";
 import { tween } from "@/utils/tween";
 

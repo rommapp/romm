@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, ref } from "vue";
-import { gamepadFixture } from "@/utils/gamepad.fixtures";
+import { gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import { useRightStickScroll } from "./index";
 
 function padWithRightStick(x: number, y: number): Gamepad {

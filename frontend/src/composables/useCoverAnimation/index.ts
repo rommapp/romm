@@ -29,7 +29,7 @@ import {
   type ComputedRef,
   type Ref,
 } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import { claimPreview, releaseMedia } from "@/utils/releaseMedia";
 
 export interface SpinConfig {

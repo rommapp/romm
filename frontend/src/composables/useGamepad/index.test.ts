@@ -1,13 +1,13 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
-import { useInputModality } from "@/composables/useInputModality";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import {
   popEscapable,
   pushEscapable,
 } from "@/lib/overlays/RDialog/escapeStack";
+import { buttonsHolding, gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import storePlaying from "@/stores/playing";
-import { buttonsHolding, gamepadFixture } from "@/utils/gamepad.fixtures";
 import {
   AXIS_THRESHOLD,
   EXIT_CHORD_HOLD_MS,

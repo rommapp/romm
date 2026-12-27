@@ -9,7 +9,7 @@ import {
   type MaybeRefOrGetter,
   type ShallowRef,
 } from "vue";
-import { useDelayedFlag } from "@/composables/useDelayedFlag";
+import { useDelayedFlag } from "@/lib/composables/useDelayedFlag";
 
 /** `idle` means nothing has settled yet and the skeleton isn't due: render nothing. */
 export type LoadingPhase = "idle" | "skeleton" | "empty" | "content";

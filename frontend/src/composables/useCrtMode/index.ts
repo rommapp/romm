@@ -11,8 +11,8 @@
 // shared reactivity within a tab), so we create it once here and everyone
 // imports the same instance.
 import { computed } from "vue";
-import { useReducedMotion } from "@/composables/useReducedMotion";
-import { useUserLocalStorage } from "@/composables/useUserLocalStorage";
+import { useReducedMotion } from "@/lib/composables/useReducedMotion";
+import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 
 const stored = useUserLocalStorage("settings.v2.crtMode", false);
 const { enabled: reducedMotion, toggle: toggleReducedMotion } =

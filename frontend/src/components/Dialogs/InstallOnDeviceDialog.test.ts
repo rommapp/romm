@@ -39,7 +39,7 @@ vi.mock("@/composables/useSocketEvent", () => ({
   },
 }));
 
-vi.mock("@/composables/useBreakpoint", () => ({
+vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ mdAndUp: ref(true) }),
 }));
 

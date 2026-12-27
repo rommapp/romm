@@ -1,5 +1,5 @@
 import { useEventListener, useIntervalFn, useRafFn } from "@vueuse/core";
-import { hasUsablePad } from "@/utils/gamepad";
+import { hasUsablePad } from "@/lib/utils/gamepad";
 
 // Catches a pad some webviews expose without firing gamepadconnected.
 const IDLE_PROBE_MS = 1000;
