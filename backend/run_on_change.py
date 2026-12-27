@@ -3,8 +3,8 @@
 Usage: python3 run_on_change.py FOLDER COMMAND [ARG ...]
 
 Like the watchfiles CLI, except that the command gets its changes on standard input,
-as a batch can outgrow an environment variable, and always runs to its end. Changes
-made meanwhile are its next batch.
+as a batch can outgrow an environment variable, and runs to its end unless this
+process group is stopped. Changes made meanwhile are its next batch.
 """
 
 import json
