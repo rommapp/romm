@@ -358,3 +358,115 @@ def test_appdata_hashes_are_distinct_per_owner(
     make_save(rom, viewer_user, "other.sav", appdata_hash="c" * 32)
 
     assert db_save_handler.get_appdata_hashes(admin_user.id) == {"a" * 32, "b" * 32}
+
+
+async def test_writes_serialize_across_handler_instances(
+    admin_user, assets_dir, monkeypatch
+):
+    first = app_data_module.FSAppDataHandler(fs_asset_handler)
+    second = app_data_module.FSAppDataHandler(fs_asset_handler)
+    first_started, second_started, release = (asyncio.Event() for _ in range(3))
+    first_usage = first._usage
+    second_usage = second._usage
+
+    async def slow_first(user):
+        first_started.set()
+        await release.wait()
+        return await first_usage(user)
+
+    async def note_second(user):
+        second_started.set()
+        return await second_usage(user)
+
+    monkeypatch.setattr(first, "_usage", slow_first)
+    monkeypatch.setattr(second, "_usage", note_second)
+    first_write = asyncio.create_task(
+        first.write(admin_user, "argosy", "first", b"one")
+    )
+    await asyncio.wait_for(first_started.wait(), 1)
+    second_write = asyncio.create_task(
+        second.write(admin_user, "argosy", "second", b"two")
+    )
+    try:
+        await asyncio.sleep(0.05)
+        second_blocked = not second_started.is_set()
+    finally:
+        release.set()
+    await asyncio.wait_for(asyncio.gather(first_write, second_write), 2)
+
+    assert second_blocked
+    assert (
+        await first.read_revision(
+            admin_user, "argosy", "first", hashlib.md5(b"one").hexdigest()
+        )
+    ) is not None
+    assert (
+        await first.read_revision(
+            admin_user, "argosy", "second", hashlib.md5(b"two").hexdigest()
+        )
+    ) is not None
+
+
+@pytest.mark.parametrize("error_type", [OSError, asyncio.CancelledError])
+async def test_failed_replacement_preserves_history(
+    admin_user, assets_dir, monkeypatch, error_type
+):
+    await fs_app_data_handler.write(admin_user, "argosy", "key", b"old")
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_REVISION_BYTES", len(b"old"))
+    original_write = fs_app_data_handler._assets.write_file
+
+    async def fail_current_write(file, path, filename=None):
+        if filename == "key":
+            raise error_type()
+        return await original_write(file, path, filename)
+
+    monkeypatch.setattr(fs_app_data_handler._assets, "write_file", fail_current_write)
+    with pytest.raises(error_type):
+        await fs_app_data_handler.write(admin_user, "argosy", "key", b"new")
+
+    current = await fs_app_data_handler.read(admin_user, "argosy", "key")
+    assert current is not None and current[0] == b"old"
+    old_hash = hashlib.md5(b"old").hexdigest()
+    old_revision = await fs_app_data_handler.read_revision(
+        admin_user, "argosy", "key", old_hash
+    )
+    assert old_revision is not None and old_revision[0] == b"old"
+    revisions = [r async for r in fs_app_data_handler._revision_files(admin_user)]
+    assert [r.content_hash for r in revisions] == [old_hash]
+
+
+async def test_failed_new_revision_rollback_removes_empty_dirs(
+    admin_user, assets_dir, monkeypatch
+):
+    original_write = fs_app_data_handler._assets.write_file
+
+    async def fail_current_write(file, path, filename=None):
+        if filename == "fresh-key":
+            raise OSError("disk full")
+        return await original_write(file, path, filename)
+
+    monkeypatch.setattr(fs_app_data_handler._assets, "write_file", fail_current_write)
+    with pytest.raises(OSError, match="disk full"):
+        await fs_app_data_handler.write(admin_user, "fresh-ns", "fresh-key", b"new")
+
+    revision_root = fs_app_data_handler._revision_root(admin_user)
+    assert not (revision_root / "fresh-ns").exists()
+
+
+async def test_pruning_removes_empty_key_and_namespace_dirs(
+    admin_user, assets_dir, monkeypatch
+):
+    monkeypatch.setattr(app_data_module, "APP_DATA_MAX_REVISIONS", 1)
+    await fs_app_data_handler.write(admin_user, "old-ns", "old-key", b"old")
+    old_hash = hashlib.md5(b"old").hexdigest()
+    await fs_app_data_handler.delete(admin_user, "old-ns", "old-key")
+
+    await fs_app_data_handler.write(admin_user, "new-ns", "new-key", b"new")
+
+    revision_root = fs_app_data_handler._revision_root(admin_user)
+    assert not (revision_root / "old-ns").exists()
+    assert (
+        await fs_app_data_handler.read_revision(
+            admin_user, "old-ns", "old-key", old_hash
+        )
+    ) is None

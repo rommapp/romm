@@ -1,9 +1,10 @@
 import asyncio
+import fcntl
 import hashlib
 import os
 import re
 from collections.abc import AsyncIterator
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from config import (
     APPDATA_MAX_USER_BYTES,
     MAX_ASSET_UPLOAD_SIZE_BYTES,
 )
+from logger.logger import log
 from models.user import User
 
 from .assets_handler import FSAssetsHandler
@@ -99,9 +101,24 @@ class FSAppDataHandler:
         self._assets = assets
         self._locks: dict[int, asyncio.Lock] = {}
 
-    # Serializes a user's writes within this process only; across workers they are best effort.
     def _lock(self, user: User) -> asyncio.Lock:
         return self._locks.setdefault(user.id, asyncio.Lock())
+
+    @asynccontextmanager
+    async def _user_lock(self, user: User) -> AsyncIterator[None]:
+        """Hold a per-user lock across threads and worker processes."""
+        async with self._lock(user):
+            folder = self._root(user).parent
+            await AnyioPath(folder).mkdir(parents=True, exist_ok=True)
+            lock_path = folder / ".appdata.lock"
+            fd = await asyncio.to_thread(
+                os.open, lock_path, os.O_RDWR | os.O_CREAT, 0o600
+            )
+            try:
+                await asyncio.to_thread(fcntl.flock, fd, fcntl.LOCK_EX)
+                yield
+            finally:
+                await asyncio.to_thread(os.close, fd)
 
     def _root_path(self, user: User) -> str:
         return os.path.join(self._assets.user_folder_path(user), "appdata")
@@ -268,18 +285,12 @@ class FSAppDataHandler:
             current_references.discard((namespace, key, replaced_hash))
         return current_references, save_hashes
 
-    async def _prune_revisions(
-        self,
-        user: User,
-        namespace: str,
-        key: str,
-        pending_hash: str,
-        replaced_hash: str | None,
-    ) -> None:
-        revisions = [r async for r in self._revision_files(user)]
-        current_references, save_hashes = await self._referenced_revisions(
-            user, namespace, key, pending_hash, replaced_hash
-        )
+    @staticmethod
+    def _prune_candidates(
+        revisions: list[AppDataRevision],
+        current_references: set[tuple[str, str, str]],
+        save_hashes: set[str],
+    ) -> tuple[list[AppDataRevision], int, int]:
         total = sum(r.size_bytes for r in revisions)
         count = len(revisions)
         to_prune: list[AppDataRevision] = []
@@ -292,13 +303,82 @@ class FSAppDataHandler:
             to_prune.append(revision)
             total -= revision.size_bytes
             count -= 1
+        return to_prune, total, count
+
+    async def _check_revision_budget(
+        self,
+        user: User,
+        namespace: str,
+        key: str,
+        data: bytes,
+        content_hash: str,
+        current_hash: str | None,
+    ) -> None:
+        pending_path = AnyioPath(
+            self._revision_file(user, namespace, key, content_hash)
+        )
+        revisions = [
+            revision
+            async for revision in self._revision_files(user)
+            if not (
+                revision.namespace == namespace
+                and revision.key == key
+                and revision.content_hash == content_hash
+            )
+        ]
+        revisions.append(
+            AppDataRevision(
+                path=pending_path,
+                namespace=namespace,
+                key=key,
+                content_hash=content_hash,
+                size_bytes=len(data),
+                mtime=datetime.now(UTC).timestamp(),
+            )
+        )
+        current_references, save_hashes = await self._referenced_revisions(
+            user, namespace, key, content_hash, current_hash
+        )
+        _, total, count = self._prune_candidates(
+            revisions, current_references, save_hashes
+        )
         if total > APPDATA_MAX_REVISION_BYTES or count > APP_DATA_MAX_REVISIONS:
             raise AppDataQuotaExceeded()
-        for revision in to_prune:
-            with suppress(FileNotFoundError):
-                await revision.path.unlink()
+
+    @staticmethod
+    async def _remove_empty_revision_dirs(path: AnyioPath) -> None:
+        for directory in (path.parent, path.parent.parent):
             with suppress(OSError):
-                await revision.path.parent.rmdir()
+                await directory.rmdir()
+
+    async def _remove_revision(
+        self, user: User, namespace: str, key: str, content_hash: str
+    ) -> None:
+        path = AnyioPath(self._revision_file(user, namespace, key, content_hash))
+        with suppress(OSError):
+            await path.unlink()
+        await self._remove_empty_revision_dirs(path)
+
+    async def _prune_revisions(
+        self, user: User, namespace: str, key: str, pending_hash: str
+    ) -> None:
+        """Prune unreferenced revisions after a current value has been committed."""
+        try:
+            revisions = [r async for r in self._revision_files(user)]
+            current_references, save_hashes = await self._referenced_revisions(
+                user, namespace, key, pending_hash, None
+            )
+            to_prune, _, _ = self._prune_candidates(
+                revisions, current_references, save_hashes
+            )
+            for revision in to_prune:
+                with suppress(OSError):
+                    await revision.path.unlink()
+                await self._remove_empty_revision_dirs(revision.path)
+        except Exception:
+            log.warning(
+                f"Failed to prune app-data revisions for user {user.id}", exc_info=True
+            )
 
     async def write(
         self,
@@ -316,7 +396,7 @@ class FSAppDataHandler:
             AppDataQuotaExceeded: The user's total would pass the limit.
         """
         path = self._file(user, namespace, key)
-        async with self._lock(user):
+        async with self._user_lock(user):
             current = await self._load(path, namespace, key)
             current_hash = current[1].content_hash if current else None
             if if_match is not None and not etag_matches(if_match, current_hash):
@@ -332,26 +412,25 @@ class FSAppDataHandler:
                 raise AppDataQuotaExceeded()
 
             content_hash = _md5(data)
+            await self._check_revision_budget(
+                user, namespace, key, data, content_hash, current_hash
+            )
             created_revision = await self._store_revision(
                 user, namespace, key, data, content_hash
             )
             try:
-                await self._prune_revisions(
-                    user, namespace, key, content_hash, current_hash
+                await self._assets.write_file(
+                    data, os.path.join(self._root_path(user), namespace), key
                 )
-            except AppDataQuotaExceeded:
+            except BaseException:
                 if created_revision:
-                    with suppress(FileNotFoundError):
-                        await AnyioPath(
-                            self._revision_file(user, namespace, key, content_hash)
-                        ).unlink()
+                    await self._remove_revision(user, namespace, key, content_hash)
                 raise
 
-            await self._assets.write_file(
-                data, os.path.join(self._root_path(user), namespace), key
-            )
             mtime = (await AnyioPath(path).stat()).st_mtime
-            return self._entry(namespace, key, data, mtime), current is None
+            entry = self._entry(namespace, key, data, mtime)
+            await self._prune_revisions(user, namespace, key, content_hash)
+            return entry, current is None
 
     async def delete(
         self, user: User, namespace: str, key: str, if_match: str | None = None
@@ -362,7 +441,7 @@ class FSAppDataHandler:
             AppDataPreconditionFailed: If-Match did not name the current value.
         """
         path = self._file(user, namespace, key)
-        async with self._lock(user):
+        async with self._user_lock(user):
             current = await self._load(path, namespace, key)
             if current is None:
                 return False
@@ -378,8 +457,7 @@ class FSAppDataHandler:
             return True
 
     async def delete_all(self, user: User) -> None:
-        # Under the lock, so a write already in progress can't recreate the folder.
-        async with self._lock(user):
+        async with self._user_lock(user):
             with suppress(FileNotFoundError):
                 await self._assets.remove_directory(self._root_path(user))
             with suppress(FileNotFoundError):
