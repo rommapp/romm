@@ -89,6 +89,7 @@ from models.user import User
 from utils import emoji
 from utils.concurrency import gather_all
 from utils.filesystem import sanitize_filename
+from utils.genre_sources import GENRE_SOURCE_COLUMNS, compute_genre_source
 from utils.platform_aliases import (
     resolve_fs_folder,
     resolve_fs_slug,
@@ -526,6 +527,15 @@ async def scan_rom(
             scene_locked,
         )
         keep_base_fields(rom_attrs, rom)
+
+    # The mapper event misses a new priority over unchanged metadata. Columns
+    # absent from `rom_attrs` keep their stored value, so rank those too.
+    rom_attrs["genre_source"] = compute_genre_source(
+        {
+            column: rom_attrs[column] if column in rom_attrs else getattr(rom, column)
+            for column in GENRE_SOURCE_COLUMNS
+        }
+    )
 
     # Use PICO-8 cartridge PNG as cover art if no cover is set.
     # PICO-8 .p8.png files are valid PNG images whose visual content is the
