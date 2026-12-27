@@ -466,6 +466,14 @@ def _copy_scanned_columns(
             setattr(target, column, value)
 
 
+class RomLocation(NamedTuple):
+    id: int
+    platform_id: int
+    min_age: int | None
+    fs_path: str
+    fs_name: str
+
+
 class SyncedRomFiles(NamedTuple):
     files: list[RomFile]
     orphaned_cover_paths: list[str]
@@ -2817,6 +2825,22 @@ class DBRomsHandler(DBBaseHandler):
         )
 
         return {rom.full_path: rom for rom in roms}
+
+    @begin_session
+    def get_rom_locations(
+        self,
+        platform_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> list[RomLocation]:
+        """Where each of a platform's ROMs is stored, with its visibility columns."""
+        return [
+            RomLocation(*row)
+            for row in session.execute(
+                select(
+                    Rom.id, Rom.platform_id, Rom.min_age, Rom.fs_path, Rom.fs_name
+                ).where(Rom.platform_id == platform_id)
+            )
+        ]
 
     @begin_session
     def get_roms_by_fs_names_no_ext(
