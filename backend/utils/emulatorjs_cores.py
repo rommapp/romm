@@ -94,7 +94,7 @@ EJS_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "zxs": ["fuse"],
 }
 
-# The netplay cores (netcores/) per platform. Platforms that need a BIOS, which
+# The netplay cores (rommapp/netplay) per platform. Platforms that need a BIOS, which
 # these cores do not load, and handhelds with a single pad are left out.
 ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "nes": ["fceumm"],

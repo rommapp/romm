@@ -1,7 +1,7 @@
 import type { PadInput } from "./protocol";
 import type { RollbackCore } from "./session";
 
-/** The Emscripten module `netcores/build.py` makes of a core. */
+/** The Emscripten module that rommapp/netplay builds of a core. */
 export interface NetcoreModule {
   HEAPU8: Uint8Array<ArrayBuffer>;
   HEAP16: Int16Array<ArrayBuffer>;

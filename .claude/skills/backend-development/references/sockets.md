@@ -33,7 +33,7 @@ Every player's browser loads the game from the server and runs it. Players send 
 - A `link` room is a Game Boy link cable: each of the two players brings their own game, and since both games run on both sides, each player must see both.
 - `input` and `data-message` payloads over `MAX_RELAY_BYTES` are dropped.
 
-Every change to a room happens under `netplay_handler.lock`, which holds across workers and covers the `users-updated` it causes, so two players never get the same slot and the last player list that peers receive is the newest one. `ROLLBACK_CORES_BY_PLATFORM` and `LINK_CORES_BY_PLATFORM` in `utils/emulatorjs_cores.py` name the cores per platform, and the heartbeat lists only those whose build (`netcores/`) the install ships.
+Every change to a room happens under `netplay_handler.lock`, which holds across workers and covers the `users-updated` it causes, so two players never get the same slot and the last player list that peers receive is the newest one. `ROLLBACK_CORES_BY_PLATFORM` and `LINK_CORES_BY_PLATFORM` in `utils/emulatorjs_cores.py` name the cores per platform, and the heartbeat lists only those whose build (from [rommapp/netplay](https://github.com/rommapp/netplay)) the install ships.
 
 ## Devices (namespace `/devices` on `/ws/socket.io`)
 

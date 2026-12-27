@@ -13,7 +13,7 @@ export function maxPlayersFor(core: string | null): number {
   return core && TWO_PLAYER_CORES.has(core) ? 2 : MAX_PLAYERS;
 }
 
-/** A core build as `netcores/build.py` describes it. */
+/** A core build as rommapp/netplay describes it. */
 interface CoreManifest {
   core: string;
   /** SHA-256 of the wasm; two players stay in step only on the same one. */
