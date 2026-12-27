@@ -96,12 +96,12 @@ def test_a_nul_character_is_never_a_server_error(client, admin_user):
 
 
 def test_a_value_too_long_for_its_column_is_a_client_error(
-    client, access_token, platform, caplog
+    client, access_token, rom, caplog
 ):
     with capture_romm_logs(caplog):
-        response = client.post(
-            "/api/roms/physical",
-            json={"platform_id": platform.id, "name": "Game", "upc": "secret" * 20},
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            data={"libretro_id": "secret" * 20},
             headers=_auth(access_token),
         )
 
