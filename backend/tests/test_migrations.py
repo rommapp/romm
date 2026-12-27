@@ -24,6 +24,7 @@ from tests.factories import make_platform, make_rom, make_save
 
 import models
 from config.config_manager import config_manager as cm
+from handler.auth.permissions import resolve_permissions
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
@@ -34,7 +35,7 @@ from handler.database import (
 from handler.database.base_handler import sync_engine
 from models.base import BaseModel
 from models.collection import Collection, SmartCollection
-from models.permission import PermEntity
+from models.permission import PermAction, PermEntity
 from models.platform import Platform
 from models.rom import FULL_PATH_HASH_LENGTH, Rom, RomFile, compute_full_path_hash
 from models.user import User
@@ -2230,3 +2231,30 @@ def test_the_shared_folder_hides_revision_hides_every_row_on_the_folder(
     assert sorted((h.entity, h.entity_id) for h in viewer_hides) == [
         (PermEntity.ROMS, id) for id in (secret.id, secret_twin.id)
     ]
+
+
+def test_the_users_delete_revision_keeps_what_write_allowed(
+    admin_user: User, editor_user: User, viewer_user: User
+):
+    migration = _load_migration("0178_users_delete_grants.py")
+    write = (PermEntity.USERS, PermAction.WRITE)
+    delete = (PermEntity.USERS, PermAction.DELETE)
+    group = db_permission_handler.create_group("Managers", grants=[(*write, False)])
+    db_permission_handler.replace_user_overrides(
+        editor_user.id, [(*write, True, False)]
+    )
+    db_permission_handler.replace_user_overrides(
+        viewer_user.id, [(*write, True, False), (*delete, False, False)]
+    )
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+            migration.upgrade()
+
+    migrated = db_permission_handler.get_group(group.id)
+    assert migrated is not None
+    assert {(g.entity, g.action) for g in migrated.grants} == {write, delete}
+    assert [
+        resolve_permissions(user).allows(*delete) for user in (editor_user, viewer_user)
+    ] == [True, False]

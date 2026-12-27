@@ -307,9 +307,13 @@ def test_update_to_a_short_password_is_rejected(
     assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def _delegated_user_manager_token(user: User) -> str:
+def _delegated_user_manager_token(user: User, *, delete: bool = True) -> str:
     db_permission_handler.replace_user_overrides(
-        user.id, [(PermEntity.USERS, PermAction.WRITE, True, False)]
+        user.id,
+        [
+            (PermEntity.USERS, PermAction.WRITE, True, False),
+            (PermEntity.USERS, PermAction.DELETE, delete, False),
+        ],
     )
     manager = db_user_handler.get_user(user.id)
     assert manager
@@ -336,6 +340,17 @@ def test_a_delegated_user_manager_cannot_delete_an_admin(
 
         assert response.status_code == status.HTTP_403_FORBIDDEN
         assert db_user_handler.get_user(target.id) is not None
+
+
+def test_a_user_manager_denied_delete_cannot_delete_anyone(
+    client, admin_user: User, viewer_user: User, editor_user: User
+):
+    token = _delegated_user_manager_token(viewer_user, delete=False)
+
+    response = client.delete(f"/api/users/{editor_user.id}", headers=bearer(token))
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert db_user_handler.get_user(editor_user.id) is not None
 
 
 def test_a_delegated_user_manager_can_delete_a_non_admin(

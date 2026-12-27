@@ -35,7 +35,11 @@ from handler.audit_handler import (
 )
 from handler.auth.base_handler import auth_handler
 from handler.auth.constants import Scope
-from handler.auth.dependencies import assert_admin_for_admin
+from handler.auth.dependencies import (
+    assert_admin_for_admin,
+    assert_can,
+    get_permissions,
+)
 from handler.auth.oidc_avatar import discard_oidc_avatar
 from handler.database import (
     db_client_token_handler,
@@ -63,6 +67,7 @@ from islands.streaming.containers import ra_login
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
+from models.permission import PermAction, PermEntity
 from models.user import TEXT_FIELD_LENGTH, Role, User
 from tasks.registry import (
     SYNC_STEAM_LIBRARIES_SPEC,
@@ -715,7 +720,7 @@ async def update_user(
             "description": "The user is the caller, or the last admin."
         },
         status.HTTP_403_FORBIDDEN: {
-            "description": "The user is an admin, and the caller is not one."
+            "description": "The caller may not delete users, or the user is an admin and the caller is not one."
         },
         status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
     },
@@ -725,6 +730,8 @@ async def delete_user(
     id: Annotated[int, PathVar(description="The ID of the user.", ge=1)],
 ) -> None:
     """Delete a user by ID."""
+
+    assert_can(get_permissions(request), PermEntity.USERS, PermAction.DELETE)
 
     user = db_user_handler.get_user(id)
     if not user:
