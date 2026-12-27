@@ -36,15 +36,30 @@ from .base_handler import BaseRom, MetadataHandler
 # https://github.com/Aloshi/EmulationStation/blob/master/GAMELISTS.md#reference
 
 # ES-DE writes a top-level <alternativeEmulator> sibling to <gameList>, which produces
-# invalid multi-root XML. These patterns strip both self-closing and paired forms so the
-# remaining document can be parsed.
-ALTERNATIVE_EMULATOR_SELF_CLOSING_RE: Final = re.compile(
-    r"<alternativeEmulator\b[^>]*/>"
-)
-ALTERNATIVE_EMULATOR_PAIRED_RE: Final = re.compile(
-    r"<alternativeEmulator\b[^>]*>.*?</alternativeEmulator>",
-    re.DOTALL,
-)
+# invalid multi-root XML.
+_ALTERNATIVE_EMULATOR_START: Final = re.compile(r"<alternativeEmulator\b")
+_ALTERNATIVE_EMULATOR_END: Final = "</alternativeEmulator>"
+
+
+def _strip_alternative_emulators(xml: str) -> str:
+    """The document without its <alternativeEmulator> elements, in one pass."""
+    kept: list[str] = []
+    position = 0
+    while start := _ALTERNATIVE_EMULATOR_START.search(xml, position):
+        tag_end = xml.find(">", start.end())
+        if tag_end == -1:
+            break
+        if xml[tag_end - 1] == "/":
+            end = tag_end + 1
+        else:
+            close = xml.find(_ALTERNATIVE_EMULATOR_END, tag_end + 1)
+            if close == -1:
+                break
+            end = close + len(_ALTERNATIVE_EMULATOR_END)
+        kept.append(xml[position : start.start()])
+        position = end
+    kept.append(xml[position:])
+    return "".join(kept)
 
 
 def get_preferred_media_types() -> list[MetadataMediaType]:
@@ -645,9 +660,7 @@ class GamelistHandler(MetadataHandler):
             pass
 
         xml_content = gamelist_path.read_text(encoding="utf-8", errors="replace")
-        xml_content = ALTERNATIVE_EMULATOR_SELF_CLOSING_RE.sub("", xml_content)
-        xml_content = ALTERNATIVE_EMULATOR_PAIRED_RE.sub("", xml_content)
-        for elem in ET.fromstring(xml_content):
+        for elem in ET.fromstring(_strip_alternative_emulators(xml_content)):
             if elem.tag in ("game", "folder"):
                 yield elem
 
