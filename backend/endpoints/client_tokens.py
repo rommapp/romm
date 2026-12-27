@@ -163,7 +163,7 @@ async def update_token(
     token_id: int,
     payload: ClientTokenUpdatePayload,
 ) -> ClientTokenSchema:
-    """Rename a token, change its scopes, or enable or disable it. Fields left out of the request keep their current values, and the token's secret does not change."""
+    """Rename a token, change its scopes, or enable or disable it, keeping its secret and any field left out of the request."""
     token = db_client_token_handler.get_token(
         token_id=token_id, user_id=request.user.id
     )
