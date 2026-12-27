@@ -4,12 +4,12 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick } from "vue";
+import MetadataSources from "@/app/_metadata-sources/MetadataSources.vue";
 import SetupStepMetadata from "@/app/components/Auth/SetupStepMetadata.vue";
 import ScanInfoDialog from "@/app/components/Scan/ScanInfoDialog.vue";
 import { useScanProviders } from "@/app/composables/useScanProviders";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/app/utils/metadataProviders";
-import MetadataSources from "@/app/views/Settings/MetadataSources.vue";
 import {
   groupProviders,
   METADATA_PROVIDER_GROUP_ORDER,

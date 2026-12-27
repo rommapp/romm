@@ -385,7 +385,7 @@ const routes = [
   {
     path: "/pair/device",
     name: ROUTES.PAIR_DEVICE,
-    component: () => import("@/app/views/DevicePairShell.vue"),
+    component: () => import("@/app/_pair/_device/DevicePairShell.vue"),
   },
   {
     path: "/pair",

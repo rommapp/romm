@@ -27,8 +27,8 @@ import type { DetailedRom } from "@/app/stores/roms";
 import type { JsDosProps } from "@/app/types/js-dos";
 import { getDownloadPath, jsDosBundleFileIds } from "@/app/utils";
 import type { PlayerSaveFile } from "@/app/utils/saveSync";
+import { loadJsDosRuntime } from "@/app/views/Player/jsDosRuntime";
 import { RSwitch } from "@/lib";
-import { loadJsDosRuntime } from "./jsDosRuntime";
 
 const { t } = useI18n();
 const authStore = storeAuth();

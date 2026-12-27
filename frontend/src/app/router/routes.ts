@@ -11,62 +11,65 @@ export type RouteViewLoader = () => Promise<Component>;
 // Rendered for the catch-all route and for any route name that reaches
 // `routeComponent` without an entry below.
 export const notFoundComponent: RouteViewLoader = () =>
-  import("@/app/views/NotFound.vue");
+  import("@/app/_not-found/NotFound.vue");
 
 export const routeComponents: Partial<Record<RouteName, RouteViewLoader>> = {
-  [ROUTES.HOME]: () => import("@/app/views/Home.vue"),
-  [ROUTES.ACTIVITY]: () => import("@/app/views/Activity.vue"),
-  [ROUTES.NOTIFICATIONS]: () => import("@/app/views/Notifications.vue"),
+  [ROUTES.HOME]: () => import("@/app/_home/Home.vue"),
+  [ROUTES.ACTIVITY]: () => import("@/app/_activity/Activity.vue"),
+  [ROUTES.NOTIFICATIONS]: () =>
+    import("@/app/_notifications/Notifications.vue"),
   // Wave 1: Auth flows
-  [ROUTES.LOGIN]: () => import("@/app/views/Auth/Login.vue"),
-  [ROUTES.RESET_PASSWORD]: () => import("@/app/views/Auth/ResetPassword.vue"),
-  [ROUTES.REGISTER]: () => import("@/app/views/Auth/Register.vue"),
-  [ROUTES.SETUP]: () => import("@/app/views/Auth/Setup.vue"),
+  [ROUTES.LOGIN]: () => import("@/app/_login/Login.vue"),
+  [ROUTES.RESET_PASSWORD]: () =>
+    import("@/app/_reset-password/ResetPassword.vue"),
+  [ROUTES.REGISTER]: () => import("@/app/_register/Register.vue"),
+  [ROUTES.SETUP]: () => import("@/app/_setup/Setup.vue"),
   // Wave 3: Gallery
-  [ROUTES.PLATFORM]: () => import("@/app/views/Gallery/Platform.vue"),
-  [ROUTES.SEARCH]: () => import("@/app/views/Gallery/Search.vue"),
+  [ROUTES.PLATFORM]: () => import("@/app/_platform/Platform.vue"),
+  [ROUTES.SEARCH]: () => import("@/app/_search/Search.vue"),
   [ROUTES.MUSIC]: () => import("@/app/islands/music/views/Jukebox/index.vue"),
-  [ROUTES.COLLECTION]: () => import("@/app/views/Gallery/Collection.vue"),
-  [ROUTES.VIRTUAL_COLLECTION]: () =>
-    import("@/app/views/Gallery/Collection.vue"),
-  [ROUTES.SMART_COLLECTION]: () => import("@/app/views/Gallery/Collection.vue"),
+  [ROUTES.COLLECTION]: () => import("@/app/_collection/Collection.vue"),
+  [ROUTES.VIRTUAL_COLLECTION]: () => import("@/app/_collection/Collection.vue"),
+  [ROUTES.SMART_COLLECTION]: () => import("@/app/_collection/Collection.vue"),
   // Wave 4: Game details
-  [ROUTES.ROM]: () => import("@/app/views/GameDetails.vue"),
+  [ROUTES.ROM]: () => import("@/app/_rom/GameDetails.vue"),
   // Wave 5: Players
-  [ROUTES.EMULATORJS]: () => import("@/app/views/Player/EmulatorJS.vue"),
-  [ROUTES.JSDOS]: () => import("@/app/views/Player/JsDos.vue"),
-  [ROUTES.PICO8]: () => import("@/app/views/Player/Pico8.vue"),
-  [ROUTES.EASYRPG]: () => import("@/app/views/Player/EasyRpg.vue"),
-  [ROUTES.PARCHMENT]: () => import("@/app/views/Player/Parchment.vue"),
-  [ROUTES.RUFFLE]: () => import("@/app/views/Player/Ruffle.vue"),
+  [ROUTES.EMULATORJS]: () => import("@/app/_rom/_ejs/EmulatorJS.vue"),
+  [ROUTES.JSDOS]: () => import("@/app/_rom/_jsdos/JsDos.vue"),
+  [ROUTES.PICO8]: () => import("@/app/_rom/_pico8/Pico8.vue"),
+  [ROUTES.EASYRPG]: () => import("@/app/_rom/_easyrpg/EasyRpg.vue"),
+  [ROUTES.PARCHMENT]: () => import("@/app/_rom/_parchment/Parchment.vue"),
+  [ROUTES.RUFFLE]: () => import("@/app/_rom/_ruffle/Ruffle.vue"),
   [ROUTES.STREAM]: () => import("@/app/islands/streaming/views/Stream.vue"),
-  [ROUTES.STREAM_DESKTOP]: () => import("@/app/views/Player/Desktop.vue"),
+  [ROUTES.STREAM_DESKTOP]: () => import("@/app/_stream/_desktop/Desktop.vue"),
   // Wave 6: Library Tools (Scan / Upload) + Pair
-  [ROUTES.SCAN]: () => import("@/app/views/Scan.vue"),
-  [ROUTES.UPLOAD]: () => import("@/app/views/Upload.vue"),
-  [ROUTES.PAIR]: () => import("@/app/views/PairShell.vue"),
+  [ROUTES.SCAN]: () => import("@/app/_scan/Scan.vue"),
+  [ROUTES.UPLOAD]: () => import("@/app/_upload/Upload.vue"),
+  [ROUTES.PAIR]: () => import("@/app/_pair/PairShell.vue"),
   // Wave 7: Settings suite
-  [ROUTES.USER_PROFILE]: () => import("@/app/views/Settings/UserProfile.vue"),
+  [ROUTES.USER_PROFILE]: () => import("@/app/_user/UserProfile.vue"),
   [ROUTES.USER_INTERFACE]: () =>
-    import("@/app/views/Settings/UserInterface.vue"),
+    import("@/app/_user-interface/UserInterface.vue"),
   [ROUTES.LIBRARY_MANAGEMENT]: () =>
-    import("@/app/views/Settings/LibraryManagement.vue"),
-  [ROUTES.SCAN_SETTINGS]: () => import("@/app/views/Settings/ScanSettings.vue"),
+    import("@/app/_library-management/LibraryManagement.vue"),
+  [ROUTES.SCAN_SETTINGS]: () => import("@/app/_scan-settings/ScanSettings.vue"),
   [ROUTES.CONVERSION_SETTINGS]: () =>
     import("@/app/islands/conversion/views/ConversionSettings.vue"),
   [ROUTES.METADATA_SOURCES]: () =>
-    import("@/app/views/Settings/MetadataSources.vue"),
+    import("@/app/_metadata-sources/MetadataSources.vue"),
   [ROUTES.CLIENT_API_TOKENS]: () =>
-    import("@/app/views/Settings/ClientApiTokens.vue"),
-  [ROUTES.DEVICES]: () => import("@/app/views/Settings/Devices.vue"),
+    import("@/app/_client-api-tokens/ClientApiTokens.vue"),
+  [ROUTES.DEVICES]: () => import("@/app/_devices/Devices.vue"),
   [ROUTES.ADMINISTRATION]: () =>
-    import("@/app/views/Settings/Administration.vue"),
-  [ROUTES.SERVER_STATS]: () => import("@/app/views/Settings/ServerStats.vue"),
-  [ROUTES.LOGS]: () => import("@/app/views/Settings/Logs.vue"),
-  [ROUTES.PLATFORMS_INDEX]: () => import("@/app/views/PlatformsIndex.vue"),
-  [ROUTES.COLLECTIONS_INDEX]: () => import("@/app/views/CollectionsIndex.vue"),
+    import("@/app/_administration/Administration.vue"),
+  [ROUTES.SERVER_STATS]: () => import("@/app/_server-stats/ServerStats.vue"),
+  [ROUTES.LOGS]: () => import("@/app/_logs/Logs.vue"),
+  [ROUTES.PLATFORMS_INDEX]: () => import("@/app/_platforms/PlatformsIndex.vue"),
+  [ROUTES.COLLECTIONS_INDEX]: () =>
+    import("@/app/_collections/CollectionsIndex.vue"),
   // Dev tool: live gamepad input inspector.
-  [ROUTES.CONTROLLER_DEBUG]: () => import("@/app/views/ControllerDebug.vue"),
+  [ROUTES.CONTROLLER_DEBUG]: () =>
+    import("@/app/_controller-debug/ControllerDebug.vue"),
 };
 
 export const routeLayouts = {

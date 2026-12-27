@@ -106,7 +106,7 @@ vi.mock(
 
 // The runtime is a document-level singleton with its own suite; here it only
 // has to say which base the emulator payloads follow.
-vi.mock("./jsDosRuntime", () => ({
+vi.mock("@/app/views/Player/jsDosRuntime", () => ({
   loadJsDosRuntime: mocks.loadRuntime,
 }));
 

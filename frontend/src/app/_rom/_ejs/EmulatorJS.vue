@@ -106,7 +106,24 @@ import {
 } from "@/app/utils/saveSlots";
 import { cachedBrowserDeviceId } from "@/app/utils/saveSync/browserDevice";
 import { isJsResource, loadScript } from "@/app/utils/scriptLoader";
+import {
+  rememberCore,
+  resolveRememberedCore,
+} from "@/app/views/Player/coreStorage";
 import { exitEmulatorOnce } from "@/app/views/Player/emulatorJSRuntime";
+import {
+  isLaunchIntent,
+  launchIntentFor,
+  resolveLaunchIntent,
+  type LaunchIntent,
+} from "@/app/views/Player/launchIntent";
+import {
+  defaultResumeSelection,
+  newerThanPick,
+  pickSave,
+  pickState,
+  type ResumeSelection,
+} from "@/app/views/Player/resumeSelection";
 import {
   RAlert,
   RButton,
@@ -122,20 +139,6 @@ import {
   userStorage,
   useUserLocalStorage,
 } from "@/lib/composables/useUserLocalStorage";
-import { rememberCore, resolveRememberedCore } from "./coreStorage";
-import {
-  isLaunchIntent,
-  launchIntentFor,
-  resolveLaunchIntent,
-  type LaunchIntent,
-} from "./launchIntent";
-import {
-  defaultResumeSelection,
-  newerThanPick,
-  pickSave,
-  pickState,
-  type ResumeSelection,
-} from "./resumeSelection";
 
 const loadPlayer = () => import("@/app/components/Player/EmulatorJSPlayer.vue");
 const Player = defineAsyncComponent(loadPlayer);
