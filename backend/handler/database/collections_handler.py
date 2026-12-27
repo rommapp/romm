@@ -2,7 +2,7 @@ from collections.abc import Collection as AbstractCollection
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
-from itertools import batched, chain, islice
+from itertools import batched, chain
 from typing import Any
 
 from sqlalchemy import (
@@ -841,15 +841,13 @@ class DBCollectionsHandler(DBBaseHandler):
         hidden_rom_ids: AbstractCollection[int],
         session: Session = INJECTED_SESSION,
     ) -> dict[int, tuple[list[str], list[str]]]:
-        """Each collection's small and large cover URLs, from its leading members outside `hidden_rom_ids`."""
+        """Each collection's small and large cover URLs, from its members outside `hidden_rom_ids`."""
+        visible = {
+            c.id: [r for r in c.rom_ids if r not in hidden_rom_ids] for c in collections
+        }
         heads = {
-            c.id: list(
-                islice(
-                    (r for r in c.rom_ids if r not in hidden_rom_ids),
-                    SMART_COLLECTION_COVERS_BATCH_SIZE,
-                )
-            )
-            for c in collections
+            id: rom_ids[:SMART_COLLECTION_COVERS_BATCH_SIZE]
+            for id, rom_ids in visible.items()
         }
         rom_ids = set(chain.from_iterable(heads.values()))
         covers = {
@@ -862,19 +860,31 @@ class DBCollectionsHandler(DBBaseHandler):
             ).all()
         }
 
-        def urls(collection: SmartCollection, size: str) -> list[str]:
-            paths = (
-                getattr(covers[rom_id], size)
-                for rom_id in heads[collection.id]
-                if rom_id in covers
-            )
-            return cover_urls(
-                islice(filter(None, paths), MAX_COLLECTION_COVERS),
-                collection.updated_at,
-            )
+        def urls(
+            collection: SmartCollection, cover: InstrumentedAttribute[str | None]
+        ) -> list[str]:
+            head = heads[collection.id]
+            paths = [
+                path
+                for rom_id in head
+                if rom_id in covers and (path := getattr(covers[rom_id], cover.key))
+            ]
+            for batch in batched(
+                visible[collection.id][len(head) :], ROM_COVERS_BATCH_SIZE, strict=False
+            ):
+                if len(paths) >= MAX_COLLECTION_COVERS:
+                    break
+                found = {
+                    row[0]: row[1]
+                    for row in session.execute(
+                        select(Rom.id, cover).where(Rom.id.in_(batch), cover != "")
+                    )
+                }
+                paths += [path for rom_id in batch if (path := found.get(rom_id))]
+            return cover_urls(paths[:MAX_COLLECTION_COVERS], collection.updated_at)
 
         return {
-            c.id: (urls(c, "path_cover_s"), urls(c, "path_cover_l"))
+            c.id: (urls(c, Rom.path_cover_s), urls(c, Rom.path_cover_l))
             for c in collections
         }
 
@@ -895,14 +905,7 @@ class DBCollectionsHandler(DBBaseHandler):
         owner_visibility: RomVisibilityFilter | None = None,
         session: Session = INJECTED_SESSION,
     ) -> SmartCollection | None:
-        """Recompute a smart collection's cached membership columns.
-
-        Those columns back the collections list and the ROM detail page, and are
-        maintained on write: when the collection changes, and when the library
-        does. They describe the owner's view, since the row is shared and
-        criteria like `favorite` or `has_saves` answer differently per user. A
-        ROM hidden from the owner is no member, so it never moves the row's
-        `updated_at` either.
+        """Recompute a smart collection's cached membership columns, as its owner sees them.
 
         Args:
             owner_visibility: The owner's visibility, when the caller already read it.

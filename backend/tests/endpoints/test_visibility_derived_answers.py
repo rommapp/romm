@@ -172,6 +172,34 @@ class TestSmartCollectionMembership:
                 f"roms/1/{index}/{size}.png" for index in range(2, len(roms))
             ]
 
+    def test_covers_come_from_past_the_leading_members(
+        self, client, mocker, admin_user: User, viewer_user: User, platform: Platform
+    ):
+        mocker.patch(
+            "handler.database.collections_handler.SMART_COLLECTION_COVERS_BATCH_SIZE", 1
+        )
+        mocker.patch("handler.database.collections_handler.ROM_COVERS_BATCH_SIZE", 2)
+        make_rom(platform, "A bare")
+        hidden = make_rom(platform, "B hidden", path_cover_s="hidden.png")
+        for name in ("C bare", "D bare"):
+            make_rom(platform, name)
+        make_rom(platform, "E covered", path_cover_s="e.png")
+        make_rom(platform, "F covered", path_cover_s="f.png")
+        collection = _smart_collection(
+            admin_user, {"platform_ids": [platform.id]}, is_public=True
+        )
+        hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
+
+        body = client.get(
+            f"/api/collections/smart/{collection.id}",
+            headers=user_headers(viewer_user),
+        ).json()
+
+        assert [
+            url.split("?")[0].rsplit("/", 1)[1] for url in body["path_covers_small"]
+        ] == ["e.png", "f.png"]
+        assert body["path_covers_large"] == []
+
     def test_cover_urls_look_alike_whether_or_not_a_member_is_hidden(
         self, client, admin_user: User, viewer_user: User, platform: Platform
     ):
