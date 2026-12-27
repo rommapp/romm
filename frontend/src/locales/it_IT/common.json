@@ -136,6 +136,8 @@
   "server-stats": "Statistiche del server",
   "settings": "Impostazioni",
   "show-full-hash": "Mostra hash {label} completo",
+  "show-less": "Mostra meno",
+  "show-more": "Mostra di più",
   "show-password": "Mostra password",
   "shuffle": "Riproduzione casuale",
   "size": "Dimensione",

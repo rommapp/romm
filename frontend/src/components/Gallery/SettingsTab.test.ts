@@ -12,6 +12,15 @@ vi.mock("vue-i18n", () => ({
   useI18n: () => ({ t: (key: string, fallback?: string) => fallback ?? key }),
 }));
 
+vi.mock("@/components/shared/asyncMarkdown", () => ({
+  AsyncMdEditor: {
+    props: { modelValue: { type: String, default: "" } },
+    emits: ["update:modelValue"],
+    template:
+      "<textarea :value='modelValue' @input=\"$emit('update:modelValue', $event.target.value)\" />",
+  },
+}));
+
 vi.mock("@/services/api/platform", () => ({
   default: { updatePlatform },
 }));
@@ -72,9 +81,7 @@ describe("SettingsTab platform save", () => {
     const p = platform();
     const wrapper = mountTab(p);
 
-    // Second field is the description.
-    const inputs = wrapper.findAll("input");
-    await inputs[1]!.setValue("Aftermarket dumps only");
+    await wrapper.get("textarea").setValue("Aftermarket dumps only");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
 
