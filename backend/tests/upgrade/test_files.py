@@ -97,6 +97,23 @@ def test_an_edit_is_undone_unless_the_file_changed_since(
     assert path.read_text() == after
 
 
+def test_a_journal_that_lost_its_end_is_noticed(journal, tmp_path: Path):
+    moves = [(tmp_path / f"old{n}", tmp_path / f"new{n}") for n in range(3)]
+    for source, _ in moves:
+        source.write_text("a")
+    files.move_all(moves)
+    whole = journal.read_bytes()
+    journal.write_bytes(whole[:-9])
+    with pytest.raises(ArchiveCorruptError, match="lost its end"):
+        files.undo(journal)
+
+    journal.write_bytes(whole)
+    files.undo(journal)
+    # Now it reads as cut off while it was written, before any move.
+    journal.write_bytes(whole[:-9])
+    assert files.undo(journal) == []
+
+
 def test_an_edit_that_fails_changes_nothing(journal, tmp_path: Path):
     path = tmp_path / "config.yml"
     path.write_text("old")

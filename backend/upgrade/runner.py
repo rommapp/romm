@@ -430,17 +430,12 @@ class Runner:
             else:
                 self.engine.drop_marker()
             return
-        if marker.phase == Phase.RESTORED:
-            if backup:
-                self._put_files_back(backup)
-            else:
-                log.warning(
-                    f"Files moved by an upgrade stay, as {marker.backup} is gone"
-                )
-                self.engine.drop_marker()
+        if marker.phase == Phase.RESTORED and backup:
+            self._put_files_back(backup)
             return
         if backup is None:
-            if marker.phase == Phase.MIGRATING and self.settings.without_backup:
+            half_restored = marker.phase == Phase.RESTORING
+            if self.settings.without_backup and not half_restored:
                 log.warning("The interrupted upgrade carries on from where it stopped")
                 self.engine.end_stray_migration()
                 self.engine.drop_marker()
@@ -452,8 +447,9 @@ class Runner:
                 "the whole database."
                 + (
                     " To carry on from where it stopped without one, set "
-                    "ROMM_UPGRADE_WITHOUT_BACKUP=true."
-                    if marker.phase == Phase.MIGRATING
+                    "ROMM_UPGRADE_WITHOUT_BACKUP=true. Files that were moved then stay "
+                    "where they are."
+                    if not half_restored
                     else ""
                 )
             )
@@ -484,6 +480,10 @@ class Runner:
         for path in (marker.backup, self.store.root / marker.backup.name):
             with suppress(OSError, BackupError):
                 backup = Backup.load(path)
+                if marker.phase == Phase.RESTORED:
+                    # Only files are left to do, which takes no more than the journal.
+                    files.entries(backup.journal)
+                    return backup
                 if marker.phase == Phase.FINISHED or backup.is_intact():
                     return backup
         return None

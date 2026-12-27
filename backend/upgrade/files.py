@@ -30,9 +30,10 @@ def _journal() -> Path | None:
     return Path(path) if path else None
 
 
-def _write_down(journal: Path, entries: Iterable[dict[str, str]]) -> None:
+def _write_down(journal: Path, entries: list[dict[str, str]]) -> None:
     with journal.open("a", encoding="utf-8", errors="surrogateescape") as stream:
-        for entry in entries:
+        # How many follow, so that a journal cut short later on is noticed.
+        for entry in ({"batch": len(entries)}, *entries):
             stream.write(json.dumps(entry) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
@@ -51,7 +52,7 @@ def move_all(moves: Iterable[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
     ]
     journal = _journal()
     if journal and wanted:
-        _write_down(journal, ({"from": str(s), "to": str(t)} for s, t in wanted))
+        _write_down(journal, [{"from": str(s), "to": str(t)} for s, t in wanted])
     done = []
     for source, target in wanted:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +68,7 @@ def copy_all(copies: Iterable[tuple[Path, Path]]) -> None:
     wanted = [(s, t) for s, t in copies if s.is_file() and not t.exists()]
     journal = _journal()
     if journal and wanted:
-        _write_down(journal, ({"copied": str(s), "to": str(t)} for s, t in wanted))
+        _write_down(journal, [{"copied": str(s), "to": str(t)} for s, t in wanted])
     for source, target in wanted:
         target.parent.mkdir(parents=True, exist_ok=True)
         # Under another name until it is whole, as a file that exists is not copied again.
@@ -132,21 +133,33 @@ def entries(journal: Path) -> list[Entry]:
     """The changes that were written down, oldest first."""
     if not journal.exists():
         return []
-    found = []
+    found: list[Entry] = []
+    start = whole = 0
     with journal.open(encoding="utf-8", errors="surrogateescape") as stream:
         for line in stream:
-            # Only the last line can be cut short, and its move had not started.
             if not line.endswith("\n"):
                 break
             try:
                 entry = json.loads(line)
+                if "batch" in entry:
+                    start, whole = len(found), len(found) + entry["batch"]
+                    continue
                 kind = next(kind for kind in Kind if kind in entry)
                 # An edit's draft is beside the journal, wherever that is now.
                 target = journal.parent / entry["to"]
                 found.append(Entry(kind, Path(entry[kind]), target))
             except (ValueError, KeyError, TypeError, StopIteration) as exc:
                 raise ArchiveCorruptError(f"{journal} is damaged") from exc
+    # A batch that was still being written had not started.
+    if len(found) < whole and any(_is_done(entry) for entry in found[start:]):
+        raise ArchiveCorruptError(f"{journal} has lost its end")
     return found
+
+
+def _is_done(entry: Entry) -> bool:
+    return entry.target.exists() and (
+        entry.kind == Kind.COPIED or not entry.source.exists()
+    )
 
 
 def undo(journal: Path) -> list[str]:

@@ -64,7 +64,8 @@ def quote(name: str) -> str:
 def _literal_for_any_driver(literal: str) -> str:
     """One line, with quotes doubled.
 
-    MariaDB's driver looks for placeholders itself, and takes `\\'` for a string's end.
+    MariaDB's driver looks for placeholders itself, and doesn't know a quote
+    after a backslash belongs to the string.
     """
     doubled = _ESCAPED.sub(lambda m: "''" if m[1] == "'" else m[0], literal)
     return doubled.replace("\n", "\\n")
