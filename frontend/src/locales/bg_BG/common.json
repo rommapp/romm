@@ -136,6 +136,8 @@
   "server-stats": "Статистики на сървъра",
   "settings": "Настройки",
   "show-full-hash": "Покажи пълния {label} хеш",
+  "show-less": "Покажи по-малко",
+  "show-more": "Покажи още",
   "show-password": "Покажи паролата",
   "shuffle": "Разбъркване",
   "size": "Размер",

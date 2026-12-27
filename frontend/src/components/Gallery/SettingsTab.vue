@@ -15,12 +15,15 @@
 // Delete: emitted upward (`@delete`) so the view orchestrator can
 // drive the confirm + router navigation. Same vocabulary as the
 // pre-tabs admin kebab.
+import type { ToolbarNames } from "md-editor-v3";
 import type { Emitter } from "mitt";
-import { computed, inject, ref, watch } from "vue";
+import { computed, inject, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import DangerZone from "@/components/shared/DangerZone.vue";
+import { AsyncMdEditor as MdEditor } from "@/components/shared/asyncMarkdown";
 import { useCan } from "@/composables/useCan";
 import { useSnackbar } from "@/composables/useSnackbar";
+import { useThemeMode } from "@/composables/useThemeMode";
 import { RButton, RForm, RIcon, RTextField } from "@/lib";
 import platformApi from "@/services/api/platform";
 import storeGalleryRoms from "@/stores/galleryRoms";
@@ -56,7 +59,29 @@ const canDelete = computed(() => hasDeleteGrant.value && canEdit.value);
 const formRef = ref<InstanceType<typeof RForm> | null>(null);
 const customName = ref<string>(props.platform.display_name);
 const description = ref<string>(props.platform.description ?? "");
+const descriptionLabelId = useId();
+// The narrow settings column hides buttons that don't fit, so the toolbar has
+// only the essentials.
+const DESCRIPTION_TOOLBAR: ToolbarNames[] = [
+  "bold",
+  "italic",
+  "title",
+  "-",
+  "unorderedList",
+  "orderedList",
+  "quote",
+  "-",
+  "link",
+  "image",
+  "table",
+  "codeRow",
+];
 const saving = ref(false);
+
+const { isLight } = useThemeMode();
+const mdTheme = computed<"light" | "dark">(() =>
+  isLight.value ? "light" : "dark",
+);
 
 // Re-seed on platform change (route swap, socket update) so the fields
 // reflect the live canonical values. Each field is watched independently,
@@ -123,6 +148,11 @@ async function save() {
   }
 }
 
+// md-editor indents on Tab, which would trap keyboard users in the field.
+function keepTabForFocus(event: KeyboardEvent) {
+  if ((event.target as HTMLElement).isContentEditable) event.stopPropagation();
+}
+
 function discard() {
   customName.value = props.platform.display_name;
   description.value = props.platform.description ?? "";
@@ -177,18 +207,26 @@ const details = computed<DetailRow[]>(() => {
         >
           <template #prefix-label>{{ t("common.name", "Name") }}</template>
         </RTextField>
-        <RTextField
-          v-model="description"
-          prefix-label="stacked"
-          :disabled="!canEdit"
-          multiline
-          :rows="3"
-          hide-details="auto"
-        >
-          <template #prefix-label>
+        <div role="group" :aria-labelledby="descriptionLabelId">
+          <span
+            :id="descriptionLabelId"
+            class="r-plat-settings__description-label"
+          >
             {{ t("platform.description", "Description") }}
-          </template>
-        </RTextField>
+          </span>
+          <MdEditor
+            v-model="description"
+            no-prettier
+            no-upload-img
+            :theme="mdTheme"
+            language="en-US"
+            :preview="false"
+            :toolbars="DESCRIPTION_TOOLBAR"
+            :disabled="!canEdit"
+            class="r-plat-settings__editor"
+            @keydown.tab.capture="keepTabForFocus"
+          />
+        </div>
         <div v-if="dirty" class="r-plat-settings__form-actions">
           <RButton variant="text" :disabled="saving" @click="discard">
             {{ t("common.discard", "Discard") }}
@@ -268,6 +306,27 @@ const details = computed<DetailRow[]>(() => {
   flex-direction: column;
   gap: 10px;
   margin-bottom: 14px;
+}
+/* Matches RTextField's stacked label. */
+.r-plat-settings__description-label {
+  display: block;
+  margin-bottom: var(--r-space-1);
+  padding-inline-start: 2px;
+  font-size: 12px;
+  font-weight: var(--r-font-weight-medium);
+  line-height: 1.2;
+  color: var(--r-color-fg-muted);
+}
+.r-plat-settings__form .r-plat-settings__editor {
+  --md-bk-color: transparent;
+  --md-color: var(--r-color-fg);
+  --md-border-color: var(--r-color-border);
+  height: 320px;
+  border-radius: var(--r-radius-md);
+}
+/* The toolbar menus open over the text, so they can't share its clear surface. */
+.r-plat-settings__editor :deep(.md-editor-dropdown) {
+  background-color: var(--r-color-panel);
 }
 .r-plat-settings__form-actions {
   display: flex;

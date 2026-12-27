@@ -136,6 +136,8 @@
   "server-stats": "サーバーステータス",
   "settings": "設定",
   "show-full-hash": "{label} ハッシュ全体を表示",
+  "show-less": "表示を減らす",
+  "show-more": "もっと見る",
   "show-password": "パスワードを表示",
   "shuffle": "シャッフル",
   "size": "サイズ",

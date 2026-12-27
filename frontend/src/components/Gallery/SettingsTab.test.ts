@@ -12,6 +12,15 @@ vi.mock("vue-i18n", () => ({
   useI18n: () => ({ t: (key: string, fallback?: string) => fallback ?? key }),
 }));
 
+vi.mock("@/components/shared/asyncMarkdown", () => ({
+  AsyncMdEditor: {
+    props: { modelValue: { type: String, default: "" } },
+    emits: ["update:modelValue"],
+    template:
+      "<div><textarea :value='modelValue' @input=\"$emit('update:modelValue', $event.target.value)\" /><div contenteditable='true' /></div>",
+  },
+}));
+
 vi.mock("@/services/api/platform", () => ({
   default: { updatePlatform },
 }));
@@ -72,9 +81,7 @@ describe("SettingsTab platform save", () => {
     const p = platform();
     const wrapper = mountTab(p);
 
-    // Second field is the description.
-    const inputs = wrapper.findAll("input");
-    await inputs[1]!.setValue("Aftermarket dumps only");
+    await wrapper.get("textarea").setValue("Aftermarket dumps only");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
 
@@ -109,5 +116,26 @@ describe("SettingsTab platform save", () => {
     await flushPromises();
 
     expect(updatePlatform).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsTab description editor", () => {
+  it("keeps Tab from the editor so it moves focus instead of indenting", () => {
+    const wrapper = mountTab(platform());
+    const text = wrapper.get("[contenteditable]").element;
+    const editorKeys = vi.fn();
+    text.addEventListener("keydown", editorKeys);
+
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    text.dispatchEvent(tab);
+    expect(editorKeys).not.toHaveBeenCalled();
+    expect(tab.defaultPrevented).toBe(false);
+
+    text.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(editorKeys).toHaveBeenCalledTimes(1);
   });
 });

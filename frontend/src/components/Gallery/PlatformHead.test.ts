@@ -33,6 +33,10 @@ function mountHead(description: string, tags: string[] = ["Console"]) {
     },
     global: {
       stubs: {
+        PlatformDescription: {
+          props: { content: { type: String, default: "" } },
+          template: "<p>{{ content }}</p>",
+        },
         PlatformIcon: true,
         RButton: true,
         RChip: { template: "<span class='chip'><slot /></span>" },
