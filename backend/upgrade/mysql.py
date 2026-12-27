@@ -396,7 +396,8 @@ class MySQLEngine(Engine):
         except self._driver_error(conn) as exc:
             raise BackupError(
                 f"This database server can't take the backup back: {exc}. Nothing was "
-                "changed. Use the server the backup was made on, or a newer one."
+                "dropped. If its disk is full, free some space and start RomM again. "
+                "Otherwise use the server the backup was made on, or a newer one."
             ) from exc
         finally:
             with suppress(Exception):

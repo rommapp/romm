@@ -315,7 +315,9 @@ def test_a_backup_the_server_cannot_take_back_drops_nothing(
         zstd.decompress(path.read_bytes()),
     )
     path.write_bytes(zstd.compress(script))
-    with pytest.raises(BackupError, match="can't take the backup back"):
+    with pytest.raises(
+        BackupError, match="can't take the backup back.*free some space"
+    ):
         engine.restore(path, snapshot)
     assert _everything(engine.engine) == before
 
