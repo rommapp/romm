@@ -34,6 +34,7 @@ from handler.scan import new_roms
 from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_handler import scan_rom
+from logger.logger import log
 from models.platform import Platform
 from models.rom import Rom, RomFile, TrackMeta
 from models.user import User
@@ -263,6 +264,13 @@ async def test_an_unreadable_file_leaves_the_others_stored(
     assert group_sizes == [2]
 
 
+@pytest.fixture
+def no_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """pytest-xdist can't send a captured log holding a name that isn't UTF-8."""
+    monkeypatch.setattr(log, "disabled", True)
+
+
+@pytest.mark.usefixtures("no_log")
 @pytest.mark.parametrize("sources", [[], [MetadataSource.IGDB]])
 async def test_files_the_database_refuses_leave_their_rom_stored(
     platform: Platform, tmp_path: Path, add_files, sources: list[str]
@@ -284,6 +292,7 @@ async def test_files_the_database_refuses_leave_their_rom_stored(
     assert set(owners) == {roms["A.gba"].id, roms["B.gba"].id}
 
 
+@pytest.mark.usefixtures("no_log")
 async def test_a_folder_with_an_unstorable_name_at_its_top_is_not_stored(
     platform: Platform, tmp_path: Path, add_files
 ):
