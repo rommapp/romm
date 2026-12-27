@@ -1,7 +1,9 @@
 import json
+import math
 import sys
 from datetime import date
-from typing import Any, Sequence
+from decimal import Decimal
+from typing import Any, Final, Sequence
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -278,6 +280,41 @@ def is_binlog_trigger_privilege_error(exc: BaseException) -> bool:
 STATEMENT_TIMEOUT_ERRNOS = frozenset({1969, 3024})
 # PostgreSQL's query_canceled, which statement_timeout raises.
 STATEMENT_TIMEOUT_SQLSTATE = "57014"
+
+
+# MySQL and MariaDB read a number up to an unsigned BIGINT, PostgreSQL a signed one.
+_INT_MIN: Final = -(2**63)
+_INT_MAX: Final = 2**64 - 1
+_INT_MAX_POSTGRESQL: Final = 2**63 - 1
+
+
+def is_storable(value: Any, dialect: sa.Dialect) -> bool:
+    """Whether the database can take a bound value, whatever JSON or list nests inside it."""
+    postgresql = dialect.name == "postgresql"
+    if isinstance(value, int):
+        return _INT_MIN <= value <= (_INT_MAX_POSTGRESQL if postgresql else _INT_MAX)
+
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            # PostgreSQL has no NUL character in text or in JSON.
+            if postgresql and "\0" in item:
+                return False
+            if not item.isascii():
+                try:
+                    item.encode()
+                except UnicodeEncodeError:
+                    return False
+        elif isinstance(item, (float, Decimal)):
+            if not math.isfinite(item):
+                return False
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            pending.extend(item)
+    return True
 
 
 def is_statement_timeout(exc: BaseException) -> bool:

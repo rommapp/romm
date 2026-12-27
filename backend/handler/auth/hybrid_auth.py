@@ -8,6 +8,7 @@ from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.requests import HTTPConnection
 
 from config import KIOSK_MODE
+from exceptions.database_exceptions import UnstorableValueError
 from handler.auth.base_handler import auth_handler, oauth_handler
 from handler.database import (
     db_client_token_handler,
@@ -62,7 +63,10 @@ def _live_identity(client_token: ClientToken | None) -> ClientTokenIdentity | No
 
 def _basic_auth_user(username: str, password: str) -> User | None:
     """The enabled user these credentials belong to, marked active."""
-    user = auth_handler.authenticate_user(username, password)
+    try:
+        user = auth_handler.authenticate_user(username, password)
+    except UnstorableValueError:
+        return None
     if user is None or not user.enabled:
         return None
 

@@ -42,6 +42,7 @@ from endpoints.collections import router as collections_router
 from endpoints.configs import router as configs_router
 from endpoints.device import router as device_router
 from endpoints.device.auth import router as device_auth_router
+from endpoints.error_handlers import add_error_handlers
 from endpoints.export import router as export_router
 from endpoints.feeds import router as feeds_router
 from endpoints.firmware import router as firmware_router
@@ -221,18 +222,7 @@ app.add_middleware(
 # Sets context vars in request-response cycle
 app.middleware("http")(set_context_middleware)
 
-
-@app.exception_handler(RequestValidationError)
-async def validation_error_response(
-    request: Request, exc: RequestValidationError
-) -> Response:
-    """FastAPI's 422, in ASCII since the refused input it echoes may not encode as UTF-8."""
-    return Response(
-        json.dumps({"detail": jsonable_encoder(exc.errors())}),
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        media_type="application/json",
-    )
-
+add_error_handlers(app)
 
 app.include_router(heartbeat_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")

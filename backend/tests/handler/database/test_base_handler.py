@@ -4,6 +4,7 @@ from sqlalchemy.dialects.mysql import mysqldb
 from sqlalchemy.exc import DBAPIError
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT
 
+from exceptions.database_exceptions import UnstorableValueError
 from handler.database.base_handler import (
     SORT_DATA_LIMIT_BYTES,
     bound_statement,
@@ -196,3 +197,36 @@ def test_statements_outside_the_block_have_no_time_limit():
     with sync_session.begin() as session:
         sleep = "pg_sleep(0.4)" if is_postgresql(sync_engine) else "SLEEP(0.4)"
         session.execute(sa.text(f"SELECT {sleep}")).all()
+
+
+@pytest.mark.parametrize("value", ["\ud800", float("inf"), float("nan")])
+@pytest.mark.parametrize("bulk", [False, True])
+def test_a_value_no_driver_can_send_is_refused_before_a_cursor_opens(
+    mocker, value: object, bulk: bool
+) -> None:
+    ctx_cls = sync_engine.dialect.execution_ctx_cls
+    opened = mocker.spy(ctx_cls, "create_default_cursor")
+    column: sa.ColumnClause[object] = sa.column("a")
+
+    with sync_engine.connect() as conn:
+        opened.reset_mock()
+        with pytest.raises(UnstorableValueError):
+            if bulk:
+                conn.execute(sa.text("SELECT :a"), [{"a": 1}, {"a": value}])
+            else:
+                # An ORM-style value, bound inside the statement.
+                conn.execute(sa.select(sa.literal(1)).where(column == value))
+        assert opened.call_count == 0
+
+        assert conn.execute(sa.text("SELECT 1")).scalar() == 1
+
+
+def test_a_value_inside_a_list_or_json_is_refused() -> None:
+    column: sa.ColumnClause[object] = sa.column("a")
+    json_value = sa.literal({"theme": ["\ud800"]}, sa.JSON)
+
+    with sync_engine.connect() as conn:
+        with pytest.raises(UnstorableValueError):
+            conn.execute(sa.select(1).where(column.in_(["ok", "\ud800"])))
+        with pytest.raises(UnstorableValueError):
+            conn.execute(sa.select(json_value))

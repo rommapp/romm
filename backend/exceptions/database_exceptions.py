@@ -1,3 +1,6 @@
+from sqlalchemy.exc import DontWrapMixin
+
+
 class RomFileOwnerChangedError(Exception):
     def __init__(self, rom_file_id: int) -> None:
         self.message = (
@@ -16,3 +19,10 @@ class LastAdminError(Exception):
 
     def __repr__(self) -> str:
         return self.message
+
+
+class UnstorableValueError(DontWrapMixin, ValueError):
+    """A statement carries a value no supported database driver can send."""
+
+    def __init__(self) -> None:
+        super().__init__("A value can't be stored in the database")
