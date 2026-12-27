@@ -253,6 +253,20 @@ class TestClientTokens:
         assert revoke.target_name == "Argosy"
         assert revoke.data["scopes"] == ["roms.read"]
 
+    def test_editing_records_only_what_changed(
+        self, client: TestClient, access_token: str, token_id: int
+    ):
+        url = f"/api/client-tokens/{token_id}"
+        payload = {"name": "Deck", "scopes": ["roms.read"], "enabled": False}
+        for _ in range(2):
+            client.patch(url, json=payload, headers=bearer(access_token))
+
+        edit, _create = recorded_events()
+        assert edit.action == "client_token.edit"
+        assert edit.data["changed"] == ["name", "enabled"]
+        assert edit.data["name"] == {"from": "Argosy", "to": "Deck"}
+        assert edit.data["enabled"] == {"from": True, "to": False}
+
 
 def test_a_hide_succeeds_when_naming_it_for_the_log_fails(
     client: TestClient, access_token: str, viewer_user: User, rom, mocker

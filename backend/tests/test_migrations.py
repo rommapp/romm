@@ -62,6 +62,8 @@ from utils.roms_columns import (
     ARCADEDB_FED_COLUMNS,
     ARCADEDB_METADATA_COLUMN,
     FULL_PATH_HASH_COLUMN,
+    GENRE_SOURCE_COLUMN,
+    GENRES_COLUMN,
     GOG_METADATA_COLUMN,
     GOG_ONLY_FED_COLUMNS,
     IFDB_FED_COLUMNS,
@@ -308,6 +310,8 @@ FACET_TRIGGERS_REVISION = "0175_ifdb_metadata.py"
         ("0171_arcadedb_metadata.py", "roms_facets"),
         ("0175_ifdb_metadata.py", "roms"),
         ("0175_ifdb_metadata.py", "roms_facets"),
+        ("0178_genre_source.py", "roms"),
+        ("0178_genre_source.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -776,6 +780,22 @@ def test_the_sigil_save_keys_revision_reverses_and_replays():
             migration.upgrade()
 
         assert _schema_of(connection, "rom_files") == before
+
+
+def test_the_client_token_enabled_revision_reverses_and_replays():
+    migration = _load_migration("0177_client_tokens_enabled.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "client_tokens")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "client_tokens", "enabled")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "client_tokens") == before
 
 
 def test_the_save_channels_revision_links_under_another_default_collation():
@@ -1274,6 +1294,53 @@ def test_the_ifdb_revision_downgrades_its_rows_back_out_of_the_facets(
             migration.upgrade()
 
         assert _schema_of(connection, "roms") == before
+
+
+def test_the_genre_source_revision_downgrades_to_the_fixed_genre_order(
+    platform: Platform,
+):
+    """Rebuilding the chain fires no trigger, so the downgrade re-mirrors the genres."""
+    migration = _load_migration("0178_genre_source.py")
+    rom = make_rom(
+        platform,
+        "1943",
+        igdb_metadata={"genres": ["Shooter"]},
+        ss_metadata={"genres": ["Shoot'em Up"]},
+    )
+
+    def genres(connection: sa.Connection) -> list[object]:
+        values = connection.execute(
+            sa.text(
+                "SELECT r.generated_genres, f.genres FROM roms r "
+                "JOIN roms_facets f ON f.rom_id = r.id WHERE r.id = :id"
+            ),
+            {"id": rom.id},
+        ).one()
+        return [json.loads(v) if isinstance(v, str) else v for v in values]
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "roms")
+        connection.execute(
+            sa.text("UPDATE roms SET genre_source = 'ss_metadata' WHERE id = :id"),
+            {"id": rom.id},
+        )
+        assert genres(connection) == [["Shoot'em Up"], ["Shoot'em Up"]]
+
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", GENRE_SOURCE_COLUMN)
+            assert genres(connection) == [["Shooter"], ["Shooter"]]
+
+            # A run that died after its ALTER left no view for the replay to find.
+            connection.execute(sa.text("DROP VIEW roms_metadata"))
+            migration.downgrade()
+            assert sa.inspect(connection).has_table("roms_metadata")
+            migration.upgrade()
+
+        # A ROM no scan has ranked yet keeps the fixed order.
+        assert genres(connection) == [["Shooter"], ["Shooter"]]
+        assert _schema_of(connection, "roms") == before
+        assert GENRE_SOURCE_COLUMN in _generation_expressions(connection)[GENRES_COLUMN]
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:
@@ -2221,7 +2288,7 @@ def test_the_shared_folder_hides_revision_hides_every_row_on_the_folder(
     # Twice, since a restarted upgrade replays the revision.
     for _ in range(2):
         with sync_engine.begin() as connection:
-            _replay(connection, "0177_hides_on_shared_folders.py")
+            _replay(connection, "0179_hides_on_shared_folders.py")
 
     editor_hides = db_permission_handler.get_hidden_entities(user_id=editor_user.id)
     viewer_hides = db_permission_handler.get_hidden_entities(user_id=viewer_user.id)
@@ -2236,7 +2303,7 @@ def test_the_shared_folder_hides_revision_hides_every_row_on_the_folder(
 def test_the_users_delete_revision_keeps_what_write_allowed(
     admin_user: User, editor_user: User, viewer_user: User
 ):
-    migration = _load_migration("0178_users_delete_grants.py")
+    migration = _load_migration("0180_users_delete_grants.py")
     write = (PermEntity.USERS, PermAction.WRITE)
     delete = (PermEntity.USERS, PermAction.DELETE)
     group = db_permission_handler.create_group("Managers", grants=[(*write, False)])

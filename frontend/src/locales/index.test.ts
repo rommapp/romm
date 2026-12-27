@@ -25,6 +25,31 @@ describe("czechPluralIndex", () => {
   });
 });
 
+describe("metadata headings", () => {
+  afterEach(() => {
+    i18n.global.locale.value = "en_US";
+  });
+
+  it.each([
+    ["en_US", "Genre", "Genres"],
+    ["cs_CZ", "Žánr", "Žánry"],
+    ["ru_RU", "Жанр", "Жанры"],
+    ["uk_UA", "Жанр", "Жанри"],
+    ["ja_JP", "ジャンル", "ジャンル"],
+  ])("agree with the item count in %s", async (locale, one, many) => {
+    await loadLocale(locale);
+    i18n.global.locale.value = locale;
+    const { t } = i18n.global;
+
+    expect([1, 2, 5, 21].map((n) => t("rom.genres", n))).toEqual([
+      one,
+      many,
+      many,
+      many,
+    ]);
+  });
+});
+
 describe("cs_CZ messages", () => {
   afterEach(() => {
     i18n.global.locale.value = "en_US";

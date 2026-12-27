@@ -1,7 +1,7 @@
 """Hide every platform row on a hidden platform's folder, and the same for its ROMs
 
-Revision ID: 0177_hides_on_shared_folders
-Revises: 0176_sigil_save_keys
+Revision ID: 0179_hides_on_shared_folders
+Revises: 0178_genre_source
 Create Date: 2026-12-26 00:00:00.000000
 
 """
@@ -13,8 +13,8 @@ from alembic import op
 
 from utils.filesystem import platform_folder_key
 
-revision = "0177_hides_on_shared_folders"
-down_revision = "0176_sigil_save_keys"
+revision = "0179_hides_on_shared_folders"
+down_revision = "0178_genre_source"
 branch_labels = None
 depends_on = None
 

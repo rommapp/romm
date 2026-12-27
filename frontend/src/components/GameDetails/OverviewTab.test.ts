@@ -21,7 +21,12 @@ vi.mock("@/composables/useUISettings", () => ({
 }));
 
 vi.mock("@/stores/collections", () => ({
-  default: () => ({ allCollections: [], smartCollections: [] }),
+  default: () => ({
+    allCollections: [],
+    smartCollections: [],
+    getCollection: () => undefined,
+    getSmartCollection: () => undefined,
+  }),
 }));
 
 const pinnedMedia = ref<MediaShelfItem[]>([]);
@@ -121,6 +126,16 @@ describe("OverviewTab fact rows", () => {
 
   it("hides the version row when there is none", () => {
     expect(mount().text()).not.toContain("rom.version");
+  });
+
+  it.each([1, 2])("passes a count of %i to the collections label", (count) => {
+    const userCollections = Array.from({ length: count }, (_, i) => ({
+      id: i + 1,
+      name: `Collection ${i + 1}`,
+    }));
+    expect(mount({ userCollections }).text()).toContain(
+      `rom.collections:${count}`,
+    );
   });
 });
 

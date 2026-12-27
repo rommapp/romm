@@ -2,8 +2,10 @@ import json
 import secrets
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import HTTPException, Request, status
+from starlette.authentication import AuthCredentials
 
 from endpoints.responses.client_token import (
     ClientTokenAdminSchema,
@@ -12,11 +14,13 @@ from endpoints.responses.client_token import (
 )
 from handler.audit_handler import AuditTarget, record
 from handler.auth.base_handler import auth_handler
+from handler.auth.constants import DEVICE_EXCLUDED_SCOPES
+from handler.auth.hybrid_auth import resolve_client_token
 from handler.database import db_client_token_handler, db_user_handler
 from handler.redis_handler import sync_cache
 from models.audit_event import AuditAction, AuditTargetType
 from models.client_token import ClientToken
-from utils.auth import token_reaches_device
+from utils.auth import request_client_token_id, token_reaches_device
 from utils.rate_limit import enforce_rate_limit, get_client_ip
 
 PAIR_CODE_LENGTH = 8
@@ -79,14 +83,55 @@ def validate_token_device(request: Request, token: ClientToken) -> None:
         )
 
 
+def refresh_token_caller(request: Request) -> None:
+    """Reload the scopes of the client token making the request, with a 401 once it stops working."""
+    # Authentication runs before the body arrives, so a caller can hold a request open
+    # while its token is disabled, narrowed or regenerated.
+    if request_client_token_id(request) is None:
+        return
+    identity = resolve_client_token(request.headers["Authorization"].split()[1])
+    if identity is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    request.scope["auth"] = AuthCredentials(identity.scopes)
+
+
+def validate_token_enabled(token: ClientToken) -> None:
+    """Reject pairing a disabled token, whose new secret would be refused everywhere."""
+    if not token.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Token is disabled",
+        )
+
+
+def validate_added_scopes(
+    request: Request, token: ClientToken, added: set[str]
+) -> None:
+    """Reject scopes the caller doesn't hold, or that a device-bound token can't use."""
+    validate_scopes(added, request.auth.scopes)
+    excluded = added & DEVICE_EXCLUDED_SCOPES
+    if token.device_id is not None and excluded:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"A device can't hold these scopes: {', '.join(sorted(excluded))}",
+        )
+
+
 def record_token_event(
-    request: Request, action: AuditAction, token: ClientToken
+    request: Request,
+    action: AuditAction,
+    token: ClientToken,
+    data: dict[str, Any] | None = None,
 ) -> None:
     record(
         action,
         request,
         AuditTarget(AuditTargetType.CLIENT_TOKEN, token.id, token.name),
-        {"owner_id": token.user_id, "scopes": token.scopes.split()},
+        {"owner_id": token.user_id, "scopes": token.scopes.split(), **(data or {})},
     )
 
 
@@ -112,6 +157,7 @@ def build_create_schema(token: ClientToken, raw_token: str) -> ClientTokenCreate
         id=token.id,
         name=token.name,
         scopes=token.scopes.split(),
+        enabled=token.enabled,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,
         created_at=token.created_at,
@@ -126,6 +172,7 @@ def build_schema(token: ClientToken) -> ClientTokenSchema:
         id=token.id,
         name=token.name,
         scopes=token.scopes.split(),
+        enabled=token.enabled,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,
         created_at=token.created_at,
@@ -139,6 +186,7 @@ def build_admin_schema(token: ClientToken) -> ClientTokenAdminSchema:
         id=token.id,
         name=token.name,
         scopes=token.scopes.split(),
+        enabled=token.enabled,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,
         created_at=token.created_at,
@@ -169,6 +217,12 @@ def exchange(request: Request, code: str) -> ClientTokenCreateSchema:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Token owner is disabled",
         )
+
+    existing = db_client_token_handler.get_token(
+        token_id=params["token_id"], user_id=params["user_id"]
+    )
+    if existing is not None:
+        validate_token_enabled(existing)
 
     raw_token = auth_handler.generate_client_token()
     new_hash = auth_handler.hash_client_token(raw_token)

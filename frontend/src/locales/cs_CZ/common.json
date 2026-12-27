@@ -136,6 +136,8 @@
   "server-stats": "Statistiky serveru",
   "settings": "Nastavení",
   "show-full-hash": "Zobrazit celý hash {label}",
+  "show-less": "Zobrazit méně",
+  "show-more": "Zobrazit více",
   "show-password": "Zobrazit heslo",
   "shuffle": "Náhodné pořadí",
   "size": "Velikost",

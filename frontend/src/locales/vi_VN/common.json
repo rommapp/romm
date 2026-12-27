@@ -136,6 +136,8 @@
   "server-stats": "Thông số máy chủ",
   "settings": "Cài đặt",
   "show-full-hash": "Hiện toàn bộ hash {label}",
+  "show-less": "Hiện ít hơn",
+  "show-more": "Hiện thêm",
   "show-password": "Hiện mật khẩu",
   "shuffle": "Trộn ngẫu nhiên",
   "size": "Dung lượng",

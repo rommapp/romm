@@ -136,6 +136,8 @@
   "server-stats": "آمار سرور",
   "settings": "تنظیمات",
   "show-full-hash": "نمایش هش کامل {label}",
+  "show-less": "نمایش کمتر",
+  "show-more": "نمایش بیشتر",
   "show-password": "نمایش رمز عبور",
   "shuffle": "پخش تصادفی",
   "size": "حجم",

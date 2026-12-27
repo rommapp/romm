@@ -136,6 +136,8 @@
   "server-stats": "Serverstatistik",
   "settings": "Inställningar",
   "show-full-hash": "Visa fullständigt {label}-hashvärde",
+  "show-less": "Visa mindre",
+  "show-more": "Visa mer",
   "show-password": "Visa lösenord",
   "shuffle": "Blanda",
   "size": "Storlek",

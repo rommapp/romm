@@ -136,6 +136,8 @@
   "server-stats": "服务器状态",
   "settings": "设置",
   "show-full-hash": "显示完整 {label} 哈希值",
+  "show-less": "显示更少",
+  "show-more": "显示更多",
   "show-password": "显示密码",
   "shuffle": "随机播放",
   "size": "容量",

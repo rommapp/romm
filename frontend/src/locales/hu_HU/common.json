@@ -136,6 +136,8 @@
   "server-stats": "Szerver statisztika",
   "settings": "Beállítások",
   "show-full-hash": "Teljes {label} hash-érték megjelenítése",
+  "show-less": "Kevesebb megjelenítése",
+  "show-more": "Több megjelenítése",
   "show-password": "Jelszó megjelenítése",
   "shuffle": "Véletlen sorrend",
   "size": "Méret",

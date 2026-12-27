@@ -14,6 +14,7 @@ import {
   RButton,
   RChip,
   RIcon,
+  RSwitch,
   RTable,
   RTextField,
   type RTableColumn,
@@ -99,7 +100,7 @@ const columns = computed<RTableColumn[]>(() => [
   {
     key: "scopes",
     label: t("settings.client-token-scopes"),
-    width: "minmax(0, 2fr)",
+    width: "minmax(0, 1fr)",
     skeletonWidth: 220,
   },
   {
@@ -117,9 +118,16 @@ const columns = computed<RTableColumn[]>(() => [
     skeletonWidth: 110,
   },
   {
+    key: "enabled",
+    label: t("settings.users-enabled"),
+    width: "90px",
+    align: "center",
+    skeletonWidth: 36,
+  },
+  {
     key: "actions",
     label: "",
-    width: "96px",
+    width: "128px",
     align: "end",
     skeletonWidth: 0,
   },
@@ -135,8 +143,38 @@ function openCreate() {
   emitter?.emit("showCreateClientTokenDialog", null);
 }
 
+function openEdit(token: ClientTokenSchema) {
+  emitter?.emit("showEditClientTokenDialog", token);
+}
+
 function openRegenerate(token: ClientTokenSchema) {
   emitter?.emit("showRegenerateClientTokenDialog", token);
+}
+
+// The list is a shallow ref, so a row is replaced rather than edited in place.
+function setEnabled(tokenId: number, enabled: boolean) {
+  tokens.value = tokens.value.map((token) =>
+    token.id === tokenId ? { ...token, enabled } : token,
+  );
+}
+
+// Overlapping updates could land out of order and leave the switch wrong.
+const togglingIds = new Set<number>();
+
+async function toggleEnabled(token: ClientTokenSchema, enabled: boolean) {
+  if (togglingIds.has(token.id)) return;
+  togglingIds.add(token.id);
+  setEnabled(token.id, enabled);
+  try {
+    await clientTokenApi.updateToken(token.id, { enabled });
+  } catch (err) {
+    setEnabled(token.id, !enabled);
+    snackbar.error(errorMessage(err, t("settings.failed-to-update-token")), {
+      icon: "mdi-close-circle",
+    });
+  } finally {
+    togglingIds.delete(token.id);
+  }
 }
 
 async function deleteToken(token: ClientTokenSchema) {
@@ -248,8 +286,29 @@ async function deleteToken(token: ClientTokenSchema) {
           }}
         </span>
       </template>
+      <template #cell.enabled="{ row }">
+        <RSwitch
+          :model-value="(row as ClientTokenSchema).enabled"
+          :aria-label="
+            t('settings.client-token-enabled', {
+              name: (row as ClientTokenSchema).name,
+            })
+          "
+          @update:model-value="
+            (v) => toggleEnabled(row as ClientTokenSchema, v)
+          "
+        />
+      </template>
       <template #cell.actions="{ row }">
         <div class="r-tok__actions">
+          <RButton
+            variant="text"
+            size="small"
+            icon="mdi-pencil"
+            :aria-label="t('settings.edit-api-token')"
+            :title="t('common.edit')"
+            @click="openEdit(row as ClientTokenSchema)"
+          />
           <RButton
             variant="text"
             size="small"
@@ -282,7 +341,7 @@ async function deleteToken(token: ClientTokenSchema) {
       </RButton>
     </div>
 
-    <CreateClientTokenDialog @created="fetchTokens" />
+    <CreateClientTokenDialog @saved="fetchTokens" />
   </div>
 </template>
 

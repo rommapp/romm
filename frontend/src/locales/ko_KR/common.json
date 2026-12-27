@@ -136,6 +136,8 @@
   "server-stats": "서버 통계",
   "settings": "설정",
   "show-full-hash": "전체 {label} 해시 표시",
+  "show-less": "간략히 보기",
+  "show-more": "더 보기",
   "show-password": "비밀번호 표시",
   "shuffle": "셔플",
   "size": "크기",

@@ -9,6 +9,7 @@ class ClientTokenSchema(BaseModel):
     id: int
     name: str
     scopes: list[str]
+    enabled: bool
     expires_at: UTCDatetime | None
     last_used_at: UTCDatetime | None
     created_at: UTCDatetime

@@ -1,7 +1,7 @@
 """Grant deleting users to whoever could delete them through users write
 
-Revision ID: 0178_users_delete_grants
-Revises: 0177_hides_on_shared_folders
+Revision ID: 0180_users_delete_grants
+Revises: 0179_hides_on_shared_folders
 Create Date: 2026-12-26 00:00:00.000000
 
 """
@@ -9,8 +9,8 @@ Create Date: 2026-12-26 00:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0178_users_delete_grants"
-down_revision = "0177_hides_on_shared_folders"
+revision = "0180_users_delete_grants"
+down_revision = "0179_hides_on_shared_folders"
 branch_labels = None
 depends_on = None
 
