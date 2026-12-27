@@ -159,8 +159,10 @@ def test_a_revocation_during_the_password_check_covers_the_login(
 ):
     check = auth_handler.authenticate_user
 
-    def check_then_revoke(username: str, password: str) -> User | None:
-        user = check(username, password)
+    def check_then_revoke(
+        username: str, password: str, address: str | None
+    ) -> User | None:
+        user = check(username, password, address)
         # The password changes while this login's check is still in flight.
         oauth_handler.revoke_user_tokens(username)
         return user

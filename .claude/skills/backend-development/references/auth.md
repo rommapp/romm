@@ -4,6 +4,10 @@
 
 `HybridAuthBackend` tries the session cookie, then the `Authorization` header (Basic, an `rmm_` client token, or a JWT), then kiosk mode. A request that sends both a session and a header acts as the session's user.
 
+Wrong passwords are counted per account and address (`handler/auth/password_attempts.py`), whichever way they arrive: the login form, `/token`, Basic auth or the current password of an account edit. Repeats of one password count once, so a client holding an outdated one doesn't use up the attempts of the person beside it. Check a password with `authenticate_user` or `check_password_attempt`, not `verify_password`.
+
+An invite works only while the account that created it could still create it.
+
 A reset link is emailed when SMTP is set up, the user has an address and `ROMM_BASE_URL` is shareable, at most once a minute per user. Otherwise it is written to the log for an admin to pass on. The link is built from `ROMM_BASE_URL`, never the request's `Host`.
 
 ## Roles, scopes and permission groups
