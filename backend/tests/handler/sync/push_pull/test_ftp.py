@@ -198,6 +198,10 @@ async def _one_byte_now_and_then() -> AsyncIterator[bytes]:
         await asyncio.sleep(0.02)
 
 
+def _live_timers() -> list[threading.Timer]:
+    return [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
+
+
 class TestDeadline:
     """A server that keeps sending a little never trips the socket timeout."""
 
@@ -225,15 +229,19 @@ class TestDeadline:
         async def listing() -> AsyncIterator[bytes]:
             yield b"type=dir; SAVE\r\n"
 
+        earlier = set(_live_timers())
         server, port = await _serve_ftp(listing())
         async with server, asyncio.timeout(5):
             remote = await FtpRemote.connect(
                 "127.0.0.1", port, deadline=time.monotonic() + 60
             )
             assert [entry.name for entry in await remote.list("/savedata")] == ["SAVE"]
+            [timer] = set(_live_timers()) - earlier
             await remote.close()
 
-        assert not [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
+        # A cancelled timer's thread still needs a moment to end.
+        await asyncio.to_thread(timer.join, 5)
+        assert not timer.is_alive()
 
 
 async def test_a_console_that_stops_answering_is_unreachable():
