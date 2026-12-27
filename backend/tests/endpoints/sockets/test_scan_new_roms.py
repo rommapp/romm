@@ -51,6 +51,14 @@ def platform() -> Platform:
 
 
 @pytest.fixture(autouse=True)
+def scan_redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
+    """Parallel workers can share one Redis, and with it the stop flag."""
+    redis = FakeRedis()
+    monkeypatch.setattr(scan_module, "redis_client", redis)
+    return redis
+
+
+@pytest.fixture(autouse=True)
 def _scan_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     library = tmp_path / "library"
     for handler in (fs_rom_handler, fs_platform_handler, fs_firmware_handler):
@@ -60,8 +68,6 @@ def _scan_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(scan_module, "scan_platform", scan_platform_offline)
     monkeypatch.setattr(scan_module, "SCAN_WORKERS", SLOTS)
     monkeypatch.setattr(new_roms, "MAX_GROUP_DELAY_SECONDS", 3600)
-    # Parallel workers can share one Redis, and with it the stop flag.
-    monkeypatch.setattr(scan_module, "redis_client", FakeRedis())
 
 
 def roms_folder(tmp_path: Path, slug: str) -> Path:
@@ -213,6 +219,7 @@ async def test_a_renamed_file_ends_its_read_and_keeps_its_entry(
 
 async def test_a_stopped_scan_stores_what_it_read(
     platform: Platform,
+    scan_redis: FakeRedis,
     add_files,
     group_sizes: list[int],
     monkeypatch: pytest.MonkeyPatch,
@@ -221,7 +228,7 @@ async def test_a_stopped_scan_stores_what_it_read(
     rebuild = scan_module._rebuild_rom_files
 
     async def stop_after_reading(*args: Any, **kwargs: Any) -> Any:
-        scan_module.redis_client.set(STOP_SCAN_FLAG, 1)
+        scan_redis.set(STOP_SCAN_FLAG, 1)
         return await rebuild(*args, **kwargs)
 
     monkeypatch.setattr(scan_module, "_rebuild_rom_files", stop_after_reading)
