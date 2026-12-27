@@ -358,180 +358,184 @@ async function restorePage(pdfViewer: PDFViewer) {
 <template>
   <div ref="root" class="r-pdfv">
     <div class="r-pdfv__toolbar">
-      <RTooltip :text="t('rom.pdf-toggle-sidebar')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('rom.pdf-toggle-sidebar')"
-            :aria-expanded="sidebarOpen"
-            class="r-pdfv__btn"
-            @click="sidebarOpen = !sidebarOpen"
-          >
-            <RIcon icon="mdi-menu" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+      <div class="r-pdfv__tools">
+        <RTooltip :text="t('rom.pdf-toggle-sidebar')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('rom.pdf-toggle-sidebar')"
+              :aria-expanded="sidebarOpen"
+              class="r-pdfv__btn"
+              @click="sidebarOpen = !sidebarOpen"
+            >
+              <RIcon icon="mdi-menu" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <span class="r-pdfv__sep" aria-hidden="true" />
+        <span class="r-pdfv__sep" aria-hidden="true" />
 
-      <RTooltip :text="t('common.first-page')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.first-page')"
-            class="r-pdfv__btn"
-            @click="goTo(1)"
-          >
-            <RIcon icon="mdi-page-first" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.first-page')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.first-page')"
+              class="r-pdfv__btn"
+              @click="goTo(1)"
+            >
+              <RIcon icon="mdi-page-first" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <RTooltip :text="t('common.previous-page')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.previous-page')"
-            class="r-pdfv__btn r-pdfv__btn--step"
-            @click="goTo(page - 1)"
-          >
-            <RIcon icon="mdi-chevron-left" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.previous-page')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.previous-page')"
+              class="r-pdfv__btn r-pdfv__btn--step"
+              @click="goTo(page - 1)"
+            >
+              <RIcon icon="mdi-chevron-left" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <input
-        type="number"
-        :value="page"
-        min="1"
-        :max="pagesCount || 1"
-        class="r-pdfv__page-input"
-        :aria-label="t('common.page')"
-        @change="onPageInput"
-      />
-      <span class="r-pdfv__page-total">/ {{ pagesCount }}</span>
+        <input
+          type="number"
+          :value="page"
+          min="1"
+          :max="pagesCount || 1"
+          class="r-pdfv__page-input"
+          :aria-label="t('common.page')"
+          @change="onPageInput"
+        />
+        <span class="r-pdfv__page-total">/ {{ pagesCount }}</span>
 
-      <RTooltip :text="t('common.next-page')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.next-page')"
-            class="r-pdfv__btn r-pdfv__btn--step"
-            @click="goTo(page + 1)"
-          >
-            <RIcon icon="mdi-chevron-right" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.next-page')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.next-page')"
+              class="r-pdfv__btn r-pdfv__btn--step"
+              @click="goTo(page + 1)"
+            >
+              <RIcon icon="mdi-chevron-right" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <RTooltip :text="t('common.last-page')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.last-page')"
-            class="r-pdfv__btn"
-            @click="goTo(pagesCount)"
-          >
-            <RIcon icon="mdi-page-last" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.last-page')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.last-page')"
+              class="r-pdfv__btn"
+              @click="goTo(pagesCount)"
+            >
+              <RIcon icon="mdi-page-last" size="18" />
+            </button>
+          </template>
+        </RTooltip>
+      </div>
 
-      <span class="r-pdfv__spacer" />
+      <div class="r-pdfv__tools r-pdfv__tools--document">
+        <span class="r-pdfv__spacer r-pdfv__spacer--center" />
 
-      <RTooltip :text="t('common.zoom-out')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.zoom-out')"
-            class="r-pdfv__btn"
-            @click="zoom(-1)"
-          >
-            <RIcon icon="mdi-magnify-minus-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.zoom-out')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.zoom-out')"
+              class="r-pdfv__btn"
+              @click="zoom(-1)"
+            >
+              <RIcon icon="mdi-magnify-minus-outline" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <RTooltip :text="t('common.zoom-in')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.zoom-in')"
-            class="r-pdfv__btn"
-            @click="zoom(1)"
-          >
-            <RIcon icon="mdi-magnify-plus-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.zoom-in')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.zoom-in')"
+              class="r-pdfv__btn"
+              @click="zoom(1)"
+            >
+              <RIcon icon="mdi-magnify-plus-outline" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <RTooltip :text="t('common.search')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.search')"
-            :aria-expanded="findOpen"
-            class="r-pdfv__btn"
-            @click="toggleFind"
-          >
-            <RIcon icon="mdi-text-search" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.search')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.search')"
+              :aria-expanded="findOpen"
+              class="r-pdfv__btn"
+              @click="toggleFind"
+            >
+              <RIcon icon="mdi-text-search" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <span class="r-pdfv__spacer" />
+        <span class="r-pdfv__spacer" />
 
-      <RTooltip :text="t('common.download')">
-        <template #activator="{ props: activator }">
-          <a
-            v-bind="activator"
-            :href="pdfUrl"
-            :download="fileName"
-            :aria-label="t('common.download')"
-            class="r-pdfv__btn"
-          >
-            <RIcon icon="mdi-download" size="18" />
-          </a>
-        </template>
-      </RTooltip>
+        <RTooltip :text="t('common.download')">
+          <template #activator="{ props: activator }">
+            <a
+              v-bind="activator"
+              :href="pdfUrl"
+              :download="fileName"
+              :aria-label="t('common.download')"
+              class="r-pdfv__btn"
+            >
+              <RIcon icon="mdi-download" size="18" />
+            </a>
+          </template>
+        </RTooltip>
 
-      <RTooltip v-if="redownloadable" :text="t('rom.redownload')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('rom.redownload')"
-            class="r-pdfv__btn"
-            :class="{ 'r-pdfv__btn--loading': redownloading }"
-            :disabled="redownloading"
-            @click="emit('redownload')"
-          >
-            <RIcon icon="mdi-cloud-download-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip v-if="redownloadable" :text="t('rom.redownload')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('rom.redownload')"
+              class="r-pdfv__btn"
+              :class="{ 'r-pdfv__btn--loading': redownloading }"
+              :disabled="redownloading"
+              @click="emit('redownload')"
+            >
+              <RIcon icon="mdi-cloud-download-outline" size="18" />
+            </button>
+          </template>
+        </RTooltip>
 
-      <RTooltip v-if="deletable" :text="t('common.delete')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            :aria-label="t('common.delete')"
-            class="r-pdfv__btn r-pdfv__btn--danger"
-            @click="emit('delete')"
-          >
-            <RIcon icon="mdi-delete-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+        <RTooltip v-if="deletable" :text="t('common.delete')">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="t('common.delete')"
+              class="r-pdfv__btn r-pdfv__btn--danger"
+              @click="emit('delete')"
+            >
+              <RIcon icon="mdi-delete-outline" size="18" />
+            </button>
+          </template>
+        </RTooltip>
+      </div>
     </div>
 
     <RProgressLinear
@@ -624,12 +628,18 @@ async function restorePage(pdfViewer: PDFViewer) {
    or divider so the surface reads as one continuous panel. */
 .r-pdfv__toolbar {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 6px 10px;
 }
-html[data-bp~="xs"] .r-pdfv__toolbar {
-  flex-wrap: wrap;
+/* Where one row is too narrow, the document's tools move to the next together. */
+.r-pdfv__tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.r-pdfv__tools--document {
+  flex: 1;
 }
 .r-pdfv__sep {
   width: 1px;
@@ -639,6 +649,9 @@ html[data-bp~="xs"] .r-pdfv__toolbar {
 }
 .r-pdfv__spacer {
   flex: 1;
+}
+html[data-bp~="xs"] .r-pdfv__spacer--center {
+  display: none;
 }
 
 .r-pdfv__btn {

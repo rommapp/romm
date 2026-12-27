@@ -99,3 +99,21 @@ export const PageStrip: Story = {
     );
   },
 };
+
+export const PhoneToolbar: Story = {
+  args: { ...Paging.args, redownloadable: true },
+  globals: { viewport: { value: "rommPhoneXs" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("/ 5", {}, SLOW);
+
+    // The tools that act on the document share a row.
+    const rows = ["Zoom in", "Download", "Delete"].map((name) => {
+      const tool =
+        canvas.queryByRole("button", { name }) ??
+        canvas.getByRole("link", { name });
+      return tool.getBoundingClientRect().top;
+    });
+    await expect(new Set(rows).size).toBe(1);
+  },
+};
