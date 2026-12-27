@@ -1449,6 +1449,12 @@ html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__assets {
 html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__hero {
   overflow-y: auto;
 }
+/* The second button takes the room the cover has to give on such a viewport. */
+html[data-bp~="lg-and-up"][data-bp~="tall"]
+  .r-ejs__hero:has(.r-ejs__online)
+  .r-ejs__cover {
+  max-width: clamp(110px, calc((100dvh - 530px) * 2 / 3), 220px);
+}
 
 /* ── Responsive ──────────────────────────────────────────── */
 html[data-bp~="md-and-down"] .r-ejs__config {
