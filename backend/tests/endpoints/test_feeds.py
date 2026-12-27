@@ -808,7 +808,7 @@ def _lines_of(client: TestClient, token: str, path: str) -> list[str]:
     return response.text.splitlines()
 
 
-@pytest.mark.parametrize("name", [LINE_BREAKING, "\x00\t\n"])
+@pytest.mark.parametrize("name", [LINE_BREAKING, "\x01\t\n"])
 def test_a_kekatsu_entry_is_one_line_of_nine_fields(
     client: TestClient, access_token: str, name: str
 ):
