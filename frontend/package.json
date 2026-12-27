@@ -44,7 +44,7 @@
   "dependencies": {
     "@floating-ui/vue": "^2.0.0",
     "@mdi/font": "7.4.47",
-    "@rommapp/netplay": "https://github.com/rommapp/netplay/releases/download/v1.1.0/rommapp-netplay-1.1.0.tgz",
+    "@rommapp/netplay": "https://github.com/rommapp/netplay/releases/download/v1.1.1/rommapp-netplay-1.1.1.tgz",
     "@vueuse/core": "^15.0.0",
     "@vueuse/integrations": "^15.0.0",
     "@zxing/browser": "^0.2.0",

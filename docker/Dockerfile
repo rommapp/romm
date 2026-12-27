@@ -303,7 +303,7 @@ RUN mkdir /parchment /tmp/parchment && \
     find /parchment -name '*.map' -exec rm -f {} +
 
 # Built from pinned sources in rommapp/netplay. Players stay in step only on identical builds.
-ARG NETPLAY_VERSION=v1.1.0
+ARG NETPLAY_VERSION=v1.1.1
 ARG NETPLAY_SHA256=61ccfccea6affe952391249c5ee841facd97e9790305a9ef2a210a8b1c466afc
 
 ADD --checksum=sha256:${NETPLAY_SHA256} \
