@@ -44,7 +44,8 @@ export async function readLegacyChanges(
   }
 }
 
-/** Once carried into the synced copy it would only overwrite newer progress. */
+/** Drop a game's old browser save: once it is in the synced copy, loading it again
+ *  would only overwrite newer progress. */
 export async function forgetLegacyChanges(key: string) {
   try {
     await (await storageDir(SAVES_DIR)).removeEntry(key);

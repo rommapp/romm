@@ -385,8 +385,9 @@ async def start_chunked_upload(
             ge=0,
             description=(
                 "The number of chunks the file is sent in. A 10 MB file sent in"
-                " 2 MB chunks has 5. The maximum is 100,000. Zero only for an empty file, which skips the"
-                " chunk uploads and goes straight to `/complete`."
+                " 2 MB chunks has 5. The maximum is 100,000. Only an empty file has"
+                " zero chunks: it skips the chunk uploads and goes straight to"
+                " `/complete`."
             ),
         ),
     ],

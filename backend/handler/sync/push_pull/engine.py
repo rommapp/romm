@@ -872,8 +872,8 @@ async def sync_device(device: Device, session_id: int | None = None) -> dict[str
         except TimeoutError:
             log.warning(f"Push-pull: stopped the sync of device {device.id}, too slow")
             return await fail(
-                f"Stopped after {DEVICE_SYNC_SECONDS // 60} minutes,"
-                " the next sync continues from there",
+                f"Stopped after {DEVICE_SYNC_SECONDS // 60} minutes."
+                " The next sync continues from there.",
                 "failed",
             )
         except Exception as exc:

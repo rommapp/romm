@@ -145,7 +145,7 @@
       });
       // Hide the dos.zone cloud integration.
       dos.setNoCloud(true);
-      // It missed a change from before it loaded.
+      // js-dos missed a fullscreen change from before it loaded.
       if (document.fullscreenElement) {
         document.dispatchEvent(new Event("fullscreenchange"));
       }

@@ -108,7 +108,7 @@ def escape_control(text: str, *, keep_newlines: bool = False) -> str:
 
 
 def _indent_block(text: str) -> str:
-    """A traceback with every line indented, which no log line of its own is."""
+    """A traceback with every line indented, so none can pass for a separate log line."""
     return "\n".join(
         _BLOCK_INDENT + line
         for line in escape_control(text, keep_newlines=True).split("\n")

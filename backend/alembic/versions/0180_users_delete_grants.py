@@ -58,5 +58,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Grants an admin gave look the same, and nothing reads them before this.
+    # Grants added here can't be told from ones an admin gave, and the code before
+    # this revision doesn't read them.
     pass

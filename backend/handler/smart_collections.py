@@ -1,4 +1,4 @@
-"""Following a change in what users can see into their smart collections."""
+"""Refreshing users' smart collections after a change in what they can see."""
 
 import hashlib
 from collections.abc import Collection

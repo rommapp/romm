@@ -188,8 +188,8 @@ class AuthHandler:
         from handler.database import db_user_handler
 
         user = db_user_handler.get_user_by_username(username)
-        # A database may equate more spellings than the attempts do. Those find
-        # nobody, or the limit would tell which names have an account.
+        # A database may match more spellings of a name than `fold_username` does.
+        # Those find nobody, or the limit would tell which names have an account.
         if user and fold_username(user.username) != fold_username(username):
             user = None
         matches = self.check_password_attempt(

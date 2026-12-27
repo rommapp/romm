@@ -302,8 +302,8 @@ def create_invite_link(
         Query(
             description=(
                 "The lifetime of the link, in seconds. Defaults to"
-                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed. At"
-                " most 30 days, or that default when it is longer."
+                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed. The"
+                " maximum is 30 days, or that default if it is longer."
             )
         ),
     ] = None,

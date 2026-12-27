@@ -1339,7 +1339,7 @@ async def scan_platforms(
     scoped_roms_by_platform: dict[int, list[Rom]] = {}
     if roms_ids:
         for rom in db_rom_handler.get_roms_by_ids(roms_ids):
-            # Dropped rather than refused, as an unknown id is.
+            # A hidden ROM is skipped without an error, as an unknown id is.
             if permissions is not None and not permissions.can_see_rom(rom):
                 continue
             scoped_roms_by_platform.setdefault(rom.platform_id, []).append(rom)

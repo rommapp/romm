@@ -120,7 +120,7 @@ function boundReads(patchFile) {
   }
   const skip = patchFile.skip;
   patchFile.skip = function (length) {
-    // Parsers step back over the four bytes they just read at most.
+    // Parsers step back at most over the four bytes they just read.
     if (!(length >= -4)) {
       throw new Error("The patch declares a negative length");
     }

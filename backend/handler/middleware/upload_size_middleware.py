@@ -131,7 +131,7 @@ class UploadSizeLimitMiddleware:
 
 
 class BodySizeLimitMiddleware:
-    """Bound every API request body, but for a signed-in user's on `own_limit_paths`.
+    """Bound every API request body, except a signed-in user's on `own_limit_paths`.
 
     FastAPI reads and parses a body before the route checks who sent it, so a
     caller without an account gets a lower limit, on the upload routes too.

@@ -62,7 +62,7 @@ def _card_or_404(
 ) -> MemoryCard:
     """Fetch a card the caller may read: their own, or another user's public
     one. Everything else is a 404 (never reveal a private card exists), with
-    `detail` when the request named something else than the card."""
+    `detail` when the request named something other than the card."""
     card = db_memory_card_handler.get_card_by_id(card_id)
     if (
         not card

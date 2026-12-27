@@ -1,4 +1,4 @@
-"""Runs `run_on_change.py FOLDER COMMAND [ARG ...]`: the command, per batch of file changes."""
+"""Run a command for each batch of file changes: `run_on_change.py FOLDER COMMAND [ARG ...]`."""
 
 import json
 import subprocess  # trunk-ignore(bandit/B404)

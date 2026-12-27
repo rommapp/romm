@@ -105,7 +105,9 @@ class DBUsersHandler(DBBaseHandler):
         *,
         session: Session = INJECTED_SESSION,
     ) -> None:
-        """Raise LastAdminError if writing `data` to `id`, or deleting it when None, would leave no enabled admin, locking their rows until the transaction ends."""
+        """Lock the enabled admins' rows until the transaction ends, and raise LastAdminError
+        if writing `data` to user `id` (or deleting the user, when None) would leave none.
+        """
         if (
             data is not None
             and data.get("role", Role.ADMIN) == Role.ADMIN

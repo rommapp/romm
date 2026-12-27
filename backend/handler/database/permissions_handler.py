@@ -503,9 +503,8 @@ class DBPermissionsHandler(DBBaseHandler):
     def _ids_on_shared_folder(
         self, entity: PermEntity, entity_id: int, *, session: Session
     ) -> set[int]:
-        """The id with those of the other rows for the same platform folder, or
-        for the same ROM in it, since hiding one row alone leaves the files reachable.
-        """
+        """The id, plus the ids of the other rows for the same platform folder or the
+        same ROM in it, since hiding one row alone leaves the files reachable."""
         if entity != PermEntity.ROMS:
             return {entity_id, *twin_platform_ids(session, entity_id)}
         rom = session.execute(

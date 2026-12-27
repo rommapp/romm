@@ -36,7 +36,7 @@ def _insert_free(
     model: type[MusicPlaylistTrack | MusicFavoriteTrack],
     rows: list[dict[str, Any]],
 ) -> int:
-    """Insert `rows`, skipping any a concurrent request added first; how many went in."""
+    """Insert `rows`, skipping any a concurrent request added first, and return how many went in."""
     try:
         with session.begin_nested():
             session.execute(insert(model), rows)

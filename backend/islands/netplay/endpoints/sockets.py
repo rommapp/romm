@@ -128,7 +128,7 @@ async def _authenticated_identity(sid: str) -> tuple[User, set[str]] | None:
 async def _rom_access(
     sid: str, game_id: Any, *actions: PermAction, owned: bool
 ) -> RomAccess | None:
-    """The socket's user and the ROM if they may play it in the browser, else None.
+    """The socket's user and the ROM, or None if they may not play it in the browser.
 
     Args:
         actions: the emulation grants needed besides the ROM gate.
@@ -145,7 +145,7 @@ async def _rom_access(
 def _playable_rom_id(
     user: User, scopes: set[str], game_id: Any, *actions: PermAction, owned: bool
 ) -> int | None:
-    """The ROM id if the user may play it in the browser, else None."""
+    """The ROM id, or None if the user may not play it in the browser."""
     if Scope.ROMS_READ not in scopes:
         return None
 

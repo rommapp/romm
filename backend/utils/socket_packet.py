@@ -59,7 +59,8 @@ class BoundedPacket(Packet):  # type: ignore[misc]
 
 
 class BoundedSocketServer(socketio.AsyncServer):  # type: ignore[misc]
-    """A Socket.IO server that disconnects a client sending an invalid packet, and one told to go while it connects."""
+    """A Socket.IO server that disconnects a client that sends an invalid packet, or
+    that was told to disconnect while still connecting."""
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(

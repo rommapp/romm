@@ -17,7 +17,8 @@ MAX_FORM_FIELDS: Final = 100
 # One field may hold as much as a whole JSON body, and a ROM edit sends the
 # metadata of many providers in one form.
 MAX_FORM_TEXT_BYTES: Final = 2 * MAX_BODY_BYTES
-# The first files of a form stay in memory up to 1 MiB each, the rest only to this.
+# The first files of a form stay in memory up to 1 MiB each, and later ones only up
+# to `LATER_FILE_MEMORY_BYTES`.
 FILES_KEPT_IN_MEMORY: Final = 8
 LATER_FILE_MEMORY_BYTES: Final = 64 * 1024
 

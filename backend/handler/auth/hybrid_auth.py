@@ -73,7 +73,7 @@ def _basic_auth_user(conn: HTTPConnection, username: str, password: str) -> User
     except UnstorableValueError:
         return None
     except TooManyPasswordAttemptsException:
-        # Not recorded: the attempts that used up the limit were.
+        # Not recorded, as the attempts that used up the limit already were.
         return None
     if user is None or not user.enabled:
         record_basic_failure(

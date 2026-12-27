@@ -37,7 +37,7 @@ def keyed_digest(text: str) -> str:
 
 
 def password_digest(password: str) -> str:
-    """Tells repeats of one password apart from new ones, too short to recover it from."""
+    """A digest that tells a repeated password from a new one, too short to recover it from."""
     return keyed_digest(password)[:8]
 
 
