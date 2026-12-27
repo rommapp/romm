@@ -18,8 +18,12 @@ depends_on = None
 
 def upgrade() -> None:
     with op.batch_alter_table("platforms", schema=None) as batch_op:
-        batch_op.execute("UPDATE platforms SET igdb_id = NULL WHERE igdb_id = ''")
-        batch_op.execute("UPDATE platforms SET sgdb_id = NULL WHERE sgdb_id = ''")
+        batch_op.execute(
+            "UPDATE platforms SET igdb_id = NULL WHERE LENGTH(igdb_id) = 0"
+        )
+        batch_op.execute(
+            "UPDATE platforms SET sgdb_id = NULL WHERE LENGTH(sgdb_id) = 0"
+        )
 
         batch_op.alter_column(
             "igdb_id",
@@ -37,8 +41,8 @@ def upgrade() -> None:
         )
 
     with op.batch_alter_table("roms", schema=None) as batch_op:
-        batch_op.execute("UPDATE roms SET igdb_id = NULL WHERE igdb_id = ''")
-        batch_op.execute("UPDATE roms SET sgdb_id = NULL WHERE sgdb_id = ''")
+        batch_op.execute("UPDATE roms SET igdb_id = NULL WHERE LENGTH(igdb_id) = 0")
+        batch_op.execute("UPDATE roms SET sgdb_id = NULL WHERE LENGTH(sgdb_id) = 0")
 
         batch_op.alter_column(
             "igdb_id",

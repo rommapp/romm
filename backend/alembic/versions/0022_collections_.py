@@ -24,6 +24,11 @@ branch_labels = None
 depends_on = None
 
 
+def _prefixed(path: str) -> str:
+    """The path under `roms/`, where an earlier try may have put it already."""
+    return path if path.startswith("roms/") else f"roms/{path}"
+
+
 def upgrade() -> None:
     # Doing first the resources migration to avoid orphan collections table if migration fails
     connection = op.get_bind()
@@ -52,16 +57,16 @@ def upgrade() -> None:
 
         # Add "roms/" prefix to path_cover_s and path_cover_l
         if path_cover_s:
-            path_cover_s = f"roms/{path_cover_s}"
+            path_cover_s = _prefixed(path_cover_s)
         if path_cover_l:
-            path_cover_l = f"roms/{path_cover_l}"
+            path_cover_l = _prefixed(path_cover_l)
 
         # Add "roms/" prefix to each path in path_screenshots
         if path_screenshots:
             try:
                 path_screenshots_list = json.loads(path_screenshots)
                 path_screenshots_list = [
-                    f"roms/{path}" for path in path_screenshots_list
+                    _prefixed(path) for path in path_screenshots_list
                 ]
                 path_screenshots = json.dumps(path_screenshots_list)
             except json.JSONDecodeError:

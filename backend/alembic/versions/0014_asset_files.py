@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from config import ROMM_DB_DRIVER
 from config.config_manager import SQLITE_DB_BASE_PATH
-from utils.database import CustomJSON, get_db_url, is_postgresql
+from utils.database import CustomJSON, get_db_url, has_column, is_postgresql
 
 # revision identifiers, used by Alembic.
 revision = "0014_asset_files"
@@ -53,6 +53,9 @@ def migrate_to_supported_engine() -> None:
 
     # Copy all data from sqlite to new database
     with session.begin() as conn:
+        # All of it is copied in one transaction, so any row means it was done.
+        if conn.execute(text("SELECT 1 FROM roms UNION SELECT 1 FROM users")).first():
+            return None
         with sqlite_session.begin() as sqlite_conn:
             conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
 
@@ -161,17 +164,21 @@ def upgrade() -> None:
         batch_op.drop_constraint("fk_platform_roms", type_="foreignkey")
 
     # Drop the primary key (slug)
+    has_new_key = has_column(connection, "platforms", "id")
     with op.batch_alter_table("platforms", schema=None) as batch_op:
         pk_constraint_name = connection.dialect.get_pk_constraint(
             connection, table_name="platforms"
         )["name"]
-        batch_op.drop_constraint(constraint_name=pk_constraint_name, type_="primary")
+        if not has_new_key:
+            batch_op.drop_constraint(
+                constraint_name=pk_constraint_name, type_="primary"
+            )
         batch_op.drop_column("n_roms", if_exists=True)
 
     # Switch to new id column as platform primary key
     if is_postgresql(connection):
         op.execute("ALTER TABLE platforms ADD COLUMN id SERIAL PRIMARY KEY")
-    else:
+    elif not has_new_key:
         op.execute(
             "ALTER TABLE platforms ADD COLUMN id INTEGER(11) NOT NULL AUTO_INCREMENT PRIMARY KEY"
         )
@@ -211,7 +218,9 @@ def upgrade() -> None:
         batch_op.execute(
             "update roms set file_name_no_ext = regexp_replace(file_name, '\\.[a-z]{2,}$', '')"
         )
-        if is_postgresql(connection):
+        if not has_column(connection, "roms", "platform_slug"):
+            pass
+        elif is_postgresql(connection):
             batch_op.execute("""
                 UPDATE roms
                 SET platform_id = platforms.id
@@ -225,9 +234,13 @@ def upgrade() -> None:
 
     # Process filesize data and prepare for bulk update
     connection = op.get_bind()
-    result = connection.execute(text("SELECT id, file_size, file_size_units FROM roms"))
+    sizes = (
+        connection.execute(text("SELECT id, file_size, file_size_units FROM roms"))
+        if has_column(connection, "roms", "file_size")
+        else ()
+    )
     updates = []
-    for row in result:
+    for row in sizes:
         file_size_bytes = int(row[1] * SIZE_UNIT_TO_BYTES.get(row[2], 1))
         updates.append({"id": row[0], "file_size_bytes": file_size_bytes})
 

@@ -30,7 +30,7 @@ def upgrade() -> None:
 
     connection.execute(
         sa.text(f"""
-            CREATE VIEW sibling_roms AS
+            CREATE OR REPLACE VIEW sibling_roms AS
             SELECT
                 r1.id AS rom_id,
                 r2.id AS sibling_rom_id,

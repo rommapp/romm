@@ -12,7 +12,7 @@ MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, s
 
 CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default.
 
-Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
+MariaDB and MySQL commit each schema change, so a migration that dies part way leaves its first half behind and has to run again over it. `utils/alembic_mysql.py` makes `op.*` calls skip a change the schema already shows, on both servers. Raw SQL and data steps need their own check: `has_column` before reading a column the migration drops later, and `WHERE NOT EXISTS` on an insert that a later schema change commits. `backend/tools/resume_check.py` stops every migration at each step and verifies this.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py` (`DialectCase` and the helpers built on it), which picks each engine's spelling when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 

@@ -9,7 +9,7 @@ Create Date: 2023-12-03 10:54:46.859106
 import sqlalchemy as sa
 from alembic import op
 
-from utils.database import CustomJSON, is_postgresql
+from utils.database import CustomJSON, has_column, is_postgresql
 
 # revision identifiers, used by Alembic.
 revision = "0012_add_regions_languages"
@@ -28,6 +28,9 @@ def upgrade() -> None:
         batch_op.add_column(
             sa.Column("languages", CustomJSON(), nullable=True), if_not_exists=True
         )
+
+    if not has_column(connection, "roms", "region"):
+        return
 
     with op.batch_alter_table("roms", schema=None) as batch_op:
         # Set default values for languages and regions

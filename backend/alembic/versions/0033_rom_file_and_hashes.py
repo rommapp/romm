@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import ENUM
 
-from utils.database import CustomJSON, is_postgresql
+from utils.database import CustomJSON, has_column, is_postgresql
 
 # revision identifiers, used by Alembic.
 revision = "0033_rom_file_and_hashes"
@@ -19,69 +19,7 @@ branch_labels = None
 depends_on = None
 
 
-def upgrade() -> None:
-    connection = op.get_bind()
-
-    if is_postgresql(connection):
-        rom_file_category_enum = ENUM(
-            "GAME",
-            "DLC",
-            "HACK",
-            "MANUAL",
-            "PATCH",
-            "UPDATE",
-            "MOD",
-            "DEMO",
-            "TRANSLATION",
-            "PROTOTYPE",
-            name="romfilecategory",
-            create_type=False,
-        )
-        rom_file_category_enum.create(connection, checkfirst=True)
-    else:
-        rom_file_category_enum = sa.Enum(
-            "GAME",
-            "DLC",
-            "HACK",
-            "MANUAL",
-            "PATCH",
-            "UPDATE",
-            "MOD",
-            "DEMO",
-            "TRANSLATION",
-            "PROTOTYPE",
-            name="romfilecategory",
-        )
-
-    op.create_table(
-        "rom_files",
-        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column("rom_id", sa.Integer(), nullable=False),
-        sa.Column("file_name", sa.String(length=450), nullable=False),
-        sa.Column("file_path", sa.String(length=1000), nullable=False),
-        sa.Column("file_size_bytes", sa.BigInteger(), nullable=False),
-        sa.Column("last_modified", sa.Float(), nullable=True),
-        sa.Column("crc_hash", sa.String(length=100), nullable=True),
-        sa.Column("md5_hash", sa.String(length=100), nullable=True),
-        sa.Column("sha1_hash", sa.String(length=100), nullable=True),
-        sa.Column("category", rom_file_category_enum, nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["rom_id"], ["roms.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        if_not_exists=True,
-    )
-
+def _copy_files(connection: sa.Connection) -> None:
     # An upgrade that stopped after this insert would list every file twice.
     op.execute("DELETE FROM rom_files")
     # JSON_UNQUOTE gives the word null for a JSON null.
@@ -147,6 +85,74 @@ def upgrade() -> None:
             AND JSON_TYPE(JSON_EXTRACT(file_data, '$.filename')) = 'STRING'
             AND JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.filename')) <> '';
             """)
+
+
+def upgrade() -> None:
+    connection = op.get_bind()
+
+    if is_postgresql(connection):
+        rom_file_category_enum = ENUM(
+            "GAME",
+            "DLC",
+            "HACK",
+            "MANUAL",
+            "PATCH",
+            "UPDATE",
+            "MOD",
+            "DEMO",
+            "TRANSLATION",
+            "PROTOTYPE",
+            name="romfilecategory",
+            create_type=False,
+        )
+        rom_file_category_enum.create(connection, checkfirst=True)
+    else:
+        rom_file_category_enum = sa.Enum(
+            "GAME",
+            "DLC",
+            "HACK",
+            "MANUAL",
+            "PATCH",
+            "UPDATE",
+            "MOD",
+            "DEMO",
+            "TRANSLATION",
+            "PROTOTYPE",
+            name="romfilecategory",
+        )
+
+    op.create_table(
+        "rom_files",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("rom_id", sa.Integer(), nullable=False),
+        sa.Column("file_name", sa.String(length=450), nullable=False),
+        sa.Column("file_path", sa.String(length=1000), nullable=False),
+        sa.Column("file_size_bytes", sa.BigInteger(), nullable=False),
+        sa.Column("last_modified", sa.Float(), nullable=True),
+        sa.Column("crc_hash", sa.String(length=100), nullable=True),
+        sa.Column("md5_hash", sa.String(length=100), nullable=True),
+        sa.Column("sha1_hash", sa.String(length=100), nullable=True),
+        sa.Column("category", rom_file_category_enum, nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["rom_id"], ["roms.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        if_not_exists=True,
+    )
+
+    # The first rename also commits the copy, so from then on it is complete.
+    if has_column(connection, "roms", "file_name"):
+        _copy_files(connection)
 
     with op.batch_alter_table("roms", schema=None) as batch_op:
         batch_op.alter_column(

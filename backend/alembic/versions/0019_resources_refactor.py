@@ -35,6 +35,8 @@ class Resources:
         self.moves: dict[Path, Path] = {}
         # Entries of one platform and name shared their files, so others get a copy.
         self.copies: list[tuple[Path, Path]] = []
+        # The first ROM of each platform and name, by the name of its old folder.
+        self.first: dict[tuple[str, str], str] = {}
 
     def _places(self, path: str, folder: str) -> tuple[Path, str] | None:
         """The file behind a path such as `snes/Some%20Name/cover/big.png`, and its new path."""
@@ -57,6 +59,14 @@ class Resources:
         if places is None:
             return
         source, target = places[0], self.root / places[1]
+        if not source.exists():
+            # An older version of this migration moved a shared folder whole.
+            platform, _, _ = folder.partition("/")
+            first = self.first.get((platform, source.parents[1].name))
+            moved = self.root / f"{first}/{source.parent.name}/{source.name}"
+            if first and first != folder and moved.is_file():
+                self.copies.append((moved, target))
+                return
         if source in self.moves:
             self.copies.append((self.moves[source], target))
         else:
@@ -92,11 +102,14 @@ def upgrade() -> None:
     ).all()
     roms = connection.execute(
         sa.text(
-            "SELECT id, platform_id, path_cover_s, path_cover_l, path_screenshots FROM roms"
+            "SELECT id, name, platform_id, path_cover_s, path_cover_l, path_screenshots FROM roms ORDER BY id"
         )
     ).all()
 
     resources = Resources()
+    for rom in roms:
+        folder = f"{rom.platform_id}/{rom.id}"
+        resources.first.setdefault((str(rom.platform_id), rom.name or ""), folder)
     for rom in roms:
         for path in (rom.path_cover_s, rom.path_cover_l, *_screenshots(rom)):
             resources.plan(path or "", f"{rom.platform_id}/{rom.id}")
