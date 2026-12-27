@@ -38,6 +38,7 @@ def every(trial: Trial, scale: float) -> Iterator[Case]:
 
 def strikes(trial: Trial, many: Callable[[int], int]) -> Iterator[Case]:
     counts = {"backup": 3, "migrate": 8, "check": 1, "commit": 3, "undo": 7}
+    counts |= {"convert": 2, "files": 2}
     for action, share in (("kill", 1.0), ("term", 0.4), ("database", 0.5)):
         for phase, count in counts.items():
             for point in trial.points(phase, many(max(1, round(count * share)))):
@@ -108,7 +109,7 @@ def _full_disk(trial: Trial, name: str, mode: str, fault: dict[str, Any]) -> lis
             sh(
                 "tar",
                 "xzf",
-                str(lab.fixtures / lab.kind / trial.release / "romm.tar.gz"),
+                str(lab.source(trial.release) / "romm.tar.gz"),
                 "-C",
                 str(lab.romm),
             )

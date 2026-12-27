@@ -130,6 +130,7 @@ class Lab:
         self.small = self.root / f"{self.kind}-small"
         self.romm = self.root / f"{self.kind}-romm"
         self.mysql = self.kind != "postgresql"
+        self.resets = 0
 
     # The server
 
@@ -213,10 +214,20 @@ class Lab:
 
     # One case
 
+    def source(self, release: str) -> Path:
+        """`+latin1+latin1_swedish_ci/3.0.0` is a release on a variant of the engine."""
+        variant, _, tag = release.rpartition("/")
+        return self.fixtures / f"{self.kind}{variant}" / tag
+
     def reset(self, release: str) -> None:
         """Back to the fixture: the release's own database and files, and no backups."""
-        source = self.fixtures / self.kind / release
+        source = self.source(release)
         self.unlock_backups()
+        self.resets += 1
+        if self.resets % 8 == 0:
+            # It gathers memory with every table made, up to its limit.
+            sh("docker", "restart", self.name)
+        self.start()
         self.empty_balloons()
         if self.mysql:
             # A hundred cases would fill the disk with binary logs.
@@ -237,7 +248,8 @@ class Lab:
         if self.mysql:
             sql = sql.replace(OWN_DATABASE, f"`{DATABASE}`.".encode())
             self.admin(f"DROP DATABASE IF EXISTS {DATABASE}")
-            self.admin(f"CREATE DATABASE {DATABASE}")
+            charset = "CHARACTER SET latin1" if "+latin1" in release else ""
+            self.admin(f"CREATE DATABASE {DATABASE} {charset}")
             client = "mariadb" if self.kind == "mariadb" else "mysql"
             command = [client, "-uroot", f"-p{PASSWORD}", "-h127.0.0.1", f"-P{port}"]
             command += ["--default-character-set=utf8mb4", DATABASE]
@@ -355,6 +367,7 @@ class Lab:
             return [dict(r) for r in conn.execute(sa.text(sql)).mappings()]
 
         rows, schema = {}, {}
+        schema["the database"] = str(ask("SELECT @@collation_database AS c")[0]["c"])
         for record in ask("SHOW FULL TABLES"):
             name, kind = record.values()
             made = [*conn.execute(sa.text(f"SHOW CREATE TABLE `{name}`")).one()][1]
