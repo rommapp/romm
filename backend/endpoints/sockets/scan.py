@@ -50,7 +50,12 @@ from handler.filesystem import (
     fs_resource_handler,
     fs_rom_handler,
 )
-from handler.filesystem.roms_handler import FSRom, ParsedRomFiles, fs_rom_full_path
+from handler.filesystem.roms_handler import (
+    FileReadRules,
+    FSRom,
+    ParsedRomFiles,
+    fs_rom_full_path,
+)
 from handler.jobs.scan import (
     get_blocking_library_scans,
     get_queued_scan_jobs,
@@ -116,7 +121,7 @@ from models.audit_event import AuditAction
 from models.firmware import Firmware
 from models.notification import NotificationKind, NotificationLevel
 from models.platform import Platform
-from models.rom import Rom, RomFile
+from models.rom import QuickScanFile, Rom, RomFile
 from models.user import User
 from tasks.tasks import update_job_meta
 from utils import emoji
@@ -247,6 +252,12 @@ def _scan_in_flight_message(running: Job | None, queued: list[Job]) -> str:
 # A scan reports once per rom, and each report is a synchronous redis write plus
 # a publish. Coalescing keeps that cost off the per-rom path.
 SCAN_STATS_PUBLISH_INTERVAL = 0.25
+
+# File rows held at once while a quick scan looks for unchanged ROMs. A ROM with
+# more files than this is refreshed instead.
+UNCHANGED_CHECK_MAX_FILES: Final = 5000
+# How many ROMs are checked between two looks at the stop flag.
+UNCHANGED_CHECK_GROUP_ROMS: Final = 20
 
 # The failure reason sent to users with hidden entries, in place of the real one.
 _SCAN_FAILED_REDACTED: Final = "it stopped on an error"
@@ -1070,6 +1081,66 @@ async def _emit_restored_roms(audience: ScanAudience, restored_roms: list[Rom]) 
             await emit_scanning_rom(audience, hydrated_rom, is_new=False)
 
 
+async def _skip_unchanged_roms(
+    platform: Platform,
+    fs_roms: Sequence[FSRom],
+    ignored_rom_ids: set[int],
+    rules: FileReadRules,
+    scan_semaphore: asyncio.Semaphore,
+    audience: ScanAudience,
+    scan_stats: ScanStats,
+) -> set[str]:
+    """Count the known ROMs a quick scan can tell are unchanged as scanned.
+
+    Args:
+        ignored_rom_ids: ROMs to leave to `_identify_rom` whatever their files.
+
+    Returns:
+        The full paths of the ROMs counted.
+    """
+    listed = {fs_rom_full_path(fs_rom) for fs_rom in fs_roms}
+    roms = {
+        rom.id: rom
+        for rom in db_rom_handler.get_quick_scan_roms(
+            platform.id, {fs_rom["fs_name"] for fs_rom in fs_roms}
+        )
+        if rom.full_path in listed and rom.id not in ignored_rom_ids
+    }
+    validate_path = fs_rom_handler.cached_path_validator()
+    unchanged: set[str] = set()
+
+    def find_unchanged(group: Sequence[tuple[int, list[QuickScanFile]]]) -> list[str]:
+        return [
+            roms[rom_id].full_path
+            for rom_id, files in group
+            if fs_rom_handler.is_unchanged(roms[rom_id], files, rules, validate_path)
+        ]
+
+    async def skip_group(group: Sequence[tuple[int, list[QuickScanFile]]]) -> None:
+        async with scan_semaphore:
+            if redis_client.get(STOP_SCAN_FLAG):
+                return
+            found = await asyncio.to_thread(find_unchanged, group)
+            if found:
+                unchanged.update(found)
+                await scan_stats.increment(audience=audience, scanned_roms=len(found))
+
+    unread = list(roms)
+    while unread:
+        files_by_rom, unread = db_rom_handler.get_quick_scan_files(
+            unread, max_files=UNCHANGED_CHECK_MAX_FILES
+        )
+        await asyncio.gather(
+            *(
+                skip_group(group)
+                for group in batched(
+                    files_by_rom.items(), UNCHANGED_CHECK_GROUP_ROMS, strict=False
+                )
+            )
+        )
+    return unchanged
+
+
 async def _identify_platform(
     platform_slug: str,
     scan_type: ScanType,
@@ -1192,6 +1263,13 @@ async def _identify_platform(
     # scan stopped in between, so ROMs are only grouped when there is no lookup.
     writer = NewRomWriter(scan_semaphore, grouped=not metadata_sources)
 
+    rules = await fs_rom_handler.file_read_rules(
+        platform.slug,
+        cnfg,
+        calculate_hashes=not cnfg.SKIP_HASH_CALCULATION,
+        extract_title_ids=not cnfg.SKIP_TITLE_ID_EXTRACTION,
+    )
+
     async def scan_rom_with_semaphore(fs_rom: FSRom, rom: Rom | None) -> None:
         """Scan a single ROM with semaphore limiting"""
         is_new = rom is None
@@ -1215,6 +1293,24 @@ async def _identify_platform(
             )
 
     for fs_roms_batch in batched(fs_roms, 200, strict=False):
+        if scan_type == ScanType.QUICK and not roms_ids:
+            unchanged = await _skip_unchanged_roms(
+                platform,
+                fs_roms_batch,
+                ignored_rom_ids=previously_missing_rom_ids,
+                rules=rules,
+                scan_semaphore=scan_semaphore,
+                audience=audience,
+                scan_stats=scan_stats,
+            )
+            fs_roms_batch = tuple(
+                fs_rom
+                for fs_rom in fs_roms_batch
+                if fs_rom_full_path(fs_rom) not in unchanged
+            )
+            if not fs_roms_batch:
+                continue
+
         # Keyed by full path so same-named files in different folders don't collide.
         # File rows load per rom under the semaphore, so at most SCAN_WORKERS roms' rows are held.
         roms_by_full_path = db_rom_handler.get_roms_by_fs_name(

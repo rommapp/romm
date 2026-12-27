@@ -83,6 +83,8 @@ from models.rom import (
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
     TOP_LEVEL_FILE_CLAUSE,
+    QuickScanFile,
+    QuickScanRom,
     Rom,
     RomDeletionTarget,
     RomFacets,
@@ -2898,6 +2900,59 @@ class DBRomsHandler(DBBaseHandler):
         )
 
         return {rom.full_path: rom for rom in roms}
+
+    @begin_session
+    def get_quick_scan_roms(
+        self,
+        platform_id: int,
+        fs_names: Iterable[str],
+        session: Session = INJECTED_SESSION,
+    ) -> list[QuickScanRom]:
+        """The ROMs with these file names that have a file and aren't missing."""
+        rows = session.execute(
+            select(*(getattr(Rom, column) for column in QuickScanRom._fields)).where(
+                Rom.platform_id == platform_id,
+                Rom.fs_name.in_(fs_names),
+                Rom.missing_from_fs.is_(False),
+                not_(rom_without_file()),
+            )
+        )
+        return [QuickScanRom(*row) for row in rows]
+
+    @begin_session
+    def get_quick_scan_files(
+        self,
+        rom_ids: Sequence[int],
+        max_files: int,
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[dict[int, list[QuickScanFile]], list[int]]:
+        """The files of as many of these ROMs as fit in `max_files` rows.
+
+        Returns:
+            The files by ROM id, without any ROM that has no files or more than
+            `max_files`, and the ids of the ROMs left to read.
+        """
+        rows = session.execute(
+            select(*(getattr(RomFile, column) for column in QuickScanFile._fields))
+            .where(RomFile.rom_id.in_(rom_ids))
+            .order_by(RomFile.rom_id)
+            .limit(max_files + 1)
+        ).all()
+        files: dict[int, list[QuickScanFile]] = {}
+        for row in rows:
+            file = QuickScanFile(*row)
+            files.setdefault(file.rom_id, []).append(file)
+        if len(rows) <= max_files:
+            return files, []
+
+        # The limit may have cut the last ROM's rows short.
+        cut_id = next(reversed(files))
+        del files[cut_id]
+        return files, [
+            rom_id
+            for rom_id in rom_ids
+            if rom_id > cut_id or (files and rom_id == cut_id)
+        ]
 
     @begin_session
     def get_roms_by_fs_names_no_ext(
