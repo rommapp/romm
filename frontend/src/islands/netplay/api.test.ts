@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchOpenRooms } from "./api";
+import { fetchOpenRooms, fetchRollbackRooms } from "./api";
 
 describe("fetchOpenRooms", () => {
   it("lists only the streamed rooms for the game", async () => {
@@ -24,6 +24,7 @@ describe("fetchOpenRooms", () => {
 
     await expect(fetchOpenRooms(7)).resolves.toEqual(rooms);
     expect(fetchMock).toHaveBeenCalledWith("/api/netplay/list?game_id=7");
+    await expect(fetchRollbackRooms(7)).resolves.toEqual({ s2: rollback });
   });
 
   it("returns no rooms when the listing fails", async () => {

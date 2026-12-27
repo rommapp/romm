@@ -1,0 +1,39 @@
+import type { NetcoreFactory } from "./rollback/core";
+
+const CORES_PATH = "/assets/netcores";
+
+/** A core build as `netcores/build.py` describes it. */
+interface CoreManifest {
+  core: string;
+  /** SHA-256 of the wasm; two players stay in step only on the same one. */
+  build: string;
+}
+
+export interface LoadedCore extends CoreManifest {
+  factory: NetcoreFactory;
+  wasmBinary: ArrayBuffer;
+}
+
+async function fetchCoreFile(name: string, init?: RequestInit) {
+  const response = await fetch(`${CORES_PATH}/${name}`, init);
+  if (!response.ok) throw new Error(`${name} answered ${response.status}`);
+  return response;
+}
+
+/** Fetches a core; the build in the address keeps a cached file from outliving an update. */
+export async function loadCore(core: string): Promise<LoadedCore> {
+  const manifest = await fetchCoreFile(`${core}.json`, { cache: "no-cache" });
+  const { build } = (await manifest.json()) as CoreManifest;
+  const [wasm, script] = await Promise.all([
+    fetchCoreFile(`${core}.wasm?v=${build}`),
+    import(
+      /* @vite-ignore */ `${CORES_PATH}/${core}.mjs?v=${build}`
+    ) as Promise<{ default: NetcoreFactory }>,
+  ]);
+  return {
+    core,
+    build,
+    factory: script.default,
+    wasmBinary: await wasm.arrayBuffer(),
+  };
+}

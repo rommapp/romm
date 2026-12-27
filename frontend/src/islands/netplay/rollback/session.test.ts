@@ -38,7 +38,14 @@ interface Link {
 }
 
 /** Two sessions joined by a simulated line, stepped one frame at a time. */
-function pair(link: Link, options: { inputDelay?: number } = {}) {
+function pair(
+  link: Link,
+  options: {
+    inputDelay?: number;
+    onSettled?: (frame: number, core: FakeCore) => void;
+  } = {},
+) {
+  const { onSettled, ...rest } = options;
   let seed = 7;
   const random = () =>
     (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
@@ -52,7 +59,8 @@ function pair(link: Link, options: { inputDelay?: number } = {}) {
         core,
         players: 2,
         localPlayer,
-        ...options,
+        ...rest,
+        ...(onSettled ? { onSettled: (frame) => onSettled(frame, core) } : {}),
         onDesync: (frame) => desyncs.push(frame),
         send: (bytes) => {
           if (random() < (link.loss ?? 0)) return;
@@ -161,6 +169,61 @@ describe("RollbackSession", () => {
     }
     expect(sessions[0]!.stats.frame).toBeGreaterThan(380);
     expect(desyncs).toEqual([]);
+  });
+
+  it("shows both sides the same machine at the same settled frames", () => {
+    const seen = new Map<FakeCore, [number, number][]>();
+    const { cores, desyncs } = play(
+      900,
+      { delay: 5, jitter: 3, loss: 0.05 },
+      {
+        onSettled: (frame: number, core: FakeCore) => {
+          seen.set(core, [...(seen.get(core) ?? []), [frame, core.value]]);
+        },
+      },
+    );
+    const [ours, theirs] = cores.map((core) => seen.get(core)!);
+    const shared = Math.min(ours!.length, theirs!.length);
+    expect(shared).toBeGreaterThan(10);
+    expect(ours!.slice(0, shared)).toEqual(theirs!.slice(0, shared));
+    expect(desyncs).toEqual([]);
+  });
+
+  it("reads the newest settled frame on demand, then stands in the present again", () => {
+    const { sessions, cores, tick, deliver, pads, desyncs } = pair({
+      delay: 4,
+    });
+    const step = () => {
+      tick();
+      deliver();
+      for (const [p, s] of sessions.entries())
+        s.advance(pads(p, s.stats.frame));
+    };
+    for (let f = 0; f < 90; f++) step();
+    let at = -1;
+    sessions[0]!.atSettled((frame) => {
+      at = frame;
+      cores[0]!.value ^= 1; // What is done to a settled frame must not leak out.
+    });
+    expect(at).toBeLessThan(sessions[0]!.stats.frame);
+    expect(at).toBeGreaterThan(sessions[0]!.stats.frame - 12);
+    for (let f = 0; f < 200; f++) step();
+    expect(desyncs).toEqual([]);
+  });
+
+  it("plays on around an empty seat", () => {
+    const core = new FakeCore();
+    const session = new RollbackSession({
+      core,
+      players: 2,
+      localPlayer: 0,
+      vacant: [1],
+      send: () => {},
+    });
+    for (let f = 0; f < 300; f++) {
+      expect(session.advance({ buttons: f & 3, sticks: 0 })).toBe("ran");
+    }
+    expect(session.stats.rollbacks).toBe(0);
   });
 
   it("tells the side that runs ahead to slow down", () => {
