@@ -931,7 +931,9 @@ class TestSmartCollectionEndpoints:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["rom_ids"] == [rom.id]
 
-    @pytest.mark.parametrize("criteria", ["[]", "1", '"x"', "null"])
+    @pytest.mark.parametrize(
+        "criteria", ["[]", "1", '"x"', "null", '{"a": NaN}', "[" * 50_000]
+    )
     def test_non_object_criteria_are_rejected(
         self, client, access_token: str, admin_user: User, criteria: str
     ):

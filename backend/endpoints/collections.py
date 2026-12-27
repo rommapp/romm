@@ -1,5 +1,4 @@
 import asyncio
-import json
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from io import BytesIO
@@ -47,6 +46,7 @@ from models.collection import (
     SmartCollection,
     VirtualCollection,
 )
+from utils.json_module import loads_strict
 from utils.router import APIRouter
 from utils.validation import BulkIds, ValidationError
 
@@ -112,8 +112,8 @@ def _criteria_collection_id(criteria: object) -> int | None:
 
 def _parse_filter_criteria(raw: str) -> dict[str, Any]:
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as e:
+        parsed = loads_strict(raw)
+    except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON for filter_criteria field",

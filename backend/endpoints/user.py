@@ -1,6 +1,5 @@
 import asyncio
 import html
-import json
 import secrets
 from typing import Annotated, Any, Final
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -76,6 +75,7 @@ from tasks.registry import (
     SYNC_STEAM_LIBRARIES_TASK,
     enqueue_task,
 )
+from utils.json_module import loads_strict
 from utils.rate_limit import enforce_rate_limit
 from utils.router import APIRouter
 from utils.urls import get_public_base_url
@@ -630,7 +630,7 @@ async def update_user(
 
     if form_data.ui_settings is not None:
         try:
-            ui_settings = json.loads(form_data.ui_settings)
+            ui_settings = loads_strict(form_data.ui_settings)
             if not isinstance(ui_settings, dict):
                 msg = "Invalid ui_settings JSON: not an object"
                 log.error(msg)
@@ -639,7 +639,7 @@ async def update_user(
                     detail=msg,
                 )
             cleaned_data["ui_settings"] = ui_settings
-        except (json.JSONDecodeError, ValueError) as exc:
+        except ValueError as exc:
             msg = f"Invalid ui_settings JSON: {str(exc)}"
             log.error(msg)
             raise HTTPException(

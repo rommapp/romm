@@ -2540,3 +2540,25 @@ def test_a_push_refuses_a_bank_past_the_maximum(
     response = post(client, headers, manifest(game_file, label="default", states=bank))
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"\xff\xfe\xfd",
+        b'{"rom_id": NaN}',
+        b'{"rom_id": ' + b"9" * 5000 + b"}",
+        b'{"rom_id": ' + b"[" * 100_000,
+    ],
+    ids=["not-utf8", "nan", "digits", "nested"],
+)
+def test_an_unreadable_manifest_is_unprocessable(
+    client: TestClient, access_token: str, raw: bytes
+):
+    response = client.post(
+        "/api/snapshots",
+        files={"manifest": ("manifest.json", raw, "application/json")},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

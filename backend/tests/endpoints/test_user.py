@@ -793,3 +793,20 @@ def test_uploading_an_avatar_removes_the_synced_oidc_one(
     assert response.json()["avatar_path"] == f"{avatar_dir}/avatar.png"
     assert not synced.exists()
     assert (tmp_path / avatar_dir / "avatar.png").exists()
+
+
+@pytest.mark.parametrize(
+    "ui_settings",
+    ['{"a": NaN}', '{"a": 1e999}', '{"a": ' + "9" * 5000 + "}", '{"a":' + "[" * 50_000],
+    ids=["nan", "infinity", "digits", "nested"],
+)
+def test_ui_settings_a_json_column_cannot_hold_are_rejected(
+    client, access_token: str, viewer_user: User, ui_settings: str
+):
+    response = client.put(
+        f"/api/users/{viewer_user.id}",
+        data={"ui_settings": ui_settings},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST

@@ -1,6 +1,5 @@
 import asyncio
 import binascii
-import json
 import posixpath
 import re
 from base64 import b64encode
@@ -198,6 +197,7 @@ from utils.background_tasks import fire_and_forget
 from utils.database import is_statement_timeout
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.hashing import crc32_to_hex
+from utils.json_module import loads_strict
 from utils.m3u import generate_m3u_content, needs_generated_playlist
 from utils.nginx import (
     FileRedirectResponse,
@@ -551,8 +551,8 @@ def parse_raw_metadata(
         return None
 
     try:
-        metadata = json.loads(str(raw_json))
-    except json.JSONDecodeError as e:
+        metadata = loads_strict(str(raw_json))
+    except ValueError as e:
         log.warning(f"Invalid JSON for {form_key}: {e}")
         return None
 

@@ -82,6 +82,7 @@ from models.rom import Rom, RomFile
 from models.snapshot import STATE_SLOT_MAX_LENGTH, Snapshot, SnapshotKind
 from models.user import User
 from utils.auth import create_or_find_web_device, require_device, token_device_id
+from utils.json_module import loads_strict
 from utils.router import APIRouter
 from utils.uploads import check_asset_upload_size, check_emulator_folder_name
 from utils.validation import MAX_LIST_VALUES
@@ -530,11 +531,11 @@ def _unprocessable(key: str, reason: str) -> HTTPException:
     )
 
 
-def _upload_members(key: str, upload: UploadFile) -> tuple[list[str], bool]:
+async def _upload_members(key: str, upload: UploadFile) -> tuple[list[str], bool]:
     """The upload's archive entries, or its own name for a raw file, and
     whether it is an archive."""
     try:
-        names = check_upload(upload.file)
+        names = await asyncio.to_thread(check_upload, upload.file)
     except UnsafeArchive as exc:
         raise _unprocessable(key, str(exc)) from exc
     if names is None:
@@ -547,17 +548,16 @@ async def _read_push(
 ) -> tuple[ManifestPayload, dict[str, UploadPart], list[str]]:
     """The push's manifest, its content parts, and the save part's members."""
     form = await request.form()
-    raw = form.get("manifest")
-    if not isinstance(raw, str):
-        if raw is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="A manifest part is required",
-            )
-        raw = (await raw.read()).decode()
+    part = form.get("manifest")
+    if part is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A manifest part is required",
+        )
+    raw = part if isinstance(part, str) else await part.read()
     try:
-        payload = ManifestPayload.model_validate(json.loads(raw))
-    except (json.JSONDecodeError, ValidationError) as exc:
+        payload = ManifestPayload.model_validate(loads_strict(raw))
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
@@ -601,7 +601,7 @@ async def _read_push(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown part {key}"
             )
-        members, archived = _upload_members(key, upload)
+        members, archived = await _upload_members(key, upload)
         if key == SAVE_PART:
             save_members, save_archived = members, archived
         screenshot = uploads.get(
