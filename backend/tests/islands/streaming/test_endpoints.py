@@ -116,7 +116,7 @@ from models.permission import (
 )
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
-from models.user import Role, User
+from models.user import KIOSK_USER_ID, Role, User
 from utils.memory_cards import content_hash_of_bytes
 from utils.secret_box import seal
 from utils.uploads import apply_datetime_tag
@@ -16905,11 +16905,33 @@ def test_swap_candidates_grey_out_a_game_a_guest_cannot_see(
     assert reasons[shared.id] is None
 
 
-@pytest.mark.parametrize("guest_id", [999999, None])
+@pytest.mark.parametrize("deleted", [False, True])
+def test_a_disabled_or_deleted_guest_blocks_no_swap(
+    client, access_token, admin_user, viewer_user: User, deleted: bool
+):
+    """Their seat is gone, though the broker goes on listing it."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    guest_id = viewer_user.id
+    if deleted:
+        db_user_handler.delete_user(guest_id)
+    else:
+        db_user_handler.update_user(guest_id, {"enabled": False})
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        r = _candidates(
+            client, access_token, "ps2", collection.id, viewers=[{"user_id": guest_id}]
+        )
+    reasons = {c["rom_id"]: c["reason"] for c in r.json()["candidates"]}
+    assert reasons[game_b.id] is None
+
+
+@pytest.mark.parametrize("guest_id", [KIOSK_USER_ID, None])
 def test_swap_candidates_grey_out_every_game_for_a_guest_romm_cannot_check(
     client, access_token, admin_user, guest_id: int | None
 ):
-    """A guest RomM has no user for may be hidden from anything."""
+    """A guest without an account may be hidden from anything."""
     game_a = _rom_on("ps2")
     game_b = _rom_on("ngc")
     collection = _collection_of(admin_user, game_a, game_b)
