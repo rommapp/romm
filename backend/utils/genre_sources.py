@@ -21,15 +21,12 @@ GENRE_SOURCE_COLUMNS: Final = (
     "ifdb_metadata",
 )
 
-# The ROM columns `compute_genre_source` reads, so writers know when to recompute it.
-GENRE_INPUT_COLUMNS: Final = (*GENRE_SOURCE_COLUMNS, "hasheous_metadata")
-
 
 def compute_genre_source(metadata: Mapping[str, Any]) -> str | None:
     """Precompute `Rom.genre_source`, the best-ranked provider column with genres.
 
     Args:
-        metadata: Each `GENRE_INPUT_COLUMNS` column's value, by column name.
+        metadata: Each `GENRE_SOURCE_COLUMNS` column's value, by column name.
     """
     candidates = [
         column
@@ -41,10 +38,6 @@ def compute_genre_source(metadata: Mapping[str, Any]) -> str | None:
         return next(iter(candidates), None)
 
     for source in cm.get_config().SCAN_METADATA_PRIORITY:
-        column = f"{source}_metadata"
-        # Hasheous stores the genres it finds in IGDB's column.
-        if source == "hasheous" and metadata.get(column):
-            column = "igdb_metadata"
-        if column in candidates:
+        if (column := f"{source}_metadata") in candidates:
             return column
     return candidates[0]

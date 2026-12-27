@@ -59,7 +59,7 @@ from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, ExactText, is_non_blank
-from utils.genre_sources import GENRE_INPUT_COLUMNS, compute_genre_source
+from utils.genre_sources import GENRE_SOURCE_COLUMNS, compute_genre_source
 from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.title_folding import SEARCH_TITLE_SEPARATOR, alias_key, fold_search_title
 
@@ -1804,7 +1804,7 @@ DERIVED_ROM_COLUMNS: tuple[
 ] = (
     ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
     ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
-    ("genre_source", GENRE_INPUT_COLUMNS, compute_genre_source),
+    ("genre_source", GENRE_SOURCE_COLUMNS, compute_genre_source),
 )
 
 DERIVED_SOURCE_COLUMNS = (

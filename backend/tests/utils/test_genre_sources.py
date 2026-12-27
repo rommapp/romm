@@ -54,21 +54,6 @@ def _shown_genres(rom_id: int) -> list[str] | None:
         (["hltb"], {"ss_metadata": SS, "igdb_metadata": IGDB}, "igdb_metadata"),
         (["igdb"], {"ss_metadata": SS, "igdb_metadata": None}, "ss_metadata"),
         (["igdb"], {}, None),
-        # Hasheous fills IGDB's column, so its rank counts once it matched.
-        (
-            ["hasheous", "ss", "igdb"],
-            {
-                "hasheous_metadata": {"nointro_match": True},
-                "igdb_metadata": IGDB,
-                "ss_metadata": SS,
-            },
-            "igdb_metadata",
-        ),
-        (
-            ["hasheous", "ss", "igdb"],
-            {"hasheous_metadata": {}, "igdb_metadata": IGDB, "ss_metadata": SS},
-            "ss_metadata",
-        ),
     ],
 )
 def test_the_best_ranked_provider_with_genres_wins(
