@@ -178,6 +178,8 @@ function onCreate() {
         <RSegmentedControl
           v-if="solo && link"
           v-model="mode"
+          variant="tab"
+          class="room-browser__mode"
           :items="modes"
           :aria-label="t('netplay.create-room')"
         />
@@ -294,6 +296,9 @@ function onCreate() {
 }
 .room-browser__hint {
   margin: 0;
+}
+.room-browser__mode {
+  align-self: flex-start;
 }
 .room-browser__unlock {
   flex: 1 1 160px;
