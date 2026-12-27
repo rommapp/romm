@@ -1572,6 +1572,28 @@ def test_an_admin_invite_stops_working_when_its_inviter_is_no_admin(
     assert db_user_handler.get_user_by_username("invitee") is None
 
 
+def test_an_admin_invite_stops_working_when_its_inviter_only_manages_users(
+    client, admin_user: User
+):
+    inviter = db_user_handler.add_user(
+        User(username="other_admin", hashed_password="x", role=Role.ADMIN)
+    )
+    admin_invite, user_invite = (
+        auth_handler.generate_invite_link_token(inviter, role=role)
+        for role in ("admin", "user")
+    )
+
+    db_user_handler.update_user(inviter.id, {"role": Role.USER})
+    db_permission_handler.replace_user_overrides(
+        inviter.id, [(PermEntity.USERS, PermAction.WRITE, True, False)]
+    )
+
+    refused = _register(client, admin_invite, "invitee_1")
+    assert refused.status_code == HTTPStatus.BAD_REQUEST
+    assert db_user_handler.get_user_by_username("invitee_1") is None
+    assert _register(client, user_invite, "invitee_2").status_code == HTTPStatus.CREATED
+
+
 def test_a_user_managers_invite_lasts_as_long_as_their_grant(
     client, admin_user: User, viewer_user: User
 ):

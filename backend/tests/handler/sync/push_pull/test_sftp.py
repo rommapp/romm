@@ -155,6 +155,19 @@ async def test_remove_tree_removes_links_without_entering_them(
     ]
 
 
+@pytest.mark.parametrize("type_", [REGULAR, DIRECTORY])
+async def test_remove_tree_refuses_a_name_that_leaves_the_folder(
+    remote: SftpRemote, sftp: _FakeSFTP, type_: int
+):
+    sftp.listings["/saves/PSP"] = [_name("../GBA", type_)]
+    sftp.listings["/saves/PSP/../GBA"] = [_name("a.srm", REGULAR)]
+
+    with pytest.raises(ValueError, match="lists the name"):
+        await remote.remove_tree("/saves/PSP")
+
+    assert sftp.removed == []
+
+
 @pytest.mark.parametrize(
     "use",
     [
