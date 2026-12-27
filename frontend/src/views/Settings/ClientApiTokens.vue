@@ -153,8 +153,8 @@ function openRegenerate(token: ClientTokenSchema) {
 
 // The list is a shallow ref, so a row is replaced rather than edited in place.
 function setEnabled(tokenId: number, enabled: boolean) {
-  tokens.value = tokens.value.map((t) =>
-    t.id === tokenId ? { ...t, enabled } : t,
+  tokens.value = tokens.value.map((token) =>
+    token.id === tokenId ? { ...token, enabled } : token,
   );
 }
 

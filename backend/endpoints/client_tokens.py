@@ -56,7 +56,7 @@ MAX_TOKENS_PER_USER = 25
 
 
 class ClientTokenCreatePayload(BaseModel):
-    name: str
+    name: str = Field(max_length=CLIENT_TOKEN_NAME_MAX_LENGTH)
     scopes: list[str] = Field(min_length=1)
     expires_in: str | None = None
 

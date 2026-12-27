@@ -19,7 +19,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.redis_handler import sync_cache
-from models.client_token import ClientToken
+from models.client_token import CLIENT_TOKEN_NAME_MAX_LENGTH, ClientToken
 from models.device import Device
 from models.permission import PermAction, PermEntity
 from models.user import Role, User
@@ -170,6 +170,17 @@ class TestClientTokenCRUD:
             headers={"Authorization": f"Bearer {access_token}"},
         )
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_create_token_name_too_long(self, client, access_token, admin_user):
+        response = client.post(
+            "/api/client-tokens",
+            json={
+                "name": "x" * (CLIENT_TOKEN_NAME_MAX_LENGTH + 1),
+                "scopes": ["roms.read"],
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_create_token_invalid_expiry(self, client, access_token, admin_user):
         response = client.post(
@@ -473,7 +484,12 @@ class TestClientTokenUpdate:
         assert response.json()["enabled"] is False
 
     @pytest.mark.parametrize(
-        "payload", [{"name": "   "}, {"name": "x" * 256}, {"scopes": []}]
+        "payload",
+        [
+            {"name": "   "},
+            {"name": "x" * (CLIENT_TOKEN_NAME_MAX_LENGTH + 1)},
+            {"scopes": []},
+        ],
     )
     def test_rejects_invalid_values(self, client, headers, admin_user, payload):
         token, _ = make_device_token(admin_user, None)
