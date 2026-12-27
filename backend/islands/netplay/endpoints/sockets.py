@@ -305,9 +305,6 @@ async def open_room(sid: str, data: RoomData) -> str | None:
 
     await leave_room(sid)
 
-    if await netplay_handler.get(session_id):
-        return "Room already exists"
-
     # A malformed value would break the room listing for everyone on this ROM.
     max_players = data.get("maxPlayers")
     if not isinstance(max_players, int) or max_players < 1:
@@ -325,8 +322,11 @@ async def open_room(sid: str, data: RoomData) -> str | None:
         max_players=max_players,
         accounts={sid: access.user_id},
     )
-    await netplay_handler.set(session_id, new_room)
-    await _enter_room(sid, session_id, player_id, new_room)
+    async with netplay_handler.lock(session_id):
+        if await netplay_handler.get(session_id):
+            return "Room already exists"
+        await netplay_handler.set(session_id, new_room)
+        await _enter_room(sid, session_id, player_id, new_room)
     return None
 
 
@@ -349,36 +349,37 @@ async def join_room(
     # Before the lookup, so rejoining the current room reads it without this socket.
     await leave_room(sid)
 
-    current_room = await netplay_handler.get(session_id)
-    if not current_room:
-        return "Room not found"
+    async with netplay_handler.lock(session_id):
+        current_room = await netplay_handler.get(session_id)
+        if not current_room:
+            return "Room not found"
 
-    # A password room admits whoever has the password, any other needs the ROM
-    # and a full emulation read, as the room is someone else's.
-    if current_room["password"]:
-        password = _room_password(data)
-        if password and _password_attempts_exhausted(sid, session_id):
-            return "Too many password attempts, try again in a minute"
-        if not _password_matches(current_room["password"], password):
-            return "Incorrect password"
-    else:
-        access = await _rom_access(
-            sid, current_room["game_id"], PermAction.READ, owned=False
-        )
-        if access is None:
-            log.warning("Netplay join rejected: not authorized for this rom")
-            return "Not authorized to join this room"
-        current_room.setdefault("accounts", {})[sid] = access.user_id
+        # A password room admits whoever has the password, any other needs the ROM
+        # and a full emulation read, as the room is someone else's.
+        if current_room["password"]:
+            password = _room_password(data)
+            if password and _password_attempts_exhausted(sid, session_id):
+                return "Too many password attempts, try again in a minute"
+            if not _password_matches(current_room["password"], password):
+                return "Incorrect password"
+        else:
+            access = await _rom_access(
+                sid, current_room["game_id"], PermAction.READ, owned=False
+            )
+            if access is None:
+                log.warning("Netplay join rejected: not authorized for this rom")
+                return "Not authorized to join this room"
+            current_room.setdefault("accounts", {})[sid] = access.user_id
 
-    if player_id in current_room["players"]:
-        return "Player already in room"
+        if player_id in current_room["players"]:
+            return "Player already in room"
 
-    if len(current_room["players"]) >= current_room["max_players"]:
-        return "Room is full"
+        if len(current_room["players"]) >= current_room["max_players"]:
+            return "Room is full"
 
-    current_room["players"][player_id] = _player_info(sid, extra_data, player_id)
-    await netplay_handler.set(session_id, current_room)
-    await _enter_room(sid, session_id, player_id, current_room)
+        current_room["players"][player_id] = _player_info(sid, extra_data, player_id)
+        await netplay_handler.set(session_id, current_room)
+        await _enter_room(sid, session_id, player_id, current_room)
 
     return None, current_room["players"]
 
@@ -389,23 +390,36 @@ async def close_unplayable_rooms(user_ids: Collection[int]) -> None:
     Relayed events carry no access check, so a permission change is applied here.
     """
     try:
-        rooms = await netplay_handler.get_all()
-        for room in rooms.values():
-            for socket_id, user_id in room.get("accounts", {}).items():
-                if user_id not in user_ids:
-                    continue
-                user = db_user_handler.get_user(user_id)
-                if user and _playable_rom_id(
-                    user,
-                    {str(scope) for scope in user.oauth_scopes},
-                    room["game_id"],
-                    PermAction.READ,
-                    owned=socket_id == room["owner"],
-                ):
-                    continue
-                await netplay_socket_handler.socket_server.disconnect(socket_id)
+        session_ids = list(await netplay_handler.get_all())
     except Exception:  # noqa: BLE001
-        log.warning("Failed to close netplay sockets", exc_info=True)
+        log.warning("Failed to list netplay rooms", exc_info=True)
+        return
+    for session_id in session_ids:
+        try:
+            await _close_unplayable_sockets(session_id, user_ids)
+        except Exception:  # noqa: BLE001
+            log.warning("Failed to close netplay sockets", exc_info=True)
+
+
+async def _close_unplayable_sockets(session_id: str, user_ids: Collection[int]) -> None:
+    # Taking the lock waits for a join that read the permissions before they changed.
+    async with netplay_handler.lock(session_id):
+        room = await netplay_handler.get(session_id)
+    if room is None:
+        return
+    for socket_id, user_id in room.get("accounts", {}).items():
+        if user_id not in user_ids:
+            continue
+        user = db_user_handler.get_user(user_id)
+        if user and _playable_rom_id(
+            user,
+            {str(scope) for scope in user.oauth_scopes},
+            room["game_id"],
+            PermAction.READ,
+            owned=socket_id == room["owner"],
+        ):
+            continue
+        await netplay_socket_handler.socket_server.disconnect(socket_id)
 
 
 async def _is_room_peer(sid: str, target: str) -> bool:
@@ -420,27 +434,30 @@ async def _is_room_peer(sid: str, target: str) -> bool:
 
 
 async def _handle_leave(sid: str, session_id: str, player_id: str) -> None:
-    current_room = await netplay_handler.get(session_id)
-    if not current_room:
-        return
+    async with netplay_handler.lock(session_id):
+        current_room = await netplay_handler.get(session_id)
+        if not current_room:
+            return
 
-    current_room["players"].pop(player_id, None)
-    current_room.get("accounts", {}).pop(sid, None)
+        current_room["players"].pop(player_id, None)
+        current_room.get("accounts", {}).pop(sid, None)
 
-    if not current_room["players"]:
-        await netplay_handler.delete([session_id])
+        if not current_room["players"]:
+            await netplay_handler.delete([session_id])
+            await netplay_socket_handler.socket_server.emit(
+                "users-updated", {}, room=_socket_room(session_id)
+            )
+            return
+
+        if sid == current_room["owner"]:
+            current_room["owner"] = next(iter(current_room["players"].values()))[
+                "socketId"
+            ]
+
+        await netplay_handler.set(session_id, current_room)
         await netplay_socket_handler.socket_server.emit(
-            "users-updated", {}, room=_socket_room(session_id)
+            "users-updated", current_room["players"], room=_socket_room(session_id)
         )
-        return
-
-    if sid == current_room["owner"]:
-        current_room["owner"] = next(iter(current_room["players"].values()))["socketId"]
-
-    await netplay_handler.set(session_id, current_room)
-    await netplay_socket_handler.socket_server.emit(
-        "users-updated", current_room["players"], room=_socket_room(session_id)
-    )
 
 
 @netplay_socket_handler.on("leave-room")
