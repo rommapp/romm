@@ -81,7 +81,6 @@ import {
   areThreadsRequiredForEJSCore,
   formatRelativeDate,
   getSupportedEJSCores,
-  isNightlyOnlyEJSCore,
 } from "@/utils";
 import { emulatorKey, isCoreCompatible, type AssetType } from "@/utils/assets";
 import {
@@ -169,14 +168,11 @@ const supportedCores = computed<string[]>(() =>
         ...getSupportedEJSCores(
           rom.value.platform_slug,
           heartbeatStore.value.EMULATION,
-          configStore.config.EJS_NETPLAY_ENABLED,
         ),
       ]
     : [],
 );
 const gameRunning = ref(false);
-/** Whether this launch runs the build with EmulatorJS's own video netplay. */
-const videoNetplay = ref(false);
 const onlineRunning = ref(false);
 const inGame = computed(() => gameRunning.value || onlineRunning.value);
 // Threaded cores need SharedArrayBuffer, so their launch may first have to
@@ -304,9 +300,8 @@ useEventListener(document, "fullscreenchange", () => {
   bezelHost.value = resolveBezelHost(document.fullscreenElement);
 });
 
-// Input-only online play where the platform has a core for it, and otherwise the
-// video netplay of EmulatorJS's nightly build.
-const hasOnlineCore = computed(() => {
+const canPlayOnline = computed(() => {
+  if (!configStore.config.EJS_NETPLAY_ENABLED) return false;
   const { ROLLBACK_CORES, LINK_CORES } = heartbeatStore.value.EMULATION;
   const slug = rom.value?.platform_slug.toLowerCase() ?? "";
   return [ROLLBACK_CORES, LINK_CORES].some((cores) => cores[slug]?.length);
@@ -315,10 +310,6 @@ const onlineOpen = ref(false);
 const onlineMounted = ref(false);
 
 function onPlayOnline() {
-  if (!hasOnlineCore.value) {
-    void onPlay({ video: true });
-    return;
-  }
   rememberDisc(romId, selectedDisc.value);
   onlineMounted.value = true;
   onlineOpen.value = true;
@@ -338,8 +329,7 @@ const onlineSave = computed<SaveChoice>(() => {
   };
 });
 
-async function onPlay({ video = false } = {}) {
-  videoNetplay.value = video;
+async function onPlay() {
   if (rom.value) {
     rememberCore(romId, rom.value.platform_slug, selectedCore.value);
     rememberDisc(romId, selectedDisc.value);
@@ -369,14 +359,7 @@ async function onPlay({ video = false } = {}) {
   gameRunning.value = true;
   window.EJS_fullscreenOnLoaded = fullscreenOnPlay.value;
 
-  // Only video netplay and the cores 4.2.3 lacks take the nightly build.
-  const isNightly =
-    video ||
-    isNightlyOnlyEJSCore(
-      selectedCore.value ?? supportedCores.value[0] ?? "",
-      heartbeatStore.value.EMULATION,
-    );
-  const EMULATORJS_VERSION = isNightly ? "nightly" : "4.2.3";
+  const EMULATORJS_VERSION = "4.2.3";
   const LOCAL_PATH = "/assets/emulatorjs/data";
   const CDN_PATH = `https://cdn.emulatorjs.org/${EMULATORJS_VERSION}/data`;
 
@@ -397,10 +380,10 @@ async function onPlay({ video = false } = {}) {
     await loadPlayer();
     await until(playerRef).toBeTruthy();
     try {
-      await attemptLoad(isNightly ? CDN_PATH : LOCAL_PATH);
+      await attemptLoad(LOCAL_PATH);
     } catch (e) {
       console.warn("[Play] Local loader failed, trying CDN", e);
-      await attemptLoad(isNightly ? LOCAL_PATH : CDN_PATH);
+      await attemptLoad(CDN_PATH);
     }
   } catch (err) {
     console.error("[Play] Emulator load failure:", err);
@@ -417,7 +400,6 @@ function currentIntent(): LaunchIntent {
     slot: slotChoice.value,
     customSlot: customSlot.value,
     snapshotId: bootSnapshot.value?.id ?? null,
-    video: videoNetplay.value,
   });
 }
 
@@ -616,7 +598,7 @@ onMounted(async () => {
   if (storedIntent) {
     await applyLaunchIntent(storedIntent);
     await nextTick();
-    void onPlay({ video: storedIntent.video });
+    void onPlay();
     return;
   }
 
@@ -788,12 +770,12 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           class="r-ejs__play"
           :loading="!playReady"
           :disabled="!playReady"
-          @click="onPlay()"
+          @click="onPlay"
         >
           {{ t("play.play") }}
         </RButton>
         <RButton
-          v-if="configStore.config.EJS_NETPLAY_ENABLED"
+          v-if="canPlayOnline"
           size="large"
           variant="outlined"
           block
@@ -1057,7 +1039,6 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
         :firmware="firmwareOptions"
         :core="selectedCore"
         :file-ids="bootRomFileIds"
-        :video-netplay="videoNetplay"
         @reload-with-save="reloadWithSave"
       />
       <!-- Bezel overlay drawn around the game canvas. Purely decorative and

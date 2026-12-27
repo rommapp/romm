@@ -515,8 +515,8 @@ export function installEJSDefaultOptionsTrap() {
   });
 }
 
-// 4.2.3 writes EJS_externalFiles downloads as an ArrayBuffer, which Emscripten's
-// FS.writeFile rejects after creating an empty file. Nightly has no global class.
+// EmulatorJS writes EJS_externalFiles downloads as an ArrayBuffer, which Emscripten's
+// FS.writeFile rejects after creating an empty file.
 /** Hands EmulatorJS 4.2.3 file writes to the virtual FS as bytes. */
 export function writeArrayBuffersAsBytes() {
   const proto = window.EJS_GameManager?.prototype;

@@ -24,16 +24,19 @@ def _room(rom_id: int) -> NetplayRoom:
             "p": NetplayPlayerInfo(
                 socketId="sid",
                 player_name="Player p",
-                userid=None,
-                playerId="p",
+                game_id=str(rom_id),
+                slot=0,
+                connected=True,
             )
         },
-        peers=[],
+        seats={},
         room_name="Room",
         game_id=str(rom_id),
-        domain=None,
         password=None,
         max_players=4,
+        core="fceumm",
+        build="a" * 64,
+        link=False,
     )
 
 

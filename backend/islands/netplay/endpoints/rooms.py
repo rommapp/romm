@@ -16,7 +16,6 @@ from islands.netplay.room_store import (
     NetplayRoom,
     drop_expired_seats,
     netplay_handler,
-    room_mode,
 )
 from models.permission import PermAction, PermEntity
 from utils.emulatorjs_cores import LINK_CORES_BY_PLATFORM
@@ -66,11 +65,9 @@ def _sees_every_game(request: Request, room: NetplayRoom) -> bool:
 def _is_room_open(request: Request, room: NetplayRoom, game_id: int) -> bool:
     if len(room["players"]) >= room["max_players"]:
         return False
-    if room_mode(room) == "rollback" and not any(
-        player["connected"] for player in room["players"].values()
-    ):
+    if not any(player["connected"] for player in room["players"].values()):
         return False
-    if room.get("link", False):
+    if room["link"]:
         return can_link(game_id, room["core"]) and _sees_every_game(request, room)
     return str(room["game_id"]) == str(game_id)
 
@@ -115,9 +112,8 @@ async def get_rooms(
             max=room["max_players"],
             player_name=_get_owner_player_name(room),
             hasPassword=bool(room["password"]),
-            mode=room_mode(room),
-            core=room.get("core"),
-            link=room.get("link", False),
+            core=room["core"],
+            link=room["link"],
         )
         for session_id, room in netplay_rooms.items()
         if _is_room_open(request, room, game_id)

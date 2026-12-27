@@ -3,10 +3,7 @@
 from collections import defaultdict
 
 from utils.arcade_platforms import ARCADE_SET_PLATFORMS, MAME_SHORTNAME_PLATFORMS
-from utils.emulatorjs_cores import (
-    EJS_CORES_BY_PLATFORM,
-    EJS_NIGHTLY_CORES_BY_PLATFORM,
-)
+from utils.emulatorjs_cores import EJS_CORES_BY_PLATFORM
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 # The table follows github.com/Covin90/romm-retroarch-sync.
@@ -117,6 +114,12 @@ def retroarch_aliases(romm_emulator: str | None) -> tuple[str | None, ...]:
 
 
 _SNES = frozenset({UPS.SNES, UPS.SFAM, UPS.SATELLAVIEW, UPS.SUFAMI_TURBO})
+_SNES_MODELS = frozenset(
+    slug for slug, cores in EJS_CORES_BY_PLATFORM.items() if "snes9x" in cores
+)
+_GENESIS_MODELS = frozenset(
+    slug for slug, cores in EJS_CORES_BY_PLATFORM.items() if "genesis_plus_gx" in cores
+)
 _NES = frozenset({UPS.NES, UPS.FAMICOM, UPS.FDS})
 _GB = frozenset({UPS.GB, UPS.GBC})
 _FINALBURN = ARCADE_SET_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}
@@ -124,7 +127,7 @@ _FINALBURN = ARCADE_SET_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}
 # What RetroArch runs a core on beyond the platforms the web player offers it for.
 RETROARCH_PLATFORMS_BY_ROMM_EMULATOR: dict[str, frozenset[str]] = {
     "snes9x": _SNES,
-    "bsnes": _SNES,
+    "bsnes": _SNES | _SNES_MODELS,
     "mesen-s": _SNES,
     "mesen": _NES,
     "mednafen_psx": frozenset({UPS.PSX}),
@@ -134,6 +137,7 @@ RETROARCH_PLATFORMS_BY_ROMM_EMULATOR: dict[str, frozenset[str]] = {
     "vba_next": frozenset({UPS.GBA}),
     "vbam": _GB | {UPS.GBA},
     "genesis_plus_gx": frozenset({UPS.SG1000}),
+    "genesis_plus_gx_wide": _GENESIS_MODELS,
     "blastem": frozenset({UPS.GENESIS}),
     "picodrive": frozenset(
         {UPS.GENESIS, UPS.SMS, UPS.SEGACD32, UPS.PICO, UPS.SEGA_PICO}
@@ -156,16 +160,17 @@ RETROARCH_PLATFORMS_BY_ROMM_EMULATOR: dict[str, frozenset[str]] = {
     "melondsds": frozenset(
         {"nds", "nintendo-ds-lite", "nintendo-dsi", "nintendo-dsi-xl"}
     ),
+    "azahar": frozenset({UPS.N3DS, UPS.NEW_NINTENDON3DS}),
     "citra": frozenset({UPS.N3DS, UPS.NEW_NINTENDON3DS}),
+    "freeintv": frozenset({UPS.INTELLIVISION}),
 }
 
 
 def _platforms_by_romm_emulator() -> dict[str, frozenset[str]]:
     platforms: defaultdict[str, set[str]] = defaultdict(set)
-    for cores_by_platform in (EJS_CORES_BY_PLATFORM, EJS_NIGHTLY_CORES_BY_PLATFORM):
-        for platform, cores in cores_by_platform.items():
-            for core in cores:
-                platforms[core].add(platform)
+    for platform, cores in EJS_CORES_BY_PLATFORM.items():
+        for core in cores:
+            platforms[core].add(platform)
     for core, extra in RETROARCH_PLATFORMS_BY_ROMM_EMULATOR.items():
         platforms[core] |= extra
     return {core: frozenset(slugs) for core, slugs in platforms.items()}

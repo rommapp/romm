@@ -18,9 +18,7 @@ class CleanupNetplayTask(PeriodicTask):
         now = time.time()
         for room in netplay_rooms.values():
             drop_expired_seats(room, now)
-        rooms_to_delete = [
-            sid for sid, r in netplay_rooms.items() if len(r.get("players", {})) == 0
-        ]
+        rooms_to_delete = [sid for sid, r in netplay_rooms.items() if not r["players"]]
         if rooms_to_delete:
             log.info(f"Cleaning up {len(rooms_to_delete)} empty netplay rooms")
             await netplay_handler.delete(rooms_to_delete)

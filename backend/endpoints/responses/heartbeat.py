@@ -48,7 +48,6 @@ class EmulationDict(TypedDict):
     DISABLE_EASYRPG: bool
     DISABLE_PARCHMENT: bool
     EJS_CORES: dict[str, list[str]]
-    EJS_NIGHTLY_CORES: dict[str, list[str]]
     # Netplay cores this install ships, so an empty map means the mode is off.
     ROLLBACK_CORES: dict[str, list[str]]
     LINK_CORES: dict[str, list[str]]

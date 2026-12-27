@@ -10,7 +10,6 @@ export type EmulationDict = {
     DISABLE_EASYRPG: boolean;
     DISABLE_PARCHMENT: boolean;
     EJS_CORES: Record<string, Array<string>>;
-    EJS_NIGHTLY_CORES: Record<string, Array<string>>;
     ROLLBACK_CORES: Record<string, Array<string>>;
     LINK_CORES: Record<string, Array<string>>;
 };

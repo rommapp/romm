@@ -9,10 +9,6 @@ export function ejsCoresFixture(
       snes: ["snes9x"],
       dos: ["dosbox_pure"],
     },
-    EJS_NIGHTLY_CORES: {
-      snes: ["snes9x", "bsnes"],
-      "3ds": ["azahar"],
-    },
     ...overrides,
   };
 }

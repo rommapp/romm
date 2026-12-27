@@ -9,7 +9,6 @@ const room = (fields: Partial<RoomsResponse>): RoomsResponse => ({
   max: 2,
   player_name: "Ana",
   hasPassword: false,
-  mode: "rollback",
   core: "fceumm",
   link: false,
   ...fields,

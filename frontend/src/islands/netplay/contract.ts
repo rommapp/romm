@@ -1,4 +1,4 @@
-// The Socket.IO side of a rollback room, which the OpenAPI schema does not cover.
+// The Socket.IO side of a room, which the OpenAPI schema does not cover.
 
 /** A player as the server lists them, keyed by player id in the room. */
 export interface RoomPlayer {

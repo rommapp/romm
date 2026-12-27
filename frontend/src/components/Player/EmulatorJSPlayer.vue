@@ -20,11 +20,6 @@ import type {
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/composables/useSnackbar";
 import { userStorage } from "@/composables/useUserLocalStorage";
-import { fetchOpenRooms } from "@/islands/netplay/api";
-import {
-  installNetplayHostAudioTap,
-  patchNetplaySocketIo,
-} from "@/islands/netplay/runtime";
 import {
   madeSnapshot,
   sendPushOnUnload,
@@ -106,8 +101,6 @@ const props = defineProps<{
   saveSlot?: string | null;
   /** The snapshot the session boots, which its writes build on. */
   snapshot?: SnapshotSchema | null;
-  /** Whether this launch is for EmulatorJS's own video netplay. */
-  videoNetplay?: boolean;
   /** Load State button label; the shell names the picker it opens. */
   loadStateLabel?: string;
 }>();
@@ -493,7 +486,6 @@ applyEjsGlobals(
     emulation: heartbeatStore.value.EMULATION,
     config: configStore.config,
     coreOptions: (core) => configStore.getEJSCoreOptions(core),
-    videoNetplay: props.videoNetplay,
     touchScreen: navigator.maxTouchPoints > 0,
     controls: configStore.getEJSControls(props.core),
     locale: selectedLanguage.value.value,
@@ -505,9 +497,6 @@ applyEjsGlobals(
 const { EJS_ENABLE_AUTO_SAVE_SYNC } = configStore.config;
 
 installEJSDefaultOptionsTrap();
-const patchNetplayHostAudio = props.videoNetplay
-  ? installNetplayHostAudioTap()
-  : null;
 
 onMounted(() => {
   window.scrollTo(0, 0);
@@ -955,21 +944,6 @@ window.EJS_onGameStart = () => {
   // While the game runs every key goes to it, "/" included. Set here so every
   // entry point turns global hotkeys off.
   playing.value = true;
-
-  // Install netplay overrides synchronously, before any await below, so they
-  // are in place before room polling or a Create/Join action can start.
-  const netplay = window.EJS_emulator?.netplay;
-  if (netplay) {
-    // EmulatorJS only prompts for a player name when netplay.name is unset,
-    // so presetting it adopts the RomM account username automatically.
-    if (!netplay.name && authStore.user?.username) {
-      netplay.name = authStore.user.username;
-    }
-    netplay.getOpenRooms = () => fetchOpenRooms(window.EJS_gameID);
-    patchNetplayHostAudio?.(netplay);
-  }
-
-  patchNetplaySocketIo();
 
   void (async () => {
     const ready = await waitForGameManager();

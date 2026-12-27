@@ -109,7 +109,6 @@ describe("RoomClient", () => {
         playerId: "a",
         player_name: "Ana",
         game_id: "7",
-        mode: "rollback",
         core: "fceumm",
         build: "b1",
         room_name: "Ana's room",

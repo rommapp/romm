@@ -14,7 +14,7 @@ import { useI18n } from "vue-i18n";
 import type { RoomsResponse } from "@/__generated__";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { fetchRollbackRooms } from "@/islands/netplay/api";
+import { fetchRooms } from "@/islands/netplay/api";
 import { RoomRefused, type Refusal } from "@/islands/netplay/contract";
 import {
   ControlReader,
@@ -188,7 +188,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const { rom } = input;
     if (!rom.value) return;
     loadingRooms.value = true;
-    rooms.value = await fetchRollbackRooms(rom.value.id);
+    rooms.value = await fetchRooms(rom.value.id);
     loadingRooms.value = false;
   }
 

@@ -406,38 +406,20 @@ export function languageToEmoji(language: string) {
 }
 
 /** The EmulatorJS cores per platform the backend serves on the heartbeat. */
-export type EJSCoresMaps = Pick<
-  Heartbeat["EMULATION"],
-  "EJS_CORES" | "EJS_NIGHTLY_CORES"
->;
+export type EJSCoresMaps = Pick<Heartbeat["EMULATION"], "EJS_CORES">;
 
 /**
  * Get the supported EJS cores for a given platform.
  *
  * @param platformSlug The platform slug.
  * @param maps The core maps, from the heartbeat's `EMULATION`.
- * @param netplayEnabled Pull nightly cores if netplay is enabled.
  * @returns An array of supported cores.
  */
 export function getSupportedEJSCores(
   platformSlug: string,
   maps: EJSCoresMaps,
-  netplayEnabled: boolean = false,
 ): string[] {
-  const coresMap = netplayEnabled
-    ? { ...maps.EJS_CORES, ...maps.EJS_NIGHTLY_CORES }
-    : maps.EJS_CORES;
-  return coresMap[platformSlug.toLowerCase()] ?? [];
-}
-
-/** Whether only EmulatorJS's nightly build has this core. */
-export function isNightlyOnlyEJSCore(
-  core: string,
-  maps: EJSCoresMaps,
-): boolean {
-  const has = (cores: Record<string, string[]>) =>
-    Object.values(cores).some((names) => names.includes(core));
-  return has(maps.EJS_NIGHTLY_CORES) && !has(maps.EJS_CORES);
+  return maps.EJS_CORES[platformSlug.toLowerCase()] ?? [];
 }
 
 /**
@@ -449,7 +431,7 @@ export function isNightlyOnlyEJSCore(
  * @returns True if threads are required, false otherwise.
  */
 export function areThreadsRequiredForEJSCore(core: string): boolean {
-  return ["dosbox_pure", "ppsspp", "azahar"].includes(core);
+  return ["dosbox_pure", "ppsspp"].includes(core);
 }
 
 const canvas = document.createElement("canvas");
@@ -484,8 +466,8 @@ export function isEJSEmulationSupported(
 
   const slug = resolvePlatformSlug(platformSlug, config);
   return (
-    getSupportedEJSCores(slug, heartbeat.EMULATION, config?.EJS_NETPLAY_ENABLED)
-      .length > 0 && gl instanceof WebGLRenderingContext
+    getSupportedEJSCores(slug, heartbeat.EMULATION).length > 0 &&
+    gl instanceof WebGLRenderingContext
   );
 }
 

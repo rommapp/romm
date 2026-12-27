@@ -36,13 +36,15 @@ from islands.netplay.endpoints.sockets import (
     open_room,
     webrtc_signal,
 )
-from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom
+from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom, NetplaySeat
 from models.device import Device
 from models.permission import PermAction, PermEntity
 from models.user import User
 
 ROM_ID = 42
 PLATFORM_ID = 7
+CORE = "fceumm"
+BUILD = "a" * 64
 VISIBLE_ROM = Mock(id=ROM_ID, platform_id=PLATFORM_ID)
 ROOM_1 = netplay_module._socket_room("room-1")
 
@@ -69,12 +71,13 @@ def _identity(*scopes: Scope) -> tuple[Mock, set[str]]:
     return _user(*scopes), {str(scope) for scope in scopes}
 
 
-def _player(socket_id: str, name: str, player_id: str) -> NetplayPlayerInfo:
+def _player(socket_id: str, name: str, slot: int = 0) -> NetplayPlayerInfo:
     return NetplayPlayerInfo(
         socketId=socket_id,
         player_name=name,
-        userid=player_id,
-        playerId=player_id,
+        game_id=str(ROM_ID),
+        slot=slot,
+        connected=True,
     )
 
 
@@ -83,19 +86,24 @@ def _room(
     password: str | None = None,
     players: dict[str, NetplayPlayerInfo] | None = None,
 ) -> NetplayRoom:
+    players = players or {
+        "owner": _player("sid-owner", "Owner"),
+        "me": _player("sid", "Me", 1),
+    }
     return NetplayRoom(
         owner="sid-owner",
-        players=players
-        or {
-            "owner": _player("sid-owner", "Owner", "owner"),
-            "me": _player("sid", "Me", "me"),
+        players=players,
+        seats={
+            player_id: NetplaySeat(user_id=100 + player["slot"], held_until=None)
+            for player_id, player in players.items()
         },
-        peers=[],
         room_name="Room",
         game_id=str(ROM_ID),
-        domain=None,
         password=password,
         max_players=4,
+        core=CORE,
+        build=BUILD,
+        link=False,
     )
 
 
@@ -150,6 +158,7 @@ def rooms(mocker) -> Mock:
     permissions = mocker.patch.object(netplay_module, "resolve_permissions")
     permissions.return_value.can_see_rom = Mock(return_value=True)
     permissions.return_value.allows = Mock(return_value=True)
+    mocker.patch.object(netplay_module, "_user_sees_rom", return_value=True)
     return Mock(store=store, handler=handler, permissions=permissions)
 
 
@@ -159,7 +168,7 @@ def _open(
     session_id: str = "room-1",
     password: str | None = None,
 ) -> RoomData:
-    extra = RoomDataExtra(sessionid=session_id, userid="me", playerId=None)
+    extra = RoomDataExtra(sessionid=session_id, playerId="me", core=CORE, build=BUILD)
     if game_id is not None:
         extra["game_id"] = game_id
     data = RoomData(extra=extra)
@@ -169,7 +178,9 @@ def _open(
 
 
 def _join(*, password: str | None = None, player_id: str = "guest") -> RoomData:
-    extra = RoomDataExtra(sessionid="room-1", userid=player_id, playerId=None)
+    extra = RoomDataExtra(
+        sessionid="room-1", playerId=player_id, core=CORE, build=BUILD
+    )
     data = RoomData(extra=extra)
     if password is not None:
         data["password"] = password
@@ -326,27 +337,6 @@ class TestJoinRoomAuthorization:
         assert "Not authorized" in result
         server.enter_room.assert_not_awaited()
 
-    async def test_rejects_guest_with_the_wrong_password(self, mocker, server, rooms):
-        rooms.store["room-1"] = _room(password="s3cret")
-        mocker.patch.object(
-            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
-        )
-
-        result = await join_room("sid", _join(password="guess"))
-
-        assert result == "Incorrect password"
-        server.enter_room.assert_not_awaited()
-
-    async def test_allows_guest_with_the_correct_password(self, mocker, server, rooms):
-        rooms.store["room-1"] = _room(password="s3cret")
-        mocker.patch.object(
-            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
-        )
-
-        assert await join_room("sid", _join(password="s3cret")) is not None
-
-        server.enter_room.assert_awaited_once_with("sid", ROOM_1)
-
     async def test_rejects_user_who_cannot_see_the_rom(self, mocker, server, rooms):
         rooms.store["room-1"] = _room()
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
@@ -360,22 +350,6 @@ class TestJoinRoomAuthorization:
 
         assert "Not authorized" in result
         server.enter_room.assert_not_awaited()
-
-    async def test_allows_a_password_invite_for_a_hidden_rom(
-        self, mocker, server, rooms
-    ):
-        """The room password is the owner's invite and stands in for the ROM gate."""
-        rooms.store["room-1"] = _room(password="s3cret")
-        rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
-        mocker.patch.object(
-            netplay_module,
-            "_authenticated_identity",
-            AsyncMock(return_value=_identity()),
-        )
-
-        assert await join_room("sid", _join(password="s3cret")) is not None
-
-        server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
     async def test_allows_user_who_can_see_the_rom(self, mocker, server, rooms):
         rooms.store["room-1"] = _room()
@@ -417,16 +391,6 @@ class TestJoinRoomAuthorization:
 
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
 
-    async def test_a_password_invite_needs_no_emulation_grant(
-        self, server, rooms, authorized
-    ):
-        rooms.store["room-1"] = _room(password="s3cret")
-        _grant(rooms)
-
-        assert await join_room("sid", _join(password="s3cret")) is not None
-
-        server.enter_room.assert_awaited_once_with("sid", ROOM_1)
-
 
 class TestWebRtcSignalRelay:
     async def test_drops_a_signal_to_a_non_peer(self, mocker, server, rooms):
@@ -439,12 +403,7 @@ class TestWebRtcSignalRelay:
 
     async def test_relays_a_signal_to_a_peer(self, mocker, server, rooms):
         rooms.store["room-1"] = _room()
-        rooms.store["room-1"]["players"]["guest"] = NetplayPlayerInfo(
-            socketId="sid-peer",
-            player_name="Guest",
-            userid=None,
-            playerId="guest",
-        )
+        rooms.store["room-1"]["players"]["guest"] = _player("sid-peer", "Guest", 2)
         server.sessions["sid"] = {"session_id": "room-1"}
 
         await webrtc_signal("sid", {"target": "sid-peer", "offer": {"sdp": "x"}})
@@ -467,9 +426,7 @@ class TestWebRtcSignalRelay:
         self, mocker, server, rooms
     ):
         """A room id in the session is not enough; the sender must still be a player."""
-        rooms.store["room-1"] = _room(
-            players={"owner": _player("sid-owner", "Owner", "owner")}
-        )
+        rooms.store["room-1"] = _room(players={"owner": _player("sid-owner", "Owner")})
         server.sessions["sid"] = {"session_id": "room-1"}
 
         await webrtc_signal("sid", {"target": "sid-owner", "offer": {"sdp": "x"}})
@@ -500,22 +457,19 @@ class TestLeaveRoom:
 
 
 class TestRoomPassword:
-    """EmulatorJS sends the password beside ``extra``, not inside it."""
+    """The password is sent beside ``extra``, not inside it."""
 
     async def test_open_room_stores_the_password(self, server, rooms, authorized):
         await open_room("sid", _open(password="s3cret"))
 
         assert rooms.store["room-1"]["password"] == "s3cret"
 
-    async def test_join_accepts_the_password(self, mocker, server, rooms):
+    async def test_join_accepts_the_password(self, server, rooms, authorized):
         rooms.store["room-1"] = _room(password="s3cret")
-        mocker.patch.object(
-            netplay_module, "_authenticated_identity", AsyncMock(return_value=None)
-        )
 
-        assert await join_room("sid", _join(password="s3cret")) is not None
+        assert await join_room("sid-2", _join(password="s3cret")) is not None
 
-        server.enter_room.assert_awaited_once_with("sid", ROOM_1)
+        server.enter_room.assert_awaited_once_with("sid-2", ROOM_1)
 
     async def test_join_without_the_password_is_refused_even_with_rom_access(
         self, server, rooms, authorized
@@ -553,9 +507,7 @@ class TestRoomIsolation:
         self, server, rooms, authorized
     ):
         rooms.store["room-0"] = _room()
-        rooms.store["room-1"] = _room(
-            players={"owner": _player("sid-owner", "Owner", "owner")}
-        )
+        rooms.store["room-1"] = _room(players={"owner": _player("sid-owner", "Owner")})
         server.sessions["sid"] = {"session_id": "room-0", "player_id": "me"}
 
         assert await join_room("sid", _join()) is not None

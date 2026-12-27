@@ -28,7 +28,7 @@ export async function loadEmulatorJSShaders(): Promise<void> {
   }
 }
 
-// EmulatorJS (4.2.3 and nightly) decodes base64 resources to a string, which
+// EmulatorJS decodes base64 resources to a string, which
 // the virtual FS stores as UTF-8 and so corrupts every byte above 0x7f.
 /** Writes the selected preset's base64 resources, such as lookup textures, as bytes. */
 export function writeShaderImagesAsBytes(emulator: ShaderEmulator): void {

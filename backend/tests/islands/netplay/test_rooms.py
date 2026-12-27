@@ -1,4 +1,4 @@
-"""Rollback and link cable rooms, against real permissions and the shared room store."""
+"""Rooms and link cables, against real permissions and the shared room store."""
 
 import asyncio
 import time
@@ -97,10 +97,8 @@ def _data(player_id: str, rom_id: int, /, **changes: Any) -> Any:
     }
     data["extra"] = {
         "sessionid": ROOM,
-        "userid": player_id,
-        "playerId": None,
+        "playerId": player_id,
         "game_id": str(rom_id),
-        "mode": "rollback",
         "core": "fceumm",
         "build": BUILD,
     } | changes
@@ -126,7 +124,7 @@ def _joined(result: Any) -> dict[str, Any]:
 
 @pytest.fixture
 async def hosted(server, admin_user, viewer_user, rom) -> None:
-    """A rollback room opened by the admin, with the viewer signed in as `guest`."""
+    """A room opened by the admin, with the viewer signed in as `guest`."""
     _sign_in(server, "host", admin_user)
     _sign_in(server, "guest", viewer_user)
     assert await open_room("host", _data("p-host", rom.id)) is None
@@ -144,8 +142,7 @@ class TestOpen:
     async def test_seats_the_opener_first(self, hosted, server, rom):
         room = await _stored()
 
-        assert (room["mode"], room["core"], room["build"], room["link"]) == (
-            "rollback",
+        assert (room["core"], room["build"], room["link"]) == (
             "fceumm",
             BUILD,
             False,
@@ -153,8 +150,6 @@ class TestOpen:
         assert room["players"]["p-host"] == {
             "socketId": "host",
             "player_name": "Player p-host",
-            "userid": "p-host",
-            "playerId": None,
             "game_id": str(rom.id),
             "slot": 0,
             "connected": True,
@@ -178,7 +173,7 @@ class TestOpen:
             {"link": "yes"},
             {"player_name": "x" * 256},
             {"room_name": {"a": 1}},
-            {"userid": 7},
+            {"playerId": 7},
             {"sessionid": "x" * 256},
             {"password": 1234},
         ],
@@ -189,34 +184,8 @@ class TestOpen:
 
         result = await open_room("host", _data("p-host", rom.id, **changes))
 
-        assert result == "Invalid data: malformed rollback room"
+        assert result == "Invalid data: malformed room"
         assert await netplay_handler.get_all() == {}
-
-    async def test_a_stream_room_stores_no_rollback_fields(
-        self, server, admin_user, rom
-    ):
-        _sign_in(server, "host", admin_user)
-        data = _data("p-host", rom.id, mode="stream")
-
-        assert await open_room("host", data) is None
-
-        room = await _stored()
-        assert set(room) == {
-            "owner",
-            "players",
-            "peers",
-            "room_name",
-            "game_id",
-            "domain",
-            "password",
-            "max_players",
-        }
-        assert set(room["players"]["p-host"]) == {
-            "socketId",
-            "player_name",
-            "userid",
-            "playerId",
-        }
 
 
 class TestJoin:
@@ -241,9 +210,9 @@ class TestJoin:
         [
             {"build": OTHER_BUILD},
             {"core": "nestopia"},
-            {"core": None, "build": None, "mode": None},
+            {"core": None, "build": None},
         ],
-        ids=["build", "core", "stream-client"],
+        ids=["build", "core", "none"],
     )
     async def test_refuses_a_different_build(self, hosted, rom, changes):
         result = await join_room("guest", _data("p-guest", rom.id, **changes))
@@ -251,23 +220,12 @@ class TestJoin:
         assert result == "Different emulator build"
         assert list((await _stored())["players"]) == ["p-host"]
 
-    async def test_a_rollback_client_cannot_join_a_stream_room(
-        self, server, admin_user, viewer_user, rom
-    ):
-        _sign_in(server, "host", admin_user)
-        _sign_in(server, "guest", viewer_user)
-        await open_room("host", _data("p-host", rom.id, mode="stream"))
-
-        result = await join_room("guest", _data("p-guest", rom.id))
-
-        assert result == "Different emulator build"
-
     async def test_refuses_oversized_fields(self, hosted, rom):
         data = _data("p-guest", rom.id, player_name="x" * 256)
 
         result = await join_room("guest", data)
 
-        assert result == "Invalid data: malformed rollback room"
+        assert result == "Invalid data: malformed room"
 
 
 class TestPassword:
@@ -436,17 +394,6 @@ class TestReconnect:
         assert list((await _stored())["players"]) == ["p-host"]
         assert grace.calls == []
 
-    async def test_a_dropped_stream_player_leaves_at_once(
-        self, server, admin_user, rom, grace
-    ):
-        _sign_in(server, "host", admin_user)
-        await open_room("host", _data("p-host", rom.id, mode="stream"))
-
-        await disconnect("host")
-
-        assert await netplay_handler.get(ROOM) is None
-        assert grace.calls == []
-
     async def test_cleanup_frees_seats_no_worker_was_left_to_free(self, hosted, mocker):
         await disconnect("host")
         await CleanupNetplayTask().run()
@@ -543,15 +490,6 @@ class TestRelay:
 
         server.emit.assert_not_awaited()
 
-    async def test_a_stream_room_keeps_its_own_limit(self, server, admin_user, rom):
-        _sign_in(server, "host", admin_user)
-        await open_room("host", _data("p-host", rom.id, mode="stream"))
-        payload = {"state": b"x" * (MAX_RELAY_BYTES + 1)}
-
-        await data_message("host", payload)
-
-        assert server.emit.await_args.args == ("data-message", payload)
-
     async def test_a_relay_reads_nothing_from_redis(self, hosted, server, mocker):
         get = mocker.patch.object(netplay_handler, "get", AsyncMock())
 
@@ -569,14 +507,10 @@ class TestListing:
         assert response.status_code == 200
         return cast(dict[str, Any], response.json())
 
-    async def test_describes_a_rollback_room(self, hosted, client, viewer_user, rom):
+    async def test_describes_a_room(self, hosted, client, viewer_user, rom):
         room = self._rooms(client, viewer_user, rom.id)[ROOM]
 
-        assert (room["mode"], room["core"], room["link"]) == (
-            "rollback",
-            "fceumm",
-            False,
-        )
+        assert (room["core"], room["link"]) == ("fceumm", False)
 
     async def test_leaves_out_a_room_everyone_dropped_from(
         self, hosted, client, viewer_user, rom
