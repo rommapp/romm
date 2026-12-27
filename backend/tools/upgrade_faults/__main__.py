@@ -147,6 +147,9 @@ def main() -> int:
     parser.add_argument("--out", type=Path, help="results, instead of the work folder")
     parser.add_argument("--engine", choices=ENGINES, required=True)
     parser.add_argument("--releases", type=lambda text: text.split(","))
+    parser.add_argument(
+        "--groups", nargs="+", choices=cases.GROUPS, default=cases.GROUPS
+    )
     parser.add_argument("--faults", type=lambda text: text.split(","))
     parser.add_argument("--phases", type=lambda text: text.split(","))
     parser.add_argument("--scale", type=float, default=1.0, help="more or fewer points")
@@ -164,7 +167,7 @@ def main() -> int:
     for release in args.releases or RELEASES[args.engine]:
         trial = Trial(lab, release, random.Random(args.seed))  # nosec B311
         trial.rehearse()
-        for labels, case in cases.every(trial, args.scale):
+        for labels, case in cases.every(trial, args.scale, args.groups):
             if args.faults and labels["fault"] not in args.faults:
                 continue
             if args.phases and labels.get("phase") not in args.phases:
