@@ -31,7 +31,9 @@ import {
   PDFViewer,
   type OpenPdf,
   type PDFDocumentProxy,
+  type PDFPageView,
 } from "@/utils/pdfjs";
+import { ARROW_DIRECTIONS } from "@/utils/spatialNav";
 
 const props = defineProps<{
   pdfUrl: string;
@@ -112,6 +114,10 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
     page.value = pageNumber;
     setPage(pageNumber, pdfViewer.pagesCount);
   });
+  // The arrows and Tab move through the document, not from text to text.
+  bus.on("textlayerrendered", ({ source }: { source: PDFPageView }) =>
+    source.textLayer?.div.removeAttribute("tabindex"),
+  );
   bus.on("updatefindmatchescount", onMatchesCount);
   bus.on("updatefindcontrolstate", onFindState);
 
@@ -177,6 +183,49 @@ function onPageInput(event: Event) {
   if (Number.isInteger(input.valueAsNumber)) goTo(input.valueAsNumber);
   input.value = String(page.value);
 }
+
+const ARROW_SCROLL_PX = 60;
+
+/** Scroll the pages; false when they are at that end already. */
+function scrollPages(left: number, top: number): boolean {
+  const container = containerEl.value;
+  if (!container) return false;
+  const { scrollLeft, scrollTop } = container;
+  container.scrollBy({ left, top, behavior: "instant" });
+  return (
+    container.scrollLeft !== scrollLeft || container.scrollTop !== scrollTop
+  );
+}
+
+function turnPage(pages: number): boolean {
+  const target = page.value + pages;
+  if (target < 1 || target > pagesCount.value) return false;
+  goTo(target);
+  return true;
+}
+
+// The pad's arrows are synthetic, so the browser scrolls for none of them.
+// Zoomed in, a page pans to its edge before it turns.
+function movePages(event: KeyboardEvent): boolean {
+  switch (ARROW_DIRECTIONS[event.key]) {
+    case "up":
+      return scrollPages(0, -ARROW_SCROLL_PX);
+    case "down":
+      return scrollPages(0, ARROW_SCROLL_PX);
+    case "left":
+      return scrollPages(-ARROW_SCROLL_PX, 0) || turnPage(-1);
+    case "right":
+      return scrollPages(ARROW_SCROLL_PX, 0) || turnPage(1);
+    default:
+      return false;
+  }
+}
+
+useEventListener(containerEl, "keydown", (event: KeyboardEvent) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  // At the document's ends the key stays free to move the focus on.
+  if (pdfDocument.value && movePages(event)) event.preventDefault();
+});
 
 function zoom(steps: number, origin?: [number, number]) {
   if (pdfDocument.value) viewer?.updateScale({ steps, origin });

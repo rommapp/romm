@@ -31,9 +31,17 @@ vi.mock("@/utils/pdfjs", () => ({
     setDocument() {}
   },
   PDFViewer: class {
-    currentPageNumber = 1;
     currentScaleValue = "";
     pagesCount = 12;
+    // PDF.js reports a turned page through its bus.
+    #page = 1;
+    get currentPageNumber() {
+      return this.#page;
+    }
+    set currentPageNumber(pageNumber: number) {
+      this.#page = pageNumber;
+      mocks.listeners.get("pagechanging")?.({ pageNumber });
+    }
     constructor() {
       mocks.viewer = this;
     }
@@ -142,6 +150,60 @@ describe("PdfViewer", () => {
 
     await input.setValue("99");
     expect(mocks.viewer?.currentPageNumber).toBe(12);
+  });
+
+  // Sizes the pages' scroll area, which happy-dom leaves at zero.
+  function pagesOf(wrapper: Awaited<ReturnType<typeof openViewer>>, end = 100) {
+    const pages = wrapper.get<HTMLElement>(".r-pdfv__pages");
+    pages.element.scrollBy = (options?: ScrollToOptions | number) => {
+      const { top = 0 } = options as ScrollToOptions;
+      const at = pages.element.scrollTop + top;
+      pages.element.scrollTop = Math.min(end, Math.max(0, at));
+    };
+    return pages;
+  }
+
+  function press(target: Element, key: string): boolean {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("scrolls with up and down, and lets the key go at the ends", async () => {
+    const { element } = pagesOf(await openViewer());
+
+    expect(press(element, "ArrowUp")).toBe(false);
+    expect(press(element, "ArrowDown")).toBe(true);
+    expect(element.scrollTop).toBeGreaterThan(0);
+    expect(press(element, "ArrowDown")).toBe(true);
+    expect(press(element, "ArrowDown")).toBe(false);
+  });
+
+  it("turns pages with left and right, and lets the key go at the ends", async () => {
+    const { element } = pagesOf(await openViewer());
+
+    expect(press(element, "ArrowLeft")).toBe(false);
+    expect(press(element, "ArrowRight")).toBe(true);
+    expect(mocks.viewer?.currentPageNumber).toBe(2);
+
+    mocks.viewer!.currentPageNumber = 12;
+    expect(press(element, "ArrowRight")).toBe(false);
+  });
+
+  it("adds no Tab stop for the text of a page", async () => {
+    await openViewer();
+    const div = document.createElement("div");
+    div.tabIndex = 0;
+
+    mocks.listeners.get("textlayerrendered")?.({
+      source: { textLayer: { div } },
+    });
+
+    expect(div.hasAttribute("tabindex")).toBe(false);
   });
 
   it("offers the file under its own name", async () => {

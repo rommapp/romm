@@ -25,6 +25,7 @@ export const IMAGES_URL = `${ASSETS}/images/`;
 
 export { AnnotationMode };
 export type { PDFDocumentProxy };
+export type { PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 
 export interface OpenPdf {
   document: Promise<PDFDocumentProxy>;
