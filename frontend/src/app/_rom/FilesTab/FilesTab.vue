@@ -53,6 +53,8 @@ import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useCan } from "@/app/composables/useCan";
 import { useClipboard } from "@/app/composables/useClipboard";
 import { useConfirm } from "@/app/composables/useConfirm";
+import { useIdSelection } from "@/app/composables/useIdSelection";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
@@ -61,8 +63,6 @@ import { getDownloadLink } from "@/app/utils";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RCheckbox, REmptyState } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useIdSelection } from "@/lib/composables/useIdSelection";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
 import FileRow from "./FileRow.vue";
 import FilesSummary from "./FilesSummary.vue";
 import UploadFilesDialog, {

@@ -12,8 +12,8 @@ import { computed, ref, useTemplateRef } from "vue";
 import VuePdfApp, { type PdfApp } from "vue3-pdf-app";
 import { useI18n } from "vue-i18n";
 import { useReadingProgress } from "@/app/_rom/useReadingProgress";
+import { useThemeMode } from "@/app/composables/useThemeMode";
 import { RIcon, RProgressLinear, RTooltip } from "@/lib";
-import { useThemeMode } from "@/lib/composables/useThemeMode";
 
 const props = defineProps<{
   pdfUrl: string;

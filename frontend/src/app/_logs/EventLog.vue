@@ -30,7 +30,9 @@ import {
 import { canvasMeasure, wrappedLineCount } from "@/app/_logs/textLines";
 import { useAuditLog } from "@/app/_logs/useAuditLog";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
+import { useDebouncedSearch } from "@/app/composables/useDebouncedSearch";
 import { useGridNav } from "@/app/composables/useGridNav";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import storeUsers from "@/app/stores/users";
 import { toBrowserLocale } from "@/app/utils";
@@ -47,8 +49,6 @@ import {
   RVirtualScroller,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useDebouncedSearch } from "@/lib/composables/useDebouncedSearch";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 
 const { t, locale } = useI18n();

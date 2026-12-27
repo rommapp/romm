@@ -17,7 +17,7 @@ import type { Composer } from "vue-i18n";
 import type { PlatformFilterLogic } from "@/app/stores/galleryFilter";
 import type { Platform } from "@/app/stores/platforms";
 import { releaseTypeLabel } from "@/app/utils/releaseTypes";
-import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/lib/utils/time";
+import { formatPlaytimeBound, playtimeHoursToSeconds } from "@/app/utils/time";
 
 export type FilterLogic = "any" | "all" | "none";
 

@@ -7,6 +7,7 @@ import type { NotificationChannelSchema } from "@/__generated__";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useGridNav } from "@/app/composables/useGridNav";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import notificationChannelApi from "@/app/islands/notification_channels/api";
 import NotificationChannelDialog from "@/app/islands/notification_channels/components/NotificationChannelDialog.vue";
@@ -26,7 +27,6 @@ import {
   RTag,
   RTextField,
 } from "@/lib";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 const { t } = useI18n();
 const snackbar = useSnackbar();

@@ -7,7 +7,7 @@ import type {
   NotificationSchema,
 } from "@/__generated__";
 import notificationApi from "@/app/services/api/notification";
-import { uuidv7 } from "@/lib/utils/uuid";
+import { uuidv7 } from "@/app/utils/uuid";
 
 // Bumped by reset(), so a list requested for the previous user is dropped.
 let generation = 0;

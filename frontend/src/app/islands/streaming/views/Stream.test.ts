@@ -240,7 +240,7 @@ vi.mock("@/app/composables/useStageActive", () => ({
   usePlayingWhile: vi.fn(),
 }));
 
-vi.mock("@/lib/composables/useUnloadGuard", () => ({
+vi.mock("@/app/composables/useUnloadGuard", () => ({
   useUnloadGuard: vi.fn(),
 }));
 

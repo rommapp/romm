@@ -4,7 +4,7 @@ import { platformFixture } from "@/app/utils/platform.fixtures";
 import PlatformHead from "./PlatformHead.vue";
 
 vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock("@/lib/composables/useNavTitle", () => ({
+vi.mock("@/app/composables/useNavTitle", () => ({
   useCollapsingTitle: vi.fn(),
 }));
 vi.mock("@/app/composables/usePlatformPlayable", () => ({

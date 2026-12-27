@@ -16,11 +16,11 @@ import storeTasks from "@/app/_administration/tasks";
 import SettingsSection from "@/app/components/Settings/SettingsSection.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useSnackbar } from "@/app/composables/useSnackbar";
+import { useVisiblePoll } from "@/app/composables/useVisiblePoll";
 import taskApi from "@/app/services/api/task";
 import { convertCronExperssion, formatTimestamp } from "@/app/utils";
 import { TaskStatusItem, type TaskStatusResponse } from "@/app/utils/tasks";
 import { RButton, RIcon, RSpinner } from "@/lib";
-import { useVisiblePoll } from "@/lib/composables/useVisiblePoll";
 
 defineOptions({ inheritAttrs: false });
 

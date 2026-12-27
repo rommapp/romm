@@ -8,10 +8,10 @@ import type {
 } from "@/__generated__";
 import { ROUTES } from "@/app/plugins/routeNames";
 import { formatBytes, toBrowserLocale } from "@/app/utils";
+import { count, list, text } from "@/app/utils/eventData";
+import { joinNames } from "@/app/utils/lists";
 import { METADATA_PROVIDERS } from "@/app/utils/metadataProviders";
-import { count, list, text } from "@/lib/utils/eventData";
-import { joinNames } from "@/lib/utils/lists";
-import { formatPlaytime } from "@/lib/utils/time";
+import { formatPlaytime } from "@/app/utils/time";
 import i18n from "@/locales";
 
 export interface AuditEventView {

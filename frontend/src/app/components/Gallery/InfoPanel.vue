@@ -16,7 +16,7 @@
 // of which header they render. The InfoPanel just provides the inner
 // content and its own padding for breathing.
 import { ref } from "vue";
-import { useCollapsingTitle } from "@/lib/composables/useNavTitle";
+import { useCollapsingTitle } from "@/app/composables/useNavTitle";
 
 defineOptions({ inheritAttrs: false });
 

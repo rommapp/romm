@@ -20,6 +20,7 @@ import AssetLabels from "@/app/components/shared/AssetLabels.vue";
 import AssetOwnerChip from "@/app/components/shared/AssetOwnerChip.vue";
 import AssetTimestamp from "@/app/components/shared/AssetTimestamp.vue";
 import PublicBadge from "@/app/components/shared/PublicBadge.vue";
+import { useGroupFold } from "@/app/composables/useGroupFold";
 import { AUTOSAVE_SLOT } from "@/app/services/api/save";
 import {
   byFavoriteFirst,
@@ -38,7 +39,6 @@ import { toCssUrl } from "@/app/utils/css";
 import { slotNameForChannel } from "@/app/utils/saveSlots";
 import { RButton, RCheckbox, REmptyState, RIcon } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useGroupFold } from "@/lib/composables/useGroupFold";
 
 defineOptions({ inheritAttrs: false });
 

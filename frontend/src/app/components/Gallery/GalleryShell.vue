@@ -81,6 +81,8 @@ import {
 import { GameCard, GameCardSkeleton } from "@/app/components/GameCard";
 import PageHeadBand from "@/app/components/shared/PageHeadBand.vue";
 import { coverRatio, isBoxartStyle } from "@/app/composables/useCoverArt";
+import { useDebouncedSearch } from "@/app/composables/useDebouncedSearch";
+import { useDebugMode } from "@/app/composables/useDebugMode";
 import { useGalleryCoverRatios } from "@/app/composables/useGalleryCoverRatios";
 import { useGalleryMode } from "@/app/composables/useGalleryMode";
 import { useGallerySelectionInput } from "@/app/composables/useGallerySelectionInput";
@@ -106,8 +108,6 @@ import {
   RVirtualScroller,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useDebouncedSearch } from "@/lib/composables/useDebouncedSearch";
-import { useDebugMode } from "@/lib/composables/useDebugMode";
 import { isEditable } from "@/lib/utils/editable";
 
 interface Props {

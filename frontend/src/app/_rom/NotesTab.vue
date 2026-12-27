@@ -20,6 +20,7 @@ import {
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
+import { useThemeMode } from "@/app/composables/useThemeMode";
 import romApi from "@/app/services/api/rom";
 import storeAuth from "@/app/stores/auth";
 import type { DetailedRom } from "@/app/stores/roms";
@@ -34,7 +35,6 @@ import {
   RDivider,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useThemeMode } from "@/lib/composables/useThemeMode";
 import { focusFromInput } from "@/lib/utils/autofocus";
 
 defineOptions({ inheritAttrs: false });

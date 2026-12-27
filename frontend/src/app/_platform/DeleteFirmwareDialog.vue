@@ -12,9 +12,9 @@
 import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { FirmwareSchema } from "@/__generated__";
+import { useIdSelection } from "@/app/composables/useIdSelection";
 import { formatBytes } from "@/app/utils";
 import { RButton, RCheckbox, RDialog, RIcon } from "@/lib";
-import { useIdSelection } from "@/lib/composables/useIdSelection";
 
 defineOptions({ inheritAttrs: false });
 

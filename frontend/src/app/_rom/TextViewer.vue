@@ -7,6 +7,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useReadingProgress } from "@/app/_rom/useReadingProgress";
+import { useFetchState } from "@/app/composables/useFetchState";
 import {
   RButton,
   REmptyState,
@@ -15,7 +16,6 @@ import {
   RSpinner,
   RTooltip,
 } from "@/lib";
-import { useFetchState } from "@/lib/composables/useFetchState";
 
 const props = defineProps<{
   url: string;

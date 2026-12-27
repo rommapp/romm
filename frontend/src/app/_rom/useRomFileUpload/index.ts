@@ -10,12 +10,12 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DetailedRomSchema } from "@/__generated__";
 import { useConfirm } from "@/app/composables/useConfirm";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import storeUpload from "@/app/stores/upload";
 import { errorMessage } from "@/app/utils/errorMessage";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 /** The subfolder each Media subtab uploads into. The scanner maps these
  * names to the file category, so the file registers as the tab expects. */

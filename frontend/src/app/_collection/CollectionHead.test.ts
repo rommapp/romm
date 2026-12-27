@@ -4,7 +4,7 @@ import { collectionFixture } from "@/app/utils/collection.fixtures";
 import CollectionHead from "./CollectionHead.vue";
 
 vi.mock("vue-i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock("@/lib/composables/useNavTitle", () => ({
+vi.mock("@/app/composables/useNavTitle", () => ({
   useCollapsingTitle: vi.fn(),
 }));
 

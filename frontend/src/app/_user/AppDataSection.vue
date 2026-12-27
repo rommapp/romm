@@ -8,6 +8,7 @@ import AppDataUploadDialog from "@/app/_user/AppDataUploadDialog.vue";
 import appDataApi, { IDENTITY_NAMESPACE } from "@/app/_user/api/appdata";
 import SettingsSection from "@/app/components/Settings/SettingsSection.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
+import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import storeAuth from "@/app/stores/auth";
 import storePlatforms from "@/app/stores/platforms";
@@ -21,7 +22,6 @@ import {
   RSkeletonBlock,
   RTag,
 } from "@/lib";
-import { useFetchState } from "@/lib/composables/useFetchState";
 
 defineOptions({ inheritAttrs: false });
 

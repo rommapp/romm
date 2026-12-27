@@ -19,6 +19,7 @@ import {
   nowPlayingCaption,
   type PanelTrack,
 } from "@/app/islands/music/utils/soundtrackTracks";
+import { formatTrackTime } from "@/app/utils/time";
 import {
   type Bounds,
   RButton,
@@ -30,7 +31,6 @@ import {
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
-import { formatTrackTime } from "@/lib/utils/time";
 import TrackRow from "./TrackRow.vue";
 
 // RVirtualScroller needs exact row heights; TrackRow sizes itself from the

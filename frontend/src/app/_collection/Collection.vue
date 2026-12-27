@@ -25,6 +25,7 @@ import GalleryShell from "@/app/components/Gallery/GalleryShell.vue";
 import GalleryTabShell from "@/app/components/Gallery/GalleryTabShell.vue";
 import { useCan } from "@/app/composables/useCan";
 import { useConfirm } from "@/app/composables/useConfirm";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePageTitle } from "@/app/composables/usePageTitle";
 import { useRouteQueryParam } from "@/app/composables/useRouteQueryParam";
 import { useSnackbar } from "@/app/composables/useSnackbar";
@@ -40,7 +41,6 @@ import storeCollections, {
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import { collectionCoverList } from "@/app/utils/collectionCovers";
 import type { RTabNavItem } from "@/lib";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
 import { userStorage } from "@/lib/composables/useUserLocalStorage";
 
 type AnyCollection = Collection | VirtualCollection | SmartCollection;

@@ -6,8 +6,8 @@ import { useI18n } from "vue-i18n";
 import useMusicFavorites from "@/app/islands/music/favorites";
 import type { PanelTrack } from "@/app/islands/music/utils/soundtrackTracks";
 import { formatBytes } from "@/app/utils";
+import { formatTrackTime } from "@/app/utils/time";
 import { RButton, RDivider, RIcon, RMenu, RMenuItem, RSpinner } from "@/lib";
-import { formatTrackTime } from "@/lib/utils/time";
 
 const props = defineProps<{
   track: PanelTrack;

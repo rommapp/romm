@@ -36,6 +36,7 @@ import {
 import storeAuth from "@/app/stores/auth";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import { errorMessage } from "@/app/utils/errorMessage";
+import { joinNames } from "@/app/utils/lists";
 import { email as emailRule, notBlank } from "@/app/utils/validation";
 import {
   RAlert,
@@ -47,7 +48,6 @@ import {
   RSelect,
   RTextField,
 } from "@/lib";
-import { joinNames } from "@/lib/utils/lists";
 
 const props = defineProps<{ channel: NotificationChannelSchema | null }>();
 const show = defineModel<boolean>({ required: true });

@@ -5,7 +5,7 @@ import {
   claimPreview,
   releaseMedia,
   releasePlayer,
-} from "@/lib/utils/releaseMedia";
+} from "@/app/utils/releaseMedia";
 
 const claimed: HTMLVideoElement[] = [];
 

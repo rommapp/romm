@@ -29,8 +29,8 @@ import {
   type ComputedRef,
   type Ref,
 } from "vue";
+import { claimPreview, releaseMedia } from "@/app/utils/releaseMedia";
 import { useReducedMotion } from "@/lib/composables/useReducedMotion";
-import { claimPreview, releaseMedia } from "@/lib/utils/releaseMedia";
 
 export interface SpinConfig {
   /** Top rotational speed, deg/sec. */

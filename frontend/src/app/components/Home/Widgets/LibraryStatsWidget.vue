@@ -14,11 +14,11 @@
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { useFetchState } from "@/app/composables/useFetchState";
 import api from "@/app/services/api";
 import storeCollections from "@/app/stores/collections";
 import { formatBytes } from "@/app/utils";
 import { RIcon } from "@/lib";
-import { useFetchState } from "@/lib/composables/useFetchState";
 import WidgetCard from "./WidgetCard.vue";
 
 defineOptions({ inheritAttrs: false });

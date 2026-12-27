@@ -37,13 +37,13 @@ import {
   type CoverProvider,
 } from "@/app/composables/useCoverFilters";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import sgdbApi from "@/app/services/api/sgdb";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import type { SimpleRom } from "@/app/stores/roms";
 import type { Events } from "@/app/types/emitter";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
 import RSelect from "@/lib/forms/RSelect/RSelect.vue";
 import RSwitch from "@/lib/forms/RSwitch/RSwitch.vue";
 import RTextField from "@/lib/forms/RTextField/RTextField.vue";

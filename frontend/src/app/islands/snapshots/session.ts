@@ -18,7 +18,7 @@ import {
   ownChannel,
 } from "@/app/islands/snapshots/utils";
 import { looksLikeZip, saveContentHash } from "@/app/utils/saveSync/hash";
-import { uuidv7 } from "@/lib/utils/uuid";
+import { uuidv7 } from "@/app/utils/uuid";
 
 /** Where a session's pushes land, and the snapshot they build on. */
 export interface SnapshotTarget {

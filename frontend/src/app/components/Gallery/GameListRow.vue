@@ -22,6 +22,7 @@ import SiblingBadge from "@/app/components/GameCard/SiblingBadge.vue";
 import PlatformIcon from "@/app/components/shared/PlatformIcon.vue";
 import { useBackgroundArtPreview } from "@/app/composables/useBackgroundArt";
 import { useGallerySelectionInput } from "@/app/composables/useGallerySelectionInput";
+import { useStaggeredEntrance } from "@/app/composables/useStaggeredEntrance";
 import { useViewTransition } from "@/app/composables/useViewTransition";
 import storeCollections from "@/app/stores/collections";
 import storeGalleryRoms, { type SimpleRom } from "@/app/stores/galleryRoms";
@@ -29,6 +30,11 @@ import storeGallerySelection from "@/app/stores/gallerySelection";
 import storePlatforms from "@/app/stores/platforms";
 import { formatBytes, toBrowserLocale } from "@/app/utils";
 import { activeProviders } from "@/app/utils/metadataProviders";
+import {
+  formatPlaytime,
+  formatReleaseDate,
+  releaseYear,
+} from "@/app/utils/time";
 import {
   RCheckbox,
   RChip,
@@ -38,12 +44,6 @@ import {
   RTooltip,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useStaggeredEntrance } from "@/lib/composables/useStaggeredEntrance";
-import {
-  formatPlaytime,
-  formatReleaseDate,
-  releaseYear,
-} from "@/lib/utils/time";
 import {
   getListColumns,
   getListGridTemplate,

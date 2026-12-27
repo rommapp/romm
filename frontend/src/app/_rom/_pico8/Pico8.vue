@@ -36,16 +36,16 @@ import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
 import { usePlayerExit } from "@/app/_rom/usePlayerExit";
 import { usePlayerHero } from "@/app/_rom/usePlayerHero";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePlaySession } from "@/app/composables/usePlaySession";
 import { usePlayerFullscreen } from "@/app/composables/usePlayerFullscreen";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { usePlayingWhile } from "@/app/composables/useStageActive";
+import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import romApi from "@/app/services/api/rom";
 import type { DetailedRom } from "@/app/stores/roms";
 import { getDownloadPath } from "@/app/utils";
 import { RButton, RSpinner, RSwitch } from "@/lib";
-import { useIsAlive } from "@/lib/composables/useIsAlive";
-import { useUnloadGuard } from "@/lib/composables/useUnloadGuard";
 
 const { t } = useI18n();
 const exit = usePlayerExit();

@@ -19,10 +19,10 @@ import MemoryCardDialog, {
 } from "@/app/components/Player/MemoryCardDialog.vue";
 import MemoryCardManager from "@/app/components/Player/MemoryCardManager.vue";
 import memoryCardApi from "@/app/components/Player/api/memory-card";
+import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RDialog, RSelect } from "@/lib";
-import { useFetchState } from "@/lib/composables/useFetchState";
 
 const props = defineProps<{
   emulator: string;

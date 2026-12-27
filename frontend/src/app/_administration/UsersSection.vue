@@ -18,6 +18,7 @@ import { groupColor } from "@/app/_administration/groupColor";
 import storePermissionGroups from "@/app/_administration/permissionGroups";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
+import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import userApi from "@/app/services/api/user";
 import storeAuth from "@/app/stores/auth";
@@ -37,7 +38,6 @@ import {
   type RTableSortPayload,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { useFetchState } from "@/lib/composables/useFetchState";
 
 defineOptions({ inheritAttrs: false });
 

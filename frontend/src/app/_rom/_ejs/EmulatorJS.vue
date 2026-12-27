@@ -67,6 +67,7 @@ import { useCoverArt } from "@/app/composables/useCoverArt";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
+import { usePlayFocus } from "@/app/composables/usePlayFocus";
 import { usePlaySession } from "@/app/composables/usePlaySession";
 import { usePlayerNav } from "@/app/composables/usePlayerNav";
 import { useSnackbar } from "@/app/composables/useSnackbar";
@@ -74,6 +75,7 @@ import {
   usePlayingWhile,
   useStageActive,
 } from "@/app/composables/useStageActive";
+import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import snapshotApi from "@/app/islands/snapshots/api";
 import {
   AUTO_STATE_SLOT,
@@ -133,8 +135,6 @@ import {
   RSwitch,
   RTextField,
 } from "@/lib";
-import { usePlayFocus } from "@/lib/composables/usePlayFocus";
-import { useUnloadGuard } from "@/lib/composables/useUnloadGuard";
 import {
   userStorage,
   useUserLocalStorage,

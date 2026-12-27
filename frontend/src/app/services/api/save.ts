@@ -5,7 +5,7 @@ import type {
   SaveSchema,
 } from "@/__generated__";
 import api, { keepaliveFormHeaders } from "@/app/services/api";
-import { buildFormInput } from "@/lib/utils/formData";
+import { buildFormInput } from "@/app/utils/formData";
 
 export const saveApi = api;
 

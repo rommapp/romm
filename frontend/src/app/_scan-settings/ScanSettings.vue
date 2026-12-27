@@ -17,13 +17,13 @@ import SettingsSection from "@/app/components/Settings/SettingsSection.vue";
 import SettingsSubsection from "@/app/components/Settings/SettingsSubsection.vue";
 import SettingsToggleRow from "@/app/components/Settings/SettingsToggleRow.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
+import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
+import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import configApi from "@/app/services/api/config";
 import storeAuth from "@/app/stores/auth";
 import storeConfig, { type Config } from "@/app/stores/config";
 import { RAlert, RSelect, RButton, RSpinner } from "@/lib";
-import { useFetchState } from "@/lib/composables/useFetchState";
-import { useUnloadGuard } from "@/lib/composables/useUnloadGuard";
 
 const { t } = useI18n();
 const confirm = useConfirm();

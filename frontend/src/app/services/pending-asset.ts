@@ -13,7 +13,7 @@ import { sessionStateName } from "@/app/services/api/state";
 import storeAuth from "@/app/stores/auth";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { openDb } from "@/app/utils/idb";
-import { uuidv7 } from "@/lib/utils/uuid";
+import { uuidv7 } from "@/app/utils/uuid";
 
 const DB_NAME = "romm-player";
 const DB_VERSION = 6;

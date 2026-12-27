@@ -5,8 +5,8 @@ import { computed, reactive, ref, type VNode } from "vue";
 import { useI18n } from "vue-i18n";
 import MediaPinButton from "@/app/components/GameDetails/MediaPinButton.vue";
 import YoutubeEmbed from "@/app/components/GameDetails/YoutubeEmbed.vue";
+import { claimMedia, releaseMedia } from "@/app/utils/releaseMedia";
 import { RCarousel, RIcon } from "@/lib";
-import { claimMedia, releaseMedia } from "@/lib/utils/releaseMedia";
 
 export type MediaShelfItem = {
   key: string;

@@ -33,7 +33,7 @@ import storeGalleryFilter, {
 } from "@/app/stores/galleryFilter";
 import storePlatforms, { type Platform } from "@/app/stores/platforms";
 import type { ExtractPiniaStoreType } from "@/app/types";
-import { playtimeHoursToSeconds } from "@/lib/utils/time";
+import { playtimeHoursToSeconds } from "@/app/utils/time";
 
 export type SimpleRom = SimpleRomSchema;
 

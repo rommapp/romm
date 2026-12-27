@@ -6,8 +6,8 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { usePlaybackTime } from "@/app/islands/music/composables/usePlaybackTime";
 import useSoundtrackPlayer from "@/app/islands/music/store";
+import { formatTrackTime } from "@/app/utils/time";
 import { RSlider } from "@/lib";
-import { formatTrackTime } from "@/lib/utils/time";
 
 defineOptions({ inheritAttrs: false });
 

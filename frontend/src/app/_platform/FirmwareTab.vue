@@ -22,6 +22,7 @@ import DeleteFirmwareDialog from "@/app/_platform/DeleteFirmwareDialog.vue";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import HashChip from "@/app/components/shared/HashChip.vue";
 import { useCan } from "@/app/composables/useCan";
+import { useIdSelection } from "@/app/composables/useIdSelection";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import firmwareApi from "@/app/services/api/firmware";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
@@ -37,7 +38,6 @@ import {
   RIcon,
   RTooltip,
 } from "@/lib";
-import { useIdSelection } from "@/lib/composables/useIdSelection";
 
 defineOptions({ inheritAttrs: false });
 

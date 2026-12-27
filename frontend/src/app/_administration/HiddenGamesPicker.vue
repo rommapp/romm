@@ -7,10 +7,10 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import GameCover from "@/app/components/shared/GameCover.vue";
+import { useDebouncedSearch } from "@/app/composables/useDebouncedSearch";
 import romApi from "@/app/services/api/rom";
 import type { SimpleRom } from "@/app/stores/roms";
 import { RButton, RIcon, RSpinner, RTextField } from "@/lib";
-import { useDebouncedSearch } from "@/lib/composables/useDebouncedSearch";
 
 defineOptions({ inheritAttrs: false });
 

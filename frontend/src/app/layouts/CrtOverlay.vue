@@ -8,7 +8,7 @@
 //
 // Chrome-only: no stores/services/domain text. Self-gates on useCrtMode.
 // The one-shot power-on flash is a separate component (CrtWarmup.vue).
-import { useCrtMode } from "@/lib/composables/useCrtMode";
+import { useCrtMode } from "@/app/composables/useCrtMode";
 
 const { enabled } = useCrtMode();
 </script>
