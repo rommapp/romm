@@ -38,6 +38,7 @@ from handler.filesystem.assets_handler import (
     check_upload,
     save_shape_of,
 )
+from handler.middleware.upload_size_middleware import MAX_BODY_BYTES
 from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.content.manifest import CARRY, Manifest, SaveEntry
 from islands.snapshots.content.neutral import NeutralUnitRejected, check_neutral_unit
@@ -554,7 +555,13 @@ async def _read_push(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A manifest part is required",
         )
-    raw = part if isinstance(part, str) else await part.read()
+    # The form parser holds a text part to the same size, but not a file part.
+    raw = part if isinstance(part, str) else await part.read(MAX_BODY_BYTES + 1)
+    if len(raw) > MAX_BODY_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"The manifest exceeds the maximum allowed size of {MAX_BODY_BYTES} bytes",
+        )
     try:
         payload = ManifestPayload.model_validate(loads_strict(raw))
     except ValueError as exc:

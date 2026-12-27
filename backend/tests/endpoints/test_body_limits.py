@@ -1,9 +1,13 @@
+import pytest
 from fastapi import status
 
+from handler.auth.rom_visibility import UNRESTRICTED
+from handler.database import db_collection_handler
 from handler.middleware.upload_size_middleware import (
     MAX_ANONYMOUS_BODY_BYTES,
     MAX_BODY_BYTES,
 )
+from models.collection import Collection
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -33,3 +37,34 @@ def test_a_full_sync_manifest_fits(client, viewer_access_token):
     )
 
     assert response.status_code != status.HTTP_413_CONTENT_TOO_LARGE
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "field"),
+    [
+        ("POST", "/api/snapshots", "manifest"),
+        ("POST", "/api/collections", "description"),
+        ("PUT", "/api/collections/{collection}", "rom_ids"),
+        ("PUT", "/api/roms/{rom}", "raw_igdb_metadata"),
+        ("PUT", "/api/users/{user}", "ui_settings"),
+    ],
+)
+@pytest.mark.parametrize("as_multipart", [True, False])
+def test_a_text_field_of_an_upload_route_is_held_to_the_json_limit(
+    client, admin_user, access_token, rom, method, path, field, as_multipart
+):
+    collection = db_collection_handler.add_collection(
+        Collection(name="Shelf", user_id=admin_user.id),
+        visibility=UNRESTRICTED,
+    )
+    response = client.request(
+        method,
+        path.format(collection=collection.id, rom=rom.id, user=admin_user.id),
+        data={field: "[" + " " * MAX_BODY_BYTES + "]"},
+        # A file, even an empty one, makes the client send multipart.
+        files={"unused": ("", b"")} if as_multipart else None,
+        headers=_auth(access_token),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "exceeded maximum size" in response.text
