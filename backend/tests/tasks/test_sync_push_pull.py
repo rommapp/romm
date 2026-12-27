@@ -144,7 +144,7 @@ class TestRunPushPullSyncDevices:
             self._device(admin_user, name, enabled=True)
         self._device(viewer_user, "zz-last", enabled=True)
         clock = MagicMock(return_value=0.0)
-        monkeypatch.setattr(push_pull.time, "monotonic", clock)
+        monkeypatch.setattr("tasks.sync_push_pull_task.time.monotonic", clock)
 
         async def take_the_longest(device: Device, **_kwargs: object) -> dict[str, str]:
             clock.return_value += DEVICE_SYNC_SECONDS
