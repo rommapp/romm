@@ -20,7 +20,10 @@ from models.permission import (
     SystemGroupKey,
     UserPermissionOverride,
 )
+from models.platform import Platform
+from models.rom import Rom
 from models.user import Role, User
+from utils.filesystem import platform_folder_key
 
 from .base_handler import DBBaseHandler
 
@@ -498,6 +501,46 @@ class DBPermissionsHandler(DBBaseHandler):
             query = query.filter_by(group_id=group_id)
         return session.scalars(query).all()
 
+    def _ids_on_shared_folder(
+        self, entity: PermEntity, entity_id: int, *, session: Session
+    ) -> set[int]:
+        """The id with those of the other rows for the same platform folder, or
+        for the same ROM in it, since hiding one row alone leaves the files reachable.
+        """
+        platform_id: int | None = entity_id
+        rom_name: str | None = None
+        if entity == PermEntity.ROMS:
+            rom = session.execute(
+                select(Rom.platform_id, Rom.fs_name).where(Rom.id == entity_id)
+            ).one_or_none()
+            if rom is None:
+                return {entity_id}
+            platform_id, rom_name = rom
+
+        folders = {
+            id: platform_folder_key(fs_slug)
+            for id, fs_slug in session.execute(select(Platform.id, Platform.fs_slug))
+        }
+        if platform_id not in folders:
+            return {entity_id}
+        platform_ids = {
+            id for id, folder in folders.items() if folder == folders[platform_id]
+        }
+        if rom_name is None:
+            return platform_ids
+        if len(platform_ids) == 1:
+            return {entity_id}
+        # Compared here too, since a collation can match names that differ.
+        return {
+            id
+            for id, fs_name in session.execute(
+                select(Rom.id, Rom.fs_name).where(
+                    Rom.platform_id.in_(platform_ids), Rom.fs_name == rom_name
+                )
+            )
+            if fs_name == rom_name
+        }
+
     @begin_session
     def add_hidden_entity(
         self,
@@ -508,22 +551,19 @@ class DBPermissionsHandler(DBBaseHandler):
         group_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> None:
+        """Hide an entity, on every row that shares its folder."""
+        entity_ids = self._ids_on_shared_folder(entity, entity_id, session=session)
         # Idempotent: a repeated hide is a no-op rather than a unique violation.
-        existing = session.scalar(
-            select(HiddenEntity)
-            .filter_by(
-                entity=entity,
-                entity_id=entity_id,
-                user_id=user_id,
-                group_id=group_id,
-            )
-            .limit(1)
+        hidden = session.scalars(
+            select(HiddenEntity.entity_id)
+            .filter_by(entity=entity, user_id=user_id, group_id=group_id)
+            .where(HiddenEntity.entity_id.in_(entity_ids))
         )
-        if existing is None:
+        for missing_id in sorted(entity_ids.difference(hidden)):
             session.add(
                 HiddenEntity(
                     entity=entity,
-                    entity_id=entity_id,
+                    entity_id=missing_id,
                     user_id=user_id,
                     group_id=group_id,
                 )
@@ -539,11 +579,13 @@ class DBPermissionsHandler(DBBaseHandler):
         group_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> None:
+        """Show an entity again, on every row that shares its folder."""
+        entity_ids = self._ids_on_shared_folder(entity, entity_id, session=session)
         session.execute(
             delete(HiddenEntity).where(
                 and_(
                     HiddenEntity.entity == entity,
-                    HiddenEntity.entity_id == entity_id,
+                    HiddenEntity.entity_id.in_(entity_ids),
                     HiddenEntity.user_id == user_id,
                     HiddenEntity.group_id == group_id,
                 )

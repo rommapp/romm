@@ -6,11 +6,12 @@ Create Date: 2026-12-26 00:00:00.000000
 
 """
 
-import posixpath
 from collections import defaultdict
 
 import sqlalchemy as sa
 from alembic import op
+
+from utils.filesystem import platform_folder_key
 
 revision = "0177_hides_on_shared_folders"
 down_revision = "0176_sigil_save_keys"
@@ -26,11 +27,6 @@ hidden_entities = sa.table(
     sa.column("user_id"),
     sa.column("group_id"),
 )
-
-
-def _folder(fs_slug: str) -> str:
-    # The scan matches folder names without case too.
-    return posixpath.normpath(fs_slug.strip()).lower()
 
 
 def _copy_hides(
@@ -78,7 +74,7 @@ def upgrade() -> None:
 
     by_folder: dict[str, list[int]] = defaultdict(list)
     for row in connection.execute(sa.select(platforms.c.id, platforms.c.fs_slug)):
-        by_folder[_folder(row.fs_slug)].append(row.id)
+        by_folder[platform_folder_key(row.fs_slug)].append(row.id)
     shared = [ids for ids in by_folder.values() if len(ids) > 1]
     if not shared:
         return

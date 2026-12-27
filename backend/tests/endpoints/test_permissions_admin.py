@@ -4,7 +4,7 @@ end-to-end effect on a member's /permissions/me."""
 from unittest.mock import AsyncMock
 
 from tests.auth_helpers import bearer, user_headers
-from tests.factories import make_device_token
+from tests.factories import make_device_token, make_platform, make_rom
 
 from handler.auth import permission_events
 from handler.database import db_user_handler
@@ -358,3 +358,56 @@ def test_delete_group_falls_members_back(client, access_token, viewer_user):
     assert user.permission_group_id is None
     actions, _ = _me_actions(client, viewer_user.id)
     assert "collection.create" in actions  # default viewer behaviour restored
+
+
+def test_hiding_a_platform_covers_every_row_on_its_folder(
+    client, access_token, viewer_user
+):
+    hidden, respelled, spaced, other = (
+        make_platform("gba", fs_slug=fs_slug)
+        for fs_slug in ("gba", "./GBA", " gba", "snes")
+    )
+
+    def change(method: str, entity_id: int) -> list[int]:
+        client.request(
+            method,
+            "/api/permissions/hidden",
+            headers=bearer(access_token),
+            json={
+                "entity": "platforms",
+                "entity_id": entity_id,
+                "user_id": viewer_user.id,
+            },
+        ).raise_for_status()
+        return sorted(_me_actions(client, viewer_user.id)[1]["hidden"]["platforms"])
+
+    shared = sorted([hidden.id, respelled.id, spaced.id])
+    assert change("POST", hidden.id) == shared
+    # A hide on some of the rows is completed, not refused.
+    assert change("POST", spaced.id) == shared
+    assert change("POST", other.id) == sorted([*shared, other.id])
+    assert change("DELETE", respelled.id) == [other.id]
+
+
+def test_hiding_a_rom_covers_the_same_file_on_every_row(
+    client, access_token, viewer_user
+):
+    platform, twin, other = (
+        make_platform("gba", fs_slug=fs_slug) for fs_slug in ("gba", "./gba", "snes")
+    )
+    secret, secret_twin = make_rom(platform, "Secret"), make_rom(twin, "Secret")
+    make_rom(twin, "secret")
+    make_rom(twin, "Open")
+    make_rom(other, "Secret")
+
+    def change(method: str, entity_id: int) -> list[int]:
+        client.request(
+            method,
+            "/api/permissions/hidden",
+            headers=bearer(access_token),
+            json={"entity": "roms", "entity_id": entity_id, "user_id": viewer_user.id},
+        ).raise_for_status()
+        return sorted(_me_actions(client, viewer_user.id)[1]["hidden"]["roms"])
+
+    assert change("POST", secret.id) == sorted([secret.id, secret_twin.id])
+    assert change("DELETE", secret_twin.id) == []

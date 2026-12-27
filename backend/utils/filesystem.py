@@ -1,5 +1,6 @@
 import errno
 import os
+import posixpath
 import re
 import shutil
 from collections.abc import Iterable, Iterator
@@ -113,6 +114,12 @@ def rel_platform_folder(fs_path: str, platform_fs_path: str) -> str:
     """
     rel = fs_path.removeprefix(f"{platform_fs_path}/")
     return "" if rel in (fs_path, platform_fs_path) else rel
+
+
+def platform_folder_key(fs_slug: str) -> str:
+    """What two platform rows have in common when they name the same library folder."""
+    # The scan matches folder names without case too.
+    return posixpath.normpath(fs_slug.strip()).lower()
 
 
 def join_rel_path(*parts: str) -> str:
