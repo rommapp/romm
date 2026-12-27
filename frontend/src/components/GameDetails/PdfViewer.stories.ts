@@ -61,6 +61,7 @@ export const Paging: Story = {
     deletable: true,
   },
   play: async ({ canvasElement }) => {
+    await waitFor(() => expect(isDrawn(canvasElement)).toBe(true), SLOW);
     const canvas = within(canvasElement);
     const page = await canvas.findByRole("spinbutton");
     await canvas.findByText("/ 5", {}, SLOW);
