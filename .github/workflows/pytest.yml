@@ -103,7 +103,7 @@ jobs:
         uses: ./.github/actions/setup-backend
         with:
           sync-args: --extra test
-          apt-packages: 7zip
+          apt-packages: 7zip libarchive-tools
 
       # The ROM patcher tests run the real patcher.js, which needs RomPatcher.js.
       - name: Set up Node.js
