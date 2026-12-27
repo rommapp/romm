@@ -260,11 +260,9 @@ def _open_tarball(file_path: Path, deadline: float) -> tarfile.TarFile | None:
         return None
     # tarfile opens a zero-filled first block as an empty archive, which a
     # compressed disc image can start with, so require a first member.
-    try:
-        if tf.next() is not None:
-            return tf
-    except _DECOMPRESS_ERRORS:
-        pass
+    # Only looked at: next() would take it from the caller's own walk.
+    if tf.firstmember is not None:  # type: ignore[attr-defined]
+        return tf
     tf.close()
     return None
 

@@ -1057,6 +1057,37 @@ class TestHashLargestMember:
         assert _hash_content(path) == ROM
 
     @pytest.mark.parametrize(
+        "members",
+        [{"game.gb": ROM}, {"game.gb": ROM, "small.txt": b"readme"}],
+        ids=["one", "two"],
+    )
+    @pytest.mark.parametrize(
+        ("suffix", "compress"),
+        [
+            (".tar", bytes),
+            (".tar.gz", gzip.compress),
+            (".tgz", gzip.compress),
+            (".gb.gz", gzip.compress),
+            (".tar.bz2", bz2.compress),
+            (".tbz2", bz2.compress),
+            (".gb.bz2", bz2.compress),
+            (".tar.xz", lzma.compress),
+            (".txz", lzma.compress),
+            (".iso.xz", lzma.compress),
+        ],
+    )
+    def test_a_tarballs_first_member_counts_under_any_suffix(
+        self, tmp_path, suffix, compress, members
+    ):
+        path = tmp_path / f"game{suffix}"
+        path.write_bytes(compress(_tar_bytes(members)))
+
+        assert _hash_content(path) == ROM
+        names, streams = archives.open_archive(path, 1 << 20)
+        assert names == list(members)
+        assert {n: b"".join(chunks) for n, _, chunks in streams} == members
+
+    @pytest.mark.parametrize(
         ("name", "compress"),
         [
             ("disc.iso.gz", gzip.compress),
