@@ -1,9 +1,10 @@
 import json
+from typing import Annotated, Any
 
 from fastapi import HTTPException
 from fastapi import Path as PathVar
 from fastapi import Request, status
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from decorators.auth import protected_route, raise_auth_error
 from endpoints.responses.base import BaseModel
@@ -13,6 +14,7 @@ from endpoints.responses.client_token import (
     ClientTokenPairSchema,
     ClientTokenSchema,
 )
+from handler.audit_handler import change, changed_fields
 from handler.auth.base_handler import auth_handler
 from handler.auth.constants import Scope
 from handler.auth.dependencies import assert_admin_for_admin
@@ -20,7 +22,7 @@ from handler.database import db_client_token_handler
 from handler.redis_handler import sync_cache
 from handler.socket_handler import close_client_token_sockets
 from models.audit_event import AuditAction
-from models.client_token import ClientToken
+from models.client_token import CLIENT_TOKEN_NAME_MAX_LENGTH, ClientToken
 from utils.auth import (
     request_client_token_id,
     require_unbound_token,
@@ -54,6 +56,22 @@ class ClientTokenCreatePayload(BaseModel):
     name: str
     scopes: list[str] = Field(min_length=1)
     expires_in: str | None = None
+
+
+class ClientTokenUpdatePayload(BaseModel):
+    name: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=CLIENT_TOKEN_NAME_MAX_LENGTH,
+            ),
+        ]
+        | None
+    ) = None
+    scopes: list[str] | None = Field(default=None, min_length=1)
+    enabled: bool | None = None
 
 
 class ClientTokenExchangePayload(BaseModel):
@@ -113,6 +131,71 @@ def list_tokens(request: Request) -> list[ClientTokenSchema]:
     return [
         build_schema(t) for t in tokens if token_reaches_device(request, t.device_id)
     ]
+
+
+@protected_route(
+    router.patch,
+    "/{token_id}",
+    [Scope.ME_WRITE],
+    responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": (
+                "The token has scopes the caller does not hold, or the request adds"
+                " one."
+            )
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The caller has no token with this ID that it can see."
+        },
+    },
+)
+async def update_token(
+    request: Request,
+    token_id: int,
+    payload: ClientTokenUpdatePayload,
+) -> ClientTokenSchema:
+    """Rename a token, change its scopes, or enable or disable it. Fields left out of the request keep their current values, and the token's secret does not change."""
+    token = db_client_token_handler.get_token(
+        token_id=token_id, user_id=request.user.id
+    )
+    if token is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Token not found",
+        )
+    validate_token_device(request, token)
+    validate_token_within_caller(request, token)
+
+    data: dict[str, Any] = payload.model_dump(
+        include={"name", "enabled"}, exclude_none=True
+    )
+    stored_scopes = set(token.scopes.split())
+    if payload.scopes is not None and set(payload.scopes) != stored_scopes:
+        # A stored scope the account has lost can stay, since it grants nothing new.
+        validate_scopes(set(payload.scopes) - stored_scopes, request.auth.scopes)
+        data["scopes"] = " ".join(dict.fromkeys(payload.scopes))
+
+    changed = changed_fields(token, data, data)
+    if not changed:
+        return build_schema(token)
+
+    audit_data: dict[str, Any] = {"changed": changed}
+    for field in ("name", "enabled"):
+        if field in changed:
+            audit_data[field] = change(token, data, field)
+
+    updated = db_client_token_handler.update_token(
+        token_id=token_id, user_id=request.user.id, data=data
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Token not found",
+        )
+    record_token_event(request, AuditAction.CLIENT_TOKEN_EDIT, updated, audit_data)
+    if {"scopes", "enabled"} & set(changed):
+        await close_client_token_sockets([token_id])
+    return build_schema(updated)
 
 
 @protected_route(

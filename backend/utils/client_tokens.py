@@ -2,6 +2,7 @@ import json
 import secrets
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import HTTPException, Request, status
 
@@ -80,13 +81,16 @@ def validate_token_device(request: Request, token: ClientToken) -> None:
 
 
 def record_token_event(
-    request: Request, action: AuditAction, token: ClientToken
+    request: Request,
+    action: AuditAction,
+    token: ClientToken,
+    data: dict[str, Any] | None = None,
 ) -> None:
     record(
         action,
         request,
         AuditTarget(AuditTargetType.CLIENT_TOKEN, token.id, token.name),
-        {"owner_id": token.user_id, "scopes": token.scopes.split()},
+        {"owner_id": token.user_id, "scopes": token.scopes.split(), **(data or {})},
     )
 
 
@@ -112,6 +116,7 @@ def build_create_schema(token: ClientToken, raw_token: str) -> ClientTokenCreate
         id=token.id,
         name=token.name,
         scopes=token.scopes.split(),
+        enabled=token.enabled,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,
         created_at=token.created_at,
@@ -126,6 +131,7 @@ def build_schema(token: ClientToken) -> ClientTokenSchema:
         id=token.id,
         name=token.name,
         scopes=token.scopes.split(),
+        enabled=token.enabled,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,
         created_at=token.created_at,
@@ -139,6 +145,7 @@ def build_admin_schema(token: ClientToken) -> ClientTokenAdminSchema:
         id=token.id,
         name=token.name,
         scopes=token.scopes.split(),
+        enabled=token.enabled,
         expires_at=token.expires_at,
         last_used_at=token.last_used_at,
         created_at=token.created_at,

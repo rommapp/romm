@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, joinedload
@@ -136,6 +137,23 @@ class DBClientTokensHandler(DBBaseHandler):
             return None
 
         return session.get(ClientToken, token_id)
+
+    @begin_session
+    def update_token(
+        self,
+        token_id: int,
+        user_id: int,
+        data: dict[str, Any],
+        session: Session = INJECTED_SESSION,
+    ) -> ClientToken | None:
+        owned = (ClientToken.id == token_id, ClientToken.user_id == user_id)
+        session.execute(
+            update(ClientToken)
+            .where(*owned)
+            .values(**data)
+            .execution_options(synchronize_session="evaluate")
+        )
+        return session.scalar(select(ClientToken).where(*owned))
 
     @begin_session
     def count_tokens_by_user(

@@ -1335,6 +1335,7 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                 "name": "default token",
                 "hashed_token": rand_hex(rng, 32),
                 "scopes": "me.read roms.read assets.read assets.write",
+                "enabled": True,
                 "expires_at": None,
                 "last_used_at": rand_past(rng, now, 5),
                 "device_id": user_devices[uid][0] if user_devices[uid] else None,

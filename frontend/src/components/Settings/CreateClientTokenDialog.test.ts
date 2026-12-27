@@ -5,14 +5,14 @@ import type { ClientTokenSchema } from "@/__generated__";
 import type { Events } from "@/types/emitter";
 import CreateClientTokenDialog from "./CreateClientTokenDialog.vue";
 
-const { regenerateToken, pairToken, pollPairStatus, success } = vi.hoisted(
-  () => ({
+const { regenerateToken, updateToken, pairToken, pollPairStatus, success } =
+  vi.hoisted(() => ({
+    updateToken: vi.fn(),
     regenerateToken: vi.fn(),
     pairToken: vi.fn(),
     pollPairStatus: vi.fn(),
     success: vi.fn(),
-  }),
-);
+  }));
 
 // Each encode waits for releaseQR() so a test can look between the code
 // changing and the new image arriving.
@@ -37,7 +37,8 @@ vi.mock("vue-i18n");
 vi.mock("qrcode", () => ({ default: { toDataURL } }));
 
 vi.mock("@/services/api/client-token", () => ({
-  default: { regenerateToken, pairToken, pollPairStatus },
+  CLIENT_TOKEN_NAME_MAX_LENGTH: 255,
+  default: { regenerateToken, updateToken, pairToken, pollPairStatus },
 }));
 
 vi.mock("@/composables/useSnackbar", () => ({
@@ -52,16 +53,14 @@ const token: ClientTokenSchema = {
   id: 5,
   name: "Deck",
   scopes: [],
+  enabled: true,
   expires_at: null,
   last_used_at: null,
   created_at: "2026-01-01T00:00:00Z",
   user_id: 1,
 };
 
-async function openPairing(expiresIn: number) {
-  pairToken.mockResolvedValue({
-    data: { code: "ABC123", expires_in: expiresIn },
-  });
+function mountDialog() {
   const emitter = mitt<Events>();
   const wrapper = mount(CreateClientTokenDialog, {
     global: {
@@ -76,7 +75,15 @@ async function openPairing(expiresIn: number) {
           emits: ["click"],
           template: "<button @click=\"$emit('click')\"><slot /></button>",
         },
-        RCheckbox: true,
+        RCheckbox: {
+          props: {
+            label: { type: String, default: "" },
+            modelValue: { type: Boolean, default: false },
+          },
+          emits: ["update:modelValue"],
+          template:
+            '<button class="scope" @click="$emit(\'update:modelValue\', !modelValue)">{{ label }}</button>',
+        },
         RIcon: true,
         RProgressCircular: true,
         RSelect: true,
@@ -84,6 +91,14 @@ async function openPairing(expiresIn: number) {
       },
     },
   });
+  return { wrapper, emitter };
+}
+
+async function openPairing(expiresIn: number) {
+  pairToken.mockResolvedValue({
+    data: { code: "ABC123", expires_in: expiresIn },
+  });
+  const { wrapper, emitter } = mountDialog();
   emitter.emit("showRegenerateClientTokenDialog", token);
   await flushPromises();
   const pair = wrapper
@@ -177,5 +192,34 @@ describe("CreateClientTokenDialog pairing", () => {
     expect(qrSrc(wrapper)).toBe(
       `qr:${window.location.origin}/pair?code=XYZ7-89`,
     );
+  });
+});
+
+describe("CreateClientTokenDialog editing", () => {
+  it("saves the name and scopes, offering a scope the owner has lost", async () => {
+    updateToken.mockResolvedValue({ data: token });
+    const { wrapper, emitter } = mountDialog();
+    emitter.emit("showEditClientTokenDialog", {
+      ...token,
+      scopes: ["me.read", "users.write"],
+    });
+    await flushPromises();
+
+    const lost = wrapper
+      .findAll("button.scope")
+      .find((b) => b.text() === "users.write");
+    await lost!.trigger("click");
+    const save = wrapper
+      .findAll("button")
+      .find((b) => b.text() === "common.save");
+    await save!.trigger("click");
+    await flushPromises();
+
+    expect(updateToken).toHaveBeenCalledExactlyOnceWith(5, {
+      name: "Deck",
+      scopes: ["me.read"],
+    });
+    expect(wrapper.emitted("saved")).toHaveLength(1);
+    expect(wrapper.text()).toBe("");
   });
 });
