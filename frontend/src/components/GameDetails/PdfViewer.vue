@@ -1,19 +1,37 @@
 <script setup lang="ts">
-// PdfViewer (v2): wraps `vue3-pdf-app` with v2 chrome:
-//
-//   * Single bg-elevated panel hosts toolbar + canvas. The toolbar
-//     shares the same surface as the PDF area (no internal divider /
-//     bottom border) so the pane reads as one continuous panel.
-//   * Plain <button> + RIcon + RTooltip per toolbar action, since vue3-pdf-app
-//     wires controls by `id`, so raw buttons keep that contract while
-//     the v2 visual is owned by our scoped CSS.
-import { useResizeObserver } from "@vueuse/core";
-import { computed, ref, useTemplateRef } from "vue";
-import VuePdfApp, { type PdfApp } from "vue3-pdf-app";
+// PdfViewer (v2): PDF.js inside v2 chrome. A single bg-elevated panel hosts the
+// toolbar and the pages, with no divider, so the pane reads as one surface.
+import { useEventListener, useResizeObserver } from "@vueuse/core";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
+import PdfThumbnail from "@/components/GameDetails/PdfThumbnail.vue";
+import { useEscapable } from "@/composables/useEscapable";
+import { useIsAlive } from "@/composables/useIsAlive";
 import { useReadingProgress } from "@/composables/useReadingProgress";
-import { useThemeMode } from "@/composables/useThemeMode";
-import { RIcon, RProgressLinear, RTooltip } from "@/lib";
+import { REmptyState, RIcon, RProgressLinear, RSpinner, RTooltip } from "@/lib";
+import "@/styles/pdfjs.css";
+import { focusFromInput } from "@/utils/autofocus";
+import {
+  AnnotationMode,
+  EventBus,
+  FindState,
+  IMAGES_URL,
+  LinkTarget,
+  openPdf,
+  PDFFindController,
+  PDFLinkService,
+  PDFViewer,
+  type OpenPdf,
+  type PDFDocumentProxy,
+} from "@/utils/pdfjs";
 
 const props = defineProps<{
   pdfUrl: string;
@@ -36,33 +54,212 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { isLight } = useThemeMode();
-const pdfTheme = computed<"light" | "dark">(() =>
-  isLight.value ? "light" : "dark",
-);
+const alive = useIsAlive();
 
-// pdf.js sizes pages to its container when it loads, so a viewer inside a
-// hidden subtab waits until it is laid out.
-const viewerEl = useTemplateRef<HTMLElement>("viewer");
-const laidOut = ref(false);
-useResizeObserver(viewerEl, ([entry]) => {
-  if (entry && entry.contentRect.width > 0) laidOut.value = true;
+const containerEl = useTemplateRef<HTMLDivElement>("container");
+const pagesEl = useTemplateRef<HTMLDivElement>("pages");
+const pdfDocument = shallowRef<PDFDocumentProxy | null>(null);
+const loading = ref(true);
+const failed = ref(false);
+const page = ref(1);
+const pagesCount = ref(0);
+
+const fileName = computed(() => {
+  const path = props.pdfUrl.split("?")[0] ?? "";
+  const last = path.slice(path.lastIndexOf("/") + 1);
+  try {
+    return decodeURIComponent(last) || "manual.pdf";
+  } catch {
+    return last;
+  }
 });
 
-// IDs the library reaches for to wire up the custom toolbar; they must
-// match the field names of the `id-config` prop below.
-const ids = {
-  sidebarToggle: "sidebarToggleId",
-  pageNumber: "pageNumberId",
-  numPages: "numPagesId",
-  zoomIn: "zoomInId",
-  zoomOut: "zoomOutId",
-  firstPage: "firstPageId",
-  previousPage: "previousPageId",
-  nextPage: "nextPageId",
-  lastPage: "lastPageId",
-  download: "downloadId",
-};
+// ---------- PDF.js ----------
+let opened: OpenPdf | null = null;
+let viewer: PDFViewer | null = null;
+let eventBus: EventBus | null = null;
+
+async function load(container: HTMLDivElement, pages: HTMLDivElement) {
+  const bus = new EventBus();
+  const linkService = new PDFLinkService({
+    eventBus: bus,
+    externalLinkTarget: LinkTarget.BLANK,
+    externalLinkRel: "noopener noreferrer",
+  });
+  const pdfViewer = new PDFViewer({
+    container,
+    viewer: pages,
+    eventBus: bus,
+    linkService,
+    findController: new PDFFindController({ eventBus: bus, linkService }),
+    // Forms are drawn as part of the page rather than as fields to fill in.
+    annotationMode: AnnotationMode.ENABLE,
+    imageResourcesPath: IMAGES_URL,
+  });
+  linkService.setViewer(pdfViewer);
+  eventBus = bus;
+  viewer = pdfViewer;
+
+  bus.on("pagesinit", () => {
+    pdfViewer.currentScaleValue = "auto";
+    void restorePage(pdfViewer);
+  });
+  bus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
+    page.value = pageNumber;
+    setPage(pageNumber, pdfViewer.pagesCount);
+  });
+  bus.on("updatefindmatchescount", onMatchesCount);
+  bus.on("updatefindcontrolstate", onFindState);
+
+  opened = openPdf(props.pdfUrl);
+  try {
+    const document = await opened.document;
+    if (!alive.value) return;
+    pdfDocument.value = document;
+    pagesCount.value = document.numPages;
+    pdfViewer.setDocument(document);
+    linkService.setDocument(document);
+  } catch (error) {
+    if (!alive.value) return;
+    console.error("Failed to load PDF", error);
+    failed.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+/** Fit the pages again, unless the reader has picked a zoom of their own. */
+function fitPages() {
+  if (!alive.value || !viewer) return;
+  if (viewer.currentScaleValue === "auto") viewer.currentScaleValue = "auto";
+  viewer.update();
+}
+
+// PDF.js sizes pages to its container, so a viewer inside a hidden subtab
+// waits until it is laid out.
+useResizeObserver(containerEl, ([entry]) => {
+  if (!entry || entry.contentRect.width === 0) return;
+  if (!viewer) {
+    if (containerEl.value && pagesEl.value) {
+      void load(containerEl.value, pagesEl.value);
+    }
+    return;
+  }
+  if (!pdfDocument.value) return;
+  // Fitting changes the scroll area, so it waits for this layout to finish.
+  requestAnimationFrame(fitPages);
+});
+
+onBeforeUnmount(() => {
+  viewer?.setDocument(null);
+  opened?.close();
+});
+
+// ---------- Paging & zoom ----------
+function goTo(pageNumber: number) {
+  if (!viewer || !pdfDocument.value) return;
+  viewer.currentPageNumber = Math.min(
+    pagesCount.value,
+    Math.max(1, pageNumber),
+  );
+}
+
+function onPageInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (Number.isInteger(input.valueAsNumber)) goTo(input.valueAsNumber);
+  input.value = String(page.value);
+}
+
+function zoom(steps: number, origin?: [number, number]) {
+  if (pdfDocument.value) viewer?.updateScale({ steps, origin });
+}
+
+useEventListener(
+  containerEl,
+  "wheel",
+  (event: WheelEvent) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    if (event.deltaY !== 0) {
+      zoom(event.deltaY < 0 ? 1 : -1, [event.clientX, event.clientY]);
+    }
+  },
+  { passive: false },
+);
+
+// ---------- Sidebar ----------
+const sidebarOpen = ref(false);
+
+// ---------- Search ----------
+const findOpen = ref(false);
+const query = ref("");
+const matches = ref({ current: 0, total: 0 });
+const notFound = ref(false);
+const findInput = useTemplateRef<HTMLInputElement>("findInput");
+
+function onMatchesCount({
+  matchesCount,
+}: {
+  matchesCount: typeof matches.value;
+}) {
+  matches.value = matchesCount;
+}
+
+function onFindState({
+  state,
+  matchesCount,
+}: {
+  state: number;
+  matchesCount: typeof matches.value;
+}) {
+  notFound.value = state === FindState.NOT_FOUND;
+  matches.value = matchesCount;
+}
+
+function find(again: boolean, findPrevious = false) {
+  eventBus?.dispatch("find", {
+    source: null,
+    type: again ? "again" : "",
+    query: query.value,
+    caseSensitive: false,
+    entireWord: false,
+    highlightAll: true,
+    findPrevious,
+    matchDiacritics: false,
+  });
+}
+
+watch(query, () => find(false));
+
+async function openFind() {
+  findOpen.value = true;
+  await nextTick();
+  findInput.value?.select();
+  focusFromInput(findInput.value);
+}
+
+function closeFind() {
+  if (!findOpen.value) return;
+  findOpen.value = false;
+  eventBus?.dispatch("findbarclose", { source: null });
+  focusFromInput(containerEl.value);
+}
+
+useEscapable(findOpen, closeFind);
+
+function toggleFind() {
+  if (findOpen.value) closeFind();
+  else void openFind();
+}
+
+useEventListener(window, "keydown", (event: KeyboardEvent) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  if (event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+  // A viewer in a hidden subtab leaves the browser's own search alone.
+  if (!pdfDocument.value || !containerEl.value?.clientWidth) return;
+  event.preventDefault();
+  void openFind();
+});
 
 // ---------- Reading progress ----------
 // PDFs are paginated, so progress is page-based: the saved page is restored
@@ -74,26 +271,23 @@ const fileIdRef = computed(() =>
 const { progress, restore, setPage, suppressWhileRestoring } =
   useReadingProgress(romIdRef, fileIdRef);
 
-async function onPagesRendered(pdfApp: PdfApp) {
-  pdfApp.eventBus.on("pagechanging", ({ pageNumber }) => {
-    setPage(pageNumber, pdfApp.pagesCount);
-  });
-
+async function restorePage(pdfViewer: PDFViewer) {
   // The viewer is already interactive while the saved position is in flight,
   // so a page the user turned to in the meantime wins over the restore.
-  const pageBeforeRestore = pdfApp.page;
+  const pageBeforeRestore = pdfViewer.currentPageNumber;
   const { lastPage } = await restore();
-  const userNavigated = pdfApp.page !== pageBeforeRestore;
+  if (!alive.value) return;
+  const userNavigated = pdfViewer.currentPageNumber !== pageBeforeRestore;
   if (
     !userNavigated &&
     lastPage &&
     lastPage > 1 &&
-    lastPage <= pdfApp.pagesCount
+    lastPage <= pdfViewer.pagesCount
   ) {
     suppressWhileRestoring();
-    pdfApp.page = lastPage;
+    pdfViewer.currentPageNumber = lastPage;
   } else {
-    setPage(pdfApp.page, pdfApp.pagesCount);
+    setPage(pdfViewer.currentPageNumber, pdfViewer.pagesCount);
   }
 }
 </script>
@@ -104,10 +298,12 @@ async function onPagesRendered(pdfApp: PdfApp) {
       <RTooltip :text="t('rom.pdf-toggle-sidebar')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.sidebarToggle"
             v-bind="activator"
             type="button"
+            :aria-label="t('rom.pdf-toggle-sidebar')"
+            :aria-expanded="sidebarOpen"
             class="r-pdfv__btn"
+            @click="sidebarOpen = !sidebarOpen"
           >
             <RIcon icon="mdi-menu" size="18" />
           </button>
@@ -119,10 +315,11 @@ async function onPagesRendered(pdfApp: PdfApp) {
       <RTooltip :text="t('common.first-page')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.firstPage"
             v-bind="activator"
             type="button"
+            :aria-label="t('common.first-page')"
             class="r-pdfv__btn"
+            @click="goTo(1)"
           >
             <RIcon icon="mdi-page-first" size="18" />
           </button>
@@ -132,10 +329,11 @@ async function onPagesRendered(pdfApp: PdfApp) {
       <RTooltip :text="t('common.previous-page')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.previousPage"
             v-bind="activator"
             type="button"
+            :aria-label="t('common.previous-page')"
             class="r-pdfv__btn r-pdfv__btn--step"
+            @click="goTo(page - 1)"
           >
             <RIcon icon="mdi-chevron-left" size="18" />
           </button>
@@ -143,20 +341,24 @@ async function onPagesRendered(pdfApp: PdfApp) {
       </RTooltip>
 
       <input
-        :id="ids.pageNumber"
         type="number"
+        :value="page"
+        min="1"
+        :max="pagesCount || 1"
         class="r-pdfv__page-input"
         :aria-label="t('common.page')"
+        @change="onPageInput"
       />
-      <span :id="ids.numPages" class="r-pdfv__page-total" />
+      <span class="r-pdfv__page-total">/ {{ pagesCount }}</span>
 
       <RTooltip :text="t('common.next-page')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.nextPage"
             v-bind="activator"
             type="button"
+            :aria-label="t('common.next-page')"
             class="r-pdfv__btn r-pdfv__btn--step"
+            @click="goTo(page + 1)"
           >
             <RIcon icon="mdi-chevron-right" size="18" />
           </button>
@@ -166,10 +368,11 @@ async function onPagesRendered(pdfApp: PdfApp) {
       <RTooltip :text="t('common.last-page')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.lastPage"
             v-bind="activator"
             type="button"
+            :aria-label="t('common.last-page')"
             class="r-pdfv__btn"
+            @click="goTo(pagesCount)"
           >
             <RIcon icon="mdi-page-last" size="18" />
           </button>
@@ -181,10 +384,11 @@ async function onPagesRendered(pdfApp: PdfApp) {
       <RTooltip :text="t('common.zoom-out')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.zoomOut"
             v-bind="activator"
             type="button"
+            :aria-label="t('common.zoom-out')"
             class="r-pdfv__btn"
+            @click="zoom(-1)"
           >
             <RIcon icon="mdi-magnify-minus-outline" size="18" />
           </button>
@@ -194,12 +398,28 @@ async function onPagesRendered(pdfApp: PdfApp) {
       <RTooltip :text="t('common.zoom-in')">
         <template #activator="{ props: activator }">
           <button
-            :id="ids.zoomIn"
             v-bind="activator"
             type="button"
+            :aria-label="t('common.zoom-in')"
             class="r-pdfv__btn"
+            @click="zoom(1)"
           >
             <RIcon icon="mdi-magnify-plus-outline" size="18" />
+          </button>
+        </template>
+      </RTooltip>
+
+      <RTooltip :text="t('common.search')">
+        <template #activator="{ props: activator }">
+          <button
+            v-bind="activator"
+            type="button"
+            :aria-label="t('common.search')"
+            :aria-expanded="findOpen"
+            class="r-pdfv__btn"
+            @click="toggleFind"
+          >
+            <RIcon icon="mdi-text-search" size="18" />
           </button>
         </template>
       </RTooltip>
@@ -208,14 +428,15 @@ async function onPagesRendered(pdfApp: PdfApp) {
 
       <RTooltip :text="t('common.download')">
         <template #activator="{ props: activator }">
-          <button
-            :id="ids.download"
+          <a
             v-bind="activator"
-            type="button"
+            :href="pdfUrl"
+            :download="fileName"
+            :aria-label="t('common.download')"
             class="r-pdfv__btn"
           >
             <RIcon icon="mdi-download" size="18" />
-          </button>
+          </a>
         </template>
       </RTooltip>
 
@@ -224,6 +445,7 @@ async function onPagesRendered(pdfApp: PdfApp) {
           <button
             v-bind="activator"
             type="button"
+            :aria-label="t('rom.redownload')"
             class="r-pdfv__btn"
             :class="{ 'r-pdfv__btn--loading': redownloading }"
             :disabled="redownloading"
@@ -239,6 +461,7 @@ async function onPagesRendered(pdfApp: PdfApp) {
           <button
             v-bind="activator"
             type="button"
+            :aria-label="t('common.delete')"
             class="r-pdfv__btn r-pdfv__btn--danger"
             @click="emit('delete')"
           >
@@ -255,16 +478,80 @@ async function onPagesRendered(pdfApp: PdfApp) {
       class="r-pdfv__progress"
     />
 
-    <div ref="viewer" class="r-pdfv__viewer">
-      <VuePdfApp
-        v-if="laidOut"
-        :id-config="ids"
-        :config="{ toolbar: false }"
-        :theme="pdfTheme"
-        :pdf="pdfUrl"
-        class="r-pdfv__app"
-        @pages-rendered="onPagesRendered"
+    <div v-if="findOpen" role="search" class="r-pdfv__find">
+      <input
+        ref="findInput"
+        v-model="query"
+        type="text"
+        class="r-pdfv__find-input"
+        :aria-label="t('common.search')"
+        :placeholder="t('common.search')"
+        @keydown.enter.prevent="find(true, $event.shiftKey)"
       />
+      <span class="r-pdfv__find-count" role="status">
+        <template v-if="query && notFound">{{
+          t("common.no-results")
+        }}</template>
+        <template v-else-if="query"
+          >{{ matches.current }} / {{ matches.total }}</template
+        >
+      </span>
+      <button
+        type="button"
+        class="r-pdfv__btn"
+        :aria-label="t('common.previous')"
+        @click="find(true, true)"
+      >
+        <RIcon icon="mdi-chevron-up" size="18" />
+      </button>
+      <button
+        type="button"
+        class="r-pdfv__btn"
+        :aria-label="t('common.next')"
+        @click="find(true)"
+      >
+        <RIcon icon="mdi-chevron-down" size="18" />
+      </button>
+      <button
+        type="button"
+        class="r-pdfv__btn"
+        :aria-label="t('common.close')"
+        @click="closeFind"
+      >
+        <RIcon icon="mdi-close" size="18" />
+      </button>
+    </div>
+
+    <div class="r-pdfv__body">
+      <nav
+        v-if="sidebarOpen && pdfDocument"
+        class="r-pdfv__sidebar r-v2-scroll-hidden"
+        :aria-label="t('common.page')"
+      >
+        <PdfThumbnail
+          v-for="n in pagesCount"
+          :key="n"
+          :document="pdfDocument"
+          :page-number="n"
+          :active="n === page"
+          @select="goTo"
+        />
+      </nav>
+      <div class="r-pdfv__viewer">
+        <!-- PDF.js needs an absolutely positioned scroll container. -->
+        <div ref="container" class="r-pdfv__pages" tabindex="0">
+          <div ref="pages" class="pdfViewer" />
+        </div>
+        <div v-if="loading" class="r-pdfv__overlay">
+          <RSpinner :size="28" />
+        </div>
+        <div v-else-if="failed" class="r-pdfv__overlay">
+          <REmptyState
+            icon="mdi-file-alert-outline"
+            :title="t('rom.manual-load-failed')"
+          />
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -287,6 +574,9 @@ async function onPagesRendered(pdfApp: PdfApp) {
   align-items: center;
   gap: 2px;
   padding: 6px 10px;
+}
+html[data-bp~="xs"] .r-pdfv__toolbar {
+  flex-wrap: wrap;
 }
 .r-pdfv__sep {
   width: 1px;
@@ -319,9 +609,7 @@ async function onPagesRendered(pdfApp: PdfApp) {
   color: var(--r-color-fg);
 }
 
-/* vue3-pdf-app wires its controls by `id` on mount and gives up on the whole
-   viewer when one is missing, so the page-step buttons are always rendered and
-   only hidden on the narrowest toolbar (first/last page still cover it). */
+/* First and last page still cover the narrowest toolbar. */
 html[data-bp~="xs"] .r-pdfv__btn--step {
   display: none;
 }
@@ -372,6 +660,7 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
   font-size: 12px;
   color: var(--r-color-fg-muted);
   margin: 0 6px 0 4px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -379,22 +668,66 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
   flex-shrink: 0;
 }
 
-.r-pdfv__viewer {
-  /* Fills remaining height after the toolbar via flex. min-height: 0
-     lets the canvas shrink below its intrinsic content size (PDF.js
-     would otherwise force the wrap to grow indefinitely). */
-  flex: 1;
-  min-height: 0;
+.r-pdfv__find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
 }
-.r-pdfv__app {
-  height: 100%;
+.r-pdfv__find-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 280px;
+  background: transparent;
+  border: 1px solid var(--r-color-border-strong);
+  border-radius: var(--r-radius-sm);
+  color: var(--r-color-fg);
+  font-family: inherit;
+  font-size: var(--r-font-size-sm);
+  padding: 4px 8px;
+}
+.r-pdfv__find-input:focus {
+  outline: none;
+  border-color: var(--r-color-brand-primary);
+}
+.r-pdfv__find-count {
+  min-width: 56px;
+  text-align: center;
+  font-size: var(--r-font-size-xs);
+  color: var(--r-color-fg-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-/* vue3-pdf-app paints its own canvas chrome via this CSS variable.
-   Override with v2 tokens so the canvas blends with the surrounding
-   bg-elevated container, with no visible seam between toolbar and canvas. */
-.r-pdfv__viewer :deep(.pdf-app.dark),
-.r-pdfv__viewer :deep(.pdf-app.light) {
-  --pdf-app-background-color: var(--r-color-bg-elevated) !important;
+/* min-height: 0 lets the body shrink below its content, so the only visible
+   scroll is the document's own. */
+.r-pdfv__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.r-pdfv__sidebar {
+  flex: 0 0 136px;
+  overflow-y: auto;
+  padding: 8px;
+}
+html[data-bp~="xs"] .r-pdfv__sidebar {
+  flex-basis: 112px;
+  padding: 4px;
+}
+.r-pdfv__viewer {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.r-pdfv__pages {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+.r-pdfv__overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
 }
 </style>

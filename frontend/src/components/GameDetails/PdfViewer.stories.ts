@@ -1,0 +1,77 @@
+import type { Meta, StoryObj } from "@storybook/vue3-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
+import PdfViewer from "./PdfViewer.vue";
+
+/** A document of plain pages, each with its number as text. */
+function textPdf(pages: number): string {
+  const kids = Array.from({ length: pages }, (_, n) => `${4 + n * 2} 0 R`);
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    `<</Type/Pages/Count ${pages}/Kids[${kids.join(" ")}]>>`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ...kids.flatMap((_, n) => {
+      const text = `BT /F1 36 Tf 72 700 Td (Manual page ${n + 1}) Tj ET`;
+      return [
+        `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + n * 2} 0 R>>`,
+        `<</Length ${text.length}>>stream\n${text}\nendstream`,
+      ];
+    }),
+  ];
+  // Without a cross-reference table PDF.js finds the objects by scanning.
+  const body = objects.map(
+    (object, n) => `${n + 1} 0 obj\n${object}\nendobj\n`,
+  );
+  return btoa(`%PDF-1.5\n${body.join("")}trailer<</Root 1 0 R>>\n%%EOF`);
+}
+
+// The first document also starts the worker.
+const SLOW = { timeout: 10_000 };
+
+/** Whether the first page shows any ink. */
+function isDrawn(root: HTMLElement): boolean {
+  const canvas = root.querySelector<HTMLCanvasElement>(".page canvas");
+  const pixels = canvas
+    ?.getContext("2d")
+    ?.getImageData(0, 0, canvas.width, canvas.height).data;
+  // Red is low and alpha is full; an untouched canvas is transparent.
+  return (
+    pixels?.some(
+      (red, n) => n % 4 === 0 && red < 64 && pixels[n + 3] === 255,
+    ) ?? false
+  );
+}
+
+const meta: Meta<typeof PdfViewer> = {
+  title: "GameDetails/PdfViewer",
+  component: PdfViewer,
+  render: (args) => ({
+    components: { PdfViewer },
+    setup: () => ({ args }),
+    template: `<div style="height: 600px; background: var(--r-color-bg-elevated)"><PdfViewer v-bind="args" /></div>`,
+  }),
+};
+export default meta;
+
+type Story = StoryObj<typeof PdfViewer>;
+
+export const Paging: Story = {
+  args: {
+    pdfUrl: `data:application/pdf;base64,${textPdf(5)}`,
+    deletable: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = await canvas.findByRole("spinbutton");
+    await canvas.findByText("/ 5", {}, SLOW);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(page).toHaveValue(2));
+    await userEvent.click(canvas.getByRole("button", { name: "Last page" }));
+    await waitFor(() => expect(page).toHaveValue(5));
+
+    await userEvent.click(canvas.getByRole("button", { name: "Search" }));
+    await userEvent.type(canvas.getByRole("textbox"), "manual page 3");
+    await waitFor(() => expect(page).toHaveValue(3));
+    await expect(canvas.getByText("1 / 1")).toBeVisible();
+  },
+};
