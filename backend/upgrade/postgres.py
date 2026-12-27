@@ -3,6 +3,7 @@
 import time
 from collections.abc import Iterator
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,25 @@ def _literal(value: str) -> str:
 def _among(names: list[str]) -> str:
     """`= ANY` over names, where an empty list matches nothing."""
     return f"= ANY (ARRAY[{', '.join(map(_literal, names))}]::text[])"
+
+
+def _grants(acl: str, owner: str, kind: str, name: str) -> str:
+    """An expression for the statements that give others their rights on an object."""
+    return (
+        f"ARRAY(SELECT format('GRANT %s ON {kind} %s TO %s%s', g.privilege_type, "  # nosec B608
+        f"{name}, CASE g.grantee WHEN 0 THEN 'PUBLIC' "
+        "ELSE quote_ident(pg_get_userbyid(g.grantee)) END, "
+        "CASE WHEN g.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END) "
+        f"FROM aclexplode({acl}) g WHERE g.grantee <> {owner})"
+    )
+
+
+@dataclass
+class _Other:
+    what: str
+    statements: list[str]
+    # Whether RomM's database user may run those statements.
+    allowed: bool
 
 
 class PostgresEngine(Engine):
@@ -281,22 +301,6 @@ class PostgresEngine(Engine):
         )
         return [(name, kind, body.rstrip().rstrip(";")) for name, kind, body in rows]
 
-    def _views_on(self, conn: sa.Connection, tables: list[str]) -> set[str]:
-        """Views that read one of `tables`, directly or through another view."""
-        rows = self._rows(
-            conn,
-            "WITH RECURSIVE reads AS (SELECT DISTINCT r.ev_class AS oid, "
-            "d.refobjid AS on_oid FROM pg_rewrite r JOIN pg_depend d "
-            "ON d.objid = r.oid AND d.classid = 'pg_rewrite'::regclass "
-            "AND d.refclassid = 'pg_class'::regclass WHERE d.refobjid <> r.ev_class), "
-            "found AS (SELECT oid FROM pg_class "
-            f"WHERE relnamespace = {_HERE} AND relname {_among(tables)} "  # nosec B608
-            "UNION SELECT reads.oid FROM reads JOIN found ON found.oid = reads.on_oid) "
-            "SELECT relname FROM pg_class JOIN found USING (oid) "
-            "WHERE relkind IN ('v', 'm')",
-        )
-        return {name for (name,) in rows}
-
     def _copy_out(
         self, conn: sa.Connection, table: str, columns: list[str]
     ) -> Iterator[bytes]:
@@ -451,7 +455,7 @@ class PostgresEngine(Engine):
             types = self._types(conn, tables)
             sequences = self._sequences(conn, tables)
             functions = self._functions(conn, tables)
-            others = self._others_that_go(conn, tables, functions)
+            others = self._others_that_go(conn, tables)
             for name, kind, _ in reversed(self._views(conn)):
                 if self.owns(name):
                     what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
@@ -489,52 +493,108 @@ class PostgresEngine(Engine):
                 with cursor, cursor.copy(statement.sql) as copy:
                     for line in statement.copy_lines:
                         copy.write(line)
-            for what, sql in others:
-                if not self._try(conn, sql):
-                    log.warning(f"{what} is not RomM's, and could not be put back")
+            for other in others:
+                if not self._try(conn, "; ".join(other.statements)):
+                    log.warning(
+                        f"Could not make the {other.what} of another app again. This "
+                        f"made it: {'; '.join(other.statements)}"
+                    )
             if sa.inspect(conn).has_table(MARKER_TABLE):
                 self._run(conn, MARK_RESTORED)
             self._run(conn, "COMMIT")
 
-    def _others_that_go(
-        self,
-        conn: sa.Connection,
-        tables: list[str],
-        functions: list[tuple[str, str, bool]],
-    ) -> list[tuple[str, str]]:
+    def cannot_put_back(self) -> list[str]:
+        with self._reader() as conn:
+            others = self._others_that_go(conn, self._tables(conn))
+            return [other.what for other in others if not other.allowed]
+
+    def _others_that_go(self, conn: sa.Connection, tables: list[str]) -> list[_Other]:
         """What other apps built on RomM's tables, which goes when those are dropped."""
+        ours = f"c.relnamespace = {_HERE} AND c.relname {_among(tables)}"
         found = []
-        rows_of = self._rows(
+        # First, as filling a materialized view takes its owner's rights on our tables.
+        for name, grants in self._rows(
             conn,
-            "SELECT quote_ident(p.proname) || '(' || "
-            "pg_get_function_identity_arguments(p.oid) || ')' FROM pg_proc p "
-            "JOIN pg_depend d ON d.objid = p.oid AND d.classid = 'pg_proc'::regclass "
-            "JOIN pg_type t ON t.oid = d.refobjid JOIN pg_class c ON c.oid = t.typrelid "
-            f"WHERE c.relnamespace = {_HERE} AND c.relname {_among(tables)}",  # nosec B608
-        )
-        for signature, sql, own in functions:
-            if not own and (signature,) in rows_of:
-                found.append((f"Function {signature}", sql))
-        on_ours = self._views_on(conn, tables)
-        for name, kind, body in self._views(conn):
-            if name in on_ours and not self.owns(name):
-                what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
-                made = [f"CREATE {what} {quote(name)} AS {body}"]
-                made += [sql for _, sql in self._indexes(conn, name)]
-                found.append((f"View {name}", "; ".join(made)))
-        for name, table, body in self._rows(
+            "SELECT c.oid::regclass::text, "
+            + _grants("c.relacl", "c.relowner", "TABLE", "c.oid::regclass")
+            + f" FROM pg_class c WHERE c.relnamespace = {_HERE} "  # nosec B608
+            f"AND c.relname {_among(sorted(self.own_tables))} "
+            "AND c.relkind IN ('r', 'v', 'm') AND c.relacl IS NOT NULL",
+        ):
+            found += [_Other(f"right on {name}", [sql], True) for sql in grants]
+        rights = "pg_has_role(current_user, {owner}, 'MEMBER') AND {place}"
+        in_schema = "has_schema_privilege(current_user, {schema}, 'CREATE')"
+        for signature, sql, allowed, owner, grants in self._rows(
             conn,
-            "SELECT k.conname, k.conrelid::regclass::text, pg_get_constraintdef(k.oid) "
+            "SELECT DISTINCT p.oid::regprocedure::text, pg_get_functiondef(p.oid), "
+            + rights.format(
+                owner="p.proowner", place=in_schema.format(schema="p.pronamespace")
+            )
+            + ", quote_ident(pg_get_userbyid(p.proowner)), "
+            + _grants("p.proacl", "p.proowner", "FUNCTION", "p.oid::regprocedure")
+            + " FROM pg_proc p JOIN pg_depend d ON d.objid = p.oid "
+            "AND d.classid = 'pg_proc'::regclass JOIN pg_type t ON d.refobjid "
+            "IN (t.oid, t.typarray) AND d.refclassid = 'pg_type'::regclass "
+            "JOIN pg_class c ON c.oid = t.typrelid "
+            f"WHERE {ours} AND p.prokind = 'f' "  # nosec B608
+            f"AND p.proname NOT LIKE '{_OWN_FUNCTIONS}'",
+        ):
+            owned = f"ALTER FUNCTION {signature} OWNER TO {owner}"
+            found.append(
+                _Other(f"function {signature}", [sql, owned, *grants], allowed)
+            )
+        for name, here, bare, kind, body, options, allowed, owner, grants in self._rows(
+            conn,
+            "WITH RECURSIVE reads AS (SELECT DISTINCT r.ev_class AS oid, "
+            "d.refobjid AS on_oid FROM pg_rewrite r JOIN pg_depend d "
+            "ON d.objid = r.oid AND d.classid = 'pg_rewrite'::regclass "
+            "AND d.refclassid = 'pg_class'::regclass WHERE d.refobjid <> r.ev_class), "
+            f"found AS (SELECT c.oid, 0 AS level FROM pg_class c WHERE {ours} "  # nosec B608
+            "UNION SELECT reads.oid, level + 1 FROM reads "
+            "JOIN found ON found.oid = reads.on_oid), "
+            "deepest AS (SELECT oid, MAX(level) AS level FROM found GROUP BY oid) "
+            f"SELECT c.oid::regclass::text, c.relnamespace = {_HERE}, c.relname, "
+            "c.relkind::text, pg_get_viewdef(c.oid), "
+            "COALESCE(array_to_string(c.reloptions, ', '), ''), "
+            + rights.format(
+                owner="c.relowner", place=in_schema.format(schema="c.relnamespace")
+            )
+            + ", quote_ident(pg_get_userbyid(c.relowner)), "
+            + _grants("c.relacl", "c.relowner", "TABLE", "c.oid::regclass")
+            + " FROM deepest JOIN pg_class c USING (oid) "
+            "WHERE c.relkind IN ('v', 'm') ORDER BY level, 1",
+        ):
+            if here and self.owns(bare):
+                continue
+            what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
+            with_options = f" WITH ({options})" if options else ""
+            made = [
+                f"CREATE {what} {name}{with_options} AS {body.rstrip().rstrip(';')}"
+            ]
+            made += [
+                sql
+                for (sql,) in self._rows(
+                    conn,
+                    "SELECT pg_get_indexdef(indexrelid) FROM pg_index "
+                    f"WHERE indrelid = {_literal(name)}::regclass",  # nosec B608
+                )
+            ]
+            made += [f"ALTER {what} {name} OWNER TO {owner}", *grants]
+            found.append(_Other(f"view {name}", made, allowed))
+        for name, table, body, allowed in self._rows(
+            conn,
+            "SELECT quote_ident(k.conname), k.conrelid::regclass::text, "
+            "pg_get_constraintdef(k.oid), "
+            "pg_has_role(current_user, o.relowner, 'MEMBER') "
             "FROM pg_constraint k JOIN pg_class c ON c.oid = k.confrelid "
             "JOIN pg_class o ON o.oid = k.conrelid "
-            f"WHERE k.contype = 'f' AND c.relnamespace = {_HERE} "  # nosec B608
-            f"AND c.relname {_among(tables)} AND k.conparentid = 0 AND NOT "
-            f"(o.relnamespace = {_HERE} AND o.relname {_among(tables)})",
+            f"WHERE k.contype = 'f' AND {ours} AND k.conparentid = 0 "  # nosec B608
+            f"AND NOT (o.relnamespace = {_HERE} AND o.relname {_among(tables)})",
         ):
             # Rows added since may point at ones the backup lacks, hence NOT VALID.
             valid = "" if body.endswith("NOT VALID") else " NOT VALID"
-            sql = f"ALTER TABLE {table} ADD CONSTRAINT {quote(name)} {body}{valid}"
-            found.append((f"Foreign key {name} of {table}", sql))
+            sql = f"ALTER TABLE {table} ADD CONSTRAINT {name} {body}{valid}"
+            found.append(_Other(f"foreign key {name} of {table}", [sql], allowed))
         return found
 
     # Locks

@@ -1,7 +1,9 @@
 import hashlib
+import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from compression import zstd
 from pathlib import Path
 
@@ -10,6 +12,7 @@ import sqlalchemy as sa
 
 from upgrade.archive import ArchiveCorruptError, BackupError, read_statements
 from upgrade.engine import Engine
+from upgrade.postgres import PostgresEngine
 from upgrade.store import Backup, Store
 from upgrade.tables import own_tables
 
@@ -230,6 +233,71 @@ def test_what_another_app_built_on_our_tables_survives(engine: Engine, tmp_path:
     for name, count in counts.items():
         assert engine.scalar(f"SELECT COUNT(*) FROM {name}") == count
     assert sa.inspect(engine.engine).get_foreign_keys("their_notes")
+
+
+@pytest.fixture
+def reader(engine: Engine) -> Iterator[str]:
+    """Another app's database user, with a schema of its own."""
+    if engine.engine.dialect.name != "postgresql":
+        pytest.skip("Other databases keep these when a table is dropped")
+    name = f"reader_{os.getpid()}"
+    with engine.engine.begin() as conn:
+        conn.execute(sa.text(f"CREATE ROLE {name}"))
+        conn.execute(sa.text(f"CREATE SCHEMA stats AUTHORIZATION {name}"))
+        conn.execute(sa.text(f"GRANT SELECT ON roms TO {name}"))
+    yield name
+    with engine.engine.begin() as conn:
+        conn.execute(sa.text("DROP SCHEMA stats CASCADE"))
+        conn.execute(sa.text(f"DROP OWNED BY {name}"))
+        conn.execute(sa.text(f"DROP ROLE {name}"))
+
+
+def test_another_schemas_views_and_rights_survive(
+    engine: Engine, reader: str, tmp_path: Path
+):
+    path = tmp_path / "database.sql.zst"
+    snapshot = engine.dump(path)
+    with engine.engine.begin() as conn:
+        for statement in (
+            "CREATE VIEW stats.names WITH (security_barrier=true) AS SELECT name FROM roms",
+            "CREATE MATERIALIZED VIEW stats.top AS SELECT name FROM stats.names",
+            "CREATE INDEX top_names ON stats.top (name)",
+            f"ALTER VIEW stats.names OWNER TO {reader}",
+            "GRANT SELECT ON stats.names TO PUBLIC",
+            "CREATE FUNCTION stats.everyone() RETURNS SETOF users LANGUAGE sql "
+            "AS 'SELECT * FROM public.users'",
+        ):
+            conn.execute(sa.text(statement))
+    looks = (
+        "SELECT string_agg(concat(relname, relowner, relacl, reloptions), ' ' "
+        "ORDER BY relname) FROM pg_class WHERE relnamespace = 'stats'::regnamespace"
+    )
+    before = engine.scalar(looks)
+    assert engine.cannot_put_back() == []
+
+    engine.restore(path, snapshot)
+
+    assert engine.scalar(looks) == before
+    assert engine.scalar("SELECT COUNT(*) FROM stats.top") == 5
+    assert engine.scalar("SELECT COUNT(*) FROM stats.everyone()") == 2
+    assert engine.scalar(f"SELECT has_table_privilege('{reader}', 'roms', 'SELECT')")
+
+
+def test_what_romm_may_not_make_again_is_named(
+    engine: Engine, reader: str, mocker, tmp_path: Path
+):
+    with engine.engine.begin() as conn:
+        conn.execute(sa.text("CREATE VIEW stats.names AS SELECT name FROM roms"))
+        conn.execute(sa.text("GRANT CREATE ON SCHEMA public TO PUBLIC"))
+    real = PostgresEngine._reader
+
+    def as_somebody_else(self: PostgresEngine) -> sa.Connection:
+        conn = real(self)
+        self._run(conn, f"SET ROLE {reader}")
+        return conn
+
+    mocker.patch.object(PostgresEngine, "_reader", as_somebody_else)
+    assert engine.cannot_put_back() == ["view stats.names"]
 
 
 def test_a_backup_the_server_cannot_take_back_drops_nothing(

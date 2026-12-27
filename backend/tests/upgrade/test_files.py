@@ -1,4 +1,5 @@
 import errno
+import importlib.util
 from pathlib import Path
 
 import pytest
@@ -72,3 +73,61 @@ def test_a_damaged_journal_is_noticed(journal: Path):
     journal.write_text('{"from": "a", "to\n{"from": "c", "to": "d"}\n')
     with pytest.raises(ArchiveCorruptError, match="damaged"):
         files.entries(journal)
+
+
+def _edit(path: Path) -> None:
+    with files.edited(path) as draft:
+        draft.write_text("new content")
+
+
+@pytest.mark.parametrize(
+    ("now", "after"),
+    [("new content", "old"), ("new co", "old"), ("ol", "old"), ("mine", "mine")],
+    ids=["as written", "write cut off", "undo cut off", "edited since"],
+)
+def test_an_edit_is_undone_unless_the_file_changed_since(
+    journal, tmp_path: Path, now: str, after: str
+):
+    path = tmp_path / "config.yml"
+    path.write_text("old")
+    _edit(path)
+    assert path.read_text() == "new content"
+    path.write_text(now)
+    files.undo(journal)
+    assert path.read_text() == after
+
+
+def test_an_edit_that_fails_changes_nothing(journal, tmp_path: Path):
+    path = tmp_path / "config.yml"
+    path.write_text("old")
+    with pytest.raises(ValueError, match="no"), files.edited(path) as draft:
+        draft.write_text("new")
+        raise ValueError("no")
+    assert path.read_text() == "old"
+    assert files.entries(journal) == []
+
+
+def test_new_platform_names_in_the_config_can_be_undone(
+    journal, tmp_path: Path, monkeypatch, mocker
+):
+    path = tmp_path / "config.yml"
+    path.write_text("# mine\n")
+    versions = Path(__file__).parents[2] / "alembic" / "versions"
+    spec = importlib.util.spec_from_file_location(
+        "platform_slugs", versions / "0046_migrate_platform_slugs.py"
+    )
+    assert spec and spec.loader
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    monkeypatch.setattr(migration.cm, "config_file", str(path))
+
+    def bind(old: str, new: str) -> None:
+        with open(migration.cm.config_file, "a") as config:
+            config.write(f"{old}: {new}\n")
+
+    mocker.patch.object(migration.cm, "add_platform_binding", side_effect=bind)
+    migration.bind_platforms({"gamecube": "ngc", "ps": "psx"})
+    assert path.read_text() == "# mine\ngamecube: ngc\nps: psx\n"
+    assert migration.cm.config_file == str(path)
+    files.undo(journal)
+    assert path.read_text() == "# mine\n"

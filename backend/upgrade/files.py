@@ -7,8 +7,10 @@ neither needs free space. Outside an upgrade run they act directly.
 import json
 import os
 import shutil
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from filecmp import cmp
 from pathlib import Path
 from typing import Final
@@ -89,15 +91,45 @@ def remove(path: Path, root: Path) -> None:
     move_all([(path, holding / f"{number:06d}-{path.name}")])
 
 
+@contextmanager
+def edited(path: Path) -> Iterator[Path]:
+    """A draft of `path` to change, which replaces it once it is written down.
+
+    Outside an upgrade run the draft is the file itself.
+    """
+    journal = _journal()
+    if journal is None:
+        yield path
+        return
+    number = len(list(journal.parent.glob("*.old")))
+    draft = journal.with_name(f"{number:06d}-{path.name}.new")
+    old = draft.with_suffix(".old")
+    for copy in (old, draft):
+        shutil.copyfile(path, copy)
+    yield draft
+    for copy in (old, draft):
+        with copy.open("rb") as stream:
+            os.fsync(stream.fileno())
+    _write_down(journal, [{"edited": str(path), "to": draft.name}])
+    # Written in place, since a single bind-mounted file can't be replaced.
+    path.write_bytes(draft.read_bytes())
+
+
+class Kind(StrEnum):
+    MOVED = "from"
+    COPIED = "copied"
+    EDITED = "edited"
+
+
 @dataclass(frozen=True)
 class Entry:
+    kind: Kind
     source: Path
     target: Path
-    is_copy: bool
 
 
 def entries(journal: Path) -> list[Entry]:
-    """The moves and copies that were written down, oldest first."""
+    """The changes that were written down, oldest first."""
     if not journal.exists():
         return []
     found = []
@@ -108,10 +140,11 @@ def entries(journal: Path) -> list[Entry]:
                 break
             try:
                 entry = json.loads(line)
-                is_copy = "copied" in entry
-                source = Path(entry["copied" if is_copy else "from"])
-                found.append(Entry(source, Path(entry["to"]), is_copy))
-            except (ValueError, KeyError, TypeError) as exc:
+                kind = next(kind for kind in Kind if kind in entry)
+                # An edit's draft is beside the journal, wherever that is now.
+                target = journal.parent / entry["to"]
+                found.append(Entry(kind, Path(entry[kind]), target))
+            except (ValueError, KeyError, TypeError, StopIteration) as exc:
                 raise ArchiveCorruptError(f"{journal} is damaged") from exc
     return found
 
@@ -124,7 +157,10 @@ def undo(journal: Path) -> list[str]:
     problems = []
     for entry in reversed(entries(journal)):
         source, target = entry.source, entry.target
-        if entry.is_copy:
+        if entry.kind == Kind.EDITED:
+            _undo_edit(source, target)
+            continue
+        if entry.kind == Kind.COPIED:
             target.with_name(PARTIAL_NAME).unlink(missing_ok=True)
             # One that differs was written to since, and stays.
             if source.is_file() and target.is_file() and cmp(source, target, False):
@@ -146,6 +182,22 @@ def undo(journal: Path) -> list[str]:
             raise BackupError(f"{target} could not go back to {source}: {exc}") from exc
     _drop_holding(journal, only_empty=True)
     return problems
+
+
+def _undo_edit(path: Path, draft: Path) -> None:
+    """Put the old content back, unless somebody else has changed the file since."""
+    try:
+        old = draft.with_suffix(".old").read_bytes()
+        now = path.read_bytes() if path.exists() else b""
+        if now == old:
+            return
+        # The start of either one is a write that was cut off.
+        if draft.read_bytes().startswith(now) or old.startswith(now):
+            path.write_bytes(old)
+        else:
+            log.warning(f"{path} was edited since, so it stays as it is")
+    except OSError as exc:
+        raise BackupError(f"{path} could not be put back: {exc}") from exc
 
 
 def commit(journal: Path) -> None:

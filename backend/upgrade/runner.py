@@ -190,6 +190,7 @@ class Runner:
             self.store.prepare()
             if backup := self._backup_that_matches(revisions):
                 log.info(f"Backup {backup.id} still matches the database")
+                self._save_config(backup.path)
                 return backup
         except OSError as exc:
             raise self._cannot_write(exc) from exc
@@ -237,6 +238,10 @@ class Runner:
                 return backup
         return None
 
+    def _save_config(self, folder: Path) -> None:
+        if self.settings.config_file.is_file():
+            shutil.copy2(self.settings.config_file, folder / CONFIG_FILE)
+
     def _cannot_write(self, exc: OSError) -> UpgradeError:
         return UpgradeError(
             f"The backup could not be written to {self.store.root}: {exc}. Nothing was "
@@ -252,8 +257,7 @@ class Runner:
             snapshot = self.engine.dump(folder / DATABASE_FILE, _log_progress())
             for warning in snapshot.warnings:
                 log.warning(warning)
-            if self.settings.config_file.is_file():
-                shutil.copy2(self.settings.config_file, folder / CONFIG_FILE)
+            self._save_config(folder)
             for statement in read_statements(folder / DATABASE_FILE, (";",)):
                 for _ in statement.copy_lines or ():
                     pass
@@ -282,6 +286,13 @@ class Runner:
         return backup
 
     def _upgrade_behind_backup(self, current: set[str]) -> None:
+        if others := self.engine.cannot_put_back():
+            raise UpgradeError(
+                "Other apps built these on RomM's tables, and RomM has no right to make "
+                f"them again if the upgrade has to be undone: {', '.join(others)}. "
+                "Nothing was changed. Drop them, start RomM again, and make them again "
+                "afterwards."
+            )
         backup = self.backup(current)
         self._make_sure_of_lock()
         if self.engine.read_marker() or self.engine.revisions() != current:

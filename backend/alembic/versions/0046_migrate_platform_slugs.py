@@ -6,16 +6,45 @@ Create Date: 2025-07-24 15:24:04.331946
 
 """
 
+from pathlib import Path
+
 import sqlalchemy as sa
 from alembic import op
 
 from config.config_manager import config_manager as cm
+from exceptions.config_exceptions import ConfigNotWritableException
+from logger.logger import log
+from upgrade import files
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 revision = "0046_migrate_platform_slugs"
 down_revision = "0045_roms_metadata_update"
 branch_labels = None
 depends_on = None
+
+
+def bind_platforms(slugs: dict[str, str]) -> None:
+    """Tell the config which platform each folder with an old name belongs to."""
+    config_file = cm.config_file
+    try:
+        if cm.config.CONFIG_FILE_PARSE_ERROR:
+            raise ValueError(cm.config.CONFIG_FILE_PARSE_ERROR)
+        with files.edited(Path(config_file)) as draft:
+            cm.config_file = str(draft)
+            for old_slug, new_slug in slugs.items():
+                cm.add_platform_binding(old_slug, new_slug)
+    except (
+        ConfigNotWritableException,
+        FileNotFoundError,
+        PermissionError,
+        ValueError,
+    ) as exc:
+        log.warning(
+            f"Could not write {config_file}: {exc}. Add these under system.platforms "
+            f"yourself: {', '.join(f'{old}: {new}' for old, new in slugs.items())}"
+        )
+    finally:
+        cm.config_file = config_file
 
 
 def upgrade() -> None:
@@ -75,6 +104,7 @@ def upgrade() -> None:
 
     # Update slugs already in the database
     connection = op.get_bind()
+    renamed = {}
     for old_slug, new_slug in OLD_SLUGS_TO_NEW_MAP.items():
         result = connection.execute(
             sa.text(
@@ -83,12 +113,9 @@ def upgrade() -> None:
             {"new_slug": new_slug.value, "old_slug": old_slug},
         )
         if result.rowcount > 0:
-            try:
-                cm.add_platform_binding(old_slug, new_slug.value)
-            except OSError as e:
-                print(
-                    f"Error adding platform binding for {old_slug} to {new_slug.value}: {e}"
-                )
+            renamed[old_slug] = new_slug.value
+    if renamed:
+        bind_platforms(renamed)
 
 
 def downgrade() -> None:
