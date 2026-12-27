@@ -1,7 +1,7 @@
 """Merge duplicate roms entries for one file
 
-Two entries for the same file become one (the lowest id), which takes over the
-other's saves, states, notes and collections. 0126 then keeps paths unique.
+The entry with the lowest id is kept, and takes over the saves, states, notes
+and collections of the others.
 
 Revision ID: 0091_unique_platform_fs_name
 Revises: 0090_roms_sibling_cover_index
@@ -28,7 +28,7 @@ depends_on = None
 INDEX_NAME = "idx_roms_platform_id_fs_name"
 INDEX_COLUMNS = ["platform_id", "fs_name"]
 
-# Never combined from two rows, so that no private note turns public.
+# Never copied between rows, so that a private note can't become public.
 KEPT_AS_IS = {
     "created_at",
     "updated_at",
@@ -37,7 +37,7 @@ KEPT_AS_IS = {
     "note_raw_markdown",
 }
 
-# Rows that describe the file itself, so the kept entry has its own.
+# These rows describe the file itself, and the kept entry has its own.
 FILE_TABLES = ("rom_files",)
 
 
@@ -82,7 +82,7 @@ def _references(conn: sa.Connection) -> list[Reference]:
 def _free_title(
     conn: sa.Connection, notes: sa.Table, note: Any, rom_ids: tuple[int, int]
 ) -> str:
-    """A numbered title, unused as far as the database's own comparison goes."""
+    """Return a numbered title that the database's collation treats as unused."""
     for number in count(2):
         title = f"{note.title[:390]} ({number})"
         used = sa.select(notes.c.id).where(
@@ -102,7 +102,7 @@ def _settle_clash(
     newer: Any,
     rom_ids: tuple[int, int],
 ) -> None:
-    """Make one row out of two that can't both belong to the kept entry."""
+    """Resolve two rows that would break a unique key on the kept entry."""
     table = reference.table
     keys = [column.name for column in table.primary_key.columns]
 
@@ -159,7 +159,7 @@ def _merge(
         kept = table.alias("kept")
         names = table.c.keys()
         for others in uniques:
-            # Compared by the database, whose collation decides what is equal.
+            # The database compares the values, since its collation decides equality.
             clashes = conn.execute(
                 sa.select(*table.c, *kept.c).where(
                     column == duplicate,
@@ -185,7 +185,7 @@ def _merge(
 def upgrade() -> None:
     connection = op.get_bind()
 
-    # Grouped by digest, since MariaDB ignores case in paths and disks may not.
+    # Paths are matched by digest, since MariaDB ignores case and disks may not.
     digest = full_path_digest_sql(connection)
     groups = connection.execute(sa.text(f"""
             SELECT roms.id, kept.keep_id

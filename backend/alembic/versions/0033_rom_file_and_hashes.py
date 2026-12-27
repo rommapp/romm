@@ -111,7 +111,7 @@ def upgrade() -> None:
             AND file_data->>'filename' <> '';
             """)
     else:
-        # JSON_UNQUOTE gives the word null for a JSON null.
+        # JSON_UNQUOTE turns a JSON null into the string 'null', not a SQL NULL.
         op.execute("""
             INSERT INTO rom_files (
                 rom_id,

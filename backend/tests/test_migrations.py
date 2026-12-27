@@ -2205,7 +2205,7 @@ type Migrate = Callable[[str], None]
 
 @pytest.fixture
 def scratch_database() -> Iterator[sa.Engine]:
-    """An empty database, for running old migrations over old rows."""
+    """An empty database for running old migrations against old data."""
     url = get_db_url()
     name = f"{url.database}_s"
     server = sa.create_engine(url, isolation_level="AUTOCOMMIT", poolclass=sa.NullPool)
@@ -2261,7 +2261,7 @@ def _insert(database: sa.Engine, table_name: str, /, **values: Any) -> None:
         required = not column.nullable and column.server_default is None
         if required and not column.primary_key and column.name not in values:
             values[column.name] = _required_value(column)
-        # MariaDB's JSON is a text column.
+        # MariaDB reports a JSON column as text, so the value is encoded here.
         value = values.get(column.name)
         if isinstance(value, list | dict) and not isinstance(column.type, sa.JSON):
             values[column.name] = json.dumps(value)
@@ -2276,7 +2276,7 @@ def _rows(database: sa.Engine, query: str) -> list[tuple[Any, ...]]:
 
 @pytest.fixture
 def duplicates(scratch_database: sa.Engine, migrate: Migrate) -> sa.Engine:
-    """One user, and one file listed as ROMs 1 and 2."""
+    """A database at 0090 with one user, and one file listed as ROMs 1 and 2."""
     migrate("0090_roms_sibling_cover_index")
     _insert(scratch_database, "users", username="ada")
     _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")

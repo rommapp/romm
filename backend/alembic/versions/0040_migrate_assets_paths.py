@@ -60,7 +60,7 @@ def upgrade() -> None:
                 ORDER BY id
             """)).fetchall()  # nosec B608
 
-        # ROMs can share a file: each gets a copy, and the last one moves it.
+        # Each ROM that shares a file gets a copy, and the last one takes the original.
         rows_left = Counter(_file(row) for row in results)
         still_used: set[str] = set()
         copied: set[str] = set()
@@ -94,7 +94,7 @@ def upgrade() -> None:
                 path_parts.append(emulator)
             new_path = "/".join(path_parts)
 
-            # Files move one by one, since several ROMs can share the old folder.
+            # Several ROMs can share one folder, so each file is moved on its own.
             old_abs = os.path.join(
                 ASSETS_BASE_PATH, *old_path.split("/"), row.file_name
             )
@@ -108,7 +108,9 @@ def upgrade() -> None:
                 if not os.path.exists(old_abs):
                     log.info(f"[{table}] Old path does not exist: {old_abs}")
                 elif new_abs not in copied and os.path.exists(new_abs):
-                    log.info(f"[{table}] Already there, not moving: {new_abs}")
+                    log.info(
+                        f"[{table}] Skipped {old_abs}: a file already exists at {new_abs}"
+                    )
                     still_used.add(file)
                     continue
                 elif rows_left[file] or file in still_used:
