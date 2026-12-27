@@ -1940,7 +1940,8 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
             scan_type=ScanType.QUICK,
             rom=rom,
             fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
-            metadata_sources=[],
+            # Selected, but the platform has no IGDB id to look up.
+            metadata_sources=[MetadataSource.IGDB],
             newly_added=newly_added,
             # User 2 has an age rule, so the unrated rom is held from them.
             audience=ScanAudience(

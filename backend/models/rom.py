@@ -387,6 +387,36 @@ class RomIdentity:
         }
 
 
+class QuickScanRom(NamedTuple):
+    """The columns of a ROM that decide whether a quick scan has to refresh it."""
+
+    id: int
+    fs_path: str
+    fs_name: str
+    fs_size_bytes: int
+    title_id: str | None
+    save_target_layout: SaveTargetLayout | None
+
+    @property
+    def full_path(self) -> str:
+        return f"{self.fs_path}/{self.fs_name}"
+
+
+class QuickScanFile(NamedTuple):
+    """The columns of a ROM's file that decide whether a quick scan has to refresh it."""
+
+    rom_id: int
+    file_path: str
+    file_name: str
+    file_size_bytes: int
+    last_modified: float | None
+    md5_hash: str | None
+    category: RomFileCategory | None
+    title_id: str | None
+    converto_read_at: datetime | None
+    n64_sha256: str | None
+
+
 # Document-category files (manuals, walkthroughs) share one substrate: a
 # RomFile plus an optional RomFileDocMeta sidecar for provenance.
 DOCUMENT_CATEGORIES = frozenset({RomFileCategory.MANUAL, RomFileCategory.WALKTHROUGH})
@@ -1258,13 +1288,18 @@ class Rom(BaseModel):
         server_onupdate=FetchedValue(),
     )
 
-    path_cover_s: Mapped[str | None] = mapped_column(Text, default="")
-    path_cover_l: Mapped[str | None] = mapped_column(Text, default="")
+    # A plain Text would turn an explicit None into the default when inserted.
+    path_cover_s: Mapped[str | None] = mapped_column(
+        Text().evaluates_none(), default=""
+    )
+    path_cover_l: Mapped[str | None] = mapped_column(
+        Text().evaluates_none(), default=""
+    )
     url_cover: Mapped[str | None] = mapped_column(
         Text, default="", doc="URL to cover image stored in IGDB"
     )
 
-    path_manual: Mapped[str | None] = mapped_column(Text, default="")
+    path_manual: Mapped[str | None] = mapped_column(Text().evaluates_none(), default="")
     url_manual: Mapped[str | None] = mapped_column(
         Text, default="", doc="URL to manual stored in ScreenScraper"
     )

@@ -1,6 +1,6 @@
 """Platform rows that name the same library folder, and the ROM hides they share."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,25 +38,29 @@ def same_name_rom_ids(
     }
 
 
-def take_over_hides(session: Session, rom: Rom, platform_ids: Collection[int]) -> None:
-    """Hide a new ROM from everyone the same file is hidden from on the twin platforms."""
-    twin_ids = same_name_rom_ids(session, rom.fs_name, platform_ids)
-    if not twin_ids:
+def take_over_hides(session: Session, platform_id: int, roms: Sequence[Rom]) -> None:
+    """Hide a platform's new ROMs from everyone the same files are hidden from on its twins."""
+    platform_ids = twin_platform_ids(session, platform_id)
+    if not platform_ids:
         return
-    hidden_from = session.execute(
-        select(HiddenEntity.user_id, HiddenEntity.group_id)
-        .where(
-            HiddenEntity.entity == PermEntity.ROMS,
-            HiddenEntity.entity_id.in_(twin_ids),
+    for rom in roms:
+        twin_ids = same_name_rom_ids(session, rom.fs_name, platform_ids)
+        if not twin_ids:
+            continue
+        hidden_from = session.execute(
+            select(HiddenEntity.user_id, HiddenEntity.group_id)
+            .where(
+                HiddenEntity.entity == PermEntity.ROMS,
+                HiddenEntity.entity_id.in_(twin_ids),
+            )
+            .distinct()
+        ).all()
+        session.add_all(
+            HiddenEntity(
+                entity=PermEntity.ROMS,
+                entity_id=rom.id,
+                user_id=user_id,
+                group_id=group_id,
+            )
+            for user_id, group_id in hidden_from
         )
-        .distinct()
-    ).all()
-    session.add_all(
-        HiddenEntity(
-            entity=PermEntity.ROMS,
-            entity_id=rom.id,
-            user_id=user_id,
-            group_id=group_id,
-        )
-        for user_id, group_id in hidden_from
-    )

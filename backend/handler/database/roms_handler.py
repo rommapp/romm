@@ -5,9 +5,10 @@ import secrets
 from collections import Counter
 from collections.abc import (
     Callable,
+    Iterable,
+    Mapping,
+    Sequence,
 )
-from collections.abc import Collection as AbstractCollection
-from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from itertools import batched
 from typing import Any, Literal, NamedTuple
@@ -69,7 +70,11 @@ from handler.database.roms.rom_filters import (
 from handler.filesystem.roms_handler import rom_file_unchanged
 from handler.redis_handler import sync_cache
 from islands.snapshots.content.file_key import FileKey
-from islands.snapshots.queries import link_channels_to_keys, move_channels
+from islands.snapshots.queries import (
+    link_channels_to_keys,
+    link_channels_to_new_roms,
+    move_channels,
+)
 from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
@@ -84,6 +89,8 @@ from models.rom import (
     ROM_VISIBILITY_COLUMNS,
     SEARCH_TITLE_COLUMNS,
     TOP_LEVEL_FILE_CLAUSE,
+    QuickScanFile,
+    QuickScanRom,
     Rom,
     RomDeletionTarget,
     RomFacets,
@@ -471,9 +478,41 @@ class RomLocation(NamedTuple):
     fs_name: str
 
 
+class ScannedRom(NamedTuple):
+    """A new ROM's columns and files, as read off disk."""
+
+    attrs: Mapping[str, Any]
+    files: Sequence[RomFile]
+
+
+class StoredRom(NamedTuple):
+    rom: Rom
+    # None when the files still have to be stored.
+    files: list[RomFile] | None
+
+
+class MissingRomIdentities(NamedTuple):
+    """What a platform's missing ROMs can be recognized by."""
+
+    hashes: set[tuple[str, str, str]]
+    title_ids: set[str]
+    fs_names: set[str]
+    file_names: set[str]
+
+
 class SyncedRomFiles(NamedTuple):
     files: list[RomFile]
     orphaned_cover_paths: list[str]
+
+
+def rom_columns_differ(stored: Rom, scanned: Rom) -> bool:
+    """Whether merging `scanned` would change a column of `stored`."""
+    columns = sa_inspect(Rom).columns
+    values = sa_inspect(scanned).dict
+    return any(
+        key in columns and value != getattr(stored, key)
+        for key, value in values.items()
+    )
 
 
 def _rom_file_content_key(rom_file: RomFile) -> tuple[str, str, str] | None:
@@ -711,6 +750,15 @@ def _mapped_sort_column(model: type, order_by: str) -> QueryableAttribute[Any] |
 def _rom_user_not_hidden() -> ColumnElement[bool]:
     """NULL-safe visibility check; a missing rom_user row counts as visible."""
     return or_(RomUser.hidden.is_(False), RomUser.hidden.is_(None))
+
+
+def _is_missing_with_file(platform_id: int) -> ColumnElement[bool]:
+    """Matches a platform's ROMs that had a file and lost it."""
+    return and_(
+        Rom.platform_id == platform_id,
+        Rom.missing_from_fs.is_(True),
+        not_(rom_without_file()),
+    )
 
 
 def _zero_unset_folded(column: Any) -> Any:
@@ -957,16 +1005,10 @@ class DBRomsHandler(DBBaseHandler):
         self,
         rom: Rom,
         *,
-        twin_platform_ids: AbstractCollection[int] | None = None,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom:
-        """Insert or update a ROM, hiding a new one wherever its file already is.
-
-        Args:
-            twin_platform_ids: The other platform rows on the ROM's folder, looked
-                up when left out. A caller adding many ROMs reads them once.
-        """
+        """Insert or update a ROM, hiding a new one wherever its file already is."""
         rom = session.merge(rom)
         state = sa_inspect(rom)
         is_new = state.pending
@@ -978,13 +1020,61 @@ class DBRomsHandler(DBBaseHandler):
         if identity_changed:
             sibling_groups.regroup(session, [rom.id])
         if is_new:
-            if twin_platform_ids is None:
-                twin_platform_ids = shared_folders.twin_platform_ids(
-                    session, rom.platform_id
-                )
-            shared_folders.take_over_hides(session, rom, twin_platform_ids)
+            shared_folders.take_over_hides(session, rom.platform_id, [rom])
 
         return session.scalars(query.filter_by(id=rom.id).limit(1)).one()
+
+    @begin_session
+    def add_scanned_roms(
+        self,
+        scanned: Sequence[ScannedRom],
+        session: Session = INJECTED_SESSION,
+    ) -> list[StoredRom]:
+        """Insert new ROMs with their files and hides, all in one transaction.
+
+        Args:
+            scanned: ROMs of one platform that have no row yet. They carry no match
+                ids, so there are no siblings to regroup.
+
+        Returns:
+            The stored rows in the same order, with the relationships a scan reports.
+
+        Raises:
+            IntegrityError: The database refused a row, such as one for a ROM that
+                already exists, and none was stored.
+        """
+        if not scanned:
+            return []
+        roms = [Rom(**attrs) for attrs, _ in scanned]
+        session.add_all(roms)
+        session.flush()
+        shared_folders.take_over_hides(session, roms[0].platform_id, roms)
+
+        stored: list[StoredRom] = []
+        file_keys: dict[int, list[FileKey]] = {}
+        for rom, (_, files) in zip(roms, scanned, strict=True):
+            rows = []
+            for file in files:
+                row = RomFile(rom_id=rom.id)
+                self._apply_scanned_rom_file(row, file, rom.id)
+                rows.append(row)
+            session.add_all(rows)
+            stored.append(StoredRom(rom, rows))
+            file_keys[rom.id] = [FileKey.of_file(row) for row in rows]
+        session.flush()
+
+        link_channels_to_new_roms(session, roms[0].platform_id, file_keys)
+        # Fills the relationships of the rows above, which the session already holds.
+        session.scalars(
+            select(Rom)
+            .options(
+                *_rom_card_loaders(
+                    files=False, file_stats=False, siblings=False, notes=False
+                )
+            )
+            .where(Rom.id.in_([rom.id for rom in roms]))
+        ).all()
+        return stored
 
     @begin_session
     @with_details
@@ -2857,6 +2947,59 @@ class DBRomsHandler(DBBaseHandler):
         ]
 
     @begin_session
+    def get_quick_scan_roms(
+        self,
+        platform_id: int,
+        fs_names: Iterable[str],
+        session: Session = INJECTED_SESSION,
+    ) -> list[QuickScanRom]:
+        """The ROMs with these file names that have a file and aren't missing."""
+        rows = session.execute(
+            select(*(getattr(Rom, column) for column in QuickScanRom._fields)).where(
+                Rom.platform_id == platform_id,
+                Rom.fs_name.in_(fs_names),
+                Rom.missing_from_fs.is_(False),
+                not_(rom_without_file()),
+            )
+        ).all()
+        return [QuickScanRom(*row) for row in rows]
+
+    @begin_session
+    def get_quick_scan_files(
+        self,
+        rom_ids: Sequence[int],
+        max_files: int,
+        session: Session = INJECTED_SESSION,
+    ) -> tuple[dict[int, list[QuickScanFile]], list[int]]:
+        """The files of as many of these ROMs as fit in `max_files` rows.
+
+        Returns:
+            The files by ROM id, without any ROM that has no files or more than
+            `max_files`, and the ids of the ROMs left to read.
+        """
+        rows = session.execute(
+            select(*(getattr(RomFile, column) for column in QuickScanFile._fields))
+            .where(RomFile.rom_id.in_(rom_ids))
+            .order_by(RomFile.rom_id)
+            .limit(max_files + 1)
+        ).all()
+        files: dict[int, list[QuickScanFile]] = {}
+        for row in rows:
+            file = QuickScanFile(*row)
+            files.setdefault(file.rom_id, []).append(file)
+        if len(rows) <= max_files:
+            return files, []
+
+        # The limit may have cut the last ROM's rows short.
+        cut_id = next(reversed(files))
+        del files[cut_id]
+        return files, [
+            rom_id
+            for rom_id in rom_ids
+            if rom_id > cut_id or (files and rom_id == cut_id)
+        ]
+
+    @begin_session
     def get_roms_by_fs_names_no_ext(
         self,
         fs_names_no_ext: Iterable[str],
@@ -3298,13 +3441,7 @@ class DBRomsHandler(DBBaseHandler):
                 # front for callers reading `rom.full_path`.
                 select(Rom)
                 .options(load_only(Rom.id, Rom.fs_name, Rom.fs_path))
-                .where(
-                    and_(
-                        Rom.platform_id == platform_id,
-                        Rom.missing_from_fs.is_(True),
-                        not_(rom_without_file()),
-                    )
-                )
+                .where(_is_missing_with_file(platform_id))
                 .order_by(Rom.fs_name.asc())
             )
             .unique()
@@ -4272,13 +4409,9 @@ class DBRomsHandler(DBBaseHandler):
             matches = session.scalars(
                 select(Rom)
                 .where(
-                    and_(
-                        Rom.platform_id == platform_id,
-                        Rom.missing_from_fs.is_(True),
-                        # A physical or metadata-only game has no file to reassociate.
-                        not_(rom_without_file()),
-                        *identity,
-                    )
+                    # A physical or metadata-only game has no file to reassociate.
+                    _is_missing_with_file(platform_id),
+                    *identity,
                 )
                 .limit(2)
             ).all()
@@ -4309,6 +4442,40 @@ class DBRomsHandler(DBBaseHandler):
         moved = into_folder + out_of_folder
         return moved[0] if len(moved) == 1 else None
 
+    @begin_session
+    def get_missing_rom_identities(
+        self,
+        platform_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> MissingRomIdentities:
+        """Collect every value `get_matching_missing_rom` could match on a platform."""
+        is_missing = _is_missing_with_file(platform_id)
+        found = MissingRomIdentities(set(), set(), set(), set())
+        for crc, md5, sha1, title_id, fs_name in session.execute(
+            select(
+                Rom.crc_hash, Rom.md5_hash, Rom.sha1_hash, Rom.title_id, Rom.fs_name
+            ).where(is_missing)
+        ).all():
+            if crc and md5 and sha1:
+                found.hashes.add((crc, md5, sha1))
+            if title_id:
+                found.title_ids.add(title_id)
+            found.fs_names.add(fs_name)
+        found.file_names.update(
+            session.scalars(
+                select(RomFile.file_name)
+                .join(Rom, Rom.id == RomFile.rom_id)
+                .where(
+                    is_missing,
+                    or_(
+                        RomFile.file_path == Rom.fs_path,
+                        RomFile.file_path == func.concat(Rom.fs_path, "/", Rom.fs_name),
+                    ),
+                )
+            ).all()
+        )
+        return found
+
     def _missing_roms_holding(
         self,
         session: Session,
@@ -4325,9 +4492,7 @@ class DBRomsHandler(DBBaseHandler):
             select(Rom, RomFile)
             .join(RomFile, RomFile.rom_id == Rom.id)
             .where(
-                Rom.platform_id == platform_id,
-                Rom.missing_from_fs.is_(True),
-                not_(rom_without_file()),
+                _is_missing_with_file(platform_id),
                 RomFile.file_name.in_(files_by_name),
                 *criteria,
             )

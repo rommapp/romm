@@ -1,5 +1,6 @@
 import hashlib
 import os
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -649,3 +650,229 @@ async def test_a_switch_file_sigil_cannot_read_keeps_its_stored_category(
     extract_title_id.assert_awaited()
     assert not result.changed
     assert {f.category for f in _reload(rom.id).files} == {RomFileCategory.DLC}
+
+
+async def _is_unchanged(rom: Rom, platform_slug: str) -> bool:
+    """What a quick scan's check says of a ROM, from freshly read rows."""
+    from config.config_manager import config_manager as cm
+
+    cnfg = cm.get_config()
+    [scanned] = db_rom_handler.get_quick_scan_roms(rom.platform_id, [rom.fs_name])
+    files, _ = db_rom_handler.get_quick_scan_files([rom.id], max_files=100)
+    rules = await fs_rom_handler.file_read_rules(
+        platform_slug,
+        cnfg,
+        calculate_hashes=not cnfg.SKIP_HASH_CALCULATION,
+        extract_title_ids=not cnfg.SKIP_TITLE_ID_EXTRACTION,
+    )
+    return fs_rom_handler.is_unchanged(
+        scanned, files.get(rom.id, []), rules, fs_rom_handler.cached_path_validator()
+    )
+
+
+def _touch(path: Path) -> None:
+    os.utime(path, (1_000_000, 1_000_000))
+
+
+def _set_file(rom: Rom, file_name: str, **columns: object) -> None:
+    db_rom_handler.update_rom_file(_files_by_name(rom.id)[file_name].id, columns)
+
+
+def _empty_folder(rom: Rom, folder: Path) -> None:
+    (folder / "game.bin").unlink()
+    (folder / "hack/x.bin").unlink()
+
+
+FOLDER_CHANGES: list[tuple[str, bool, Callable[[Rom, Path], object]]] = [
+    ("nothing", True, lambda rom, d: None),
+    ("excluded file added", True, lambda rom, d: (d / ".DS_Store").write_bytes(b"x")),
+    ("empty folder added", True, lambda rom, d: (d / "empty").mkdir()),
+    ("same bytes, touched", False, lambda rom, d: _touch(d / "game.bin")),
+    ("other size", False, lambda rom, d: (d / "game.bin").write_bytes(b"longer")),
+    ("nested file touched", False, lambda rom, d: _touch(d / "hack/x.bin")),
+    ("file added", False, lambda rom, d: (d / "extra.bin").write_bytes(b"extra")),
+    ("empty file added", False, lambda rom, d: (d / "extra.bin").write_bytes(b"")),
+    ("file removed", False, lambda rom, d: (d / "hack/x.bin").unlink()),
+    ("file renamed", False, lambda rom, d: (d / "game.bin").rename(d / "new.bin")),
+    ("file moved", False, lambda rom, d: (d / "game.bin").rename(d / "hack/game.bin")),
+    ("folder renamed", False, lambda rom, d: (d / "hack").rename(d / "mod")),
+    ("folder emptied", False, _empty_folder),
+    (
+        "dangling link added",
+        True,
+        lambda rom, d: (d / "extra.bin").symlink_to(d / "none"),
+    ),
+    ("never hashed", False, lambda rom, d: _set_file(rom, "game.bin", md5_hash="")),
+    ("no mtime", False, lambda rom, d: _set_file(rom, "game.bin", last_modified=None)),
+    ("stale category", False, lambda rom, d: _set_file(rom, "x.bin", category=None)),
+    (
+        "stale ROM size",
+        False,
+        lambda rom, d: db_rom_handler.update_rom(rom.id, {"fs_size_bytes": 1}),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "unchanged,change",
+    [change[1:] for change in FOLDER_CHANGES],
+    ids=[change[0] for change in FOLDER_CHANGES],
+)
+async def test_a_folder_called_unchanged_is_one_a_refresh_leaves_alone(
+    platform, admin_user, library, mocker, unchanged, change
+):
+    rom = _folder_rom(
+        platform, admin_user, library, {"game.bin": b"game", "hack/x.bin": b"hack"}
+    )
+    change(rom, library / rom.fs_path / FOLDER)
+
+    assert await _is_unchanged(rom, platform.slug) is unchanged
+
+    if unchanged:
+        await _assert_refresh_writes_nothing(rom, mocker)
+
+
+async def _assert_refresh_writes_nothing(rom: Rom, mocker) -> None:
+    sync = mocker.spy(db_rom_handler, "sync_rom_files")
+    update = mocker.spy(db_rom_handler, "update_rom")
+    result = await refresh_rom_files(_reload(rom.id))
+    assert not result.changed
+    sync.assert_not_called()
+    update.assert_not_called()
+
+
+def _flat_rom(platform: Platform, lib: Path, file_name: str = "Game.bin") -> Rom:
+    fs_path = f"{platform.fs_slug}/roms"
+    st = _write(lib, f"{fs_path}/{file_name}", b"game")
+    stem, _, extension = file_name.rpartition(".")
+    rom = make_rom(
+        platform,
+        stem,
+        fs_extension=extension,
+        fs_path=fs_path,
+        fs_size_bytes=st.st_size,
+        files=[
+            RomFile(
+                file_name=file_name,
+                file_path=fs_path,
+                file_size_bytes=st.st_size,
+                last_modified=st.st_mtime,
+                md5_hash="row-md5",
+            )
+        ],
+    )
+    return _reload(rom.id)
+
+
+def _become_folder(path: Path) -> None:
+    path.unlink()
+    path.mkdir()
+    (path / path.name).write_bytes(b"game")
+
+
+FLAT_CHANGES: list[tuple[str, bool, Callable[[Path], object]]] = [
+    ("nothing", True, lambda path: None),
+    ("touched", False, _touch),
+    ("resized", False, lambda path: path.write_bytes(b"longer")),
+    ("gone", False, lambda path: path.unlink()),
+    ("now a folder", False, _become_folder),
+]
+
+
+@pytest.mark.parametrize("file_name", ["Game.bin", "Game.zip"])
+@pytest.mark.parametrize(
+    "unchanged,change",
+    [change[1:] for change in FLAT_CHANGES],
+    ids=[change[0] for change in FLAT_CHANGES],
+)
+async def test_a_file_called_unchanged_is_one_a_refresh_leaves_alone(
+    platform, library, mocker, file_name, unchanged, change
+):
+    rom = _flat_rom(platform, library, file_name)
+    change(library / rom.full_path)
+
+    assert await _is_unchanged(rom, platform.slug) is unchanged
+
+    if unchanged:
+        await _assert_refresh_writes_nothing(rom, mocker)
+
+
+async def test_a_rom_with_a_row_for_no_file_is_not_unchanged(platform, library):
+    rom = _flat_rom(platform, library)
+    db_rom_handler.add_rom_file(
+        RomFile(rom_id=rom.id, file_name="old.bin", file_path=rom.fs_path)
+    )
+
+    assert not await _is_unchanged(rom, platform.slug)
+
+
+@pytest.mark.parametrize("missing_binding", [False, True])
+@pytest.mark.parametrize(
+    "slug,title_id,layout,file_title_id,unchanged",
+    [
+        ("psx", "SLUS-00001", SaveTargetLayout.FOLDER_EXACT, None, True),
+        ("psx", "SLUS-00001", None, None, False),
+        ("psx", None, None, None, False),
+        ("switch", "0100", SaveTargetLayout.FOLDER_EXACT, "0100", True),
+        ("switch", "0100", SaveTargetLayout.FOLDER_EXACT, None, False),
+    ],
+)
+async def test_a_file_sigil_would_read_is_not_unchanged(
+    library,
+    mocker,
+    extract_title_id,
+    missing_binding,
+    slug,
+    title_id,
+    layout,
+    file_title_id,
+    unchanged,
+):
+    mocker.patch.object(SigilService, "is_enabled", return_value=not missing_binding)
+    rom = _flat_rom(make_platform(slug), library)
+    if title_id:
+        db_rom_handler.update_rom(
+            rom.id, {"title_id": title_id, "save_target_layout": layout}
+        )
+    _set_file(rom, "Game.bin", title_id=file_title_id)
+
+    assert await _is_unchanged(rom, slug) is (unchanged or missing_binding)
+
+    if unchanged:
+        await _assert_refresh_writes_nothing(rom, mocker)
+        extract_title_id.assert_not_awaited()
+
+
+async def test_an_n64_file_sigil_has_read_is_unchanged_without_a_title_id(
+    library, mocker, extract_title_id
+):
+    mocker.patch.object(SigilService, "is_enabled", return_value=True)
+    rom = _flat_rom(make_platform("n64"), library)
+    assert not await _is_unchanged(rom, "n64")
+    _set_file(rom, "Game.bin", n64_sha256="digest")
+
+    assert await _is_unchanged(rom, "n64")
+
+    await _assert_refresh_writes_nothing(rom, mocker)
+    extract_title_id.assert_not_awaited()
+
+
+async def test_a_file_rom_converto_has_not_read_is_not_unchanged(
+    library, mocker, extract_title_id
+):
+    rom = _flat_rom(make_platform("psx"), library)
+    db_rom_handler.update_rom(
+        rom.id,
+        {
+            "title_id": "SLUS-00001",
+            "save_target_layout": SaveTargetLayout.FOLDER_EXACT,
+        },
+    )
+    mocker.patch.object(fs_rom_handler, "converto_active", AsyncMock(return_value=True))
+    mocker.patch.object(rom_converto_service, "_info_extensions", frozenset({".bin"}))
+    assert not await _is_unchanged(rom, "psx")
+
+    _set_file(rom, "Game.bin", converto_read_at=datetime.now(timezone.utc))
+
+    assert await _is_unchanged(rom, "psx")
+    await _assert_refresh_writes_nothing(rom, mocker)

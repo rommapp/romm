@@ -68,7 +68,16 @@ def media_folder(
     platform: Platform, rom_fs_path: str, media_type: MetadataMediaType
 ) -> str:
     """The folder, relative to the library, holding a rom's `media_type` file, nested like the rom below its platform folder."""
-    platform_dir = fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
+    return _media_folder(
+        fs_platform_handler.get_platform_fs_structure(platform.fs_slug),
+        rom_fs_path,
+        media_type,
+    )
+
+
+def _media_folder(
+    platform_dir: str, rom_fs_path: str, media_type: MetadataMediaType
+) -> str:
     return join_rel_path(
         platform_dir,
         PLATFORM_MEDIA_DIRS[media_type.value],
@@ -118,14 +127,14 @@ class FolderFile:
 
 def find_folder_file(
     index: FolderIndex,
-    platform: Platform,
+    platform_dir: str,
     media_type: MetadataMediaType,
     *,
     fs_path: str,
     stem: str,
 ) -> FolderFile | None:
     """The file a rom's media folder holds for `media_type`, if any."""
-    folder = media_folder(platform, fs_path, media_type)
+    folder = _media_folder(platform_dir, fs_path, media_type)
     for file_name in index.files(folder, stem):
         if not accepts_file(media_type, file_name):
             continue
@@ -187,6 +196,7 @@ def sync_platform_overrides(
     Returns:
         The ids of the roms whose overrides changed.
     """
+    platform_dir = fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
     index = FolderIndex()
     existing: dict[tuple[int, MetadataMediaType], RomMediaOverride] = {}
     found: dict[tuple[int, MetadataMediaType], FolderFile] = {}
@@ -205,7 +215,7 @@ def sync_platform_overrides(
         stem = media_stem(fs_name, fs_name_no_ext, multi_file)
         for media_type in MEDIA_FOLDER_TYPES:
             folder_file = find_folder_file(
-                index, platform, media_type, fs_path=fs_path, stem=stem
+                index, platform_dir, media_type, fs_path=fs_path, stem=stem
             )
             if folder_file is not None:
                 found[(rom_id, media_type)] = folder_file
