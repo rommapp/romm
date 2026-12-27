@@ -84,7 +84,6 @@ from logger.logger import log
 from utils import get_git_branch, get_version
 from utils.emulatorjs_cores import (
     EJS_CORES_BY_PLATFORM,
-    EJS_NIGHTLY_CORES_BY_PLATFORM,
     LINK_CORES_BY_PLATFORM,
     ROLLBACK_CORES_BY_PLATFORM,
     installed_netcores,
@@ -213,7 +212,6 @@ async def heartbeat() -> HeartbeatResponse:
             "DISABLE_EASYRPG": DISABLE_EASYRPG,
             "DISABLE_PARCHMENT": DISABLE_PARCHMENT,
             "EJS_CORES": EJS_CORES_BY_PLATFORM,
-            "EJS_NIGHTLY_CORES": EJS_NIGHTLY_CORES_BY_PLATFORM,
             "ROLLBACK_CORES": installed_netcores(ROLLBACK_CORES_BY_PLATFORM),
             "LINK_CORES": installed_netcores(LINK_CORES_BY_PLATFORM),
         },

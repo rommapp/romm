@@ -3,7 +3,6 @@ import type {
   EjsControlsButton,
   EjsShaderPreset,
   FirmwareSchema,
-  NetplayICEServer,
 } from "@/__generated__";
 import type { DetailedRom } from "@/stores/roms";
 import {
@@ -34,8 +33,6 @@ declare global {
     EJS_cheats: string;
     EJS_gameParentUrl: string;
     EJS_gamePatchUrl: string;
-    EJS_netplayServer: string;
-    EJS_netplayICEServers: NetplayICEServer[];
     EJS_alignStartButton: "top" | "center" | "bottom";
     EJS_startOnLoaded: boolean;
     EJS_fullscreenOnLoaded: boolean;
@@ -48,7 +45,6 @@ declare global {
     EJS_disableAutoLang: boolean;
     EJS_DEBUG_XX: boolean;
     EJS_CacheLimit: number;
-    EJS_cacheConfig: { enabled: boolean; cacheMaxSizeMB: number };
     EJS_Buttons: Record<string, boolean | { displayName: string }>;
     EJS_VirtualGamepadSettings: Record<string, unknown>;
     EJS_volume: number;
@@ -78,23 +74,16 @@ declare global {
       save: ArrayBuffer;
     }) => void;
     EJS_onLoadSave: () => void;
-    // Only the 4.2.3 build exposes its GameManager class as a global.
     EJS_GameManager?: {
       prototype: {
         writeFile(path: string, data: unknown): void;
         __rommBytesPatched?: boolean;
       };
     };
-    // Socket.IO global, bundled by EmulatorJS and used by its netplay code.
-    io?: ((url: string, opts?: Record<string, unknown>) => unknown) & {
-      __rommNetplayPatched?: boolean;
-    };
   }
 }
 
 const INVALID_CHARS_REGEX = /[#<$+%>!`&*'|{}/\\?"=@:^\r\n]/gi;
-// EmulatorJS nightly's own default total cache size.
-const NIGHTLY_CACHE_MAX_SIZE_MB = 4096;
 
 type EjsControls = Record<number, Record<number, EjsControlsButton>>;
 
@@ -118,10 +107,7 @@ export type EjsConfig = Pick<
   | "EJS_gameName"
   | "EJS_language"
   | "EJS_disableAutoLang"
-  | "EJS_netplayServer"
-  | "EJS_netplayICEServers"
   | "EJS_DEBUG_XX"
-  | "EJS_cacheConfig"
   | "EJS_disableDatabases"
   | "EJS_disableAutoUnload"
   | "EJS_disableBatchBootup"
@@ -147,12 +133,8 @@ export interface EjsConfigInput {
     | "EJS_DISABLE_AUTO_UNLOAD"
     | "EJS_DISABLE_BATCH_BOOTUP"
     | "EJS_ENABLE_AUTO_SAVE_SYNC"
-    | "EJS_NETPLAY_ENABLED"
-    | "EJS_NETPLAY_ICE_SERVERS"
   >;
   coreOptions: (core: string) => Record<string, string | boolean>;
-  /** Whether to offer EmulatorJS's own netplay, which streams the host's picture. */
-  videoNetplay: boolean;
   /** Whether the device has a touch screen, as EmulatorJS detects one. */
   touchScreen: boolean;
   controls: EjsControls | null;
@@ -176,7 +158,6 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
   const supportedCores = getSupportedEJSCores(
     rom.platform_slug,
     input.emulation,
-    config.EJS_NETPLAY_ENABLED,
   );
   const core =
     supportedCores.find((supported) => supported === input.core) ??
@@ -218,7 +199,7 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
       gamepad: { displayName: t("play.control-settings") },
       cheat: { displayName: t("play.cheats") },
       cacheManager: { displayName: t("play.cache-manager") },
-      netplay: input.videoNetplay && { displayName: t("play.netplay") },
+      netplay: false,
       mute: { displayName: t("play.mute") },
       unmute: { displayName: t("play.unmute") },
       diskButton: { displayName: t("play.discs") },
@@ -237,17 +218,7 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
     EJS_gameName: rom.fs_name_no_tags.replace(INVALID_CHARS_REGEX, "").trim(),
     EJS_language: input.locale.replace("_", "-"),
     EJS_disableAutoLang: true,
-    EJS_netplayServer: input.videoNetplay ? input.origin : "",
-    EJS_netplayICEServers: input.videoNetplay
-      ? config.EJS_NETPLAY_ICE_SERVERS
-      : [],
     EJS_DEBUG_XX: config.EJS_DEBUG,
-    // Nightly reads the cache switch from EJS_cacheConfig, 4.2.3 only from EJS_disableDatabases.
-    // An explicit size stops nightly reading EJS_CacheLimit, a per-file cap, as its total size.
-    EJS_cacheConfig: {
-      enabled: config.EJS_CACHE_ENABLED,
-      cacheMaxSizeMB: NIGHTLY_CACHE_MAX_SIZE_MB,
-    },
     EJS_disableDatabases: !config.EJS_CACHE_ENABLED,
     EJS_disableAutoUnload: config.EJS_DISABLE_AUTO_UNLOAD,
     EJS_disableBatchBootup: config.EJS_DISABLE_BATCH_BOOTUP,

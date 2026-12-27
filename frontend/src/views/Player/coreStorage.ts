@@ -10,7 +10,7 @@ const platformKey = (platformSlug: string) => `player:${platformSlug}:core`;
  * core the instance configures for it, or else its first core, or else null.
  *
  * Each candidate is validated so a core that is no longer offered (renamed
- * upstream, or gated behind netplay, or a typo in config.yml) falls through
+ * upstream, or a typo in config.yml) falls through
  * instead of masking the next.
  */
 export function resolveRememberedCore(

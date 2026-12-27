@@ -27,8 +27,8 @@ async def test_enabled_cleanup_removes_only_empty_rooms(monkeypatch):
         "get_all",
         AsyncMock(
             return_value={
-                "empty": {"players": {}},
-                "active": {"players": {"player1": {}}},
+                "empty": {"players": {}, "seats": {}},
+                "active": {"players": {"player1": {}}, "seats": {}},
             }
         ),
     )

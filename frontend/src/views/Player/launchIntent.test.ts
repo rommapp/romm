@@ -47,7 +47,6 @@ const SELECTION: LaunchSelection = {
   slot: existingSlot("slot-2"),
   customSlot: "",
   snapshotId: 30,
-  video: true,
 };
 
 const INTENT: LaunchIntent = {
@@ -57,7 +56,6 @@ const INTENT: LaunchIntent = {
   slot: existingSlot("slot-2"),
   customSlot: "",
   snapshotId: 30,
-  video: true,
 };
 
 const EMPTY: LaunchSelection = {
@@ -66,7 +64,6 @@ const EMPTY: LaunchSelection = {
   slot: { kind: "new" },
   customSlot: "my slot",
   snapshotId: null,
-  video: false,
 };
 
 describe("launchIntentFor", () => {
@@ -88,7 +85,6 @@ describe("launchIntentFor", () => {
       slot: { kind: "new" },
       customSlot: "my slot",
       snapshotId: null,
-      video: false,
     });
   });
 });
@@ -146,7 +142,6 @@ describe("isLaunchIntent", () => {
     ["a string id", { ...INTENT, saveId: "3" }],
     ["a string snapshot id", { ...INTENT, snapshotId: "30" }],
     ["a bare slot name", { ...INTENT, slot: "slot-2" }],
-    ["a missing netplay choice", { ...INTENT, video: undefined }],
     ["a missing slot name", { ...INTENT, customSlot: undefined }],
   ])("rejects %s", (_label, value) => {
     expect(isLaunchIntent(value)).toBe(false);

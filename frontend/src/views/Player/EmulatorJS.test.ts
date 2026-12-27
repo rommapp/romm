@@ -30,7 +30,6 @@ const mocks = vi.hoisted(() => ({
   loadScript: vi.fn(),
   config: { EJS_NETPLAY_ENABLED: false },
   onlineCores: [] as string[],
-  nightlyCores: [] as string[],
 }));
 
 vi.mock("@/components/Player/EmulatorJSPlayer.vue", async () => {
@@ -111,7 +110,6 @@ vi.mock("@/utils", () => ({
   areThreadsRequiredForEJSCore: () => false,
   formatRelativeDate: (value: string) => value,
   getSupportedEJSCores: () => mocks.cores,
-  isNightlyOnlyEJSCore: (core: string) => mocks.nightlyCores.includes(core),
   FRONTEND_RESOURCES_PATH: "/assets/romm/resources",
 }));
 
@@ -221,7 +219,6 @@ beforeEach(() => {
   mocks.cores = [];
   mocks.config.EJS_NETPLAY_ENABLED = false;
   mocks.onlineCores = [];
-  mocks.nightlyCores = [];
   mocks.route.query = {};
   mocks.getSnapshot.mockReset();
   mocks.snackbarError.mockReset();
@@ -423,15 +420,6 @@ describe("EmulatorJS boot", () => {
     return wrapper;
   }
 
-  /** The build whose loader a press of `button` injects. */
-  async function buildOf(button: string): Promise<string> {
-    mocks.loadScript.mockResolvedValue(undefined);
-    const wrapper = await play(button);
-    await vi.waitFor(() => expect(mocks.loadScript).toHaveBeenCalledOnce());
-    wrapper.unmount();
-    return String(mocks.loadScript.mock.calls[0]![0]);
-  }
-
   beforeEach(() => {
     mocks.loadScript.mockReset();
     mocks.loadPlayerChunk.mockReset();
@@ -474,29 +462,17 @@ describe("EmulatorJS boot", () => {
     wrapper.unmount();
   });
 
-  it("plays alone on the pinned build, netplay enabled or not", async () => {
-    mocks.config.EJS_NETPLAY_ENABLED = true;
-    mocks.cores = ["snes9x"];
-    expect(await buildOf(".r-ejs__play")).not.toContain("nightly");
-  });
-
-  it("takes the nightly build for a core only it has", async () => {
-    mocks.cores = mocks.nightlyCores = ["azahar"];
-    expect(await buildOf(".r-ejs__play")).toContain("nightly");
-  });
-
-  it("takes the nightly build online where no core can rewind", async () => {
-    mocks.config.EJS_NETPLAY_ENABLED = true;
-    mocks.cores = ["pcsx_rearmed"];
-    expect(await buildOf(".r-ejs__online")).toContain("nightly");
-  });
-
-  it("offers online play only where netplay is enabled", async () => {
+  it.each([
+    ["netplay is off", false, ["fceumm"]],
+    ["no core can rewind", true, []],
+  ])("hides online play when %s", async (_label, enabled, cores) => {
+    mocks.config.EJS_NETPLAY_ENABLED = enabled;
+    mocks.onlineCores = cores;
     const wrapper = await launchScreen();
     expect(wrapper.find(".r-ejs__online").exists()).toBe(false);
   });
 
-  it("opens the rooms without EmulatorJS where a core can rewind", async () => {
+  it("opens the rooms without EmulatorJS", async () => {
     mocks.config.EJS_NETPLAY_ENABLED = true;
     mocks.cores = mocks.onlineCores = ["fceumm"];
     const wrapper = await play(".r-ejs__online");

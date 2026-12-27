@@ -247,16 +247,6 @@ describe("getSupportedEJSCores", () => {
     ]);
   });
 
-  it("layers the nightly cores on when netplay is on", () => {
-    expect(getSupportedEJSCores("snes", maps)).toEqual(["snes9x"]);
-    expect(getSupportedEJSCores("snes", maps, true)).toEqual([
-      "snes9x",
-      "bsnes",
-    ]);
-    expect(getSupportedEJSCores("3ds", maps)).toEqual([]);
-    expect(getSupportedEJSCores("3ds", maps, true)).toEqual(["azahar"]);
-  });
-
   it("offers no core for a platform the map leaves out", () => {
     expect(getSupportedEJSCores("naomi", maps)).toEqual([]);
   });

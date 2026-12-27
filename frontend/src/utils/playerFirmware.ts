@@ -37,8 +37,7 @@ export function resolveInitialFirmware<T extends FirmwareLike>({
 
 const SYSTEM_DIRECTORY = "/home/web_user/retroarch/userdata/system";
 const UNSAFE_FILE_NAME = /^\.{1,2}$|[\\/]/;
-// EJS_externalFiles writes an archive to a file key raw (4.2.3) or as its first
-// entry (nightly), so archives keep loading through EJS_biosUrl.
+// EJS_externalFiles writes an archive to a file key raw, so archives keep loading through EJS_biosUrl.
 const ARCHIVE_EXTENSION = /\.(zip|7z|rar)$/i;
 
 /** Every platform firmware file for PUAE, as EJS_externalFiles entries. */
@@ -70,22 +69,18 @@ interface ArcadeBiosEmulator {
     externalFiles?: Record<string, string> | undefined;
   };
   getCore(generic?: boolean): string;
-  downloadGameFile?: unknown;
 }
 
 /** Hands an arcade BIOS archive to the core whole, the way FBNeo and MAME read it. */
 export function keepArcadeBiosWhole(emulator: ArcadeBiosEmulator): void {
-  // EmulatorJS 4.2.3 (the build with downloadGameFile) unpacks every BIOS
-  // archive, but these cores only find a romset like neogeo.zip as a zip.
-  if (typeof emulator.downloadGameFile !== "function") return;
-  // same_cdi is MAME-based and looks for cdimono1.zip the same way.
-  if (!["arcade", "mame", "same_cdi"].includes(emulator.getCore(true))) return;
-
   const { biosUrl } = emulator.config;
   const name = biosUrl?.split("/").pop()?.split(/[?#]/)[0];
   if (!biosUrl || !name || !ARCHIVE_EXTENSION.test(name)) return;
+  // EmulatorJS unpacks every BIOS archive, but these cores only find a romset
+  // like neogeo.zip as a zip. same_cdi is MAME-based and looks for cdimono1.zip the same way.
+  if (!["arcade", "mame", "same_cdi"].includes(emulator.getCore(true))) return;
 
-  // EJS_externalFiles writes an archive raw on 4.2.3. The root is the content
+  // EJS_externalFiles writes an archive raw. The root is the content
   // directory the game sits in, which these cores search.
   emulator.config.externalFiles = {
     ...emulator.config.externalFiles,

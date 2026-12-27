@@ -94,34 +94,6 @@ EJS_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "zxs": ["fuse"],
 }
 
-# Entries the nightly EmulatorJS build adds or replaces, offered with netplay on.
-# TODO: merge into EJS_CORES_BY_PLATFORM with the first EmulatorJS release after 4.2.3.
-EJS_NIGHTLY_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
-    "3ds": ["azahar"],
-    "new-nintendo-3ds": ["azahar"],
-    "intellivision": ["freeintv"],
-    "segacd": ["genesis_plus_gx", "genesis_plus_gx_wide", "picodrive"],
-    "gamegear": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sms": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sega-mark-iii": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sega-game-box-9": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sega-master-system-ii": ["genesis_plus_gx", "genesis_plus_gx_wide", "smsplus"],
-    "master-system-super-compact": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "master-system-girl": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "genesis": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sega-mega-drive-2-slash-genesis": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sega-mega-jet": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "mega-pc": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "tera-drive": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "sega-nomad": ["genesis_plus_gx", "genesis_plus_gx_wide"],
-    "snes": ["snes9x", "bsnes"],
-    "sfam": ["snes9x", "bsnes"],
-    "super-nintendo-original-european-version": ["snes9x", "bsnes"],
-    "super-famicom-shvc-001": ["snes9x", "bsnes"],
-    "super-famicom-jr-model-shvc-101": ["snes9x", "bsnes"],
-    "new-style-super-nes-model-sns-101": ["snes9x", "bsnes"],
-}
-
 # The netplay cores (netcores/) that stay in step when each player runs the game.
 # The Famicom Disk System is left out: netplay cores load no BIOS.
 ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {

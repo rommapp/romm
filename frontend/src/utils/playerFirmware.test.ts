@@ -142,22 +142,14 @@ describe("firmwareExternalFiles", () => {
   });
 });
 
-// EmulatorJS 4.2.3 is the build with downloadGameFile; nightly has none.
 const emulator = (
   system: string,
   biosUrl: string,
-  {
-    nightly = false,
-    externalFiles,
-  }: {
-    nightly?: boolean;
-    externalFiles?: Record<string, string>;
-  } = {},
+  { externalFiles }: { externalFiles?: Record<string, string> } = {},
 ) => ({
   config: { biosUrl, externalFiles },
   getCore: () =>
     ["fbneo", "mame2003_plus"].includes(system) ? "arcade" : system,
-  downloadGameFile: nightly ? undefined : () => undefined,
 });
 
 describe("keepArcadeBiosWhole", () => {
@@ -187,15 +179,6 @@ describe("keepArcadeBiosWhole", () => {
         "/cdimono1.zip": "/api/firmware/4/content/cdimono1.zip",
       },
     });
-  });
-
-  it("leaves the BIOS to EmulatorJS on a build that keeps it whole", () => {
-    const instance = emulator("fbneo", "/api/firmware/9/content/neogeo.zip", {
-      nightly: true,
-    });
-    keepArcadeBiosWhole(instance);
-    expect(instance.config.biosUrl).toBe("/api/firmware/9/content/neogeo.zip");
-    expect(instance.config.externalFiles).toBeUndefined();
   });
 
   it("leaves other cores and non-archive BIOS files alone", () => {

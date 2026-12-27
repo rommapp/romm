@@ -266,7 +266,7 @@ class SocketHandler:
 
 
 socket_handler = SocketHandler(path="/ws/socket.io")
-# Netplay clients may be anonymous guests and name their own rooms, so they must
+# Netplay accepts anonymous sockets, and its clients name their own rooms, so they must
 # not share a channel where `user:{id}` and `admin` rooms are addressed.
 netplay_socket_handler = SocketHandler(path="/netplay/socket.io", channel="netplay")
 

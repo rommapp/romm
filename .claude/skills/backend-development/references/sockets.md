@@ -9,7 +9,7 @@ There are two Socket.IO servers. Both are backed by Redis for horizontal scaling
 | `socket_handler`         | `/ws`      | Scan progress, general notifications |
 | `netplay_socket_handler` | `/netplay` | Netplay room management              |
 
-Netplay clients may be anonymous guests and name their own rooms, so they must never see the `user:{id}` or `admin` rooms. `socket_handler.emit_to_user(user_id, event, payload)` pushes to one user's open tabs from the web process or a worker. Registered devices connect to the `/devices` namespace of the `/ws` server (see [Devices](#devices-namespace-devices-on-wssocketio) below); rooms and events are per namespace, so the web UI never receives device traffic.
+Netplay accepts anonymous sockets, and its clients name their own rooms, so they must never see the `user:{id}` or `admin` rooms. `socket_handler.emit_to_user(user_id, event, payload)` pushes to one user's open tabs from the web process or a worker. Registered devices connect to the `/devices` namespace of the `/ws` server (see [Devices](#devices-namespace-devices-on-wssocketio) below); rooms and events are per namespace, so the web UI never receives device traffic.
 
 ## Scan progress (`/ws`)
 
@@ -23,16 +23,15 @@ These events go to the user's own `user:{id}` room: `notifications:new` when a n
 
 ## Netplay (`/netplay`, `islands/netplay/`)
 
-Rooms are authorized per ROM. A socket is identified once, at `connect`, from its session cookie or, failing that, a client token sent the same way as on `/devices`. It is closed when that login session or token is revoked (token sockets are tracked under `netplay_token_sockets:{id}`). The identity is reloaded on every gated event so a disabled account, or an expired or deleted token, loses access without waiting for a reconnect. A token socket acts within the token's effective scopes. `open-room` requires a logged-in user with `roms.read` who can see the ROM being played. `join-room` into a room with a password requires that password (sent as `password` beside `extra`), which is the guest invite path; a room without one requires the same access as `open-room`. `GET /api/netplay/list` requires `roms.read` and answers 404 for a ROM the caller cannot see, through the same guard the other ROM endpoints use. WebRTC signals relay only between peers of the same room, and leaving the room ends that relay. Room state lives in Redis.
+Rooms are authorized per ROM. A socket is identified once, at `connect`, from its session cookie or, failing that, a client token sent the same way as on `/devices`. It is closed when that login session or token is revoked (token sockets are tracked under `netplay_token_sockets:{id}`). The identity is reloaded on every gated event so a disabled account, or an expired or deleted token, loses access without waiting for a reconnect. A token socket acts within the token's effective scopes. `open-room` requires a logged-in user with `roms.read` who can see the ROM being played. `join-room` requires the same visibility, and a room password (sent as `password` beside `extra`) is an extra condition, never a way around it. `GET /api/netplay/list` requires `roms.read` and answers 404 for a ROM the caller cannot see, through the same guard the other ROM endpoints use. WebRTC signals relay only between peers of the same room, and leaving the room ends that relay. Room state lives in Redis.
 
-A room has a `mode`. `stream`, the default and the only one EmulatorJS knows, sends the host's video to the guests. In a `rollback` room every side runs the game and only button presses travel, over WebRTC or, when that fails, the `input` event:
+Every side runs the game, loaded from the server, and only button presses travel, over WebRTC or, when that fails, the `input` event:
 
-- Every player loads the game from the server, so each must be signed in and see the ROM. A room password is an extra condition there, never a way around that check.
+- `game_id` in a player entry is the game they brought, `slot` is stable (0 for the opener, then the lowest free one) and `connected` is false while a seat is held. Account IDs stay in the room's `seats`, which peers are never sent.
 - The room records the `core` and its `build` (the hash of the wasm), and a joiner with another one is refused.
-- Player entries gain `game_id`, a stable `slot` (0 for the opener, then the lowest free one) and `connected`. Account IDs stay in the room's `seats`, which peers are never sent.
 - A dropped player keeps the seat for `REJOIN_GRACE_SECONDS`, and the same user gets it back by joining again. `leave-room` frees it at once.
 - A `link` room is a Game Boy link cable: each of the two players brings their own game, and since both games run on both sides, each player must see both.
-- `input`, `data-message` and `snapshot` payloads over `MAX_RELAY_BYTES` are dropped.
+- `input` and `data-message` payloads over `MAX_RELAY_BYTES` are dropped.
 
 Every change to a room happens under `netplay_handler.lock`, which holds across workers and covers the `users-updated` it causes, so slots never collide and peers never get an older player list last. `ROLLBACK_CORES_BY_PLATFORM` and `LINK_CORES_BY_PLATFORM` in `utils/emulatorjs_cores.py` name the cores per platform, and the heartbeat lists only those whose build (`netcores/`) the install ships.
 

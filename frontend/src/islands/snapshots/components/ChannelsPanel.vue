@@ -40,7 +40,6 @@ import {
 import { supportsLanes, useStreamingStore } from "@/islands/streaming/store";
 import { RButton, RSegmentedControl } from "@/lib";
 import type { SegmentedControlItem } from "@/lib";
-import storeConfig from "@/stores/config";
 import storeHeartbeat from "@/stores/heartbeat";
 import { getSupportedEJSCores } from "@/utils";
 import { errorMessage } from "@/utils/errorMessage";
@@ -73,7 +72,6 @@ const snackbar = useSnackbar();
 const confirm = useConfirm();
 const { refetchRom } = useRomSync();
 const router = useRouter();
-const configStore = storeConfig();
 const heartbeatStore = storeHeartbeat();
 const streamingStore = useStreamingStore();
 const alive = useIsAlive();
@@ -196,7 +194,6 @@ const playableCores = computed(() =>
         ...getSupportedEJSCores(
           props.rom.platform_slug,
           heartbeatStore.value.EMULATION,
-          configStore.config.EJS_NETPLAY_ENABLED,
         ),
       ]
     : [],

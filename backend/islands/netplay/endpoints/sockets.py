@@ -1,7 +1,7 @@
 """Netplay rooms over Socket.IO, gated on the ROM being played.
 
-A guest may bypass that gate with the owner's room password, except in a rollback
-room, where every player loads the game from this server.
+Every player runs the game, loaded from this server, so each must be signed in and
+see it. A room password is an extra condition, never a way around that.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ from islands.netplay.room_store import (
     lowest_free_slot,
     netplay_handler,
     remove_player,
-    room_mode,
 )
 from logger.logger import log
 from models.permission import PermAction, PermEntity
@@ -53,32 +52,29 @@ CLIENT_TOKEN_ID_SESSION_KEY: Final = "netplay_client_token_id"
 CLIENT_TOKEN_HASH_SESSION_KEY: Final = "netplay_client_token_hash"
 ROOM_SESSION_KEY = "session_id"
 PLAYER_SESSION_KEY = "player_id"
-ROLLBACK_SESSION_KEY: Final = "netplay_rollback"
 TOKEN_TRACKING_REFRESH_SECONDS: Final = 60
 
-# How long a rollback player who lost the connection keeps their seat.
+# How long a player who lost the connection keeps their seat.
 REJOIN_GRACE_SECONDS: Final = 30
 LINK_MAX_PLAYERS: Final = 2
-# Far above an input packet, the only thing a rollback session relays often.
+# Far above an input packet, the only thing a match relays often.
 MAX_RELAY_BYTES: Final = 4096
 MAX_FIELD_LENGTH: Final = 255
 CORE_PATTERN: Final = re.compile(r"[a-z0-9_]{1,64}")
 BUILD_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 
 DIFFERENT_BUILD: Final = "Different emulator build"
+NOT_AUTHORIZED_TO_OPEN: Final = "Not authorized to open a room for this game"
 NOT_AUTHORIZED_TO_JOIN: Final = "Not authorized to join this room"
 ROOM_BUSY: Final = "Room is busy, try again"
 
 
 class RoomDataExtra(TypedDict):
     sessionid: str | None
-    userid: str | None
     playerId: str | None
     room_name: NotRequired[str]
     game_id: NotRequired[str]
-    domain: NotRequired[str]
     player_name: NotRequired[str]
-    mode: NotRequired[str]
     core: NotRequired[str]
     build: NotRequired[str]
     link: NotRequired[bool]
@@ -95,7 +91,6 @@ class WebRTCSignalData(TypedDict, total=False):
     candidate: Any
     offer: Any
     answer: Any
-    requestRenegotiate: bool
 
 
 async def _save_session(sid: str, values: dict[str, Any]) -> None:
@@ -171,7 +166,7 @@ def _user_sees_rom(user_id: int, rom_id: int) -> bool:
 
 
 def _room_password(data: RoomData) -> str | None:
-    """The room password, which EmulatorJS sends beside ``extra`` rather than in it."""
+    """The room password, sent beside ``extra`` rather than in it."""
     password = data.get("password")
     return password if isinstance(password, str) and password else None
 
@@ -189,7 +184,7 @@ def _socket_room(session_id: str) -> str:
 
 @netplay_socket_handler.on("connect")
 async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
-    """Accept every socket, since guests join by password, and store its session or client token user."""
+    """Store the socket's session or client token user. A socket without one connects but can enter no room."""
     try:
         user = await netplay_socket_handler.authenticate(sid, environ)
         if user is not None:
@@ -257,28 +252,13 @@ async def _bind_client_token(sid: str, raw_token: str) -> None:
     )
 
 
-def _player_info(
-    sid: str, extra_data: RoomDataExtra, player_id: str
-) -> NetplayPlayerInfo:
-    return NetplayPlayerInfo(
-        socketId=sid,
-        player_name=str(extra_data.get("player_name") or f"Player {player_id}"),
-        userid=extra_data.get("userid"),
-        playerId=extra_data.get("playerId"),
-    )
-
-
 async def _enter_room(
     sid: str, session_id: str, player_id: str, room: NetplayRoom
 ) -> None:
     await netplay_socket_handler.socket_server.enter_room(sid, _socket_room(session_id))
-    values: dict[str, Any] = {
-        ROOM_SESSION_KEY: session_id,
-        PLAYER_SESSION_KEY: player_id,
-    }
-    if room_mode(room) == "rollback":
-        values[ROLLBACK_SESSION_KEY] = True
-    await _save_session(sid, values)
+    await _save_session(
+        sid, {ROOM_SESSION_KEY: session_id, PLAYER_SESSION_KEY: player_id}
+    )
     await netplay_socket_handler.socket_server.emit(
         "users-updated", room["players"], room=_socket_room(session_id)
     )
@@ -290,8 +270,8 @@ def _is_short_text(value: Any, *, optional: bool = True) -> bool:
     return isinstance(value, str) and len(value) <= MAX_FIELD_LENGTH
 
 
-def _rollback_fields_are_valid(data: RoomData, session_id: Any, player_id: Any) -> bool:
-    """Whether what a rollback client sends has the types and sizes peers and Redis can take."""
+def _fields_are_valid(data: RoomData, session_id: Any, player_id: Any) -> bool:
+    """Whether what a client sends has the types and sizes peers and Redis can take."""
     extra = data["extra"]
     return (
         _is_short_text(session_id, optional=False)
@@ -299,11 +279,8 @@ def _rollback_fields_are_valid(data: RoomData, session_id: Any, player_id: Any) 
         and all(
             _is_short_text(value)
             for value in (
-                extra.get("userid"),
-                extra.get("playerId"),
                 extra.get("player_name"),
                 extra.get("room_name"),
-                extra.get("domain"),
                 data.get("password"),
             )
         )
@@ -330,11 +307,13 @@ def _seat_player(
     game_id: str,
     slot: int,
 ) -> None:
-    player = _player_info(sid, extra_data, player_id)
-    player["game_id"] = game_id
-    player["slot"] = slot
-    player["connected"] = True
-    room["players"][player_id] = player
+    room["players"][player_id] = NetplayPlayerInfo(
+        socketId=sid,
+        player_name=extra_data.get("player_name") or f"Player {player_id}",
+        game_id=game_id,
+        slot=slot,
+        connected=True,
+    )
     room["seats"][player_id] = NetplaySeat(user_id=user_id, held_until=None)
 
 
@@ -343,7 +322,7 @@ async def open_room(sid: str, data: RoomData) -> str | None:
     extra_data = data["extra"]
 
     session_id = extra_data.get("sessionid")
-    player_id = extra_data.get("userid") or extra_data.get("playerId")
+    player_id = extra_data.get("playerId")
 
     if not session_id or not player_id:
         return "Invalid data: sessionId and playerId required"
@@ -353,16 +332,19 @@ async def open_room(sid: str, data: RoomData) -> str | None:
     )
     if rom_id is None:
         log.warning("Netplay room creation rejected: not authorized for this rom")
-        return "Not authorized to open a room for this game"
+        return NOT_AUTHORIZED_TO_OPEN
 
-    rollback = extra_data.get("mode") == "rollback"
-    if rollback:
-        refusal = _rollback_open_refusal(data, session_id, player_id, rom_id)
-        if refusal is not None:
-            return refusal
+    refusal = _open_refusal(data, session_id, player_id, rom_id)
+    if refusal is not None:
+        return refusal
+
+    authenticated = await _authenticated_identity(sid)
+    if authenticated is None:
+        return NOT_AUTHORIZED_TO_OPEN
 
     await leave_room(sid)
 
+    link = extra_data.get("link", False)
     # A malformed value would break the room listing for everyone on this ROM.
     max_players = data.get("maxPlayers")
     if not isinstance(max_players, int) or max_players < 1:
@@ -370,16 +352,25 @@ async def open_room(sid: str, data: RoomData) -> str | None:
 
     new_room = NetplayRoom(
         owner=sid,
-        players={player_id: _player_info(sid, extra_data, player_id)},
-        peers=[],
-        room_name=str(extra_data.get("room_name") or f"Room {session_id}"),
+        players={},
+        seats={},
+        room_name=extra_data.get("room_name") or f"Room {session_id}",
         game_id=str(rom_id),
-        domain=extra_data.get("domain", None),
         password=_room_password(data),
-        max_players=max_players,
+        max_players=LINK_MAX_PLAYERS if link else max_players,
+        core=extra_data["core"],
+        build=extra_data["build"],
+        link=link,
     )
-    if rollback and not await _make_rollback_room(sid, new_room, extra_data, player_id):
-        return "Not authorized to open a room for this game"
+    _seat_player(
+        new_room,
+        sid,
+        extra_data,
+        player_id,
+        user_id=authenticated[0].id,
+        game_id=new_room["game_id"],
+        slot=0,
+    )
 
     try:
         async with netplay_handler.lock(session_id):
@@ -392,45 +383,19 @@ async def open_room(sid: str, data: RoomData) -> str | None:
     return None
 
 
-def _rollback_open_refusal(
+def _open_refusal(
     data: RoomData, session_id: Any, player_id: Any, rom_id: int
 ) -> str | None:
-    """Why a rollback room cannot be opened as asked, or None when it can."""
+    """Why a room cannot be opened as asked, or None when it can."""
     extra_data = data["extra"]
     core = extra_data.get("core")
-    if not _rollback_fields_are_valid(data, session_id, player_id) or not _is_build(
+    if not _fields_are_valid(data, session_id, player_id) or not _is_build(
         core, extra_data.get("build")
     ):
-        return "Invalid data: malformed rollback room"
+        return "Invalid data: malformed room"
     if extra_data.get("link") and not can_link(rom_id, str(core)):
         return "This game cannot use a link cable"
     return None
-
-
-async def _make_rollback_room(
-    sid: str, room: NetplayRoom, extra_data: RoomDataExtra, player_id: str
-) -> bool:
-    """Turn a new room into a rollback one, unless its opener is no longer signed in."""
-    authenticated = await _authenticated_identity(sid)
-    if authenticated is None:
-        return False
-    room["mode"] = "rollback"
-    room["core"] = extra_data["core"]
-    room["build"] = extra_data["build"]
-    room["link"] = extra_data.get("link", False)
-    room["seats"] = {}
-    if room["link"]:
-        room["max_players"] = LINK_MAX_PLAYERS
-    _seat_player(
-        room,
-        sid,
-        extra_data,
-        player_id,
-        user_id=authenticated[0].id,
-        game_id=room["game_id"],
-        slot=0,
-    )
-    return True
 
 
 @netplay_socket_handler.on("join-room")
@@ -440,7 +405,7 @@ async def join_room(
     extra_data = data["extra"]
 
     session_id = extra_data.get("sessionid")
-    player_id = extra_data.get("userid") or extra_data.get("playerId")
+    player_id = extra_data.get("playerId")
 
     if not session_id or not player_id:
         return "Invalid data: sessionId and playerId required"
@@ -455,12 +420,9 @@ async def join_room(
             if not current_room:
                 return "Room not found"
 
-            if room_mode(current_room) == "rollback":
-                refusal, replaced_sid = await _join_rollback(
-                    sid, data, session_id, player_id, current_room
-                )
-            else:
-                refusal = await _join_stream(sid, data, player_id, current_room)
+            refusal, replaced_sid = await _take_seat(
+                sid, data, session_id, player_id, current_room
+            )
             if refusal is not None:
                 return refusal
 
@@ -473,36 +435,6 @@ async def join_room(
     if replaced_sid is not None:
         await netplay_socket_handler.socket_server.disconnect(replaced_sid)
     return None, current_room["players"]
-
-
-async def _join_stream(
-    sid: str, data: RoomData, player_id: str, room: NetplayRoom
-) -> str | None:
-    """Seat a guest who will be sent the host's video, or say why not."""
-    extra_data = data["extra"]
-    if extra_data.get("mode") == "rollback":
-        return DIFFERENT_BUILD
-
-    # A password room admits whoever has the password, any other needs the ROM
-    # and a full emulation read, as the room is someone else's.
-    if room["password"]:
-        if not _password_matches(room["password"], _room_password(data)):
-            return "Incorrect password"
-    elif (
-        await _playable_rom_id(sid, room["game_id"], PermAction.READ, owned=False)
-        is None
-    ):
-        log.warning("Netplay join rejected: not authorized for this rom")
-        return NOT_AUTHORIZED_TO_JOIN
-
-    if player_id in room["players"]:
-        return "Player already in room"
-
-    if len(room["players"]) >= room["max_players"]:
-        return "Room is full"
-
-    room["players"][player_id] = _player_info(sid, extra_data, player_id)
-    return None
 
 
 def _seat_to_resume(room: NetplayRoom, player_id: str, user_id: int) -> str | None:
@@ -530,17 +462,17 @@ def _games_are_shared(user: User, room: NetplayRoom, rom_id: int) -> bool:
     )
 
 
-async def _join_rollback(
+async def _take_seat(
     sid: str, data: RoomData, session_id: str, player_id: str, room: NetplayRoom
 ) -> tuple[str | None, str | None]:
-    """Seat a player who will run the game too.
+    """Seat a joining player, who will run the game too.
 
     Returns:
         why they were refused, and the still open socket their seat was taken over from
     """
     extra_data = data["extra"]
-    if not _rollback_fields_are_valid(data, session_id, player_id):
-        return "Invalid data: malformed rollback room", None
+    if not _fields_are_valid(data, session_id, player_id):
+        return "Invalid data: malformed room", None
 
     drop_expired_seats(room, time.time())
     if not room["players"]:
@@ -621,7 +553,7 @@ async def _handle_leave(
     """Take a player's socket out of its room.
 
     Args:
-        hold_seat: keep a rollback player's seat for a while, as they may reconnect.
+        hold_seat: keep the player's seat for a while, as they may reconnect.
     """
     async with netplay_handler.lock(session_id):
         current_room = await netplay_handler.get(session_id)
@@ -633,7 +565,7 @@ async def _handle_leave(
         if player is None or player["socketId"] != sid:
             return
 
-        if hold_seat and room_mode(current_room) == "rollback":
+        if hold_seat:
             player["connected"] = False
             current_room["seats"][player_id]["held_until"] = (
                 time.time() + REJOIN_GRACE_SECONDS
@@ -660,7 +592,6 @@ async def _leave_current_room(sid: str, *, hold_seat: bool) -> None:
     session = await netplay_socket_handler.get_session(sid)
     session_id = session.pop(ROOM_SESSION_KEY, None)
     player_id = session.pop(PLAYER_SESSION_KEY, None)
-    session.pop(ROLLBACK_SESSION_KEY, None)
 
     if session_id and player_id:
         await _handle_leave(sid, session_id, player_id, hold_seat=hold_seat)
@@ -684,22 +615,13 @@ async def webrtc_signal(sid: str, data: WebRTCSignalData) -> None:
         log.warning("Netplay signal to a non-peer rejected")
         return
 
-    payload: dict[str, Any] = (
-        {"sender": sid, "requestRenegotiate": True}
-        if data.get("requestRenegotiate", False)
-        else {
-            "sender": sid,
-            "candidate": data.get("candidate"),
-            "offer": data.get("offer"),
-            "answer": data.get("answer"),
-        }
-    )
+    payload = {
+        "sender": sid,
+        "candidate": data.get("candidate"),
+        "offer": data.get("offer"),
+        "answer": data.get("answer"),
+    }
     await netplay_socket_handler.socket_server.emit("webrtc-signal", payload, to=target)
-
-
-@netplay_socket_handler.on("webrtc-signal-error")
-async def webrtc_signal_error(_sid: str, _error: str, _data: Any) -> None:
-    pass
 
 
 @netplay_socket_handler.on("disconnect")
@@ -737,7 +659,7 @@ def _fits_relay(data: Any) -> bool:
 async def _broadcast_to_room(sid: str, event: str, data: Any) -> None:
     # The session lives in this worker's memory, so a relayed input costs one publish.
     session = await netplay_socket_handler.get_session(sid)
-    if session.get(ROLLBACK_SESSION_KEY) and not _fits_relay(data):
+    if not _fits_relay(data):
         log.debug(f"Dropped an oversized netplay {event}")
         return
     session_id = session.get(ROOM_SESSION_KEY)
@@ -750,11 +672,6 @@ async def _broadcast_to_room(sid: str, event: str, data: Any) -> None:
 @netplay_socket_handler.on("data-message")
 async def data_message(sid: str, data: Any) -> None:
     await _broadcast_to_room(sid, "data-message", data)
-
-
-@netplay_socket_handler.on("snapshot")
-async def snapshot(sid: str, data: Any) -> None:
-    await _broadcast_to_room(sid, "snapshot", data)
 
 
 @netplay_socket_handler.on("input")

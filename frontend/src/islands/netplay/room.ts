@@ -16,7 +16,7 @@ export interface NetplaySocket {
   emit(event: string, ...args: unknown[]): unknown;
 }
 
-/** What a player brings into a rollback room. */
+/** What a player brings into a room. */
 export interface RoomTicket {
   gameId: number;
   core: string;
@@ -147,7 +147,6 @@ export class RoomClient implements Relay {
       playerId: this.self,
       player_name: ticket.playerName,
       game_id: String(ticket.gameId),
-      mode: "rollback",
       core: ticket.core,
       build: ticket.build,
       ...(options ? { room_name: options.roomName } : {}),
