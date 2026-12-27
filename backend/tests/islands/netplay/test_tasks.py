@@ -47,7 +47,10 @@ async def test_enabled_cleanup_removes_only_empty_rooms(listed):
 async def test_cleanup_spares_a_room_opened_again_since_the_listing(
     listed, monkeypatch
 ):
-    reopened = {"players": {"player1": {}}, "seats": {}}
+    reopened: dict[str, dict[str, dict[str, str]]] = {
+        "players": {"player1": {}},
+        "seats": {},
+    }
     monkeypatch.setattr(netplay_handler, "get", AsyncMock(return_value=reopened))
     await CleanupNetplayTask().run()
     listed.assert_not_awaited()
