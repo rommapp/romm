@@ -294,7 +294,7 @@ class Comparison:
             numbered = re.fullmatch(r"(.*) \(\d+\)", new, re.DOTALL)
             return bool(twins and numbered and numbered[1] == old["title"][:390])
         return name == "tags" and any(
-            other["content"] == old["content"] and other["tags"] == new
+            other["content"] in ("", old["content"]) and other["tags"] == new
             for other in twins
         )
 
