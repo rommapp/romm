@@ -66,16 +66,27 @@ const MIN_ROLLBACK = 12;
 const MAX_ROLLBACK = 30;
 /** States kept for rewinding may take this much memory at most. */
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
+/** More than the battery save of any cartridge in a launch. */
+const MAX_SAVE_BYTES = 1024 * 1024;
 const RESYNC_WINDOW_MS = 60_000;
 const MAX_RESYNCS = 5;
 /** Launch numbers carry the seat that made them, so two at once never tie. */
 const SEATS = 4;
 
-function bodySize({ stateSize, saveSizes }: Launch): number {
-  return saveSizes.reduce<number>(
-    (sum, size) => sum + (size ?? 0),
-    stateSize ?? 0,
-  );
+/** The bytes a launch with a running state unpacks to, once its peer-sent sizes are believable. */
+function unpackedSize(
+  { stateSize, saveSizes }: Launch,
+  machine: Machine,
+): number {
+  const saves = saveSizes.map((size) => size ?? 0);
+  if (
+    stateSize !== machine.stateSize ||
+    saves.length > SEATS ||
+    !saves.every((size) => size >= 0 && size <= MAX_SAVE_BYTES)
+  ) {
+    throw new Error("The launch does not fit this machine");
+  }
+  return saves.reduce((sum, size) => sum + size, stateSize);
 }
 
 /** Loads what a launch carries, and keeps it as the first frame. */
@@ -541,7 +552,7 @@ export class Match {
         this.seat,
         launch,
       );
-      if (packed) body = await unpack(body, bodySize(launch));
+      if (packed) body = await unpack(body, unpackedSize(launch, this.machine));
       // A newer launch came in while the machine booted.
       if (this.generation !== generation || this.isOver()) return;
       restore(this.machine, launch, body);

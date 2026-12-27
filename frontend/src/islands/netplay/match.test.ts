@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Match } from "./match";
+import { encodeMessage } from "./messages";
+import { pack } from "./pack";
 import type { Machine } from "./rollback/core";
 import type { PadInput } from "./rollback/protocol";
 import type { Path } from "./transport";
@@ -295,6 +297,33 @@ describe("Match", () => {
     expect(late.seat).toBe(1);
     expect(late.stats!.checked).toBeGreaterThan(3);
     expect(late.stats!.desyncs).toBe(0);
+  });
+
+  it("refuses a state larger than the machine's", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const room = new Room(["a", "b"]);
+    await room.play("a");
+    const huge = await pack(new Uint8Array(100_000));
+    const guest = room.matches.get("b")!;
+    guest.receiveMessage(
+      "a",
+      encodeMessage(
+        {
+          type: "launch",
+          generation: 1000,
+          seats: ["a", "b"],
+          options: {},
+          clock: 0,
+          maxRollback: 12,
+          stateSize: 100_000,
+          saveSizes: [],
+        },
+        huge,
+      ),
+    );
+    await room.run(10);
+    expect(guest.phase).toBe("ended");
+    expect(room.machines.get("b")!.batteries).toEqual([0]);
   });
 
   it("plays on without a player who is gone", async () => {
