@@ -57,9 +57,12 @@ class MemoryCardCreatePayload(BaseModel):
     is_public: bool = False
 
 
-def _card_or_404(request: Request, card_id: int) -> MemoryCard:
+def _card_or_404(
+    request: Request, card_id: int, detail: str | None = None
+) -> MemoryCard:
     """Fetch a card the caller may read: their own, or another user's public
-    one. Everything else is a 404 (never reveal a private card exists)."""
+    one. Everything else is a 404 (never reveal a private card exists), with
+    `detail` when the request named something else than the card."""
     card = db_memory_card_handler.get_card_by_id(card_id)
     if (
         not card
@@ -68,7 +71,7 @@ def _card_or_404(request: Request, card_id: int) -> MemoryCard:
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Memory card with ID {card_id} not found",
+            detail=detail or f"Memory card with ID {card_id} not found",
         )
     return card
 
@@ -254,14 +257,12 @@ def _version_file_or_404(version: MemoryCardVersion) -> Path:
 def download_memory_card_version(request: Request, id: int) -> FileResponse:
     """Download a version's card archive. Readable if the caller owns the parent
     card or it is public."""
+    detail = f"Memory card version with ID {id} not found"
     version = db_memory_card_handler.get_version_by_id(id)
     if not version:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Memory card version with ID {id} not found",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
     # Reuse the card visibility check on the parent.
-    _card_or_404(request, version.memory_card_id)
+    _card_or_404(request, version.memory_card_id, detail)
 
     return build_asset_file_response(
         _version_file_or_404(version), filename=version.file_name

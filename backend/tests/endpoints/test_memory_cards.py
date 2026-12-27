@@ -300,6 +300,20 @@ def test_download_missing_version_is_404(client, access_token: str):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
+def test_a_private_version_answers_like_a_missing_one(
+    client, viewer_access_token: str, memory_card_version: MemoryCardVersion
+):
+    version_id = memory_card_version.id
+    path = f"/api/memory-cards/versions/{version_id}/content"
+
+    private = client.get(path, headers=bearer(viewer_access_token))
+    db_memory_card_handler.delete_card(memory_card_version.memory_card_id)
+    missing = client.get(path, headers=bearer(viewer_access_token))
+
+    assert private.status_code == missing.status_code == status.HTTP_404_NOT_FOUND
+    assert private.json() == missing.json()
+
+
 # --- Card content ---
 
 
