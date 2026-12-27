@@ -54,6 +54,8 @@ from utils.roms_columns import (
     ARCADEDB_FED_COLUMNS,
     ARCADEDB_METADATA_COLUMN,
     FULL_PATH_HASH_COLUMN,
+    GENRE_SOURCE_COLUMN,
+    GENRES_COLUMN,
     GOG_METADATA_COLUMN,
     GOG_ONLY_FED_COLUMNS,
     IFDB_FED_COLUMNS,
@@ -300,6 +302,8 @@ FACET_TRIGGERS_REVISION = "0175_ifdb_metadata.py"
         ("0171_arcadedb_metadata.py", "roms_facets"),
         ("0175_ifdb_metadata.py", "roms"),
         ("0175_ifdb_metadata.py", "roms_facets"),
+        ("0177_genre_source.py", "roms"),
+        ("0177_genre_source.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -1266,6 +1270,50 @@ def test_the_ifdb_revision_downgrades_its_rows_back_out_of_the_facets(
             migration.upgrade()
 
         assert _schema_of(connection, "roms") == before
+
+
+def test_the_genre_source_revision_downgrades_to_the_fixed_genre_order(
+    platform: Platform,
+):
+    """Rebuilding the chain fires no trigger, so the downgrade re-mirrors the genres."""
+    migration = _load_migration("0177_genre_source.py")
+    rom = make_rom(
+        platform,
+        "1943",
+        igdb_metadata={"genres": ["Shooter"]},
+        ss_metadata={"genres": ["Shoot'em Up"]},
+    )
+
+    def genres(connection: sa.Connection) -> list[object]:
+        values = connection.execute(
+            sa.text(
+                "SELECT r.generated_genres, f.genres FROM roms r "
+                "JOIN roms_facets f ON f.rom_id = r.id WHERE r.id = :id"
+            ),
+            {"id": rom.id},
+        ).one()
+        return [json.loads(v) if isinstance(v, str) else v for v in values]
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "roms")
+        connection.execute(
+            sa.text("UPDATE roms SET genre_source = 'ss_metadata' WHERE id = :id"),
+            {"id": rom.id},
+        )
+        assert genres(connection) == [["Shoot'em Up"], ["Shoot'em Up"]]
+
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "roms", GENRE_SOURCE_COLUMN)
+            assert genres(connection) == [["Shooter"], ["Shooter"]]
+
+            migration.downgrade()
+            migration.upgrade()
+
+        # A ROM no scan has ranked yet keeps the fixed order.
+        assert genres(connection) == [["Shooter"], ["Shooter"]]
+        assert _schema_of(connection, "roms") == before
+        assert GENRE_SOURCE_COLUMN in _generation_expressions(connection)[GENRES_COLUMN]
 
 
 def _slot_collations(connection: sa.Connection) -> dict[str, str | None]:

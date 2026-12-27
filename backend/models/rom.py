@@ -59,6 +59,7 @@ from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, ExactText, is_non_blank
+from utils.genre_sources import GENRE_SOURCE_COLUMNS, compute_genre_source
 from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.title_folding import SEARCH_TITLE_SEPARATOR, alias_key, fold_search_title
 
@@ -1309,6 +1310,9 @@ class Rom(BaseModel):
     # The strictest age any of the ROM's ratings sets, kept by `compute_min_age`
     # on every write; NULL when unrated. Visibility rules compare against it.
     min_age: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    # The provider column whose genres `generated_genres` tries first after the
+    # manual ones, kept by `compute_genre_source` on every write and scan.
+    genre_source: Mapped[str | None] = mapped_column(String(length=32), default=None)
 
     crc_hash: Mapped[str | None] = mapped_column(String(length=100))
     md5_hash: Mapped[str | None] = mapped_column(String(length=100))
@@ -1794,6 +1798,7 @@ DERIVED_SOURCE_COLUMNS = (
     *SEARCH_TITLE_COLUMNS,
     *MIN_AGE_SOURCE_COLUMNS,
     *RELEASE_TYPE_SOURCE_COLUMNS,
+    *GENRE_SOURCE_COLUMNS,
 )
 
 
@@ -1809,6 +1814,7 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "min_age": compute_min_age(values),
         "release_types": compute_release_types(values),
+        "genre_source": compute_genre_source(values),
     }
 
 
@@ -1859,6 +1865,17 @@ def _refresh_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
         for column in RELEASE_TYPE_SOURCE_COLUMNS
     ):
         rom.release_types = rom_release_types(rom)
+
+
+@event.listens_for(Rom, "before_update")
+def _refresh_genre_source(_mapper: Any, _connection: Any, rom: Rom) -> None:
+    state = inspect(rom)
+    if any(
+        state.attrs[column].history.has_changes() for column in GENRE_SOURCE_COLUMNS
+    ):
+        rom.genre_source = compute_genre_source(
+            {column: getattr(rom, column) for column in GENRE_SOURCE_COLUMNS}
+        )
 
 
 class HasFileOnDiskFilters(TypedDict):
