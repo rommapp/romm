@@ -13,6 +13,7 @@ on:
       - .python-version
       - Dockerfile
       - docker/Dockerfile
+      - netcores/*.json
 
 # A new push cancels a PR's superseded run; each master commit keeps its own.
 concurrency:
@@ -46,6 +47,7 @@ jobs:
               - ".python-version"
               - "Dockerfile"
               - "docker/Dockerfile"
+              - "netcores/*.json"
 
   pytest:
     needs: changes

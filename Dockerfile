@@ -19,6 +19,9 @@ ARG UV_SHA256=0cb69bb18ffcd57db04f045010b0234132a111da70dde5a393d26ad288d38e13
 ARG EMSDK_VERSION=4.0.12
 ARG EMSDK_AMD64_SHA256=744fb6a68941970951bacf9d6632041a0398260492232691ef22bbf54b0585c6
 ARG EMSDK_ARM64_SHA256=369a4cb655aa1066e6e450dde774243c502d999b1d93fb4890a9d1428daa9280
+ARG NETCORES_EMSDK_VERSION=4.0.23
+ARG NETCORES_EMSDK_AMD64_SHA256=835a0e39f40a84d0b754d946d70c2da62239dad2c9cd5d9316f246a12f399f42
+ARG NETCORES_EMSDK_ARM64_SHA256=72b65e3361a8778734ce9b1d1dfeadafa4accef9134531ad9385356ea6cb6d56
 ARG GME_VERSION=0.6.5
 ARG GME_COMMIT=9e23d10f9fd2a6a2f33b10912dd8dc7153258995
 
@@ -33,6 +36,17 @@ ARG GME_COMMIT
 ADD --checksum=${GME_COMMIT} "https://github.com/libgme/game-music-emu.git#${GME_VERSION}" /libgme
 COPY docker/gme /romm-gme
 RUN /romm-gme/build.sh /libgme /gme
+
+
+# trunk-ignore(hadolint/DL3029)
+FROM --platform=linux/amd64 emscripten/emsdk:${NETCORES_EMSDK_VERSION}@sha256:${NETCORES_EMSDK_AMD64_SHA256} AS netcores-emsdk-amd64
+# trunk-ignore(hadolint/DL3029)
+FROM --platform=linux/arm64 emscripten/emsdk:${NETCORES_EMSDK_VERSION}-arm64@sha256:${NETCORES_EMSDK_ARM64_SHA256} AS netcores-emsdk-arm64
+FROM netcores-emsdk-${BUILDARCH} AS netcores-build
+COPY netcores/build.py netcores/cores.json netcores/builds.json /netcores/
+COPY netcores/shim /netcores/shim
+COPY netcores/link /netcores/link
+RUN python3 /netcores/build.py --check --work /tmp/netcores --out /netcores/dist
 
 
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS node-stage
@@ -255,6 +269,7 @@ COPY --from=sigil-build /sigil-pkg /app/.venv/lib/python${PYTHON_VERSION}/site-p
 ENV EMULATOR_ASSETS_DIR="/opt/romm/emulators"
 COPY --from=emulator-download /emulators "${EMULATOR_ASSETS_DIR}"
 COPY --from=gme-build /gme "${EMULATOR_ASSETS_DIR}/gme"
+COPY --from=netcores-build /netcores/dist "${EMULATOR_ASSETS_DIR}/netcores"
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

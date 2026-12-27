@@ -59,6 +59,7 @@ frontend/assets/gme
 frontend/assets/netcores
 frontend/assets/easyrpg
 frontend/assets/parchment
+frontend/assets/netcores
 
 # virtualenv
 .venv

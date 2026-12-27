@@ -1,5 +1,7 @@
 """The EmulatorJS cores the web player offers for each platform slug."""
 
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Final
 
 EJS_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
@@ -119,3 +121,43 @@ EJS_NIGHTLY_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "super-famicom-jr-model-shvc-101": ["snes9x", "bsnes"],
     "new-style-super-nes-model-sns-101": ["snes9x", "bsnes"],
 }
+
+# The netplay cores (netcores/) that stay in step when each player runs the game.
+# The Famicom Disk System is left out: netplay cores load no BIOS.
+ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
+    "nes": ["fceumm"],
+    "famicom": ["fceumm"],
+    "game-televisison": ["fceumm"],
+    "new-style-nes": ["fceumm"],
+}
+
+# The netplay cores that run both ends of a link cable, each with its own game.
+# Two platforms can be linked when they share a core.
+LINK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
+    "gb": ["gambatte_link"],
+    "game-boy-pocket": ["gambatte_link"],
+    "game-boy-light": ["gambatte_link"],
+    "gbc": ["gambatte_link"],
+}
+
+# Where the full image and a development checkout keep the built netplay cores.
+NETCORE_PATHS: Final[tuple[Path, ...]] = (
+    Path("/var/www/html/assets/netcores"),
+    Path(__file__).resolve().parents[2] / "frontend" / "assets" / "netcores",
+)
+
+
+def installed_netcores(
+    cores_by_platform: Mapping[str, Sequence[str]],
+) -> dict[str, list[str]]:
+    """The platforms and cores of a netplay core map that this install ships a build of."""
+    installed = {
+        core
+        for core in {core for cores in cores_by_platform.values() for core in cores}
+        if any((path / f"{core}.json").is_file() for path in NETCORE_PATHS)
+    }
+    return {
+        slug: available
+        for slug, cores in cores_by_platform.items()
+        if (available := [core for core in cores if core in installed])
+    }

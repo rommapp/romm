@@ -1,3 +1,4 @@
+from utils import emulatorjs_cores
 from utils.emulatorjs_cores import EJS_CORES_BY_PLATFORM
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
@@ -16,3 +17,22 @@ def test_each_arcade_family_gets_the_cores_that_run_its_sets():
 def test_a_board_emulatorjs_cannot_run_has_no_core():
     assert UPS.NAOMI not in EJS_CORES_BY_PLATFORM
     assert UPS.MAME_ADVMAME not in EJS_CORES_BY_PLATFORM
+
+
+def test_a_netplay_core_missing_from_the_install_is_not_offered(tmp_path, monkeypatch):
+    monkeypatch.setattr(emulatorjs_cores, "NETCORE_PATHS", (tmp_path,))
+    cores = {"nes": ["built", "missing"], "gb": ["missing"]}
+
+    assert emulatorjs_cores.installed_netcores(cores) == {}
+
+    (tmp_path / "built.json").write_text("{}")
+    assert emulatorjs_cores.installed_netcores(cores) == {"nes": ["built"]}
+
+
+def test_netplay_cores_are_offered_only_where_the_player_exists():
+    netplay_platforms = {
+        *emulatorjs_cores.ROLLBACK_CORES_BY_PLATFORM,
+        *emulatorjs_cores.LINK_CORES_BY_PLATFORM,
+    }
+
+    assert netplay_platforms <= EJS_CORES_BY_PLATFORM.keys()

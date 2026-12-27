@@ -82,7 +82,13 @@ from handler.redis_handler import sync_cache
 from handler.scan.sources import MetadataSource
 from logger.logger import log
 from utils import get_git_branch, get_version
-from utils.emulatorjs_cores import EJS_CORES_BY_PLATFORM, EJS_NIGHTLY_CORES_BY_PLATFORM
+from utils.emulatorjs_cores import (
+    EJS_CORES_BY_PLATFORM,
+    EJS_NIGHTLY_CORES_BY_PLATFORM,
+    LINK_CORES_BY_PLATFORM,
+    ROLLBACK_CORES_BY_PLATFORM,
+    installed_netcores,
+)
 from utils.filesystem import ARCHIVE_FORMAT_BY_SUFFIX
 from utils.platform_aliases import (
     resolve_builtin_platform_slug,
@@ -208,6 +214,8 @@ async def heartbeat() -> HeartbeatResponse:
             "DISABLE_PARCHMENT": DISABLE_PARCHMENT,
             "EJS_CORES": EJS_CORES_BY_PLATFORM,
             "EJS_NIGHTLY_CORES": EJS_NIGHTLY_CORES_BY_PLATFORM,
+            "ROLLBACK_CORES": installed_netcores(ROLLBACK_CORES_BY_PLATFORM),
+            "LINK_CORES": installed_netcores(LINK_CORES_BY_PLATFORM),
         },
         "FRONTEND": {
             "DISABLE_USERPASS_LOGIN": DISABLE_USERPASS_LOGIN,

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fetchOpenRooms } from "./api";
 
 describe("fetchOpenRooms", () => {
-  it("lists the rooms for the game", async () => {
+  it("lists only the streamed rooms for the game", async () => {
     const rooms = {
       s1: {
         room_name: "Room",
@@ -10,11 +10,15 @@ describe("fetchOpenRooms", () => {
         max: 4,
         player_name: "p",
         hasPassword: false,
+        mode: "stream",
+        core: null,
+        link: false,
       },
     };
+    const rollback = { ...rooms.s1, mode: "rollback", core: "fceumm" };
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: () => Promise.resolve(rooms),
+      json: () => Promise.resolve({ ...rooms, s2: rollback }),
     });
     vi.stubGlobal("fetch", fetchMock);
 
