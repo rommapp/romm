@@ -39,9 +39,8 @@ sync_session = sessionmaker(bind=sync_engine, expire_on_commit=False)
 class _CheckedValuesContext(DefaultExecutionContext):
     """Refuses a statement whose values the driver can't send, before it has a cursor."""
 
-    # The MariaDB driver corrupts its connection when the garbage collector
-    # frees a cursor, which an error raised once the cursor exists leads to.
-    # The before_cursor_execute event is therefore too late for this check.
+    # Raising once a cursor exists, as before_cursor_execute would, leaves it to the
+    # garbage collector, and freeing it there corrupts the MariaDB connection.
     def create_cursor(self) -> DBAPICursor:
         # DDL gets its cursor before either is set, and has no values.
         rows: Any = getattr(self, "compiled_parameters", None) or getattr(
