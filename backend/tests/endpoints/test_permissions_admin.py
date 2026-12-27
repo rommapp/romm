@@ -3,14 +3,14 @@ end-to-end effect on a member's /permissions/me."""
 
 from unittest.mock import AsyncMock
 
-from tests.auth_helpers import bearer, user_headers
+from tests.auth_helpers import bearer, hide, user_headers
 from tests.factories import make_device_token, make_platform, make_rom
 
 from handler.auth import permission_events
-from handler.database import db_user_handler
+from handler.database import db_permission_handler, db_user_handler
 from handler.database.base_handler import sync_session
 from handler.database.permissions_handler import DBPermissionsHandler
-from models.permission import PermissionGroup
+from models.permission import PermEntity, PermissionGroup
 
 
 def _fresh_user_auth(user_id):
@@ -411,3 +411,28 @@ def test_hiding_a_rom_covers_the_same_file_on_every_row(
 
     assert change("POST", secret.id) == sorted([secret.id, secret_twin.id])
     assert change("DELETE", secret_twin.id) == []
+
+
+def test_a_new_row_for_a_hidden_file_is_hidden_too(viewer_user):
+    platform, twin, other = (
+        make_platform("gba", fs_slug=fs_slug) for fs_slug in ("gba", "./gba", "snes")
+    )
+    secret = make_rom(platform, "Secret")
+    group_id = db_permission_handler.get_default_group_id()
+    hide(PermEntity.ROMS, secret.id, user_id=viewer_user.id)
+    hide(PermEntity.ROMS, secret.id, group_id=group_id)
+
+    added = make_rom(twin, "Secret")
+    make_rom(twin, "secret")
+    make_rom(other, "Secret")
+    # A rescan of a known ROM leaves its hides as they are.
+    db_permission_handler.remove_hidden_entity(
+        PermEntity.ROMS, added.id, group_id=group_id
+    )
+    make_rom(twin, "Secret", id=added.id)
+
+    hidden = db_permission_handler.get_hidden_entities()
+    assert {(h.entity_id, h.user_id, h.group_id) for h in hidden} == {
+        (secret.id, viewer_user.id, None),
+        (added.id, viewer_user.id, None),
+    }

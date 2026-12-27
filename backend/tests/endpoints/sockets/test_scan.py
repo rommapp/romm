@@ -3754,3 +3754,49 @@ class TestIdentifyRomIncrementalHashing:
 
         kwargs = identify_harness.get_rom_files.await_args.kwargs
         assert kwargs["existing_files"] is None
+
+
+class TestVisibilityWhileScanning:
+    async def _scan(self, mocker, rom: Rom | None, scanned: Rom, **kwargs: Any) -> Mock:
+        db, platform = patch_identify_rom(
+            mocker,
+            parsed=ParsedRomFiles(
+                rom_files=[], crc_hash="", md5_hash="", sha1_hash="", ra_hash=""
+            ),
+            roms_fs_structure="gba/roms",
+            name_with_no_tags="Game",
+            platform_slug="gba",
+        )
+        db.add_rom.return_value = scanned
+        mocker.patch.object(scan_module, "find_missing_rom", return_value=None)
+        audience = Mock(emit_stats=AsyncMock(), emit_rom=AsyncMock())
+        await _identify_rom(
+            platform=platform,
+            fs_rom=make_fs_rom("Game.gba", "gba/roms"),
+            rom=rom,
+            scan_type=ScanType.HASHES,
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            audience=audience,
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+            **kwargs,
+        )
+        return audience
+
+    @pytest.mark.parametrize("hidden", [True, False])
+    async def test_a_row_that_took_over_a_hide_is_not_announced(
+        self, mocker, hidden: bool
+    ):
+        """The audience was read before the new row, and so before its hide."""
+        mocker.patch.object(db_permission_handler, "is_rom_hidden", return_value=hidden)
+
+        audience = await self._scan(
+            mocker,
+            None,
+            MagicMock(is_identified=False, id=7, min_age=None),
+            twin_platform_ids={2},
+        )
+
+        assert audience.reload.called is hidden

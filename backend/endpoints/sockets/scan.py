@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import AsyncExitStack, contextmanager
 from dataclasses import dataclass
 from itertools import batched
@@ -42,6 +42,7 @@ from handler.auth.permissions import resolve_permissions
 from handler.database import (
     db_collection_handler,
     db_firmware_handler,
+    db_permission_handler,
     db_platform_handler,
     db_rom_handler,
     db_user_handler,
@@ -638,6 +639,7 @@ async def _identify_rom(
     scanned_rom_ids: set[int],
     cnfg: Config | None = None,
     shared_fs_names: frozenset[str] = frozenset(),
+    twin_platform_ids: Collection[int] | None = None,
 ) -> None:
     # Break early if the flag is set
     if redis_client.get(STOP_SCAN_FLAG):
@@ -766,13 +768,17 @@ async def _identify_rom(
                 # write still leaves a row that rename detection can match.
                 rom_attrs.update(fs_rom_file_attrs(fs_rom))
                 try:
-                    rom = db_rom_handler.add_rom(Rom(**rom_attrs))
+                    rom = db_rom_handler.add_rom(
+                        Rom(**rom_attrs), twin_platform_ids=twin_platform_ids
+                    )
                 except IntegrityError:
                     # A concurrent scan already created this ROM, so skip it here.
                     log.debug(
                         f"Skipping {hl(fs_rom['fs_name'])}: already created by a concurrent scan"
                     )
                     return
+                if twin_platform_ids and db_permission_handler.is_rom_hidden(rom.id):
+                    audience.reload()
 
         # Re-read the filename tags onto an existing entry. Written onto the instance
         # rather than through update_rom because scan_rom carries these columns
@@ -1105,6 +1111,8 @@ async def _identify_platform(
         fs_roms, await list_new_folder_files(platform.id, fs_roms, unmatched_roms)
     )
 
+    twin_platform_ids = db_permission_handler.get_twin_platform_ids(platform.id)
+
     # Create semaphore to limit concurrent ROM scanning
     scan_semaphore = asyncio.Semaphore(SCAN_WORKERS)
     cnfg = cm.get_config()
@@ -1125,6 +1133,7 @@ async def _identify_platform(
                 scanned_rom_ids=scanned_rom_ids,
                 cnfg=cnfg,
                 shared_fs_names=shared_fs_names,
+                twin_platform_ids=twin_platform_ids,
             )
 
     for fs_roms_batch in batched(fs_roms, 200, strict=False):

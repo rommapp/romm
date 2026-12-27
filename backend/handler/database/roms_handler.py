@@ -3,7 +3,11 @@ import json
 import re
 import secrets
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+)
+from collections.abc import Collection as AbstractCollection
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from itertools import batched
 from typing import Any, Literal, NamedTuple
@@ -142,6 +146,7 @@ from utils.sql_dialect import (
 )
 from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title, is_unspaced
 
+from . import shared_folders
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
 from .roms import sibling_groups
 from .roms.gallery_buckets import (
@@ -959,18 +964,33 @@ class DBRomsHandler(DBBaseHandler):
     def add_rom(
         self,
         rom: Rom,
+        *,
+        twin_platform_ids: AbstractCollection[int] | None = None,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom:
+        """Insert or update a ROM, hiding a new one wherever its file already is.
+
+        Args:
+            twin_platform_ids: The other platform rows on the ROM's folder, looked
+                up when left out. A caller adding many ROMs reads them once.
+        """
         rom = session.merge(rom)
         state = sa_inspect(rom)
-        identity_changed = state.pending or any(
+        is_new = state.pending
+        identity_changed = is_new or any(
             state.attrs[column].history.has_changes()
             for column in IDENTITY_KEY_SOURCE_COLUMNS
         )
         session.flush()
         if identity_changed:
             sibling_groups.regroup(session, [rom.id])
+        if is_new:
+            if twin_platform_ids is None:
+                twin_platform_ids = shared_folders.twin_platform_ids(
+                    session, rom.platform_id
+                )
+            shared_folders.take_over_hides(session, rom, twin_platform_ids)
 
         return session.scalars(query.filter_by(id=rom.id).limit(1)).one()
 

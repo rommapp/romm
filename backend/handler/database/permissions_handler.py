@@ -20,12 +20,11 @@ from models.permission import (
     SystemGroupKey,
     UserPermissionOverride,
 )
-from models.platform import Platform
 from models.rom import Rom
 from models.user import Role, User
-from utils.filesystem import platform_folder_key
 
 from .base_handler import DBBaseHandler
+from .shared_folders import same_name_rom_ids, twin_platform_ids
 
 # (entity, action, own_only)
 GrantTuple = tuple[PermEntity, PermAction, bool]
@@ -507,39 +506,33 @@ class DBPermissionsHandler(DBBaseHandler):
         """The id with those of the other rows for the same platform folder, or
         for the same ROM in it, since hiding one row alone leaves the files reachable.
         """
-        platform_id: int | None = entity_id
-        rom_name: str | None = None
-        if entity == PermEntity.ROMS:
-            rom = session.execute(
-                select(Rom.platform_id, Rom.fs_name).where(Rom.id == entity_id)
-            ).one_or_none()
-            if rom is None:
-                return {entity_id}
-            platform_id, rom_name = rom
+        if entity != PermEntity.ROMS:
+            return {entity_id, *twin_platform_ids(session, entity_id)}
+        rom = session.execute(
+            select(Rom.platform_id, Rom.fs_name).where(Rom.id == entity_id)
+        ).one_or_none()
+        if rom is None:
+            return {entity_id}
+        twins = twin_platform_ids(session, rom.platform_id)
+        return {entity_id, *same_name_rom_ids(session, rom.fs_name, twins)}
 
-        folders = {
-            id: platform_folder_key(fs_slug)
-            for id, fs_slug in session.execute(select(Platform.id, Platform.fs_slug))
-        }
-        if platform_id not in folders:
-            return {entity_id}
-        platform_ids = {
-            id for id, folder in folders.items() if folder == folders[platform_id]
-        }
-        if rom_name is None:
-            return platform_ids
-        if len(platform_ids) == 1:
-            return {entity_id}
-        # Compared here too, since a collation can match names that differ.
-        return {
-            id
-            for id, fs_name in session.execute(
-                select(Rom.id, Rom.fs_name).where(
-                    Rom.platform_id.in_(platform_ids), Rom.fs_name == rom_name
-                )
+    @begin_session
+    def get_twin_platform_ids(
+        self, platform_id: int, session: Session = INJECTED_SESSION
+    ) -> set[int]:
+        """The other platform rows on this platform's folder."""
+        return twin_platform_ids(session, platform_id)
+
+    @begin_session
+    def is_rom_hidden(self, rom_id: int, session: Session = INJECTED_SESSION) -> bool:
+        """Whether the ROM itself is hidden from anyone."""
+        return bool(
+            session.scalar(
+                select(HiddenEntity.id)
+                .filter_by(entity=PermEntity.ROMS, entity_id=rom_id)
+                .limit(1)
             )
-            if fs_name == rom_name
-        }
+        )
 
     @begin_session
     def add_hidden_entity(
