@@ -64,7 +64,7 @@ export interface Machine extends RollbackCore {
   /** Width over height of the picture as shown. */
   readonly aspect: number;
   readonly stateSize: number;
-  /** Memory each kept state takes, about none where states share what they have in common. */
+  /** Memory each kept state takes, or 0 when states share their unchanged pages. */
   readonly slotSize: number;
   /** A copy of the state in `slot`. */
   state(slot: number): Uint8Array<ArrayBuffer>;
@@ -74,7 +74,7 @@ export interface Machine extends RollbackCore {
   setSaves(saves: readonly (Uint8Array | null)[]): void;
   picture(): Picture | null;
   sound(): Int16Array;
-  /** Frees what the browser holds only a few of; the machine is of no use after. */
+  /** Frees the WebGL context, which browsers limit. The machine cannot be used afterwards. */
   close(): void;
 }
 
@@ -85,7 +85,7 @@ export interface GameImage {
 
 export interface BootSettings {
   wasmBinary?: ArrayBuffer;
-  /** Where a WebGL core draws; a fresh one, since its context is the core's for good. */
+  /** Where a WebGL core draws. It must be new, since its context belongs to the core for good. */
   canvas?: HTMLCanvasElement;
   options?: Record<string, string>;
 }
@@ -157,7 +157,7 @@ export class Netcore implements Machine {
   }
 
   get slotSize(): number {
-    // Slots of shared memory pages are both exported to the one flat copy.
+    // A core whose slots share memory pages exports every slot to the same flat copy.
     const shared = this.module._nc_slot(0) === this.module._nc_slot(1);
     return shared ? 0 : this.stateSize;
   }

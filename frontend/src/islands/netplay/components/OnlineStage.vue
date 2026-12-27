@@ -28,7 +28,7 @@ const props = defineProps<{ play: OnlinePlay; bezelUrl: string | null }>();
 const { t } = useI18n();
 const { modality } = useInputModality();
 const { fullscreenOnPlay } = useFullscreenPref();
-// The menu is teleported to the body, which only the whole document can show.
+// The menu is teleported to the body, so the whole document has to go fullscreen.
 const {
   isFullscreen,
   enter: enterFullscreen,
@@ -93,7 +93,7 @@ watch(menuOpen, (open) => props.play.setHandsOff(open));
 watch([volume, muted], () =>
   props.play.setVolume(muted.value ? 0 : volume.value / 100),
 );
-// A pad reaches the choices only through the menu.
+// A gamepad can reach the choices only through the menu.
 watch(
   () => game.phase === "ended" || !!gone.value,
   (stuck) => {

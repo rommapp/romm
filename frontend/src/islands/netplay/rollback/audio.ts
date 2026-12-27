@@ -1,4 +1,4 @@
-/** Sound queued ahead of the speaker, against late frames. */
+/** How much sound is queued ahead, to cover for late frames. */
 const LEAD_SECONDS = 0.05;
 const MAX_QUEUED_SECONDS = 0.15;
 

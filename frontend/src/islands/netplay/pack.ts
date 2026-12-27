@@ -43,7 +43,7 @@ export async function pack(
  * Restores what `pack` made.
  *
  * Args:
- *   size: the bytes it must hold, so a peer cannot fill this side's memory.
+ *   size: the size it must unpack to, so a peer cannot fill this side's memory.
  */
 export async function unpack(
   bytes: Uint8Array<ArrayBuffer>,
@@ -56,6 +56,6 @@ export async function unpack(
     if (length > size) break;
     parts.push(part);
   }
-  if (length !== size) throw new Error("The state came in at another size");
+  if (length !== size) throw new Error("The unpacked state has the wrong size");
   return joined(parts);
 }

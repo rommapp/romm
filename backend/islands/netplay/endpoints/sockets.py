@@ -1,7 +1,7 @@
 """Netplay rooms over Socket.IO, gated on the ROM being played.
 
 Every player runs the game, loaded from this server, so each must be signed in and
-see it. A room password is an extra condition, never a way around that.
+allowed to see it. A room password is an extra condition and does not replace either.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ TOKEN_TRACKING_REFRESH_SECONDS: Final = 60
 # How long a player who lost the connection keeps their seat.
 REJOIN_GRACE_SECONDS: Final = 30
 LINK_MAX_PLAYERS: Final = 2
-# Far above an input packet, the only thing a match relays often.
+# Far above the size of an input packet, the only thing a match relays often.
 MAX_RELAY_BYTES: Final = 4096
 # Room for a session description with many candidates.
 MAX_SIGNAL_BYTES: Final = 64 * 1024
@@ -280,7 +280,7 @@ def _is_short_text(value: Any, *, optional: bool = True) -> bool:
 
 
 def _fields_are_valid(data: RoomData, session_id: Any, player_id: Any) -> bool:
-    """Whether what a client sends has the types and sizes peers and Redis can take."""
+    """Whether the client's fields have types and sizes that peers and Redis can take."""
     extra = data["extra"]
     return (
         _is_short_text(session_id, optional=False)
@@ -471,7 +471,7 @@ def _seat_to_resume(room: NetplayRoom, player_id: str, user_id: int) -> str | No
 
 
 def _games_are_shared(user: User, room: NetplayRoom, rom_id: int) -> bool:
-    """Whether the joiner sees every game in the room and every player sees the joiner's, as each side runs them all."""
+    """Whether the joiner sees every game in the room and every player sees the joiner's, since each player runs them all."""
     others = {player["game_id"] for player in room["players"].values()} - {str(rom_id)}
     perms = resolve_permissions(user)
     return all(_visible_rom_id(perms, game) is not None for game in others) and all(
@@ -490,7 +490,7 @@ async def _take_seat(
     """Seat a joining player, who will run the game too.
 
     Returns:
-        why they were refused, and the still open socket their seat was taken over from
+        the refusal, if any, and the open socket the seat was taken over from, if any
     """
     extra_data = data["extra"]
     user = authenticated[0]

@@ -1,6 +1,6 @@
 import type { RoomsResponse } from "@/__generated__";
 
-/** The rooms a player of this ROM could enter, link rooms for other games included, or none when the listing fails. */
+/** The rooms a player of this ROM can join, including link rooms opened with other games, or none when the listing fails. */
 export async function fetchRooms(
   gameId: number,
 ): Promise<Record<string, RoomsResponse>> {

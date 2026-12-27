@@ -138,7 +138,7 @@ export function controlsFor(
   return remapped(romId) ?? configured?.[0] ?? DEFAULT_CONTROLS;
 }
 
-/** The mapping EmulatorJS stored for this game, under a key only it can spell in full. */
+/** The mapping EmulatorJS stored for this game, under a key RomM only knows in part. */
 function remapped(romId: number): ControlMap | null {
   try {
     // EmulatorJS keeps its settings per browser, without RomM's user scope.
@@ -173,7 +173,7 @@ export class ControlReader {
 
   /**
    * Args:
-   *   analog: whether the console has a stick; without one, the pad's steers.
+   *   analog: whether the console has a stick. Without one, the gamepad's stick acts as the d-pad.
    */
   constructor(
     controls: ControlMap,

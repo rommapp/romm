@@ -20,7 +20,7 @@ const props = defineProps<{
   canStart: boolean;
   /** How much of the game is downloaded, from 0 to 1, or null when it is not under way. */
   progress: number | null;
-  /** Whether a save state is selected, which online play leaves out. */
+  /** Whether a save state is selected, which online play ignores. */
   stateIgnored: boolean;
 }>();
 const emit = defineEmits<{ toggleReady: []; start: []; leave: [] }>();

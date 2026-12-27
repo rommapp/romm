@@ -27,8 +27,8 @@ function frame(kind: number, sequence: number, last: boolean, size = 0) {
 }
 
 /**
- * Whole messages in order over any path, even one that changes halfway. A path
- * that drops loses what it held, so unacknowledged chunks are repeated.
+ * Delivers whole messages in order over any path, even one that changes halfway.
+ * A path that drops loses what it held, so unacknowledged chunks are repeated.
  */
 export class ReliableStream {
   private readonly options: ReliableOptions;

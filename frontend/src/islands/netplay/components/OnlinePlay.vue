@@ -25,7 +25,7 @@ const props = defineProps<{
   core: string | null;
   fileIds: number[];
   saveChoice: SaveChoice;
-  /** Whether a save state is selected, which online play leaves out. */
+  /** Whether a save state is selected, which online play ignores. */
   stateSelected: boolean;
   bezelUrl: string | null;
 }>();

@@ -11,7 +11,7 @@ export interface Cartridge extends GameTag {
   bytes: Uint8Array;
 }
 
-/** An archive the browser cannot open, which a core cannot either. */
+/** An archive that neither the browser nor a core can open. */
 export class UnreadableGame extends Error {}
 
 const SEALED = [
@@ -40,7 +40,7 @@ async function readBody(
   return joined(parts);
 }
 
-/** The game inside a zip: its largest file, past any readme beside it. */
+/** The game inside a zip: its largest file, which skips any readme beside it. */
 function extractGame(name: string, bytes: Uint8Array) {
   if (SEALED.some((magic) => magic.every((byte, i) => bytes[i] === byte))) {
     throw new UnreadableGame(name);
@@ -63,7 +63,10 @@ export async function downloadGame(
   const response = await fetch(
     getDownloadPath({ rom, fileIDs: files, purpose: "play" }),
   );
-  if (!response.ok) throw new Error(`The game answered ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      `Downloading the game failed with status ${response.status}`,
+    );
   const fileName =
     files.length === 1
       ? rom.files?.find(({ id }) => id === files[0])?.file_name

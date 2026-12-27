@@ -1,9 +1,9 @@
-/** Frames behind schedule after which the clock gives up and starts afresh. */
+/** How many frames the clock can fall behind before it gives up and starts afresh. */
 const MAX_CATCH_UP = 4;
 /** The most a side slows down or speeds up to meet its peers. */
 const MAX_DRIFT = 0.03;
 const DRIFT_PER_FRAME = 0.01;
-/** Level peers measure a little under a frame apart, since packets take time to arrive. */
+/** Peers that are level still measure a little under a frame apart, since packets take time to arrive. */
 const LEVEL = 1;
 
 /** Turns display refreshes into game frames, bending its rate to meet the peers. */

@@ -9,12 +9,12 @@ import {
   type Saves,
 } from "./core";
 
-/** What a link core exports beside the single machine's functions. */
+/** What a link core exports in addition to the functions of a single machine. */
 export interface LinkModule extends NetcoreModule {
   _nc_link_set_clock(unixSeconds: number): void;
   /** Puts a game in one machine, before `_nc_load_game`; takes over the bytes. */
   _nc_link_insert(machine: number, data: number, size: number): number;
-  /** Picks the machine seen and heard here, which leaves the state alone. */
+  /** Picks the machine shown and heard here, without changing the state. */
   _nc_link_view(machine: number): void;
   _nc_link_sram(machine: number): number;
   _nc_link_sram_size(machine: number): number;

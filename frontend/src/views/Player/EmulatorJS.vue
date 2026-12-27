@@ -321,7 +321,7 @@ function onPlayOnline() {
 }
 
 const onlineSave = computed<SaveChoice>(() => {
-  // Without a save of its own, a selected state stands for the latest progress.
+  // Online play cannot start from a state, so one without its own save uses the newest.
   const latest = resume.value.state
     ? newest(rom.value?.user_saves ?? [])
     : null;
@@ -1449,7 +1449,7 @@ html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__assets {
 html[data-bp~="lg-and-up"][data-bp~="tall"] .r-ejs__hero {
   overflow-y: auto;
 }
-/* The second button takes the room the cover has to give on such a viewport. */
+/* The cover shrinks to make room for the second button on such a viewport. */
 html[data-bp~="lg-and-up"][data-bp~="tall"]
   .r-ejs__hero:has(.r-ejs__online)
   .r-ejs__cover {

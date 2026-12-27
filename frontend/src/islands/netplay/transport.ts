@@ -8,7 +8,7 @@ export interface Signal {
   requestRenegotiate?: boolean;
 }
 
-/** The server's side of a link, there before and whenever no direct path is. */
+/** The path through the server, used whenever there is no direct one. */
 export interface Relay {
   readonly ready: boolean;
   signal(peer: string, signal: Signal): void;
@@ -17,7 +17,7 @@ export interface Relay {
   stream(peer: string, bytes: Uint8Array<ArrayBuffer>): void;
 }
 
-/** How a peer is reached: straight, through the server, or not at all. */
+/** How a peer is reached: directly, through the server, or not at all. */
 export type Path = "direct" | "relay" | "silent";
 
 const PING = 0;
@@ -25,7 +25,7 @@ const PONG = 1;
 const INPUT = 2;
 
 const TICK_MS = 250;
-/** Silence on the direct path after which inputs also take the relay. */
+/** How long the direct path can be silent before inputs also take the relay. */
 const DIRECT_STALE_MS = 700;
 const SILENT_MS = 3000;
 /** How long one attempt at a direct path may take before the next. */
@@ -62,7 +62,7 @@ export class PeerLink {
   private inputs: RTCDataChannel | null = null;
   private messages: RTCDataChannel | null = null;
   private attempt = 0;
-  /** Spaces out the next attempt. */
+  /** Used to space out the next attempt. */
   private attemptsSinceDirect = 0;
   private retryAt = 0;
   /** Candidates that arrived ahead of the description they belong to. */
@@ -106,7 +106,7 @@ export class PeerLink {
     this.stream.post(message);
   }
 
-  /** Bytes the relay carried from this peer's input side. */
+  /** Takes a packet from this peer, which came over the relay unless `direct`. */
   receiveDatagram(bytes: Uint8Array<ArrayBuffer>, direct = false): void {
     const now = this.now();
     this.heardAt = now;
@@ -133,10 +133,10 @@ export class PeerLink {
     this.updatePath();
   }
 
-  /** Bytes of this peer's message stream, from either path. */
+  /** Takes bytes of this peer's message stream, over the relay unless `direct`. */
   receiveStream(bytes: Uint8Array, direct = false): void {
     this.heardAt = this.now();
-    // A big state holds up the pings behind it, and proves the path as well.
+    // A big state delays the pings behind it, so its own bytes also count as a sign of life.
     if (direct) this.directAt = this.heardAt;
     this.stream.receive(bytes);
     this.updatePath();
@@ -336,7 +336,7 @@ export interface MeshOptions {
   now?: () => number;
 }
 
-/** A line to every other player in the room; nobody passes on another's bytes. */
+/** A line to every other player in the room. No player forwards another's bytes. */
 export class Mesh {
   readonly links = new Map<string, PeerLink>();
   private readonly options: MeshOptions;
@@ -373,7 +373,7 @@ export class Mesh {
     this.links.delete(peer);
   }
 
-  /** Sends an input packet to everyone, over the relay too for whoever needs it. */
+  /** Sends an input packet to everyone, and over the relay too if a direct path is down. */
   sendInput(packet: Uint8Array): void {
     const bytes = new Uint8Array(packet.length + 1);
     bytes[0] = INPUT;

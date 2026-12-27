@@ -41,7 +41,7 @@ async function fetchCoreFile(name: string, init?: RequestInit) {
   return response;
 }
 
-/** Fetches a core; the build in the address keeps a cached file from outliving an update. */
+/** Fetches a core. The build in the URL keeps the browser from using a stale cached file. */
 export async function loadCore(core: string): Promise<LoadedCore> {
   const manifest = await fetchCoreFile(`${core}.json`, { cache: "no-cache" });
   const { build, options } = (await manifest.json()) as CoreManifest;

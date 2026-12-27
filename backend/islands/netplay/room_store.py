@@ -5,7 +5,7 @@ from typing import Final, TypedDict, cast
 from handler.redis_handler import async_cache, redis_lock
 
 LOCK_TIMEOUT_SECONDS: Final = 10
-# Shorter than the wait, so a worker that died holding a room cannot fail the next.
+# Shorter than the wait, so a lock left by a dead worker expires before the next times out.
 LOCK_LEASE_SECONDS: Final = 5
 LOCK_POLL_SECONDS: Final = 0.02
 
@@ -55,7 +55,7 @@ def remove_player(room: NetplayRoom, player_id: str) -> None:
 
 
 def drop_expired_seats(room: NetplayRoom, now: float) -> None:
-    """Take out the players whose held seat ran out while no worker was there to free it."""
+    """Take out the players whose held seat expired while no worker was there to free it."""
     for player_id, seat in list(room["seats"].items()):
         if seat["held_until"] is not None and seat["held_until"] <= now:
             remove_player(room, player_id)
@@ -69,7 +69,7 @@ class NetplayHandler:
         self.hash_name = "netplay:rollback-rooms"
 
     def lock(self, room_id: str) -> AbstractAsyncContextManager[None]:
-        """Hold a room across every worker while it is read, changed and announced."""
+        """Lock a room across all workers while it is read, changed and announced."""
         return redis_lock(
             f"netplay:lock:{room_id}",
             timeout_seconds=LOCK_TIMEOUT_SECONDS,

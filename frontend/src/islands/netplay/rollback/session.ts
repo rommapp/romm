@@ -22,7 +22,7 @@ export interface SessionOptions {
   players: number;
   localPlayer: number;
   send: (bytes: Uint8Array<ArrayBuffer>) => void;
-  /** Frames the local input is held back; 0 answers like single player. */
+  /** How many frames the local input is delayed; 0 responds like single player. */
   inputDelay?: number;
   /** How far the game may run ahead of the slowest peer's input. */
   maxRollback?: number;
@@ -35,7 +35,7 @@ export interface SessionOptions {
 
 export interface SessionStats {
   frame: number;
-  /** Frames run on a guess so far, the depth of the next rewind at worst. */
+  /** Frames run on a guess so far, the most the next rewind can go back. */
   ahead: number;
   rollbacks: number;
   replayed: number;
@@ -50,9 +50,9 @@ export type Advance = "ran" | "stalled";
 
 const CHECK_INTERVAL = 60;
 const DEFAULT_MAX_ROLLBACK = 12;
-/** Past any frame a session reaches, for a seat that owes no input. */
+/** Later than any frame a session reaches, for a seat that sends no input. */
 const NEVER_MISSING = 0xfffffffe;
-/** Kept past the rewind window, for peers that are still behind. */
+/** Frames of input kept beyond the rewind window, for peers that are still behind. */
 const HISTORY = 256;
 const SKEW_SMOOTHING = 0.05;
 
@@ -225,7 +225,7 @@ export class RollbackSession {
       read(frame);
       return;
     }
-    // The present has no saved state until it runs, so its slot is free to hold it.
+    // The present frame is saved only when it runs, so its slot is free to hold it.
     const present = this.slot(this.frame);
     this.core.save(present);
     this.core.load(this.slot(frame));
@@ -281,7 +281,7 @@ export class RollbackSession {
   /** Hashes a state no later input can change, for peers to compare. */
   private checkSettled(): void {
     const settled = this.settled();
-    // The slot of a frame older than the window has been written over.
+    // A frame older than the window has had its slot overwritten.
     while (this.nextCheck <= settled && this.nextCheck < this.frame) {
       const frame = this.nextCheck;
       this.nextCheck += CHECK_INTERVAL;

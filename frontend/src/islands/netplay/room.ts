@@ -207,7 +207,7 @@ export class RoomClient implements Relay {
 
   private onDisconnect(reason: string): void {
     this.inRoom = false;
-    // The server hangs up only on a seat its user took again elsewhere.
+    // A disconnect by the server is taken to mean the user took this seat elsewhere.
     if (reason !== "io server disconnect" || !this.place) return;
     this.place = null;
     this.events.onReplaced();
@@ -235,7 +235,7 @@ export class RoomClient implements Relay {
     } catch (error) {
       if (isStale()) return;
       const reason = error instanceof RoomRefused ? error.reason : null;
-      // Everyone dropped at once, so the server forgot the room: its opener makes it again.
+      // The server deletes a room that everyone dropped from, so its opener creates it again.
       if (reason === "missing" && place.open) {
         try {
           await this.request(

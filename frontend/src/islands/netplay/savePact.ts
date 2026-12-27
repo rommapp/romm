@@ -1,7 +1,7 @@
 import { bytesEqual, saveContentHash } from "@/utils/saveSync/hash";
 import type { Saves } from "./rollback/core";
 
-/** One side's word on what both saves held at a settled frame. */
+/** One side's hash of both saves at a settled frame. */
 export interface SavePactMessage {
   type: "saves";
   generation: number;
@@ -9,9 +9,9 @@ export interface SavePactMessage {
   hash: string;
 }
 
-/** Checks a save must sit unchanged through, so one still being written is not kept. */
+/** How many checks a save must stay unchanged for, so a half-written one is not stored. */
 const STILL_CHECKS = 2;
-/** Offers kept for an answer; at one a second, far more than a line can owe. */
+/** Offers kept while they wait for an answer. Sent once a second, so few are ever open. */
 const MAX_OFFERS = 30;
 
 /**

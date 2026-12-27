@@ -14,7 +14,7 @@ export interface RoomPlayer {
 
 export type RoomPlayers = Record<string, RoomPlayer>;
 
-/** Why the server refused a room, by the text it answers with. */
+/** The reason behind each refusal text the server sends. */
 export const REFUSALS = {
   "Different emulator build": "build",
   "Room not found": "missing",

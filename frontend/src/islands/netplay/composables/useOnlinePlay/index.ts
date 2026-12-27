@@ -63,11 +63,11 @@ import { createRetryBackoff } from "@/utils/saveSync/retryBackoff";
 import { uuidv7 } from "@/utils/uuid";
 import { createSaveSyncTracker } from "@/views/Player/emulatorJSRuntime";
 
-/** What names a core that runs two linked machines, after the single one's name. */
+/** What a link core's name adds to the name of the core for a single machine. */
 const LINK_SUFFIX = /_link$/;
 const SAVE_POLL_MS = 1000;
 const STATS_MS = 500;
-/** How long leaving a link room waits for the other side's word on a save. */
+/** How long leaving a link room waits for the other side to agree on a save. */
 const PACT_WAIT_MS = 6000;
 /** Lets the goodbye out before its line closes. */
 const GOODBYE_MS = 300;
@@ -182,7 +182,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   const stats = shallowRef<SessionStats | null>(null);
 
   let seat: Seat | null = null;
-  /** Counts the rooms entered or given up, so a cancelled one goes no further. */
+  /** Goes up when a room is entered or cancelled, so a cancelled entry stops. */
   let entry = 0;
   const names = new Map<string, string>();
   let context: AudioContext | null = null;
@@ -290,8 +290,8 @@ export function useOnlinePlay(input: OnlinePlayInput) {
         for (const id of ids) names.set(id, players[id]!.player_name);
         for (const id of ids) if (id !== self) mesh.add(id);
         for (const id of mesh.links.keys()) {
-          // Without a goodbye they may only have lost the server, and come back
-          // with this line's message count.
+          // A player who said no goodbye may only have lost the server, and needs
+          // this line's message count when they come back.
           if (!ids.includes(id) && match.saidGoodbye(id)) mesh.remove(id);
         }
         match.setPlayers(ids);
@@ -329,7 +329,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       boot: async (games, at, { options, clock }) => {
         const images = games.map((tag) => cartridges.get(cartridgeKey(tag))!);
         const settings = {
-          // Emscripten may detach what it is given, and a room can boot twice.
+          // Emscripten may detach the buffer it is given, and a room can boot twice.
           wasmBinary: loaded.wasmBinary.slice(0),
           canvas: document.createElement("canvas"),
           options,
@@ -357,7 +357,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       console.error("Reading the save for netplay failed", cause);
       throw new EntryFailure("download");
     });
-    // Guests load the very files the host picked, once the host says which.
+    // Guests load the same files as the host, so they wait to hear which ones.
     const files = at.link ? input.files() : await hostFiles(at);
     if (seat !== at) return;
     progress.value = 0;
@@ -366,7 +366,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     progress.value = null;
     at.cartridges.set(cartridgeKey(cartridge), cartridge);
     match.setGame(tagOf(cartridge), save);
-    // A running room has a seat waiting, and nobody left to press Start.
+    // The game is already running, so nobody will press Start for a newcomer.
     if (match.isRunning()) match.setReady(true);
     update();
   }
@@ -420,7 +420,8 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     try {
       const { data } = await romApi.getRom({ romId: tag.romId });
       const cartridge = await downloadGame(data, tag.files);
-      if (cartridge.hash !== tag.hash) throw new Error("Another version");
+      if (cartridge.hash !== tag.hash)
+        throw new Error("The other player has a different version of the game");
       at.cartridges.set(key, cartridge);
       theirBackoff.reset();
       if (seat !== at) return;
@@ -436,7 +437,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   }
 
   // ── Lobby ────────────────────────────────────────────────
-  /** Copies what the match and the lines say into what the views show. */
+  /** Copies the state of the match and the lines into what the views show. */
   function update() {
     if (!seat) return;
     const { match, room, mesh, link, cartridges } = seat;
@@ -557,7 +558,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     }
   }
 
-  /** Takes the starting save once a frame ran, as some cores only then report its real size. */
+  /** Records the starting save after the first frame, when every core reports its real size. */
   function takeBaseline(machine: Machine) {
     if (baselined || !seat) return;
     baselined = true;
@@ -759,7 +760,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     pause: (paused: boolean) => seat?.match.pause(paused),
     playWithoutMissing: () => seat?.match.dropMissing(),
     setVolume,
-    /** Stops reading the controls while a menu has them. */
+    /** Stops reading the controls while a menu uses them. */
     setHandsOff(off: boolean) {
       handsOff = off;
       controls?.reset();

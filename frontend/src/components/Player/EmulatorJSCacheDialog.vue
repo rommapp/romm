@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // v2 EmulatorJSCacheDialog: confirmation for clearing the EJS IndexedDB
-// caches (saves, states, and downloads, including the one an older build left). Emitter-driven.
+// caches (saves, states, and downloads from every EmulatorJS version). Emitter-driven.
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";

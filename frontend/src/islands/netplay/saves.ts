@@ -17,7 +17,7 @@ import pendingAssetStore, {
 import type { DetailedRom } from "@/stores/roms";
 import { bytesEqual } from "@/utils/saveSync/hash";
 
-/** The save a session starts from and files its progress under. */
+/** The save a session starts from, and the slot its progress is stored in. */
 export interface SaveChoice {
   save: SaveSchema | null;
   snapshot: SnapshotSchema | null;
@@ -34,7 +34,7 @@ export class BatterySave {
   private readonly session: SnapshotSession | null;
   private readonly pendingId: string;
   private readonly releasePending: () => void;
-  /** What the server holds or the game booted with, which is no news to store. */
+  /** What the server holds or the game booted with, which needs no storing. */
   private synced: Uint8Array | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -107,13 +107,13 @@ export class BatterySave {
     return job;
   }
 
-  /** Sends `bytes` while the page goes away. */
+  /** Sends `bytes` while the page is closing. */
   writeOnUnload(bytes: Uint8Array<ArrayBuffer>): void {
     if (!this.session || !this.hasChanges(bytes)) return;
     sendPushOnUnload(this.session.build(this.content(bytes)));
   }
 
-  /** Resolves once every write so far has gone one way or the other. */
+  /** Resolves once every write so far has succeeded or failed. */
   async settled(): Promise<void> {
     await this.queue;
   }

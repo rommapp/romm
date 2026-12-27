@@ -47,13 +47,13 @@ def _get_owner_player_name(room: NetplayRoom) -> str:
 
 def can_link(rom_id: int, core: str) -> bool:
     """Whether the rom's platform can be linked through this core."""
-    # Shares the install query, the one that reads a platform slug without the full rom.
+    # The install query reads the platform slug without loading the full rom.
     rom = db_rom_handler.get_rom_install_target(rom_id)
     return rom is not None and core in LINK_CORES_BY_PLATFORM.get(rom.platform_slug, [])
 
 
 def _sees_every_game(request: Request, room: NetplayRoom) -> bool:
-    """Whether the caller may see each game in a link room, as both run on every side."""
+    """Whether the caller may see each game in a link room, since every player runs both."""
     can_see = get_permissions(request).can_see_rom
     return all(
         (rom := db_rom_handler.get_rom_visibility(int(game_id))) is not None
@@ -93,7 +93,7 @@ async def get_rooms(
         ),
     ],
 ) -> Dict[str, RoomsResponse]:
-    """List the open netplay rooms for a game, with the link cable rooms it can join from another game. The list is empty when the caller cannot use emulation."""
+    """List the open netplay rooms for a game, including link cable rooms opened with another game that it can connect to. The list is empty when the caller cannot use emulation."""
     visible_rom_or_404(request, db_rom_handler.get_rom_visibility(game_id), game_id)
 
     # Empty rather than 403, like the streaming joinable list.

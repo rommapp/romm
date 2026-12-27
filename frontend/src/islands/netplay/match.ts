@@ -30,9 +30,9 @@ export type Phase = "lobby" | "loading" | "playing" | "syncing" | "ended";
 export type EndReason =
   /** The core refused the game, here or at a peer. */
   | "refused"
-  /** The machines came up different although build and game match. */
+  /** The machines started differently although build and game match. */
   | "unlike"
-  /** The games kept drifting apart after being joined again. */
+  /** The games kept drifting apart after being resynced. */
   | "unstable";
 
 /** What keeps a player in the lobby from starting. */
@@ -65,11 +65,11 @@ const MIN_ROLLBACK = 12;
 const MAX_ROLLBACK = 30;
 /** States kept for rewinding may take this much memory at most. */
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
-/** More than the battery save of any cartridge in a launch. */
+/** Larger than the battery save of any cartridge. */
 const MAX_SAVE_BYTES = 1024 * 1024;
 const RESYNC_WINDOW_MS = 60_000;
 const MAX_RESYNCS = 5;
-/** Launches whose answers are kept, as a peer's answer can come before the launch. */
+/** How many launches to keep answers for, since a peer's answer can arrive before the launch. */
 const MAX_LAUNCHES = 16;
 
 const isWithin = (value: unknown, low: number, high: number) =>
@@ -95,7 +95,7 @@ function isSound(launch: Launch): boolean {
   );
 }
 
-/** The bytes a launch with a running state unpacks to, once its state fits the machine. */
+/** The size a launch with a running state unpacks to, after checking that the state fits the machine. */
 function unpackedSize(
   { stateSize, saveSizes }: Launch,
   machine: Machine,
@@ -125,7 +125,7 @@ function restore(
   machine.save(0);
 }
 
-/** Agrees with the peers on a machine, runs it in step, and joins it again when it drifts. */
+/** Agrees with the peers on a machine, runs it in step, and resyncs it when it drifts. */
 export class Match {
   phase: Phase = "lobby";
   ended: EndReason | null = null;
@@ -181,7 +181,7 @@ export class Match {
     return this.players[0] ?? null;
   }
 
-  /** Whether a link save still waits for the other side's word. */
+  /** Whether a link save is still waiting for the other side to agree. */
   get savePending(): boolean {
     return this.options.link && this.pact.pending;
   }
@@ -297,7 +297,7 @@ export class Match {
     if (this.drifted) this.rejoin();
   }
 
-  /** Looks again at who is here, after a line changed. */
+  /** Checks again who is here after a line changed. */
   linesChanged(): void {
     this.seatNewcomer();
     this.options.onChange();
@@ -402,7 +402,7 @@ export class Match {
     else this.tell(hello);
   }
 
-  /** Whether a peer runs a game already, which a newcomer joins at once. */
+  /** Whether a peer is already running a game, which a newcomer joins at once. */
   isRunning(): boolean {
     return [...this.hellos.values()].some(({ playing }) => playing);
   }
@@ -430,7 +430,7 @@ export class Match {
     );
   }
 
-  /** Whether the running game is this player's to hand out: exactly one player's is. */
+  /** Whether everyone must take the running game from this player, which is true of one player only. */
   private get leads(): boolean {
     return this.options.link ? this.seat === 0 : this.ownsSave;
   }
@@ -443,7 +443,7 @@ export class Match {
       : !this.options.link && launch.stateSize !== null;
   }
 
-  /** Drops the session with the machine at a frame no guess went into, so its save can be stored. */
+  /** Ends the session with the machine at a settled frame, so its save can be stored. */
   private endSession(): void {
     this.session?.settle();
     this.session = null;
@@ -464,7 +464,7 @@ export class Match {
     const newcomer = this.players.find(
       (id) =>
         !this.seats.includes(id) &&
-        // The server lists a dropped player for a while, and nobody would answer.
+        // The server lists a dropped player for a while, but they would not answer.
         this.options.lines.path(id) !== "silent" &&
         this.mismatch(id) === null,
     );
@@ -482,7 +482,7 @@ export class Match {
     }
   }
 
-  /** Puts everyone back on one machine after a drift. */
+  /** Relaunches everyone from the same machine state after a drift. */
   private rejoin(): void {
     this.drifted = false;
     if (this.phase !== "playing") return;
@@ -579,7 +579,7 @@ export class Match {
    * Puts this side on the machine a launch describes.
    *
    * Args:
-   *   packed: whether `body` came over the line, where a state travels packed.
+   *   packed: whether `body` came from a peer, which sends a state compressed.
    */
   private async follow(
     launch: Launch,
