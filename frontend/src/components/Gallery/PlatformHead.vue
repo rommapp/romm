@@ -128,7 +128,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
     </template>
 
     <template v-if="description" #description>
-      <PlatformDescription :key="platform.id" :content="description" />
+      <PlatformDescription :platform-id="platform.id" :content="description" />
     </template>
 
     <template v-if="stats.length" #stats>

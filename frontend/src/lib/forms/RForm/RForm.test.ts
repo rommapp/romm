@@ -39,4 +39,15 @@ describe("RForm Enter-to-submit", () => {
       expect(event.defaultPrevented).toBe(false);
     },
   );
+
+  it("does not submit when the field already handled Enter", async () => {
+    const wrapper = mountForm();
+    const field = wrapper.get("[data-test='field']");
+    field.element.addEventListener("keydown", (e) => e.preventDefault());
+
+    await field.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    expect(wrapper.emitted("submit")).toBeUndefined();
+  });
 });

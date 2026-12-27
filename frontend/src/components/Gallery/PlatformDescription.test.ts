@@ -14,14 +14,17 @@ vi.mock("@/components/shared/asyncMarkdown", () => ({
 
 describe("PlatformDescription", () => {
   let ro: ReturnType<typeof stubResizeObserver>;
+  // Expansion is remembered per platform, so each test takes a fresh one.
+  let platformId = 0;
 
   beforeEach(() => {
     ro = stubResizeObserver();
+    platformId += 1;
   });
 
   async function render(contentHeight: number) {
     const wrapper = mount(PlatformDescription, {
-      props: { content: "**Use Dolphin**" },
+      props: { platformId, content: "**Use Dolphin**" },
       attachTo: document.body,
     });
     await nextTick();
@@ -52,6 +55,18 @@ describe("PlatformDescription", () => {
     expect(toggle.attributes("aria-expanded")).toBe("true");
 
     await toggle.trigger("click");
+    expect(clip.element.style.maxHeight).not.toBe("");
+  });
+
+  it("stays expanded for the same platform after a remount", async () => {
+    const first = await render(900);
+    await first.wrapper.get("button").trigger("click");
+    first.wrapper.unmount();
+
+    const { wrapper, clip } = await render(900);
+    expect(clip.element.style.maxHeight).toBe("");
+
+    await wrapper.setProps({ platformId: platformId + 1000 });
     expect(clip.element.style.maxHeight).not.toBe("");
   });
 

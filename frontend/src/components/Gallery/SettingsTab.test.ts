@@ -17,7 +17,7 @@ vi.mock("@/components/shared/asyncMarkdown", () => ({
     props: { modelValue: { type: String, default: "" } },
     emits: ["update:modelValue"],
     template:
-      "<textarea :value='modelValue' @input=\"$emit('update:modelValue', $event.target.value)\" />",
+      "<div><textarea :value='modelValue' @input=\"$emit('update:modelValue', $event.target.value)\" /><div contenteditable='true' /></div>",
   },
 }));
 
@@ -116,5 +116,26 @@ describe("SettingsTab platform save", () => {
     await flushPromises();
 
     expect(updatePlatform).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsTab description editor", () => {
+  it("keeps Tab from the editor so it moves focus instead of indenting", () => {
+    const wrapper = mountTab(platform());
+    const text = wrapper.get("[contenteditable]").element;
+    const editorKeys = vi.fn();
+    text.addEventListener("keydown", editorKeys);
+
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    text.dispatchEvent(tab);
+    expect(editorKeys).not.toHaveBeenCalled();
+    expect(tab.defaultPrevented).toBe(false);
+
+    text.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(editorKeys).toHaveBeenCalledTimes(1);
   });
 });

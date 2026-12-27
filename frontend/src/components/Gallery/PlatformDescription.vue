@@ -1,14 +1,20 @@
+<script lang="ts">
+// Outlives the component: the gallery restores its scroll offset on return,
+// which only lands on the same games if the header has its old height.
+const expandedPlatforms = reactive(new Set<number>());
+</script>
+
 <script setup lang="ts">
 // PlatformDescription: a platform's Markdown description in its header.
 // Long text is clipped behind a "Show more" toggle so the games stay in reach.
 import { useElementSize } from "@vueuse/core";
-import { computed, ref, useId } from "vue";
+import { computed, reactive, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { AsyncMdPreview as MdPreview } from "@/components/shared/asyncMarkdown";
 import { useThemeMode } from "@/composables/useThemeMode";
 import { RButton } from "@/lib";
 
-defineProps<{ content: string }>();
+const props = defineProps<{ platformId: number; content: string }>();
 
 const COLLAPSED_HEIGHT_PX = 120;
 
@@ -23,7 +29,13 @@ const clipEl = ref<HTMLElement | null>(null);
 const contentEl = ref<HTMLElement | null>(null);
 const { height } = useElementSize(contentEl);
 
-const expanded = ref(false);
+const expanded = computed({
+  get: () => expandedPlatforms.has(props.platformId),
+  set: (open) => {
+    if (open) expandedPlatforms.add(props.platformId);
+    else expandedPlatforms.delete(props.platformId);
+  },
+});
 const overflows = computed(() => height.value > COLLAPSED_HEIGHT_PX);
 const clipped = computed(() => overflows.value && !expanded.value);
 

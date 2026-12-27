@@ -296,6 +296,28 @@ describe("useSpatialNav", () => {
       expect(document.activeElement).not.toBe(area);
     });
 
+    it("leaves a rich-text editor by D-pad up or down, though it claims arrows", () => {
+      field("input", "abc", 1);
+      const editor = document.createElement("div");
+      editor.contentEditable = "true";
+      editor.tabIndex = 0;
+      editor.dataset.x = "200";
+      editor.dataset.y = "700";
+      document.body.append(editor);
+      extras.push(editor);
+      editor.focus();
+
+      editor.addEventListener("keydown", (e) => e.preventDefault());
+
+      press("ArrowDown");
+      expect(document.activeElement).toBe(editor);
+      press("ArrowRight", { pad: true });
+      expect(document.activeElement).toBe(editor);
+
+      press("ArrowDown", { pad: true });
+      expect(document.activeElement).toBe(el("below"));
+    });
+
     it("steps the caret by D-pad inside the text", () => {
       const input = field("input", "abc", 1);
 

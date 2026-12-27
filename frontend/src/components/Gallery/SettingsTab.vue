@@ -147,6 +147,11 @@ async function save() {
   }
 }
 
+// md-editor indents on Tab, which would trap keyboard users in the field.
+function keepTabForFocus(event: KeyboardEvent) {
+  if ((event.target as HTMLElement).isContentEditable) event.stopPropagation();
+}
+
 function discard() {
   customName.value = props.platform.display_name;
   description.value = props.platform.description ?? "";
@@ -218,6 +223,7 @@ const details = computed<DetailRow[]>(() => {
             :toolbars="DESCRIPTION_TOOLBAR"
             :disabled="!canEdit"
             class="r-plat-settings__editor"
+            @keydown.tab.capture="keepTabForFocus"
           />
         </div>
         <div v-if="dirty" class="r-plat-settings__form-actions">
@@ -316,6 +322,10 @@ const details = computed<DetailRow[]>(() => {
   --md-border-color: var(--r-color-border);
   height: 320px;
   border-radius: var(--r-radius-md);
+}
+/* The toolbar menus open over the text, so they can't share its clear surface. */
+.r-plat-settings__editor :deep(.md-editor-dropdown) {
+  background-color: var(--r-color-panel);
 }
 .r-plat-settings__form-actions {
   display: flex;

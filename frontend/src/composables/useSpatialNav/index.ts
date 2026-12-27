@@ -214,20 +214,35 @@ export function useSpatialNav() {
       } else if (ownsArrowKeys(active)) {
         return;
       }
-      // An open overlay, a dialog over a game included, keeps focus inside
-      // its own panel; otherwise a running game reads the arrows itself.
-      let scope: ParentNode = document;
+      const scope = navScope(active);
+      if (scope && moveFocus(active, dir, scope)) e.preventDefault();
+    }
+
+    // An open overlay, a dialog over a game included, keeps focus inside
+    // its own panel; otherwise a running game reads the arrows itself.
+    function navScope(active: HTMLElement): ParentNode | null {
       if (hasOpenEscapable()) {
         const panel = topEscapablePanel();
-        if (!panel?.contains(active)) return;
-        scope = panel;
-      } else if (playingStore.playing) {
-        return;
+        return panel?.contains(active) ? panel : null;
       }
-      if (moveFocus(active, dir, scope)) e.preventDefault();
+      return playingStore.playing ? null : document;
+    }
+
+    // Rich-text editors claim every arrow, even at the text's edge, so D-pad
+    // up and down have to be taken first or the pad could never leave one.
+    function onPadKeyInEditor(e: KeyboardEvent) {
+      const dir = ARROW_DIRECTIONS[e.key];
+      if ((dir !== "up" && dir !== "down") || !isPadEvent(e)) return;
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || !active.isContentEditable) return;
+      const scope = navScope(active);
+      if (!scope || !moveFocus(active, dir, scope)) return;
+      e.preventDefault();
+      e.stopPropagation();
     }
 
     useEventListener(window, "keydown", onKey);
+    useEventListener(window, "keydown", onPadKeyInEditor, { capture: true });
 
     onBeforeUnmount(() => {
       installed = false;
