@@ -8,7 +8,7 @@ The image runs several processes, supervised by [s6-overlay](https://github.com/
 romm-init            oneshot   banner, OTEL detection, ROMM_AUTH_SECRET_KEY, sync folder checks
   └── romm-valkey        longrun   internal cache (skipped when REDIS_HOST is set)
       └── romm-valkey-ready    oneshot   polls 127.0.0.1:6379
-          └── romm-migrations      oneshot   alembic upgrade head
+          └── romm-migrations      oneshot   python3 -m upgrade
               └── romm-startup         oneshot   startup.py
                   ├── romm-gunicorn        longrun   ASGI server
                   │   └── romm-gunicorn-ready  oneshot   polls DEV_PORT
@@ -37,7 +37,7 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
 ## Startup
 
 ```text
-1. alembic upgrade head          # Run database migrations
+1. python3 -m upgrade            # Back up, migrate, check, and undo on failure
 2. startup.main()                # Async startup tasks
    ├── Clear stale delayed scans and legacy scheduler keys
    ├── Drop metadata stores an older release left, and queue their rebuild
@@ -48,6 +48,21 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
        ├── Create the HowLongToBeat client (browser TLS, HLTB origin only)
        └── Store in app.state + context vars
 ```
+
+## Upgrades
+
+`backend/upgrade/` wraps `alembic upgrade head` in the container. When there is something to migrate, it:
+
+1. writes a backup of RomM's tables through the app's own connection, and reads it back to verify it;
+2. records the step in a marker table in the database, so the next start knows where a killed one stopped;
+3. migrates in a child process, then checks that the models can read the result;
+4. on a failure, or at the next start after a kill, puts the tables and the moved files back.
+
+The backup holds the database, not the library or the asset files. A migration that moves, copies or edits files goes through `upgrade.files` (`move_all`, `copy_all`, `edited`), which writes a journal the undo reads. A file touched any other way can't be put back.
+
+Before the first migration, `upgrade/charset.py` converts latin1 and utf8mb3 text to utf8mb4 on MariaDB and MySQL.
+
+To test a migration against filled databases from old releases, use `backend/tools/upgrade_matrix/` (see its README). `scripts/rehearse-upgrade.sh` upgrades a throwaway copy of one dump.
 
 ## Middleware order
 
