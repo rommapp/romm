@@ -797,23 +797,36 @@ class DBSnapshotsHandler(DBBaseHandler):
 
     @begin_session
     def prune_channel(
-        self, channel_id: uuid.UUID, keep: int, session: Session = INJECTED_SESSION
+        self,
+        channel_id: uuid.UUID,
+        keep: int,
+        author_id: int,
+        session: Session = INJECTED_SESSION,
     ) -> ReleasedContent:
-        """Delete the channel's unpinned snapshots past its newest `keep`, never the
-        current. A detached channel keeps everything."""
+        """Delete the author's unpinned snapshots in the channel past their newest
+        `keep`, never the current nor another user's. The owner's prune covers
+        deleted users' too. A detached channel keeps everything."""
         channel = session.get(Channel, channel_id, with_for_update=True)
         if channel is None or channel.rom_id is None:
             return ReleasedContent()
-        candidates = session.scalars(
-            select(Snapshot.id)
-            .where(
-                Snapshot.channel_id == channel_id,
-                Snapshot.kind == SnapshotKind.CHANNEL,
-                ~_PINNED,
-            )
-            .order_by(Snapshot.id.desc())
-        ).all()
-        doomed = [id for id in candidates[keep:] if id != channel.current_snapshot_id]
+        authors = [Snapshot.author_user_id == author_id]
+        if author_id == channel.user_id:
+            authors.append(Snapshot.author_user_id.is_(None))
+        doomed: list[int] = []
+        for author in authors:
+            candidates = session.scalars(
+                select(Snapshot.id)
+                .where(
+                    Snapshot.channel_id == channel_id,
+                    Snapshot.kind == SnapshotKind.CHANNEL,
+                    author,
+                    ~_PINNED,
+                )
+                .order_by(Snapshot.id.desc())
+            ).all()
+            doomed += [
+                id for id in candidates[keep:] if id != channel.current_snapshot_id
+            ]
         return self._delete_snapshots(session, doomed)
 
     @begin_session

@@ -790,7 +790,7 @@ async def test_a_parent_pruned_while_the_push_writes_is_not_visible(
 
     async def move_on_and_prune():
         await push_save(admin_user, rom, hashed_file, first, b"race")
-        db_snapshot_handler.prune_channel(channel_id, keep=0)
+        db_snapshot_handler.prune_channel(channel_id, keep=0, author_id=admin_user.id)
 
     _race_store_parts(monkeypatch, move_on_and_prune)
 
@@ -810,7 +810,7 @@ async def test_content_pruned_while_the_push_writes_is_missing(
 
     async def move_on_and_prune():
         await push_save(admin_user, rom, hashed_file, first, b"race")
-        db_snapshot_handler.prune_channel(channel_id, keep=0)
+        db_snapshot_handler.prune_channel(channel_id, keep=0, author_id=admin_user.id)
 
     _race_store_parts(monkeypatch, move_on_and_prune)
 

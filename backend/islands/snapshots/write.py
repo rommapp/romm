@@ -904,5 +904,5 @@ async def _write(write: SnapshotWrite, match_current: bool) -> WriteResult:
         for path in plan.written_paths:
             await remove_asset_file(path, "Snapshot content")
     if result.outcome == Outcome.CREATED and result.snapshot.channel_id:
-        await retention.prune(result.snapshot.channel_id)
+        await retention.prune(result.snapshot.channel_id, write.author.id)
     return result
