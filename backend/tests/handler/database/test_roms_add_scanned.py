@@ -6,10 +6,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from tests.factories import make_physical_rom, make_rom, make_rom_file
 
-from endpoints.sockets.scan import NO_ARTWORK_PATHS
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine, sync_session
 from handler.database.roms_handler import ScannedRom, rom_columns_differ
+from handler.scan.new_roms import NO_ARTWORK_PATHS
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, TrackMeta
 from models.user import User
@@ -52,7 +52,7 @@ def test_stores_a_group_in_one_transaction_with_its_files(platform: Platform):
 
     assert len(commits) == 1
     assert [rom.fs_name for rom, _ in stored] == ["A.zip", "Empty", "B"]
-    assert [[f.file_name for f in files] for _, files in stored] == [
+    assert [[f.file_name for f in files or ()] for _, files in stored] == [
         ["A.zip"],
         [],
         ["1.bin", "2.bin"],
@@ -60,7 +60,8 @@ def test_stores_a_group_in_one_transaction_with_its_files(platform: Platform):
     with sync_session() as session:
         for rom, files in stored:
             rows = session.scalars(select(RomFile).where(RomFile.rom_id == rom.id))
-            assert {row.id for row in rows} == {file.id for file in files}
+            assert {row.id for row in rows} == {file.id for file in files or ()}
+        assert stored[0].files
         first_file = session.get_one(RomFile, stored[0].files[0].id)
         assert first_file.sha1_hash == "a" * 40
 
@@ -121,9 +122,11 @@ def test_track_metadata_is_stored_with_its_file(platform: Platform):
         track_meta=TrackMeta(title="Green Hill", has_embedded_cover=True),
     )
 
-    ((rom, (saved,)),) = db_rom_handler.add_scanned_roms(
+    ((rom, files),) = db_rom_handler.add_scanned_roms(
         [scanned_rom(platform, "Sonic", song)]
     )
+    assert files
+    (saved,) = files
 
     assert saved.track_meta is not None
     with sync_session() as session:

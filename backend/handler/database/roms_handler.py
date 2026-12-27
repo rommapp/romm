@@ -481,7 +481,8 @@ class ScannedRom(NamedTuple):
 
 class StoredRom(NamedTuple):
     rom: Rom
-    files: list[RomFile]
+    # None for files that are still to be stored.
+    files: list[RomFile] | None
 
 
 class MissingRomIdentities(NamedTuple):
@@ -1028,6 +1029,7 @@ class DBRomsHandler(DBBaseHandler):
         session.flush()
 
         stored: list[StoredRom] = []
+        file_keys: dict[int, list[FileKey]] = {}
         for rom, (_, files) in zip(roms, scanned, strict=True):
             rows = []
             for file in files:
@@ -1036,12 +1038,13 @@ class DBRomsHandler(DBBaseHandler):
                 rows.append(row)
             session.add_all(rows)
             stored.append(StoredRom(rom, rows))
+            file_keys[rom.id] = [FileKey.of_file(row) for row in rows]
         session.flush()
 
         link_channels_to_new_roms(
             session,
             roms[0].platform_id,
-            {rom.id: [FileKey.of_file(f) for f in files] for rom, files in stored},
+            file_keys,
         )
         # Fills the relationships of the rows above, which the session already holds.
         session.scalars(

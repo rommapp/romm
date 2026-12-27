@@ -7,13 +7,13 @@ import pytest
 from sqlalchemy import inspect
 from tests.factories import make_platform, make_rom
 
-from endpoints.sockets.scan import NO_ARTWORK_PATHS
 from handler.database import db_rom_handler
 from handler.database.roms_handler import ScannedRom, rom_columns_differ
 from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.filesystem.roms_handler import FSRom
 from handler.scan.lookups import RomLookups
 from handler.scan.merge import fs_rom_file_attrs
+from handler.scan.new_roms import NO_ARTWORK_PATHS
 from handler.scan.sources import ScanType
 from handler.scan_handler import has_resources, scan_rom
 from models.platform import Platform

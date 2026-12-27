@@ -309,7 +309,8 @@ class TestFailures:
         assert [isinstance(r, StoredRom) for r in results] == [True, False, True]
         assert results[1] is None
         assert stored_names(platform) == {"a.zip", "taken.zip", "b.zip"}
-        assert transactions == [3, 1, 1, 1]
+        # The taken one is tried again without its files.
+        assert transactions == [3, 1, 1, 1, 1]
 
     async def test_a_rom_listed_twice_in_a_group_is_stored_once(
         self, platform: Platform

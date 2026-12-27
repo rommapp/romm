@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import os
 import shutil
 import zlib
 from collections.abc import Callable, Iterator, Sequence
@@ -260,6 +261,40 @@ async def test_an_unreadable_file_leaves_the_others_stored(
 
     assert set(stored_roms(platform)) == {"A.gba", "B.gba"}
     assert group_sizes == [2]
+
+
+@pytest.mark.parametrize("sources", [[], [MetadataSource.IGDB]])
+async def test_files_the_database_refuses_leave_their_rom_stored(
+    platform: Platform, tmp_path: Path, add_files, sources: list[str]
+):
+    """A file name that isn't valid UTF-8 can't be stored."""
+    folder = roms_folder(tmp_path, SLUG) / "Folder" / "nested"
+    folder.mkdir(parents=True)
+    (folder / "good.gba").write_bytes(b"good")
+    Path(os.fsdecode(os.fsencode(folder) + b"/b\xc3x.gba")).write_bytes(b"odd")
+    add_files("A.gba", "B.gba")
+
+    await run_scan(sources)
+
+    roms = stored_roms(platform)
+    assert set(roms) == {"A.gba", "B.gba", "Folder"}
+    assert roms["Folder"].path_cover_s == ""
+    with sync_session() as session:
+        owners = session.scalars(select(RomFile.rom_id)).all()
+    assert set(owners) == {roms["A.gba"].id, roms["B.gba"].id}
+
+
+async def test_a_folder_with_an_unstorable_name_at_its_top_is_not_stored(
+    platform: Platform, tmp_path: Path, add_files
+):
+    folder = roms_folder(tmp_path, SLUG) / "Folder"
+    folder.mkdir()
+    Path(os.fsdecode(os.fsencode(folder) + b"/b\xc3x.gba")).write_bytes(b"odd")
+    add_files("A.gba")
+
+    await run_scan()
+
+    assert set(stored_roms(platform)) == {"A.gba"}
 
 
 async def test_rows_waiting_for_a_lookup_never_outnumber_the_slots(

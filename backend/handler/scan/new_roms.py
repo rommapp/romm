@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Final
+from typing import Any, Final
 
 from rq.timeouts import JobTimeoutException
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +12,14 @@ from handler.database import db_rom_handler
 from handler.database.roms_handler import ScannedRom, StoredRom
 from logger.formatter import highlight as hl
 from logger.logger import log
+
+# What a scan with no source records for a ROM without artwork.
+NO_ARTWORK_PATHS: Final[dict[str, Any]] = {
+    "path_cover_s": None,
+    "path_cover_l": None,
+    "path_manual": None,
+    "path_screenshots": [],
+}
 
 MAX_GROUP_ROMS: Final = 100
 # A folder ROM can hold thousands of files, and a group keeps all of its rows in memory.
@@ -145,11 +153,31 @@ def _fail_waiting(pending: list[_Pending], exc: Exception) -> None:
 
 
 def store_new_rom(scanned: ScannedRom) -> StoredRom | None:
-    """Store one ROM, or return None when another scan already created it."""
+    """Store one ROM, leaving its files to the caller if the database refuses them.
+
+    Returns:
+        None when another scan already created the ROM.
+    """
     try:
         return db_rom_handler.add_scanned_roms([scanned])[0]
-    except IntegrityError:
+    except JobTimeoutException:
+        raise
+    except Exception as exc:
+        # MariaDB reports a file name it can't store as an IntegrityError too, so
+        # only a ROM refused without its files is a duplicate.
+        if scanned.files:
+            stored = _store_without_files(scanned, exc)
+            return stored and StoredRom(stored.rom, None)
+        if not isinstance(exc, IntegrityError):
+            raise
         log.debug(
             f"Skipping {hl(scanned.attrs['fs_name'])}: already created by a concurrent scan"
         )
         return None
+
+
+def _store_without_files(scanned: ScannedRom, reason: Exception) -> StoredRom | None:
+    log.debug(f"Storing {hl(scanned.attrs['fs_name'])} without its files: {reason}")
+    # Its scan stops at the files, before the artwork search.
+    attrs = {k: v for k, v in scanned.attrs.items() if k not in NO_ARTWORK_PATHS}
+    return store_new_rom(ScannedRom(attrs, []))

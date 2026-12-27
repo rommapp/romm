@@ -53,7 +53,10 @@ class MissingRoms:
             self._title_ids = set(map(_loose, self._identities.title_ids))
 
     def may_hold(self, parsed: ParsedRomFiles, fs_name: str) -> bool:
-        """Whether `find_missing_rom` could find an entry for these files."""
+        """Whether `find_missing_rom` could find an entry for these files, or fail."""
+        # The query rejects a folder ROM by a file name that isn't valid UTF-8.
+        if not all(map(_is_utf8, (f.file_name for f in parsed.rom_files))):
+            return True
         if self._identities is None:
             return False
         hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
@@ -68,6 +71,14 @@ class MissingRoms:
     def _may_hold_title_id(self, title_id: str) -> bool:
         key = _loose(title_id)
         return key is None or key in self._title_ids or None in self._title_ids
+
+
+def _is_utf8(name: str) -> bool:
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _loose(value: str) -> str | None:

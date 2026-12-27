@@ -87,7 +87,12 @@ from handler.redis_handler import (
 from handler.roms.files import loaded_rom_files, refresh_rom_files
 from handler.scan.audience import ScanAudience
 from handler.scan.merge import fs_rom_file_attrs
-from handler.scan.new_roms import NewRomWriter, ReadSlot, store_new_rom
+from handler.scan.new_roms import (
+    NO_ARTWORK_PATHS,
+    NewRomWriter,
+    ReadSlot,
+    store_new_rom,
+)
 from handler.scan.reassociation import (
     MissingRoms,
     find_missing_rom,
@@ -595,15 +600,6 @@ def _should_hash_firmware(
         or (scan_type == ScanType.COMPLETE)
         or (scan_type == ScanType.HASHES)
     )
-
-
-# What a scan with no source records for a ROM without artwork.
-NO_ARTWORK_PATHS: Final[dict[str, Any]] = {
-    "path_cover_s": None,
-    "path_cover_l": None,
-    "path_manual": None,
-    "path_screenshots": [],
-}
 
 
 def _ancestor_paths(fs_roms: Sequence[FSRom]) -> set[str]:
