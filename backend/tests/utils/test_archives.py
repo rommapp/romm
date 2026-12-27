@@ -9,6 +9,7 @@ import subprocess
 import tarfile
 import time
 import zipfile
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1272,10 +1273,102 @@ class TestZipUndecodableCompression:
         assert result == [("game.bin", 64, b"B" * 64)]
 
 
-_SEVEN_ZIP = shutil.which("7zz") or archives.SEVEN_ZIP_PATH
+# Debian and Ubuntu package the same tool as 7z.
+_SEVEN_ZIP = shutil.which("7zz") or shutil.which("7z") or archives.SEVEN_ZIP_PATH
+
+# Names a shell, a glob or an option parser would each read as something else.
+_AWKWARD_MEMBERS = {
+    "Game (USA) [!].bin": bytes(range(256)) * 40,
+    "folder/-si": b"dash",
+    "folder/@list": b"list",
+    "folder/ga*e.bin": b"star",
+    "folder/game.bin": b"plain",
+    "Pokémon.gba": b"accent" * 100,
+}
 
 
-@pytest.mark.skipif(not shutil.which(_SEVEN_ZIP), reason="7zz not installed")
+def _vint(value: int) -> bytes:
+    encoded = bytearray()
+    while value > 0x7F:
+        encoded.append(value & 0x7F | 0x80)
+        value >>= 7
+    return bytes(encoded + bytes([value]))
+
+
+def _stored_rar(members: dict[str, bytes]) -> bytes:
+    """A RAR5 archive of uncompressed members, as no free tool writes one."""
+
+    def block(body: bytes) -> bytes:
+        sized = _vint(len(body)) + body
+        return struct.pack("<I", zlib.crc32(sized)) + sized
+
+    archive = b"Rar!\x1a\x07\x01\x00" + block(_vint(1) + _vint(0) + _vint(0))
+    for name, data in members.items():
+        raw_name = name.encode()
+        size = _vint(len(data))
+        header = _vint(2) + _vint(2) + size + _vint(4) + size + _vint(0o100644)
+        header += struct.pack("<I", zlib.crc32(data)) + _vint(0) + _vint(1)
+        archive += block(header + _vint(len(raw_name)) + raw_name) + data
+    return archive + block(_vint(5) + _vint(0) + _vint(0))
+
+
+@pytest.fixture(params=["7z", "rar"])
+def real_archive(
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """`_AWKWARD_MEMBERS` in an archive the real tool reads."""
+    archive = tmp_path / f"game.{request.param}"
+    if request.param == "rar":
+        if not shutil.which(archives.BSDTAR_PATH):
+            pytest.skip("bsdtar not installed")
+        archive.write_bytes(_stored_rar(_AWKWARD_MEMBERS))
+        return archive
+    if not shutil.which(_SEVEN_ZIP):
+        pytest.skip("7-Zip not installed")
+    monkeypatch.setattr(archives, "SEVEN_ZIP_PATH", _SEVEN_ZIP)
+    source = tmp_path / "src"
+    for name, data in _AWKWARD_MEMBERS.items():
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        (source / name).write_bytes(data)
+    subprocess.run(
+        [_SEVEN_ZIP, "a", str(archive), "."],
+        cwd=source,
+        check=True,
+        capture_output=True,
+    )
+    return archive
+
+
+class TestRealTools:
+    def test_every_member_is_read_under_its_own_name(self, real_archive):
+        names, members = archives.open_archive(real_archive, 1 << 20)
+
+        assert set(names) == _AWKWARD_MEMBERS.keys()
+        assert {n: b"".join(c) for n, _, c in members} == _AWKWARD_MEMBERS
+
+    def test_the_largest_member_is_hashed_and_extracted(self, real_archive, tmp_path):
+        name, data = max(_AWKWARD_MEMBERS.items(), key=lambda m: len(m[1]))
+        dest = tmp_path / "dest"
+        dest.mkdir()
+
+        fed = archives.hash_largest_member(real_archive, hashlib.sha1())
+
+        assert fed is not None
+        assert fed.hexdigest() == hashlib.sha1(data).hexdigest()
+        extracted = archives.extract_largest_archive_member(real_archive, dest)
+        assert extracted == dest / name
+        assert (dest / name).read_bytes() == data
+
+    def test_a_truncated_archive_is_a_read_error(self, real_archive):
+        real_archive.write_bytes(real_archive.read_bytes()[:-60])
+
+        with pytest.raises(archives.ArchiveReadError):
+            _, members = archives.open_archive(real_archive, 1 << 20)
+            for _, _, chunks in members:
+                b"".join(chunks)
+
+
+@pytest.mark.skipif(not shutil.which(_SEVEN_ZIP), reason="7-Zip not installed")
 def test_real_ppmd_zip_hashes_through_7zz(tmp_path):
     """End-to-end on a zip 7zz itself wrote: a PPMd .bin next to a stored .cue."""
     source = tmp_path / "src"
