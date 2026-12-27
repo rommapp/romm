@@ -318,6 +318,50 @@ describe("useSpatialNav", () => {
       expect(document.activeElement).toBe(el("below"));
     });
 
+    it("skips a control cut off by a collapsed block", () => {
+      const input = field("input", "abc", 1);
+      const clip = document.createElement("div");
+      clip.dataset.navClip = "";
+      const hidden = document.createElement("button");
+      hidden.dataset.x = "200";
+      hidden.dataset.y = "800";
+      clip.append(hidden);
+      document.body.append(clip);
+      extras.push(clip);
+      const box = vi.spyOn(clip, "getBoundingClientRect");
+
+      box.mockReturnValue(new DOMRect(200, 100, 40, 120));
+      press("ArrowDown", { pad: true });
+      expect(document.activeElement).toBe(el("below"));
+
+      input.focus();
+      box.mockReturnValue(new DOMRect(200, 100, 40, 900));
+      press("ArrowDown", { pad: true });
+      expect(document.activeElement).toBe(hidden);
+    });
+
+    it("measures a rich-text editor by the part its scroller shows", () => {
+      field("input", "abc", 1);
+      const scroller = document.createElement("div");
+      scroller.style.overflowY = "auto";
+      const editor = document.createElement("div");
+      editor.contentEditable = "true";
+      editor.tabIndex = 0;
+      scroller.append(editor);
+      document.body.append(scroller);
+      extras.push(scroller);
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(200, 700, 40, 40),
+      );
+      vi.spyOn(editor, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(200, 700, 40, 2600),
+      );
+      editor.focus();
+
+      press("ArrowDown", { pad: true });
+      expect(document.activeElement).toBe(el("below"));
+    });
+
     it("steps the caret by D-pad inside the text", () => {
       const input = field("input", "abc", 1);
 

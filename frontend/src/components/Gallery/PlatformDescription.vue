@@ -53,6 +53,7 @@ function revealFocused(event: FocusEvent) {
     <div
       :id="bodyId"
       ref="clipEl"
+      data-nav-clip
       class="r-plat-desc__clip"
       :class="{ 'r-plat-desc__clip--faded': clipped }"
       :style="{ maxHeight: expanded ? undefined : `${COLLAPSED_HEIGHT_PX}px` }"

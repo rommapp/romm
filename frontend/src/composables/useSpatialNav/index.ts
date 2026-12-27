@@ -135,6 +135,9 @@ function isNavigable(el: HTMLElement): boolean {
   if (el.closest("[inert], [aria-hidden='true']")) return false;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return false;
+  // Controls cut off by a collapsed block still have a box further down the page.
+  const clip = el.closest("[data-nav-clip]");
+  if (clip && rect.top >= clip.getBoundingClientRect().bottom) return false;
   return getComputedStyle(el).visibility !== "hidden";
 }
 
@@ -158,6 +161,25 @@ function isInView(el: HTMLElement): boolean {
   return !hit || el.contains(hit) || hit.contains(el);
 }
 
+// Where a move starts from. A rich-text editor's element is as tall as its
+// text, so only the part its scroller shows counts.
+function originBox(el: HTMLElement): DOMRect {
+  const box = el.getBoundingClientRect();
+  if (!el.isContentEditable) return box;
+  let scroller = el.parentElement;
+  while (
+    scroller &&
+    !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)
+  ) {
+    scroller = scroller.parentElement;
+  }
+  if (!scroller) return box;
+  const view = scroller.getBoundingClientRect();
+  const top = Math.max(box.top, view.top);
+  const bottom = Math.min(box.bottom, view.bottom);
+  return new DOMRect(box.left, top, box.width, Math.max(0, bottom - top));
+}
+
 /** Moves focus from `from` to the nearest control in `dir` under `scope`. */
 export function moveFocus(
   from: HTMLElement,
@@ -169,11 +191,7 @@ export function moveFocus(
   )
     .filter((el) => el !== from && !el.contains(from) && isNavigable(el))
     .map((el) => ({ item: el, box: el.getBoundingClientRect() }));
-  const target = pickSpatialTarget(
-    from.getBoundingClientRect(),
-    candidates,
-    dir,
-  );
+  const target = pickSpatialTarget(originBox(from), candidates, dir);
   if (!target) return false;
   focusFromInput(target, { preventScroll: true });
   if (!isFixed(target) && !isInView(target)) {
