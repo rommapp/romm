@@ -3,7 +3,7 @@ from typing import Annotated, Any, Final
 from fastapi import HTTPException
 from fastapi import Path as PathVar
 from fastapi import Request, status
-from pydantic import Field, StringConstraints, field_validator
+from pydantic import AfterValidator, Field, StringConstraints, field_validator
 
 from adapters.services.rom_converto import (
     LIBRARY_TARGETS_BY_PLATFORM,
@@ -35,6 +35,8 @@ from handler.filesystem import fs_platform_handler
 from handler.metadata import meta_hasheous_handler
 from logger.logger import log
 from models.audit_event import AuditAction, AuditTargetType
+from models.platform import PLATFORM_SLUG_MAX_LENGTH
+from utils.filesystem import check_folder_name, check_plain_text
 from utils.router import APIRouter
 
 router = APIRouter(
@@ -57,17 +59,37 @@ AMBIGUOUS_FOLDER_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
 }
 
 
+def _plain_text(value: str) -> str:
+    check_plain_text(value)
+    return value
+
+
+def _folder_name(value: str) -> str:
+    check_folder_name(value)
+    return value
+
+
+# Every text written to config.yml, which each request reads back.
+ConfigText = Annotated[str, AfterValidator(_plain_text)]
 # config.yml refuses to load an empty mapping value, so one must never be written.
-NonEmptySlug = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+NonEmptySlug = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=PLATFORM_SLUG_MAX_LENGTH
+    ),
+    AfterValidator(_plain_text),
+]
+EXCLUSION_MAX_LENGTH: Final = 1024
+CODE_PRIORITY_MAX_ITEMS: Final = 500
 
 
 class PlatformBindingPayload(BaseModel):
-    fs_slug: NonEmptySlug
+    fs_slug: Annotated[NonEmptySlug, AfterValidator(_folder_name)]
     slug: NonEmptySlug
 
 
 class ExclusionPayload(BaseModel):
-    exclusion_value: str
+    exclusion_value: ConfigText = Field(min_length=1, max_length=EXCLUSION_MAX_LENGTH)
     # Left a string rather than the enum to keep the generated frontend type one.
     exclusion_type: str
 
@@ -94,8 +116,8 @@ class ScanSettingsPayload(BaseModel):
     cover_priority: list[str] | None = None
     screenshot_priority: list[str] | None = None
     manual_priority: list[str] | None = None
-    region_priority: list[str]
-    language_priority: list[str]
+    region_priority: list[ConfigText] = Field(max_length=CODE_PRIORITY_MAX_ITEMS)
+    language_priority: list[ConfigText] = Field(max_length=CODE_PRIORITY_MAX_ITEMS)
     media: list[MetadataMediaType]
     gamelist_export: bool
     gamelist_thumbnail: MetadataMediaType

@@ -1,13 +1,17 @@
 import asyncio
+import json
 import logging.config
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.responses import Response
 from startup import main
 
 import endpoints.sockets.activity  # noqa
@@ -216,6 +220,19 @@ app.add_middleware(
 
 # Sets context vars in request-response cycle
 app.middleware("http")(set_context_middleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_response(
+    request: Request, exc: RequestValidationError
+) -> Response:
+    """FastAPI's 422, in ASCII since the refused input it echoes may not encode as UTF-8."""
+    return Response(
+        json.dumps({"detail": jsonable_encoder(exc.errors())}),
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        media_type="application/json",
+    )
+
 
 app.include_router(heartbeat_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
