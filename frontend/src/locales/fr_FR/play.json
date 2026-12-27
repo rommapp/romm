@@ -57,6 +57,8 @@
   "exit-without-saving": "Quitter sans sauvegarder",
   "full-screen": "Plein écran",
   "hide-older-versions": "Masquer les versions antérieures",
+  "html5-load-failed": "Impossible de lancer le jeu.",
+  "html5-screen": "Écran de jeu HTML5",
   "https-required": "Doit être exécuté en HTTPS. Contactez l'administrateur du site.",
   "import-refusals-truncated": "{count} problème supplémentaire non affiché | {count} problèmes supplémentaires non affichés",
   "join-closed": "Cette session n'est plus ouverte aux autres joueurs.",

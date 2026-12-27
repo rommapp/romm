@@ -10,6 +10,7 @@ import {
   isArcadeSystem,
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
+  isHtml5Supported,
   isJsDosEmulationSupported,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
@@ -31,6 +32,7 @@ function makeHeartbeat(
       DISABLE_PICO8: false,
       DISABLE_EASYRPG: false,
       DISABLE_PARCHMENT: false,
+      ENABLE_HTML5: true,
       ...ejsCoresFixture(),
       ...emulation,
     },
@@ -203,6 +205,23 @@ describe("Parchment support", () => {
     );
     expect(hasParchmentStory(romFixture({ fs_extension: "pdf" }))).toBe(false);
     expect(hasParchmentStory(null)).toBe(false);
+  });
+});
+
+describe("HTML5 support", () => {
+  it("covers the browser platform only", () => {
+    expect(isHtml5Supported("browser", makeHeartbeat())).toBe(true);
+    expect(
+      isHtml5Supported("web", makeHeartbeat(), makeConfig({ web: "browser" })),
+    ).toBe(true);
+    expect(isHtml5Supported("flash", makeHeartbeat())).toBe(false);
+    expect(isHtml5Supported("snes", makeHeartbeat())).toBe(false);
+  });
+
+  it("is off unless an admin enables it", () => {
+    expect(
+      isHtml5Supported("browser", makeHeartbeat({ ENABLE_HTML5: false })),
+    ).toBe(false);
   });
 });
 

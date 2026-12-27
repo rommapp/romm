@@ -68,6 +68,7 @@ export const PAGES: Record<RouteName, PageDef> = {
   [ROUTES.PICO8]: { skip: "a player: needs a game it can run" },
   [ROUTES.EASYRPG]: { skip: "a player: needs a game it can run" },
   [ROUTES.PARCHMENT]: { skip: "a player: needs a game it can run" },
+  [ROUTES.HTML5]: { skip: "a player: needs a game it can run" },
   [ROUTES.RUFFLE]: { skip: "a player: needs a game it can run" },
   [ROUTES.STREAM]: { skip: "needs a streaming host" },
   [ROUTES.STREAM_DESKTOP]: { skip: "needs a streaming host" },

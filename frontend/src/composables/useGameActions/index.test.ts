@@ -24,6 +24,7 @@ const canPlayJsDos = { value: false };
 const canPlayPico8 = { value: false };
 const canPlayEasyRpg = { value: false };
 const canPlayParchment = { value: false };
+const canPlayHtml5 = { value: false };
 const canPlayRuffle = { value: false };
 const canPlayInApp = { value: false };
 const streamContainer = { value: null as object | null };
@@ -119,6 +120,7 @@ vi.mock("@/composables/useCanPlay", () => ({
     canPlayPico8,
     canPlayEasyRpg,
     canPlayParchment,
+    canPlayHtml5,
     canPlayRuffle,
     canPlayInApp,
     canReachStream: {
@@ -194,6 +196,7 @@ beforeEach(() => {
   canPlayPico8.value = false;
   canPlayEasyRpg.value = false;
   canPlayParchment.value = false;
+  canPlayHtml5.value = false;
   canPlayRuffle.value = false;
   canPlayInApp.value = false;
   streamContainer.value = null;
@@ -563,6 +566,16 @@ describe("useGameActions.play — launch confirmation", () => {
     await actions.play();
 
     expect(push).toHaveBeenCalledWith("/rom/1/ruffle");
+  });
+
+  it("goes to the HTML5 player for an HTML5 game", async () => {
+    canPlayEJS.value = false;
+    canPlayHtml5.value = true;
+    const actions = useGameActions(() => romWithStatus());
+
+    await actions.play();
+
+    expect(push).toHaveBeenCalledWith("/rom/1/html5");
   });
 
   it("goes to PICO-8 for a cartridge", async () => {

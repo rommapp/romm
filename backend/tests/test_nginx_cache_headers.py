@@ -431,3 +431,32 @@ def test_accept_header_never_reaches_the_served_path(config, path: str):
     )
 
     assert served in (path, path.replace(".png", ".webp"))
+
+
+def test_only_html5_game_files_escape_the_library_sandbox(config: NginxConfig):
+    locations, maps = config
+    source, entries = maps["library_csp"]
+    chosen = {
+        url: next(
+            (
+                out
+                for key, out in entries.items()
+                if key.startswith("~") and re.search(key[1:], url)
+            ),
+            entries["default"],
+        )
+        for url in (
+            "/api/roms/1/html5/js/game.js",
+            "/api/roms/1/files/content/manual.html",
+            "/api/roms/1/content/x?next=/api/roms/1/html5/",
+        )
+    }
+
+    assert source == "$request_uri"
+    assert list(chosen.values()) == [
+        "$upstream_http_content_security_policy",
+        "$resources_csp",
+        "$resources_csp",
+    ]
+    library = next(loc for loc in locations if loc.match == "/library/")
+    assert "Content-Security-Policy $library_csp" in library.body

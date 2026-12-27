@@ -54,6 +54,13 @@ map $uri $resources_csp {
     "~*\.pdf$" "";
 }
 
+# The sandbox would stop an HTML5 game's scripts, so its files keep the policy the
+# backend sent with them.
+map $request_uri $library_csp {
+    default                       $resources_csp;
+    "~^/api/roms/[0-9]+/html5/" $upstream_http_content_security_policy;
+}
+
 # Maps a raster image under roms/ or collections/ to its .webp sibling, and any
 # other path to an empty string.
 map $uri $resources_webp_target {
@@ -181,7 +188,7 @@ server {
         internal;
         alias "${ROMM_BASE_PATH}/library/";
         add_header X-Content-Type-Options nosniff;
-        add_header Content-Security-Policy $resources_csp;
+        add_header Content-Security-Policy $library_csp;
     }
 
     # Internally redirect cached zip file requests (Range-resumable downloads)

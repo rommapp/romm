@@ -57,6 +57,7 @@ export const DOCS_PATHS = {
   "game-files": "getting-started/folder-structure/#multi-file-games",
   "gamelist-export": "reference/exports/#gamelistxml-es-debatoceraretrobat",
   "home-widgets": "using/home-widgets/",
+  html5: "using/in-browser-play/html5/",
   "install-on-device": "using/devices/#install-on-device",
   jukebox: "using/jukebox/#playback",
   "language-priority": "reference/configuration-file/#scanprioritylanguage",

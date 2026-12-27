@@ -39,6 +39,7 @@ const MORPH_ROM_ROUTES: ReadonlySet<string> = new Set([
   ROUTES.PICO8,
   ROUTES.EASYRPG,
   ROUTES.PARCHMENT,
+  ROUTES.HTML5,
   ROUTES.RUFFLE,
 ]);
 

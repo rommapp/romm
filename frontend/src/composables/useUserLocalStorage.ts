@@ -6,6 +6,8 @@ import {
   type UseStorageOptions,
 } from "@vueuse/core";
 import { shallowRef, type MaybeRefOrGetter } from "vue";
+// Adds its listener ahead of the ones useLocalStorage adds below.
+import "@/utils/storageClearGuard";
 
 const storageUserId = shallowRef<number | null>(null);
 

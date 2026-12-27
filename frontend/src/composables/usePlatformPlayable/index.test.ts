@@ -9,6 +9,7 @@ import {
 // because the values are plain objects and computeds cache.
 const ejsSlugs = new Set<string>();
 const ruffleSlugs = new Set<string>();
+const html5Slugs = new Set<string>();
 const dosboxSlugs = new Set<string>();
 const jsDosSlugs = new Set<string>();
 const pico8Slugs = new Set<string>();
@@ -25,6 +26,7 @@ vi.mock("@/utils", () => ({
   isEasyRpgEmulationSupported: (slug: string) => easyRpgSlugs.has(slug),
   isParchmentEmulationSupported: (slug: string) => parchmentSlugs.has(slug),
   isRuffleEmulationSupported: (slug: string) => ruffleSlugs.has(slug),
+  isHtml5Supported: (slug: string) => html5Slugs.has(slug),
   getSupportedEJSCores: (slug: string) =>
     dosboxSlugs.has(slug) ? ["dosbox_pure"] : ["snes9x"],
   resolvePlatformSlug: (slug: string) => slug,
@@ -76,6 +78,7 @@ vi.mock("@/locales", () => ({
 beforeEach(() => {
   ejsSlugs.clear();
   ruffleSlugs.clear();
+  html5Slugs.clear();
   dosboxSlugs.clear();
   jsDosSlugs.clear();
   pico8Slugs.clear();
@@ -106,6 +109,14 @@ describe("usePlatformPlayable", () => {
     const { mode, emulator } = usePlatformPlayable(() => "pico");
     expect(mode.value).toBe("browser");
     expect(emulator.value).toBe("pico8");
+  });
+
+  it("names HTML5 for browser games only when Ruffle is off", () => {
+    html5Slugs.add("browser");
+    expect(usePlatformPlayable(() => "browser").emulator.value).toBe("html5");
+
+    ruffleSlugs.add("browser");
+    expect(usePlatformPlayable(() => "browser").emulator.value).toBe("ruffle");
   });
 
   it("resolves EasyRPG as a browser player", () => {

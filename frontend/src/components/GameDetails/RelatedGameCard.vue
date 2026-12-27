@@ -189,6 +189,7 @@ const syntheticRom = computed<SimpleRom>(() => ({
   is_easyrpg_game: false,
   has_jsdos_bundle: false,
   has_if_story: false,
+  is_html5_game: false,
   full_path: "",
   created_at: "",
   updated_at: "",

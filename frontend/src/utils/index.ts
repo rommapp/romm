@@ -679,6 +679,35 @@ export function hasParchmentStory(rom: SimpleRom | null | undefined) {
   return rom.has_if_story || /(^|\.)zip$/i.test(rom.fs_extension);
 }
 
+/**
+ * Check if HTML5 games can be played on a given platform.
+ *
+ * @param platformSlug The platform slug.
+ * @param heartbeat The heartbeat object.
+ * @param config Optional configuration object.
+ * @returns True if supported, false otherwise.
+ */
+export function isHtml5Supported(
+  platformSlug: string,
+  heartbeat: Heartbeat,
+  config?: Config,
+) {
+  if (!heartbeat.EMULATION.ENABLE_HTML5) return false;
+
+  const slug = resolvePlatformSlug(platformSlug, config);
+  return slug.toLowerCase() === "browser";
+}
+
+/**
+ * Check if a ROM is an HTML page, or an extracted folder with one to start from.
+ *
+ * @param rom The ROM to check.
+ * @returns True if the ROM is an HTML5 game, false otherwise.
+ */
+export function isHtml5Game(rom: SimpleRom | null | undefined) {
+  return rom?.is_html5_game === true;
+}
+
 export type PlayingStatus =
   RomUserStatus | "backlogged" | "now_playing" | "hidden";
 

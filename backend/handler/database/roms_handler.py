@@ -790,6 +790,7 @@ def _rom_card_loaders(
             undefer(Rom.is_easyrpg_game),
             undefer(Rom.has_jsdos_bundle),
             undefer(Rom.has_if_story),
+            undefer(Rom.is_html5_game),
         ]
     if siblings:
         options.append(
@@ -997,9 +998,16 @@ class DBRomsHandler(DBBaseHandler):
         *,
         session: Session = INJECTED_SESSION,
     ) -> RomVisibilityLabel | None:
-        """`get_rom_visibility` plus the name pair the file-delete logs need."""
+        """`get_rom_visibility` plus the platform slug and the name pair for logs."""
         row = session.execute(
-            select(*ROM_VISIBILITY_COLUMNS, Rom.name, Rom.fs_name).where(Rom.id == id)
+            select(
+                *ROM_VISIBILITY_COLUMNS,
+                Rom.name,
+                Rom.fs_name,
+                Platform.slug.label("platform_slug"),
+            )
+            .join(Platform, Rom.platform_id == Platform.id)
+            .where(Rom.id == id)
         ).one_or_none()
         return RomVisibilityLabel(**row._mapping) if row else None
 

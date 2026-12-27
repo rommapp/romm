@@ -17,6 +17,7 @@ export const ROUTES = {
   PICO8: "pico8",
   EASYRPG: "easyrpg",
   PARCHMENT: "parchment",
+  HTML5: "html5",
   RUFFLE: "ruffle",
   STREAM: "stream",
   STREAM_DESKTOP: "stream-desktop",

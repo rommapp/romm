@@ -57,6 +57,8 @@
   "exit-without-saving": "Kaydetmeden çık",
   "full-screen": "Tam ekran",
   "hide-older-versions": "Eski sürümleri gizle",
+  "html5-load-failed": "Oyun başlatılamadı.",
+  "html5-screen": "HTML5 oyun ekranı",
   "https-required": "HTTPS üzerinden çalıştırılmalıdır. Site sahibiyle iletişime geçin.",
   "import-refusals-truncated": "{count} sorun daha gösterilmedi | {count} sorun daha gösterilmedi",
   "join-closed": "Bu oturum artık diğer oyunculara açık değil.",

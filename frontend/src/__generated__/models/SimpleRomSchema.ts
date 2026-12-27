@@ -298,6 +298,10 @@ export type SimpleRomSchema = {
      */
     has_if_story: boolean;
     /**
+     * True when the ROM is an HTML page, or a folder with one at its top level and no Flash movie beside it.
+     */
+    is_html5_game: boolean;
+    /**
      * The path of the file or folder relative to the library root: `fs_path` joined with `fs_name`.
      */
     full_path: string;

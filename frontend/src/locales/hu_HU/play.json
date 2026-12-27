@@ -57,6 +57,8 @@
   "exit-without-saving": "Kilépés mentés nélkül",
   "full-screen": "Teljes képernyő",
   "hide-older-versions": "Régebbi verziók elrejtése",
+  "html5-load-failed": "A játékot nem sikerült elindítani.",
+  "html5-screen": "HTML5 játékképernyő",
   "https-required": "HTTPS-en keresztül kell futtatni. Vedd fel a kapcsolatot az oldal tulajdonosával.",
   "import-refusals-truncated": "{count} további probléma nincs megjelenítve | {count} további probléma nincs megjelenítve",
   "join-closed": "Ez a munkamenet már nem áll nyitva más játékosok előtt.",

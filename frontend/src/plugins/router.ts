@@ -193,6 +193,11 @@ const routes = [
         component: routeComponent(ROUTES.PARCHMENT),
       },
       {
+        path: "rom/:rom/html5",
+        name: ROUTES.HTML5,
+        component: routeComponent(ROUTES.HTML5),
+      },
+      {
         path: "rom/:rom/ruffle",
         name: ROUTES.RUFFLE,
         component: routeComponent(ROUTES.RUFFLE),
