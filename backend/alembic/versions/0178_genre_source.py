@@ -1,7 +1,7 @@
 """Record which provider's genres each ROM shows, so the metadata priority can pick it
 
-Revision ID: 0177_genre_source
-Revises: 0176_sigil_save_keys
+Revision ID: 0178_genre_source
+Revises: 0177_client_tokens_enabled
 Create Date: 2026-12-27 00:00:00.000000
 
 """
@@ -17,8 +17,8 @@ from utils.roms_columns import (
     rebuild_generated_columns,
 )
 
-revision = "0177_genre_source"
-down_revision = "0176_sigil_save_keys"
+revision = "0178_genre_source"
+down_revision = "0177_client_tokens_enabled"
 branch_labels = None
 depends_on = None
 

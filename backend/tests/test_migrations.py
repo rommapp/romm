@@ -302,8 +302,8 @@ FACET_TRIGGERS_REVISION = "0175_ifdb_metadata.py"
         ("0171_arcadedb_metadata.py", "roms_facets"),
         ("0175_ifdb_metadata.py", "roms"),
         ("0175_ifdb_metadata.py", "roms_facets"),
-        ("0177_genre_source.py", "roms"),
-        ("0177_genre_source.py", "roms_facets"),
+        ("0178_genre_source.py", "roms"),
+        ("0178_genre_source.py", "roms_facets"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(
@@ -1292,7 +1292,7 @@ def test_the_genre_source_revision_downgrades_to_the_fixed_genre_order(
     platform: Platform,
 ):
     """Rebuilding the chain fires no trigger, so the downgrade re-mirrors the genres."""
-    migration = _load_migration("0177_genre_source.py")
+    migration = _load_migration("0178_genre_source.py")
     rom = make_rom(
         platform,
         "1943",
