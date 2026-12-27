@@ -194,14 +194,14 @@ async def remove_asset_file(file_path: str, what: str) -> None:
         log.error(f"{what} {hl(file_path)} not found on disk")
 
 
-async def release_thumbnail(screenshot: Screenshot | None) -> None:
-    """Drop a deleted save's or state's thumbnail, unless something still shows it."""
+def _release_thumbnail_row(screenshot: Screenshot) -> str | None:
+    """Drop an unused thumbnail's row, returning its file's path when the file goes too."""
     # A gallery screenshot sharing the stem is bound by chance, so it stays put.
-    if not screenshot or screenshot.is_gallery:
-        return
+    if screenshot.is_gallery:
+        return None
     # A save and a state of one stem share a thumbnail; the other keeps it.
     if db_screenshot_handler.is_bound(screenshot):
-        return
+        return None
     db_screenshot_handler.delete_screenshot(screenshot.id)
     path = f"{screenshot.file_path}/{screenshot.file_name}"
     # A filesystem that ignores case holds another row's spelling as this file.
@@ -209,8 +209,17 @@ async def release_thumbnail(screenshot: Screenshot | None) -> None:
         fs_asset_handler.is_same_file(path, f"{variant.file_path}/{variant.file_name}")
         for variant in db_screenshot_handler.get_name_variants(screenshot)
     ):
+        return None
+    return path
+
+
+async def release_thumbnail(screenshot: Screenshot | None) -> None:
+    """Drop a deleted save's or state's thumbnail, unless something still shows it."""
+    if not screenshot:
         return
-    await remove_asset_file(path, "Screenshot file")
+    path = await asyncio.to_thread(_release_thumbnail_row, screenshot)
+    if path is not None:
+        await remove_asset_file(path, "Screenshot file")
 
 
 def assert_backup(asset: Save | State) -> None:
@@ -235,9 +244,11 @@ def frozen_conflict(asset: Save | State) -> HTTPException:
 async def remove_save(save: Save) -> None:
     """Drop a save row with its file and screenshot."""
     # Read first: a screenshot linked by `save_id` goes with the row.
-    screenshot = save.screenshot
-    db_save_handler.delete_save(
-        save.id, content_hash=await fs_asset_handler.unrecorded_hash(save)
+    screenshot = await asyncio.to_thread(lambda: save.screenshot)
+    await asyncio.to_thread(
+        db_save_handler.delete_save,
+        save.id,
+        content_hash=await fs_asset_handler.unrecorded_hash(save),
     )
     await remove_asset_file(save.full_path, "Save file")
     await release_thumbnail(screenshot)

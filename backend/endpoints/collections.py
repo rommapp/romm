@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import Iterable, Sequence
 from datetime import datetime
@@ -47,7 +48,7 @@ from models.collection import (
     VirtualCollection,
 )
 from utils.router import APIRouter
-from utils.validation import ValidationError
+from utils.validation import BulkIds, ValidationError
 
 router = APIRouter(
     prefix="/collections",
@@ -568,7 +569,7 @@ async def update_collection(
             detail="Invalid list for rom_ids field in update collection",
         ) from e
     # The caller can't add roms hidden from them, nor drop members they can't see.
-    hidden = _hidden_rom_ids(request, parsed_rom_ids)
+    hidden = await asyncio.to_thread(_hidden_rom_ids, request, parsed_rom_ids)
     parsed_rom_ids = [
         rid for rid in parsed_rom_ids if rid not in hidden
     ] + collection.hidden_rom_ids
@@ -630,8 +631,12 @@ async def update_collection(
                     log.error(f"Invalid cover URL in update_collection: {str(e)}")
                     raise HTTPException(status_code=400, detail=str(e)) from e
 
-    updated_collection = db_collection_handler.update_collection(
-        id, cleaned_data, parsed_rom_ids, visibility=visibility
+    updated_collection = await asyncio.to_thread(
+        db_collection_handler.update_collection,
+        id,
+        cleaned_data,
+        parsed_rom_ids,
+        visibility=visibility,
     )
     changed = changed_fields(
         collection, cleaned_data, ("name", "description", "is_public")
@@ -647,8 +652,10 @@ async def update_collection(
         changed.append("cover")
     before_ids, after_ids = set(collection.rom_ids), set(updated_collection.rom_ids)
     if before_ids != after_ids:
-        refresh_affected_smart_collections(
-            sorted(before_ids ^ after_ids), membership_only=True
+        await asyncio.to_thread(
+            refresh_affected_smart_collections,
+            sorted(before_ids ^ after_ids),
+            membership_only=True,
         )
     if changed or before_ids != after_ids:
         _record_collection(
@@ -697,7 +704,7 @@ def update_collection_visibility(
 
 
 class CollectionRomsPayload(BaseModel):
-    rom_ids: list[int]
+    rom_ids: BulkIds
 
 
 @protected_route(
@@ -709,7 +716,7 @@ class CollectionRomsPayload(BaseModel):
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
-async def add_roms_to_collection(
+def add_roms_to_collection(
     request: Request,
     id: CollectionIdPath,
     payload: CollectionRomsPayload,
@@ -746,7 +753,7 @@ async def add_roms_to_collection(
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
-async def remove_roms_from_collection(
+def remove_roms_from_collection(
     request: Request,
     id: CollectionIdPath,
     payload: CollectionRomsPayload,

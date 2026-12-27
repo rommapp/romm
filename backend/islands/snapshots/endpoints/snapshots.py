@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    field_validator,
     model_validator,
 )
 from starlette.datastructures import UploadFile
@@ -83,6 +84,7 @@ from models.user import User
 from utils.auth import create_or_find_web_device, require_device, token_device_id
 from utils.router import APIRouter
 from utils.uploads import check_asset_upload_size, check_emulator_folder_name
+from utils.validation import MAX_LIST_VALUES
 
 router = APIRouter(prefix="/snapshots", tags=["snapshots"])
 
@@ -205,6 +207,13 @@ class ManifestPayload(ChannelKeyPayload):
     core_version: str | None = Field(
         default=None, max_length=EMULATOR_VERSION_MAX_LENGTH
     )
+
+    @field_validator("states")
+    @classmethod
+    def _bank_size(cls, value: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        if sum(map(len, value.values())) > MAX_LIST_VALUES:
+            raise ValueError(f"a snapshot holds at most {MAX_LIST_VALUES} states")
+        return value
 
     def to_manifest(
         self, copied: SaveEntry | None = None, source: Save | None = None

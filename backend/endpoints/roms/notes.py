@@ -10,12 +10,12 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
 from utils.router import APIRouter, RomIdPath
+from utils.validation import QueryValues
 
 router = APIRouter()
 
 DEFAULT_PUBLIC_ONLY = Query(False, description="Only return public notes")
 DEFAULT_SEARCH = Query(None, description="Search notes by title or content")
-DEFAULT_TAGS = Query(None, description="Filter by tags")
 
 
 @protected_route(
@@ -33,7 +33,7 @@ async def get_rom_notes(
     id: RomIdPath,
     public_only: bool = DEFAULT_PUBLIC_ONLY,
     search: str = DEFAULT_SEARCH,
-    tags: list[str] = DEFAULT_TAGS,
+    tags: Annotated[QueryValues[str], Query(description="Filter by tags")] = None,
 ) -> list[UserNoteSchema]:
     """Get all notes for a ROM."""
     visible_rom_or_404(request, db_rom_handler.get_rom_visibility(id), id)

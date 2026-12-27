@@ -25,6 +25,7 @@ from models.permission import (
     PermEntity,
     SystemGroupKey,
 )
+from utils.validation import MAX_LIST_VALUES
 
 AgeLimit = Annotated[int, Field(ge=0, le=MAX_AGE_LIMIT)]
 
@@ -213,7 +214,7 @@ class PermissionGroupCreate(BaseModel):
     description: str = ""
     is_default: bool = False
     color: str | None = None
-    grants: list[GrantSchemaIO] = []
+    grants: list[GrantSchemaIO] = Field(default=[], max_length=MAX_LIST_VALUES)
     age_limit: AgeLimit | None = None
     hide_unrated_roms: bool = False
 
@@ -225,7 +226,7 @@ class PermissionGroupUpdate(BaseModel):
     description: str | None = None
     is_default: bool | None = None
     color: str | None = None
-    grants: list[GrantSchemaIO] | None = None
+    grants: list[GrantSchemaIO] | None = Field(default=None, max_length=MAX_LIST_VALUES)
     # With `set_age_settings`, both are written as given; a null limit clears it.
     age_limit: AgeLimit | None = None
     hide_unrated_roms: bool = False
@@ -275,7 +276,9 @@ class UserPermissionsUpdate(BaseModel):
     # clear (fall back to default group), an id to assign.
     permission_group_id: int | None = None
     set_group: bool = False
-    overrides: list[OverrideSchemaIO] | None = None
+    overrides: list[OverrideSchemaIO] | None = Field(
+        default=None, max_length=MAX_LIST_VALUES
+    )
     # With `set_age_settings`, both are written as given; null inherits.
     age_limit: AgeLimit | None = None
     hide_unrated_roms: bool | None = None

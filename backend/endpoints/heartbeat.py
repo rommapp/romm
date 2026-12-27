@@ -96,6 +96,7 @@ from utils.platforms import get_supported_platforms
 from utils.rate_limit import enforce_rate_limit, get_client_ip
 from utils.rom_patcher import SUPPORTED_PATCH_EXTENSIONS
 from utils.router import APIRouter
+from utils.validation import ValueList
 
 # The endpoint is unauthenticated, and every probe passes through the provider's
 # process-global outbound limiter, where it competes with scans.
@@ -512,7 +513,7 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     },
 )
 async def create_setup_platforms(
-    request: Request, platform_slugs: list[str]
+    request: Request, platform_slugs: ValueList[str]
 ) -> SetupPlatformsResponse:
     """Create a library folder for each platform folder name in the body. Anyone can call it until the first admin user exists."""
 

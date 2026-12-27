@@ -25,6 +25,7 @@ from islands.snapshots.responses import (
 )
 from models.channel import CHANNEL_LABEL_MAX_LENGTH, Channel
 from utils.router import APIRouter
+from utils.validation import QueryValues
 
 router = APIRouter(prefix="/channels", tags=["channels"])
 
@@ -76,7 +77,7 @@ class ChannelAttachPayload(ChannelKeyPayload):
 def get_channels(
     request: Request,
     rom_file_id: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "The ID of a rom file whose channels to list. Repeat the"
@@ -86,7 +87,7 @@ def get_channels(
         ),
     ] = None,
     rom_id: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "The ID of a physical game whose channels to list. A physical game"
@@ -97,7 +98,7 @@ def get_channels(
         ),
     ] = None,
     channel_id: Annotated[
-        list[uuid.UUID] | None,
+        QueryValues[uuid.UUID],
         Query(
             description=(
                 "The ID of a channel to include. Repeat the parameter for"

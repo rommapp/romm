@@ -1,5 +1,5 @@
 import re
-from typing import Annotated, Final
+from typing import Annotated, Final, TypeVar
 
 from pydantic import AfterValidator, Field
 
@@ -25,8 +25,33 @@ EMAIL_PATTERN = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 MAX_ROM_IDS_PER_QUERY: Final = 500
 
 
-def dedupe_in_order[T](items: list[T] | None) -> list[T] | None:
+# PostgreSQL takes at most 65,535 parameters, so one request's ids fit a statement.
+MAX_BULK_IDS: Final = 50_000
+
+# Upper bound on any other list of values a request carries, such as a filter's.
+MAX_LIST_VALUES: Final = 1_000
+
+T = TypeVar("T")
+
+
+def dedupe_in_order[ItemT](items: list[ItemT] | None) -> list[ItemT] | None:
     return None if items is None else list(dict.fromkeys(items))
+
+
+# The ids of a bulk action in a request body.
+BulkIds = Annotated[
+    list[int], Field(max_length=MAX_BULK_IDS), AfterValidator(dedupe_in_order)
+]
+
+# Any other list in a request. An optional one is `ValueList[str] | None`.
+ValueList = Annotated[
+    list[T], Field(max_length=MAX_LIST_VALUES), AfterValidator(dedupe_in_order)
+]
+
+# A repeatable query parameter. FastAPI needs the null inside the annotation.
+QueryValues = Annotated[
+    list[T] | None, Field(max_length=MAX_LIST_VALUES), AfterValidator(dedupe_in_order)
+]
 
 
 # Shared by every route that scopes a query to a set of ROMs, so the cap and
@@ -54,13 +79,13 @@ def narrow_rom_id_scope(
 
 
 def parse_comma_separated_ids(value: str, field_name: str = "ID") -> list[int]:
-    """Parse a comma-separated list of integer IDs from a query parameter.
+    """Parse a comma-separated list of integer IDs from a query parameter, each once.
 
     Raises:
         ValidationError: If any entry is not an integer.
     """
     try:
-        return [int(part) for part in value.split(",") if part.strip()]
+        return list(dict.fromkeys(int(p) for p in value.split(",") if p.strip()))
     except ValueError as exc:
         raise ValidationError(
             f"Invalid {field_name} format. Must be comma-separated integers.",

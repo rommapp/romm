@@ -23,6 +23,7 @@ from sqlalchemy.orm import QueryableAttribute
 from logger.logger import log
 from models.collection import VirtualCollectionId
 from models.rom import RomFacets
+from utils.validation import QueryValues
 
 
 class FilterKind(StrEnum):
@@ -152,7 +153,7 @@ class RomFilterParams(BaseModel):
         ),
     ] = None
     platform_ids: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Field(
             description="Platform internal ids. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned, or none of them when `platforms_logic` is 'none'."
         ),
@@ -250,85 +251,85 @@ class RomFilterParams(BaseModel):
         ),
     ] = False
     genres: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated genre. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     franchises: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated franchise. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     collections: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated collection. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     companies: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated company. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     publishers: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated publisher. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     developers: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated developer. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     age_ratings: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated age rating. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     statuses: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description=f"Game status, set by the current user. Use `{NO_STATUS}` to match games with no status set. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     regions: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated region tag. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     languages: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated language tag. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     player_counts: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated player count. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     metadata_providers: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Matched metadata provider (igdb, moby, ss, ra, launchbox, hasheous, flashpoint, hltb, demozoo, pouet, csdb, steam, gog, arcadedb, ifdb, gamelist, libretro). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     tags: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated custom tag (parsed from the filename, e.g. Proto, Beta, Demo). Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
     ] = None
     game_modes: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Associated game mode, such as `Co-operative`. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),
@@ -340,7 +341,7 @@ class RomFilterParams(BaseModel):
         ),
     ] = "any"
     release_types: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Field(
             description="Release type, such as `homebrew`, `hack`, `translation` or `prototype`. Multiple values are allowed by repeating the parameter, and results that match any of the values will be returned."
         ),

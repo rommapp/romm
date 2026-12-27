@@ -24,7 +24,7 @@ from models.notification_channel import (
     NotificationChannelMinLevel,
     NotificationChannelType,
 )
-from utils.validation import EMAIL_PATTERN
+from utils.validation import EMAIL_PATTERN, ValueList
 
 ChannelName = Annotated[
     str, Field(min_length=1, max_length=NOTIFICATION_CHANNEL_NAME_MAX_LENGTH)
@@ -120,7 +120,7 @@ class NotificationChannelSchema(BaseModel):
 
 class _ChannelFilters(BaseModel):
     min_level: NotificationChannelMinLevel = NotificationChannelMinLevel.INFO
-    topics: list[NotificationTopic] | None = None
+    topics: ValueList[NotificationTopic] | None = None
     """The topics the channel forwards. Null forwards every topic."""
 
 
@@ -162,7 +162,7 @@ class NotificationChannelUpdatePayload(BaseModel):
     name: ChannelName | None = None
     enabled: bool | None = None
     min_level: NotificationChannelMinLevel | None = None
-    topics: list[NotificationTopic] | None = None
+    topics: ValueList[NotificationTopic] | None = None
     url: ChannelUrl | None = None
     secret: ChannelSecret | None = None
     address: EmailAddress | None = None

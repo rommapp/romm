@@ -1031,14 +1031,16 @@ class DBRomsHandler(DBBaseHandler):
         return RomInstallTarget(**row._mapping) if row else None
 
     @begin_session
-    def get_rom_deletion_target(
+    def get_rom_deletion_targets(
         self,
-        id: int,
+        ids: Sequence[int],
         *,
         session: Session = INJECTED_SESSION,
-    ) -> RomDeletionTarget | None:
-        """The columns the bulk-delete route reads off one rom, and no relations."""
-        row = session.execute(
+    ) -> dict[int, RomDeletionTarget]:
+        """The columns the bulk-delete route reads off each rom, by id, and no relations."""
+        if not ids:
+            return {}
+        rows = session.execute(
             select(
                 *ROM_VISIBILITY_COLUMNS,
                 Rom.name,
@@ -1049,9 +1051,9 @@ class DBRomsHandler(DBBaseHandler):
                 Platform.custom_name.label("platform_custom_name"),
             )
             .join(Platform, Rom.platform_id == Platform.id)
-            .where(Rom.id == id)
-        ).one_or_none()
-        return RomDeletionTarget(**row._mapping) if row else None
+            .where(Rom.id.in_(ids))
+        ).all()
+        return {row.id: RomDeletionTarget(**row._mapping) for row in rows}
 
     @begin_session
     @with_simple_details

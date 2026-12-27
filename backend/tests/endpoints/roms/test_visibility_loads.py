@@ -152,7 +152,7 @@ def test_delete_game_file_resolves_the_rom_without_the_related_load(
     _rom_lookup(executed_statements, LABEL_LOOKUP)
 
 
-def test_bulk_delete_resolves_each_rom_without_the_related_load(
+def test_bulk_delete_resolves_its_roms_at_once_without_the_related_load(
     client: TestClient,
     access_token: str,
     platform: Platform,
@@ -175,7 +175,7 @@ def test_bulk_delete_resolves_each_rom_without_the_related_load(
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["successful_items"] == len(targets)
 
-    _rom_lookup(executed_statements, DELETE_TARGET_LOOKUP, count=len(targets))
+    _rom_lookup(executed_statements, DELETE_TARGET_LOOKUP)
 
 
 def test_hidden_rom_file_read_resolves_the_rom_without_the_related_load(

@@ -1,6 +1,7 @@
 from pydantic import Field, field_validator
 
 from handler.auth.constants import DEVICE_EXCLUDED_SCOPES, Scope
+from utils.validation import ValueList
 
 from ..base import BaseModel, UTCDatetime
 
@@ -63,7 +64,7 @@ class DeviceAuthPendingSchema(BaseModel):
 
 class DeviceAuthApprovePayload(BaseModel):
     user_code: str = Field(min_length=1, max_length=32)
-    approved_scopes: list[str] = Field(min_length=1)
+    approved_scopes: ValueList[str] = Field(min_length=1)
     device_name: str | None = Field(default=None, max_length=255)
     expires_in: str | None = None
 

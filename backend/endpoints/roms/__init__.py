@@ -1,3 +1,4 @@
+import asyncio
 import binascii
 import json
 import posixpath
@@ -209,8 +210,11 @@ from utils.screenshots import continue_playing_screenshot
 from utils.uploads import check_asset_upload_size
 from utils.validation import (
     MAX_ROM_IDS_PER_QUERY,
+    BulkIds,
+    QueryValues,
     RomIdScope,
     ValidationError,
+    ValueList,
     dedupe_in_order,
     parse_comma_separated_ids,
 )
@@ -813,7 +817,7 @@ def get_roms(
         ),
     ] = None,
     released_days: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Query(
             description=(
                 "Days of the year the rom was released on, as 'M-D' (e.g. '9-8'),"
@@ -1125,7 +1129,7 @@ def get_rom_identifiers(
 def get_random_rom(
     request: Request,
     platform_ids: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "Platform internal ids. Multiple values are allowed by repeating the"
@@ -2039,7 +2043,7 @@ class PhysicalRomCreateForm(BaseModel):
     """Game name to match metadata against."""
     upc: str | None = None
     """UPC/EAN/barcode of the physical copy."""
-    metadata_sources: list[str] | None = None
+    metadata_sources: ValueList[str] | None = None
     """Metadata providers to match against; defaults to all enabled."""
 
 
@@ -2399,7 +2403,7 @@ async def update_rom(
         ),
     ] = None,
     remove_media: Annotated[
-        list[MetadataMediaType] | None,
+        QueryValues[MetadataMediaType],
         Query(
             description="The kinds of artwork whose files to delete from the rom's platform media folder, so the metadata providers' show again. The kinds `media_type` refuses are refused here too."
         ),
@@ -2837,14 +2841,14 @@ async def convert_rom_to_folder(
 async def delete_roms(
     request: Request,
     roms: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of rom ids to delete from database.",
             embed=True,
         ),
     ],
     delete_from_fs: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of rom ids to delete from filesystem.",
             default_factory=list,
@@ -2863,8 +2867,11 @@ async def delete_roms(
     actor = AuditActor.from_request(request)
     audit_drafts: list[AuditDraft] = []
 
+    targets = await asyncio.to_thread(db_rom_handler.get_rom_deletion_targets, roms)
+    ids_on_disk = set(delete_from_fs)
+
     for id in roms:
-        rom = db_rom_handler.get_rom_deletion_target(id)
+        rom = targets.get(id)
 
         # Hidden roms are masked as not-found rather than reported deletable.
         if not rom or not perms.can_see_rom(rom):
@@ -2874,7 +2881,7 @@ async def delete_roms(
 
         removed = False
         try:
-            if id in delete_from_fs:
+            if id in ids_on_disk:
                 log.info(f"Deleting {hl(rom.fs_name)} from filesystem")
                 try:
                     rom_path = f"{rom.fs_path}/{rom.fs_name}"
@@ -2908,7 +2915,7 @@ async def delete_roms(
             log.info(
                 f"Deleting {hl(str(rom.name or 'ROM'), color=BLUE)} [{hl(rom.fs_name)}] from database"
             )
-            db_rom_handler.delete_rom(id)
+            await asyncio.to_thread(db_rom_handler.delete_rom, id)
             # Recorded as soon as the row is gone, whatever becomes of its resources.
             audit_drafts.append(
                 AuditDraft(
@@ -2935,11 +2942,11 @@ async def delete_roms(
             failed_ids.append(id)
             errors.append(f"Failed to delete ROM {id}")
 
-    record_many(audit_drafts)
+    await asyncio.to_thread(record_many, audit_drafts)
     if deleted_ids:
         # Deleted ROMs would otherwise linger in the cached smart collection
         # membership until the next scan.
-        refresh_affected_smart_collections(deleted_ids)
+        await asyncio.to_thread(refresh_affected_smart_collections, deleted_ids)
 
     return {
         "successful_items": len(deleted_ids),
@@ -2949,14 +2956,14 @@ async def delete_roms(
 
 
 class RomLocksScope(BaseModel):
-    rom_ids: list[int] | None = None
+    rom_ids: BulkIds | None = None
     """The roms covered. With neither this nor `platform_id`, every rom in the library is covered."""
     platform_id: int | None = None
     """The platform whose roms are covered."""
 
 
 class RomLocksUpdate(RomLocksScope):
-    fields: list[LockableField] = Field(min_length=1)
+    fields: ValueList[LockableField] = Field(min_length=1)
     """The fields to lock or unlock."""
     locked: bool
     """True locks the fields, false unlocks them."""
@@ -2991,7 +2998,7 @@ _LOCKS_PLATFORM_NOT_FOUND: Final[dict[int | str, dict[str, Any]]] = {
     [Scope.ROMS_READ],
     responses=_LOCKS_PLATFORM_NOT_FOUND,
 )
-async def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocksSummary:
+def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocksSummary:
     """Count how many of the listed roms, a platform's roms, or the whole library lock each field."""
     _locks_platform(request, body.platform_id)
     total, counts = db_rom_handler.count_locked_fields(
@@ -3010,9 +3017,7 @@ async def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocks
     [Scope.ROMS_WRITE],
     responses=_LOCKS_PLATFORM_NOT_FOUND,
 )
-async def update_rom_locks(
-    request: Request, body: RomLocksUpdate
-) -> BulkOperationResponse:
+def update_rom_locks(request: Request, body: RomLocksUpdate) -> BulkOperationResponse:
     """Lock or unlock fields on the listed roms, a platform's roms, or the whole library.
 
     A locked field keeps its value through scans and rematches.

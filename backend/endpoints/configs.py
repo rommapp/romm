@@ -38,6 +38,7 @@ from models.audit_event import AuditAction, AuditTargetType
 from models.platform import PLATFORM_SLUG_MAX_LENGTH
 from utils.filesystem import check_folder_name, check_plain_text
 from utils.router import APIRouter
+from utils.validation import ValueList
 
 router = APIRouter(
     prefix="/config",
@@ -111,14 +112,14 @@ class ScanSettingsPayload(BaseModel):
     `artwork_priority`.
     """
 
-    metadata_priority: list[str]
-    artwork_priority: list[str]
-    cover_priority: list[str] | None = None
-    screenshot_priority: list[str] | None = None
-    manual_priority: list[str] | None = None
+    metadata_priority: ValueList[str]
+    artwork_priority: ValueList[str]
+    cover_priority: ValueList[str] | None = None
+    screenshot_priority: ValueList[str] | None = None
+    manual_priority: ValueList[str] | None = None
     region_priority: list[ConfigText] = Field(max_length=CODE_PRIORITY_MAX_ITEMS)
     language_priority: list[ConfigText] = Field(max_length=CODE_PRIORITY_MAX_ITEMS)
-    media: list[MetadataMediaType]
+    media: ValueList[MetadataMediaType]
     gamelist_export: bool
     gamelist_thumbnail: MetadataMediaType
     gamelist_image: MetadataMediaType

@@ -41,6 +41,7 @@ from utils.client_tokens import (
     validate_token_within_caller,
 )
 from utils.router import APIRouter
+from utils.validation import ValueList
 
 router = APIRouter(
     prefix="/client-tokens",
@@ -52,7 +53,7 @@ MAX_TOKENS_PER_USER = 25
 
 class ClientTokenCreatePayload(BaseModel):
     name: str
-    scopes: list[str] = Field(min_length=1)
+    scopes: ValueList[str] = Field(min_length=1)
     expires_in: str | None = None
 
 

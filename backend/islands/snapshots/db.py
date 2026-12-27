@@ -31,7 +31,7 @@ from islands.snapshots.queries import (
     ReleasedContent,
     SlotHead,
     StoredContent,
-    channel_for_slot,
+    channels_for_slots,
     held_ids,
     held_save_ids,
     keyed_to,
@@ -127,32 +127,34 @@ class DBSnapshotsHandler(DBBaseHandler):
                 )
             ).all()
         )
-        heads: dict[tuple[int, str], SlotHead] = {}
-        for rom_id, slot in slots:
-            if rom_id not in kept:
-                continue
-            channel_id = channel_for_slot(session, user_id, rom_id, slot, create=False)
-            if channel_id is None:
-                continue
-            query = (
-                select(Save, Snapshot.id, Snapshot.created_at)
-                .join(Snapshot, Snapshot.save_id == Save.id)
-                .join(Channel, Channel.current_snapshot_id == Snapshot.id)
-                .where(
-                    Channel.id == channel_id,
-                    or_(Save.format.is_(None), Save.format == SaveFormat.NATIVE),
-                )
+        channel_ids = channels_for_slots(
+            session, user_id, {key for key in slots if key[0] in kept}
+        )
+        if not channel_ids:
+            return {}
+        query = (
+            select(Channel.id, Save, Snapshot.id, Snapshot.created_at)
+            .join(Snapshot, Channel.current_snapshot_id == Snapshot.id)
+            .join(Save, Snapshot.save_id == Save.id)
+            .where(
+                Channel.id.in_(set(channel_ids.values())),
+                or_(Save.format.is_(None), Save.format == SaveFormat.NATIVE),
             )
-            if not include_hardcore:
-                query = query.where(Channel.is_hardcore.is_(False))
-            row = session.execute(query).first()
-            if row is None or not may_load(row[0], emulators, cores):
-                continue
-            save, snapshot_id, current_since = row
-            heads[(rom_id, slot)] = SlotHead(
-                save, channel_id, snapshot_id, current_since
-            )
-        return heads
+        )
+        if not include_hardcore:
+            query = query.where(Channel.is_hardcore.is_(False))
+        heads = {
+            channel_id: SlotHead(save, channel_id, snapshot_id, current_since)
+            for channel_id, save, snapshot_id, current_since in session.execute(
+                query
+            ).all()
+            if may_load(save, emulators, cores)
+        }
+        return {
+            key: heads[channel_id]
+            for key, channel_id in channel_ids.items()
+            if channel_id in heads
+        }
 
     @begin_session
     def channel_slots(

@@ -1,9 +1,10 @@
 """Snapshot queries the rom, save and state handlers share, free of handler.database imports."""
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
@@ -27,6 +28,7 @@ from models.assets import Save, Screenshot, State
 from models.channel import Channel
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotState
+from utils.database import is_postgresql
 from utils.sql_dialect import DialectCase
 
 
@@ -318,59 +320,171 @@ def refresh_backup_digests(
     session.flush()
 
 
+@dataclass(frozen=True)
+class _RomKeys:
+    """The file key a ROM's slots file under, and the keys of its other files."""
+
+    platform_id: int
+    key: FileKey | None
+    others: Sequence[FileKey]
+
+
+def _rom_keys(session: Session, rom_ids: Collection[int]) -> dict[int, _RomKeys]:
+    files: dict[int, list[RomFile]] = {}
+    for rom_file in session.scalars(
+        select(RomFile).where(RomFile.rom_id.in_(rom_ids))
+    ).all():
+        files.setdefault(rom_file.rom_id, []).append(rom_file)
+    keys: dict[int, _RomKeys] = {}
+    for rom in session.scalars(select(Rom).where(Rom.id.in_(rom_ids))).unique().all():
+        games = channel_files(files.get(rom.id, []))
+        key = FileKey.of_physical(rom) if rom.never_has_file else sync_key(games)
+        others = [k for k in map(FileKey.of_file, games) if k != key]
+        keys[rom.id] = _RomKeys(rom.platform_id, key, others)
+    return keys
+
+
+class _ChannelIndex:
+    """Channels by scope, lowercase label and file, pairing keys as `FileKey.matches` does."""
+
+    def __init__(self, channels: Iterable[Channel]):
+        self._first: dict[tuple[Any, ...], tuple[int, uuid.UUID]] = {}
+        self._labels: set[tuple[int, str]] = set()
+        for age, channel in enumerate(channels):
+            label = channel.label.lower()
+            key = FileKey.of_channel(channel)
+            named = (key.name, key.size)
+            handles = [
+                ("named", *named),
+                ("hashed", key.sha1) if key.sha1 else ("unhashed", *named),
+            ]
+            if channel.rom_id is not None:
+                self._labels.add((channel.rom_id, label))
+            for handle in handles:
+                for scope in (None, channel.rom_id):
+                    self._first.setdefault(
+                        (channel.platform_id, scope, label, *handle), (age, channel.id)
+                    )
+
+    def find(
+        self,
+        platform_id: int,
+        label: str,
+        keys: Iterable[FileKey],
+        rom_id: int | None = None,
+    ) -> uuid.UUID | None:
+        """The first channel keyed to any of `keys`, only among `rom_id`'s when given."""
+        if rom_id is not None and (rom_id, label) not in self._labels:
+            return None
+        found = []
+        for key in keys:
+            named = (key.name, key.size)
+            handles = (
+                [("hashed", key.sha1), ("unhashed", *named)]
+                if key.sha1
+                else [("named", *named)]
+            )
+            for handle in handles:
+                match = self._first.get((platform_id, rom_id, label, *handle))
+                if match is not None:
+                    found.append(match)
+        return min(found)[1] if found else None
+
+
+def _labelled_channels(
+    session: Session, user_id: int, wanted: Collection[tuple[int, str]]
+) -> dict[tuple[int, str], uuid.UUID]:
+    """The user's oldest channel for each (rom_id, lowercase label), where it has one."""
+    roms = _rom_keys(session, {rom_id for rom_id, _ in wanted}) if wanted else {}
+    files = [rom.key for rom in roms.values() if rom.key]
+    if not files:
+        return {}
+    index = _ChannelIndex(
+        session.scalars(
+            select(Channel)
+            .where(
+                Channel.user_id == user_id,
+                Channel.platform_id.in_({rom.platform_id for rom in roms.values()}),
+                # Clients vary a slot's case; MariaDB's collation ignores it, PostgreSQL's doesn't.
+                func.lower(Channel.label).in_({label for _, label in wanted}),
+                or_(
+                    Channel.target_file_hash.in_({k.sha1 for k in files if k.sha1}),
+                    Channel.target_file_name.in_({k.name for k in files}),
+                    Channel.rom_id.in_(set(roms)),
+                ),
+            )
+            .order_by(Channel.created_at)
+        ).all()
+    )
+    found: dict[tuple[int, str], uuid.UUID] = {}
+    for rom_id, label in wanted:
+        rom = roms.get(rom_id)
+        if rom is None or rom.key is None:
+            continue
+        channel_id = index.find(rom.platform_id, label, [rom.key])
+        if channel_id is None:
+            # A file added to the ROM can move its sync file, and the ROM's channel
+            # on another of its files is still the slot's.
+            channel_id = index.find(rom.platform_id, label, rom.others, rom_id)
+        if channel_id is not None:
+            found[(rom_id, label)] = channel_id
+    return found
+
+
+def channels_for_slots(
+    session: Session, user_id: int, slots: Collection[tuple[int, str]]
+) -> dict[tuple[int, str], uuid.UUID]:
+    """The channel each legacy (rom_id, slot) files its saves under, where it has
+    one, in a fixed number of queries. A linked slot keeps its channel."""
+    labels = {key: label.lower() for key in slots if (label := channel_label(key[1]))}
+    if not labels:
+        return {}
+    # MariaDB's collation ignores a slot's case; PostgreSQL's doesn't.
+    fold = str if is_postgresql(session.get_bind()) else str.casefold
+    linked: dict[tuple[int | None, str], uuid.UUID] = {}
+    for rom_id, slot, channel_id in session.execute(
+        select(Save.rom_id, Save.slot, Save.channel_id)
+        .where(
+            Save.user_id == user_id,
+            Save.rom_id.in_({rom_id for rom_id, _ in labels}),
+            Save.slot.in_({slot for _, slot in labels}),
+            Save.channel_id.is_not(None),
+        )
+        .order_by(Save.updated_at.desc())
+    ).all():
+        if slot is not None and channel_id is not None:
+            linked.setdefault((rom_id, fold(slot)), channel_id)
+    found = {
+        (rom_id, slot): linked[(rom_id, fold(slot))]
+        for rom_id, slot in labels
+        if (rom_id, fold(slot)) in linked
+    }
+    named = _labelled_channels(
+        session,
+        user_id,
+        {(key[0], label) for key, label in labels.items() if key not in found},
+    )
+    for key, label in labels.items():
+        if key not in found and (key[0], label) in named:
+            found[key] = named[(key[0], label)]
+    return found
+
+
 def channel_for_slot(
     session: Session, user_id: int, rom_id: int, slot: str, create: bool = True
 ) -> uuid.UUID | None:
     """The channel a legacy upload to `slot` files its save under, created on
-    first use when `create` is set. A linked slot keeps its channel."""
+    first use when `create` is set."""
+    existing = channels_for_slots(session, user_id, [(rom_id, slot)]).get(
+        (rom_id, slot)
+    )
     label = channel_label(slot)
-    if label is None:
-        return None
-    linked = session.scalar(
-        select(Save.channel_id)
-        .where(
-            Save.user_id == user_id,
-            Save.rom_id == rom_id,
-            Save.slot == slot,
-            Save.channel_id.is_not(None),
-        )
-        .order_by(Save.updated_at.desc())
-        .limit(1)
-    )
-    if linked is not None:
-        return linked
-
-    rom = session.get(Rom, rom_id)
-    if rom is None:
-        return None
-    files = channel_files(
-        session.scalars(select(RomFile).where(RomFile.rom_id == rom_id))
-    )
-    key = FileKey.of_physical(rom) if rom.never_has_file else sync_key(files)
-    if key is None:
-        return None
-    named = (
-        select(Channel.id)
-        .where(
-            Channel.user_id == user_id,
-            Channel.platform_id == rom.platform_id,
-            # Clients vary a slot's case; MariaDB's collation ignores it, PostgreSQL's doesn't.
-            func.lower(Channel.label) == label.lower(),
-        )
-        .order_by(Channel.created_at)
-        .limit(1)
-    )
-    existing = session.scalar(named.where(keyed_to(key)))
-    # A file added to the ROM can move its sync file, and the ROM's channel
-    # on another of its files is still the slot's.
-    others = [k for k in map(FileKey.of_file, files) if k != key]
-    if existing is None and others:
-        existing = session.scalar(
-            named.where(Channel.rom_id == rom_id, or_(*map(keyed_to, others)))
-        )
-    if existing is not None or not create:
+    if existing is not None or not create or label is None:
         return existing
-    channel = key.new_channel(user_id, rom_id, rom.platform_id, label)
+    rom = _rom_keys(session, [rom_id]).get(rom_id)
+    if rom is None or rom.key is None:
+        return None
+    channel = rom.key.new_channel(user_id, rom_id, rom.platform_id, label)
     session.add(channel)
     session.flush()
     return channel.id

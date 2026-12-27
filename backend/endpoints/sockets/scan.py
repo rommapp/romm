@@ -122,6 +122,7 @@ from utils import emoji
 from utils.context import initialize_context
 from utils.gamelist_exporter import GamelistExporter
 from utils.pegasus_exporter import PegasusExporter
+from utils.validation import BulkIds, ValueList
 
 STOP_SCAN_FLAG: Final = "scan:stop"
 
@@ -1632,11 +1633,11 @@ class ScanPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: ScanType = ScanType.QUICK
-    platforms: list[int] = []
-    platform_fs_slugs: list[str] = []
-    roms_ids: list[int] = []
+    platforms: BulkIds = []
+    platform_fs_slugs: ValueList[str] = []
+    roms_ids: BulkIds = []
     # If left out, the scan uses every enabled source, as a scheduled scan does.
-    apis: list[MetadataSource] | None = None
+    apis: ValueList[MetadataSource] | None = None
     launchbox_remote_enabled: bool = True
 
     def scan_kwargs(self) -> dict[str, Any]:

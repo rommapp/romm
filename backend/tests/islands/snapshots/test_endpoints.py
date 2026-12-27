@@ -41,6 +41,7 @@ from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind
 from models.user import User
 from utils.uploads import strip_datetime_tag
+from utils.validation import MAX_LIST_VALUES
 
 STATE = b"state-bytes"
 

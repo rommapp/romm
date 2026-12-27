@@ -1,3 +1,4 @@
+import asyncio
 import io
 import os
 import zipfile
@@ -51,6 +52,7 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import (
     get_rom_visibility_filter,
     owned_rom_asset_or_404,
+    owned_rom_assets_or_404,
     readable_rom_asset_or_404,
     visible_rom_or_404,
 )
@@ -107,7 +109,13 @@ from utils.uploads import (
     check_emulator_folder_name,
     sanitize_asset_filename,
 )
-from utils.validation import RomIdScope, narrow_rom_id_scope
+from utils.validation import (
+    BulkIds,
+    QueryValues,
+    RomIdScope,
+    ValueList,
+    narrow_rom_id_scope,
+)
 
 
 def _build_save_schema(
@@ -885,7 +893,7 @@ def conversion_params(
         ),
     ] = None,
     option: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Query(
             description="An emulator option that changes the save's shape, as key:value. Repeatable."
         ),
@@ -898,7 +906,7 @@ def conversion_params(
         ),
     ] = None,
     companion: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "The ID of a save from a game whose saves this game reads. The"
@@ -1432,7 +1440,7 @@ def update_save_labels(
     request: Request,
     id: SaveIdPath,
     labels: Annotated[
-        list[str],
+        ValueList[str],
         Body(
             embed=True,
             description="The new list of labels. It replaces the existing labels.",
@@ -1510,7 +1518,7 @@ async def rename_save(
 async def delete_saves(
     request: Request,
     saves: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of save ids to delete from database.",
             embed=True,
@@ -1524,16 +1532,12 @@ async def delete_saves(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
 
     affected_rom_ids: set[int] = set()
+    found = await asyncio.to_thread(
+        db_save_handler.get_saves_by_ids, request.user.id, saves
+    )
     # Resolved up front, so a bad id fails the batch before anything is removed.
-    owned = [
-        owned_rom_asset_or_404(
-            request,
-            db_save_handler.get_save_by_id(save_id),
-            f"Save with ID {save_id} not found",
-        )
-        for save_id in saves
-    ]
-    assert_backups(owned)
+    owned = owned_rom_assets_or_404(request, saves, found, "Save")
+    await asyncio.to_thread(assert_backups, owned)
     for save in owned:
         affected_rom_ids.add(save.attached_rom_id)
         log.info(
@@ -1541,7 +1545,9 @@ async def delete_saves(
         )
         await remove_save(save)
 
-    refresh_affected_smart_collections(list(affected_rom_ids), membership_only=True)
+    await asyncio.to_thread(
+        refresh_affected_smart_collections, list(affected_rom_ids), membership_only=True
+    )
 
     return saves
 
