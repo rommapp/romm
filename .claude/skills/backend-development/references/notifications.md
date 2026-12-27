@@ -9,13 +9,13 @@ await notify(user.id, NotificationKind.SCAN_COMPLETED, NotificationLevel.SUCCESS
 await notify_admins("custom", NotificationLevel.WARNING, title="Disk almost full")
 ```
 
-A `NotificationKind` is translated by the client from `data`; a new one needs a describer in `frontend/src/utils/notifications.ts` and locale keys. Until then, or for a one-off, pass any other kind with `title`, `body`, `link` and `icon`. Both helpers log and swallow failures, so a job never fails over reporting itself.
+A `NotificationKind` is translated by the client from `data`; a new one needs a describer in `frontend/src/app/utils/notifications.ts` and locale keys. Until then, or for a one-off, pass any other kind with `title`, `body`, `link` and `icon`. Both helpers log and swallow failures, so a job never fails over reporting itself.
 
 A client may send its own notification through `POST /api/notifications`, carrying `title`, `body`, `icon` (`mdi-*`) and `link`, which must be a path inside RomM. RomM's own `kind`s are reserved; any other (`custom`, `argosy.sync_done`) is shown as sent.
 
 A task reports its success from `run_task_by_name`. Its failure is reported by `report_task_failure`, an exception handler `RomMWorker` installs, so a timeout, a killed work horse or a dead worker also sends a notification, for cron runs as well as manual ones. The handler can run in the worker parent, so it enqueues `notify_task_failure` on the default queue rather than loading the notification stack there.
 
-## Notification channels (`islands/notification_channels/`)
+## Notification channels (`app/islands/notification_channels/`)
 
 Each user forwards their own notifications to other services. A channel is one of three types:
 

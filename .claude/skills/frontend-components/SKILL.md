@@ -27,11 +27,13 @@ Related skills: `frontend-theming` (tokens/colors), `frontend-input` (focus/game
 
 ## The three tiers
 
-| Tier                  | Path                        | Prefix         | Stores/services/router/emitter/i18n | Story     | Domain knowledge                  |
-| --------------------- | --------------------------- | -------------- | ----------------------------------- | --------- | --------------------------------- |
-| **Primitive**         | `src/lib/`                  | `R*` mandatory | **No**                              | Mandatory | None                              |
-| **Shared composite**  | `src/components/shared/`    | no prefix      | Yes                                 | Optional  | Cross-feature, no specific domain |
-| **Feature composite** | `src/components/<feature>/` | no prefix      | Yes                                 | Optional  | Feature-specific                  |
+| Tier                  | Path                                                                                     | Prefix         | Stores/services/router/emitter/i18n | Story     | Domain knowledge                  |
+| --------------------- | ---------------------------------------------------------------------------------------- | -------------- | ----------------------------------- | --------- | --------------------------------- |
+| **Primitive**         | `src/lib/`                                                                               | `R*` mandatory | **No**                              | Mandatory | None                              |
+| **Shared composite**  | `src/app/components/shared/`                                                             | no prefix      | Yes                                 | Optional  | Cross-feature, no specific domain |
+| **Feature composite** | In the route's `_` folder, or `src/app/components/<feature>/` when several routes use it | no prefix      | Yes                                 | Optional  | Feature-specific                  |
+
+"Where a file goes" in `frontend/AGENTS.md` has the placement rules, and `npm run check:folders` checks them.
 
 ### A component is a primitive only if all three hold
 
@@ -81,20 +83,20 @@ If any fails: **shared composite** if generic across features, **feature composi
 import { computed, ref } from "vue";
 import type { SimpleRom } from "@/__generated__";
 // 4. v2 feature siblings
-import GameCard from "@/components/GameCard.vue";
+import GameCard from "@/app/components/GameCard/GameCard.vue";
 // 3. v2 composables / shared
-import { useCan } from "@/composables/useCan";
-import { RButton, RDialog } from "@/lib";
+import { useCan } from "@/app/composables/useCan";
 // 5. Canonical shared resources
-import storeAuth from "@/stores/auth";
+import storeAuth from "@/app/stores/auth";
+import { RButton, RDialog } from "@/lib";
 ```
 
 - `@/lib`: primitives barrel. `@/...`: anything else under `src/`. Never relative paths (`../../foo`) when an alias exists.
-- Shared types live in `src/types/`; backend types come from `src/__generated__/`.
+- Shared types live in `src/app/types/`; backend types come from `src/__generated__/`.
 
 ### Composables
 
-- `use` prefix; single named export from `composables/useFoo/index.ts`; fully typed args/return; no side effects on module load (init on first call).
+- `use` prefix; single named export from `useFoo/index.ts`; fully typed args/return; no side effects on module load (init on first call).
 
 ### Console logging
 
@@ -116,7 +118,7 @@ import storeAuth from "@/stores/auth";
 
 A (?) icon opens the matching page of docs.romm.app in a new tab. Add one to any screen, section, setting group or dialog that has its own page or heading in the docs. An (i) icon is different: it explains something in place.
 
-**Adding one:** add the page or heading to `utils/docsLinks.ts`, then use its key.
+**Adding one:** add the page or heading to `app/utils/docsLinks.ts`, then use its key.
 
 - In a `SettingsSection` or `SettingsSubsection`, set the `docs` prop.
 - In an `RDialog`, use `<DocsLink dialog>` in the `header-actions` slot.
@@ -150,4 +152,4 @@ Check every state of the panel (empty, filled and phone width), since each one c
 
 ## Known debt (focused follow-ups)
 
-- **Left over from v1**: drop `.r-*` scope classes (tokens move to `:root`); simplify `useUISettings` sync; drop the color-string→tone collapser in `NotificationHost`; remove the Vuetify rule arrays in `stores/users.ts`; remove the `@deprecated` gallery-list state in `stores/roms.ts` once its remaining v2 callers move to `useGalleryRoms`.
+- **Left over from v1**: drop `.r-*` scope classes (tokens move to `:root`); simplify `useUISettings` sync; drop the color-string→tone collapser in `NotificationHost`; remove the Vuetify rule arrays in `app/stores/users.ts`; remove the `@deprecated` gallery-list state in `app/stores/roms.ts` once its remaining v2 callers move to `useGalleryRoms`.

@@ -4,18 +4,37 @@
 
 The UI lives under `frontend/src/`. It has its own design system (tokens), primitive library (`R*` components in `src/lib/`), universal input (mouse/touch/keyboard/gamepad), and responsive system. Everything under `frontend/src/` is imported through the `@/` alias.
 
-| Directory                              | What it holds                                                                                                                       |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `views/`, `layouts/`                   | One component per route, and the shells they render in                                                                              |
-| `components/`                          | Feature composites grouped by feature, plus `shared/` for cross-feature ones                                                        |
-| `lib/`                                 | `R*` primitives: no stores, no API calls                                                                                            |
-| `composables/`, `stores/`, `services/` | Reusable logic, Pinia stores, and the API, cache and socket clients                                                                 |
-| `plugins/`, `router/`                  | Router and guards (`plugins/router.ts`), route names, lazy route components                                                         |
-| `tokens/`, `styles/`                   | Design tokens and the generated `styles/tokens.css`                                                                                 |
-| `__generated__/`                       | Types generated from the backend's OpenAPI schema. Never edited by hand                                                             |
-| `islands/`                             | Features kept apart on purpose, one folder each with its own components, composables, views, `api.ts`, `store.ts` and `owners.yaml` |
+| Directory                                                                      | What it holds                                                                                                                       |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/`                                                                         | `R*` primitives and generic helpers. No stores, no API calls                                                                        |
+| `app/_<name>/`                                                                 | One route each, named after its URL and private to it                                                                               |
+| `app/components/`                                                              | Components several routes use, grouped by feature, plus `shared/` for cross-feature ones                                            |
+| `app/layouts/`                                                                 | The shells pages render in                                                                                                          |
+| `app/composables/`, `app/utils/`, `app/stores/`, `app/services/`, `app/types/` | Shared logic, helpers, Pinia stores, the API, cache and socket clients, and shared types                                            |
+| `app/plugins/`, `app/router/`                                                  | Router and guards (`plugins/router.ts`), route names, lazy route components                                                         |
+| `app/tokens/`, `app/styles/`                                                   | Design tokens and the generated `styles/tokens.css`                                                                                 |
+| `app/islands/`                                                                 | Features kept apart on purpose, one folder each with its own components, composables, views, `api.ts`, `store.ts` and `owners.yaml` |
+| `locales/`                                                                     | Translations                                                                                                                        |
+| `__generated__/`                                                               | Types generated from the backend's OpenAPI schema. Never edited by hand                                                             |
 
-Dependencies point one way: views and components use composables, composables use stores, stores use services.
+Dependencies point one way: pages and components use composables, composables use stores, stores use services.
+
+### Where a file goes
+
+- A page goes in a `_` folder named after its URL, nested the same way. Parameters are skipped. Pages in `islands/` stay there.
+- Put a new file next to the code that uses it. When a second route needs it, move it up to the lowest folder they share, or to the shared folders in `app/` if they share none.
+- Nothing outside a `_` folder imports from inside it (`romm/no-private-route-import`).
+- `lib/` imports only from `lib/`. What else belongs there is an open question, so ask before moving a file in.
+- Run `npm run check:folders` after adding or moving files. It names each misplaced file, where it goes and why. It doesn't move files.
+
+| You are adding                                      | It goes in                                 | Why                                                               |
+| --------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------- |
+| The page for `/rom/:rom/ejs`                        | `app/_rom/_ejs/EmulatorJS.vue`             | Folders follow the URL, and `:rom` is skipped                     |
+| A helper only that page uses                        | `app/_rom/_ejs/launchIntent.ts`            | It sits beside its only user                                      |
+| A helper that page shares with other game page code | `app/_rom/saveSync/retryBackoff.ts`        | `_rom` is the lowest folder they share                            |
+| A helper only the gallery uses                      | `app/components/Gallery/releaseYears.ts`   | Several routes show the gallery, but nothing else uses the helper |
+| A store the home and activity pages use             | `app/stores/activity.ts`                   | The two routes share no folder                                    |
+| A composable for RomM's top bar                     | `app/composables/useNavGlass/`, not `lib/` | It imports nothing from RomM, but it only makes sense in RomM     |
 
 The `frontend-*` skills in `.claude/skills/` hold the detailed rules. **Read the relevant skill before editing v2 code.**
 
@@ -34,7 +53,7 @@ Stale chunks after a redeploy are handled once, by a guarded reload on `vite:pre
 
 ## Route guard
 
-The global `beforeEach` in `plugins/router.ts`:
+The global `beforeEach` in `app/plugins/router.ts`:
 
 1. If the backend is unreachable, lets navigation through on cached state (a banner explains it and re-routes once the backend answers).
 2. Sends everyone to `/setup` while the setup wizard is pending, and away from it afterwards.
@@ -55,6 +74,7 @@ npm install                         # install (Node 26)
 npm run dev                         # dev server :3000
 npm run typecheck                   # vue-tsc --build: the app, the Node tooling and the e2e suite
 npm run typecheck:scripts           # Node only: scripts/, eslint-plugin-romm/, tool configs, the e2e suite
+npm run check:folders               # every file is in the folder its imports and URL call for
 npm run test                        # vitest (+ Storybook play() and a11y tests in Chromium)
 npm run test:coverage               # the same, with a v8 coverage report in coverage/ (open index.html)
 npm run test:e2e                    # playwright, see e2e/README.md
