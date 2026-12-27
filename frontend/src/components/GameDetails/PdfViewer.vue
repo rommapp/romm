@@ -13,7 +13,6 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import PdfPageStrip from "@/components/GameDetails/PdfPageStrip.vue";
-import { useEscapable } from "@/composables/useEscapable";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useReadingProgress } from "@/composables/useReadingProgress";
 import { REmptyState, RIcon, RProgressLinear, RSpinner, RTooltip } from "@/lib";
@@ -62,6 +61,7 @@ const MAX_PAGES = 10_000;
 const { t } = useI18n();
 const alive = useIsAlive();
 
+const rootEl = useTemplateRef<HTMLDivElement>("root");
 const containerEl = useTemplateRef<HTMLDivElement>("container");
 const pagesEl = useTemplateRef<HTMLDivElement>("pages");
 const pdfDocument = shallowRef<PDFDocumentProxy | null>(null);
@@ -302,7 +302,13 @@ function closeFind() {
   focusFromInput(containerEl.value);
 }
 
-useEscapable(findOpen, closeFind);
+// The search bar is part of the viewer, not an overlay: Escape closes it from
+// anywhere in here, and the arrows stay free to reach every control.
+useEventListener(rootEl, "keydown", (event: KeyboardEvent) => {
+  if (event.key !== "Escape" || !findOpen.value) return;
+  event.preventDefault();
+  closeFind();
+});
 
 function toggleFind() {
   if (findOpen.value) closeFind();
@@ -350,7 +356,7 @@ async function restorePage(pdfViewer: PDFViewer) {
 </script>
 
 <template>
-  <div class="r-pdfv">
+  <div ref="root" class="r-pdfv">
     <div class="r-pdfv__toolbar">
       <RTooltip :text="t('rom.pdf-toggle-sidebar')">
         <template #activator="{ props: activator }">

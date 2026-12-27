@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
+import { hasOpenEscapable } from "@/lib/overlays/RDialog/escapeStack";
 import PdfViewer from "./PdfViewer.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -204,6 +205,19 @@ describe("PdfViewer", () => {
     });
 
     expect(div.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("keeps the arrows free while searching, and closes it with Escape", async () => {
+    const wrapper = await openViewer();
+    await wrapper.get("[aria-label='common.search']").trigger("click");
+    const input = wrapper.get(".r-pdfv__find-input").element;
+    expect(hasOpenEscapable()).toBe(false);
+
+    expect(press(input, "Escape")).toBe(true);
+    await nextTick();
+
+    expect(wrapper.find(".r-pdfv__find").exists()).toBe(false);
+    expect(press(wrapper.element, "Escape")).toBe(false);
   });
 
   it("offers the file under its own name", async () => {
