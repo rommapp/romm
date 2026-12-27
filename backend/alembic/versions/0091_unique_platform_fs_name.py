@@ -112,6 +112,9 @@ def _settle_clash(
         older, newer = newer, older
 
     conn.execute(sa.delete(table).where(is_row(older)))
+    if table.name == "rom_notes" and newer.is_public and not older.is_public:
+        # The private note's tags are private too.
+        return
     filled = {}
     for column in table.columns:
         if column.name in {*keys, reference.column.name, *KEPT_AS_IS}:
@@ -123,12 +126,31 @@ def _settle_clash(
         conn.execute(sa.update(table).where(is_row(newer)).values(filled))
 
 
+def _unhide(conn: sa.Connection, rom_user: sa.Table, roms: tuple[int, int]) -> None:
+    """Show both entries to users who hid only one, since they still saw the other."""
+    hidden = sa.and_(rom_user.c.rom_id.in_(roms), rom_user.c.hidden == sa.true())
+    users = conn.scalars(
+        sa.select(rom_user.c.user_id)
+        .where(hidden)
+        .group_by(rom_user.c.user_id)
+        .having(sa.func.count() == 1)
+    ).all()
+    if users:
+        conn.execute(
+            sa.update(rom_user)
+            .where(hidden, rom_user.c.user_id.in_(users))
+            .values(hidden=False)
+        )
+
+
 def _merge(
     conn: sa.Connection, references: list[Reference], duplicate: int, keep: int
 ) -> None:
     """Point everything attached to `duplicate` at `keep`."""
     for reference in references:
         table, column, uniques = reference
+        if table.name == "rom_user":
+            _unhide(conn, table, (duplicate, keep))
         kept = table.alias("kept")
         for others in uniques:
             # Compared by the database, whose collation decides what is equal.

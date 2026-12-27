@@ -2303,6 +2303,44 @@ def test_merging_duplicate_roms_keeps_both_notes(
     assert notes == [(1, "note 1"), (1, "note 2")]
 
 
+def test_merging_duplicate_roms_hides_only_what_was_hidden_twice(
+    duplicates: sa.Engine, migrate: Migrate
+) -> None:
+    for name in ("bob", "cyd", "dee"):
+        _insert(duplicates, "users", username=name, email=name)
+    hidden = [(1, 2, True), (2, 1, True), (2, 2, False), (3, 1, False), (3, 2, True)]
+    hidden += [(4, 1, True), (4, 2, True)]
+    for user_id, rom_id, flag in hidden:
+        row = {"user_id": user_id, "rom_id": rom_id, "hidden": flag}
+        _insert(duplicates, "rom_user", **row)
+
+    migrate("0091_unique_platform_fs_name")
+
+    merged = _rows(duplicates, "SELECT user_id, rom_id, hidden FROM rom_user")
+    assert sorted((user, rom, bool(flag)) for user, rom, flag in merged) == [
+        (1, 1, False),
+        (2, 1, False),
+        (3, 1, False),
+        (4, 1, True),
+    ]
+
+
+def test_merging_duplicate_roms_keeps_private_tags_private(
+    duplicates: sa.Engine, migrate: Migrate
+) -> None:
+    private = {"is_public": False, "tags": ["secret"]}
+    public = {"is_public": True, "tags": None}
+    for rom_id, row in ((1, private), (2, public)):
+        day = datetime(2024, rom_id, 1)
+        note = {"rom_id": rom_id, "user_id": 1, "title": "Boss", "content": "same"}
+        _insert(duplicates, "rom_notes", updated_at=day, **note, **row)
+
+    migrate("0091_unique_platform_fs_name")
+
+    [(is_public, tags)] = _rows(duplicates, "SELECT is_public, tags FROM rom_notes")
+    assert is_public and "secret" not in str(tags)
+
+
 def test_merging_duplicate_roms_combines_what_a_user_set(
     duplicates: sa.Engine, migrate: Migrate
 ) -> None:
@@ -2378,6 +2416,65 @@ def test_saves_sharing_a_folder_each_follow_their_rom(
     for _, name, path in stored:
         found = tmp_path / "assets" / path / name
         assert name == "gone" or found.read_text() == name
+
+
+def test_a_shared_save_stays_while_one_of_its_roms_still_uses_it(
+    scratch_database: sa.Engine, migrate: Migrate, tmp_path: Path
+) -> None:
+    migrate("0039_add_retro_achievements")
+    _insert(scratch_database, "users", username="ada")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    shared = "users/u/saves/p"
+    assets = tmp_path / "assets"
+    names = ("taken", "blocked")
+    for rom_id in (1, 2):
+        _insert(
+            scratch_database,
+            "roms",
+            platform_id=1,
+            fs_path="roms/p",
+            fs_name=f"{rom_id}.zip",
+        )
+        for name in names:
+            save = {"rom_id": rom_id, "user_id": 1, "file_name": name}
+            _insert(scratch_database, "saves", file_path=shared, emulator=name, **save)
+    (assets / shared / "1/taken").mkdir(parents=True)
+    (assets / shared / "1/taken/taken").write_text("another save")
+    # A file where a folder has to go fails the second ROM's copy.
+    (assets / shared / "2").mkdir()
+    (assets / shared / "2/blocked").write_text("")
+    for name in names:
+        (assets / shared / name).write_text(name)
+
+    migrate("0040_migrate_assets_paths")
+
+    query = "SELECT file_name, file_path FROM saves"
+    for name, path in _rows(scratch_database, query):
+        assert (assets / path / name).read_text() == name
+    assert (assets / shared / "1/taken/taken").read_text() == "another save"
+
+
+def test_a_save_name_cannot_reach_another_users_files(
+    scratch_database: sa.Engine, migrate: Migrate, tmp_path: Path
+) -> None:
+    migrate("0039_add_retro_achievements")
+    _insert(scratch_database, "users", username="ada")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    _insert(scratch_database, "roms", platform_id=1, fs_path="roms/p", fs_name="x.zip")
+    folder = "users/ada/saves/p"
+    (tmp_path / "assets" / folder).mkdir(parents=True)
+    victim = tmp_path / "assets/users/bob/saves/p/x.sav"
+    victim.parent.mkdir(parents=True)
+    victim.write_text("bob")
+    # The new folder is one level deeper, so there the name resolves under ada's.
+    (tmp_path / "assets/users/ada/bob/saves/p").mkdir(parents=True)
+    save = {"rom_id": 1, "user_id": 1, "file_name": "../../../bob/saves/p/x.sav"}
+    _insert(scratch_database, "saves", file_path=folder, **save)
+
+    migrate("0040_migrate_assets_paths")
+
+    assert victim.read_text() == "bob"
+    assert _rows(scratch_database, "SELECT file_path FROM saves") == [(folder,)]
 
 
 def test_a_file_name_used_in_two_folders_is_no_duplicate(
