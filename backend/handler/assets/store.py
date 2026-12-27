@@ -81,6 +81,29 @@ async def reserve_version_name(
     raise RuntimeError(f"No free version name for {file_name} in {saves_path}")
 
 
+async def claim_screenshot_name(
+    user_id: int, rom_id: int, screenshots_path: str, file_name: str
+) -> bool:
+    """Whether a new screenshot may take ``file_name``, holding it for the write that follows."""
+    if await fs_asset_handler.file_exists(f"{screenshots_path}/{file_name}"):
+        return False
+    if await asyncio.to_thread(
+        db_screenshot_handler.has_screenshot_named,
+        user_id=user_id,
+        rom_id=rom_id,
+        file_name=file_name,
+    ):
+        return False
+    return bool(
+        await async_cache.set(
+            f"screenshot_name:{screenshots_path}/{file_name}",
+            "1",
+            nx=True,
+            ex=_VERSION_NAME_HOLD_SECONDS,
+        )
+    )
+
+
 async def store_state_file(
     user: User,
     rom: Rom,
