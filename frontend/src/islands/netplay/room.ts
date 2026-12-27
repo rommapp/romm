@@ -47,6 +47,8 @@ export interface RoomEvents {
   onStream: (peer: string, bytes: Uint8Array<ArrayBuffer>) => void;
   /** The socket came back and the room took this player in again. */
   onReturn: () => void;
+  /** The same user took this seat from another tab. */
+  onReplaced: () => void;
 }
 
 const ANSWER_MS = 10_000;
@@ -202,9 +204,10 @@ export class RoomClient implements Relay {
 
   private onDisconnect(reason: string): void {
     this.inRoom = false;
-    // Socket.IO reconnects by itself, except after the server hung up.
+    // The server hangs up only on a seat its user took again elsewhere.
     if (reason !== "io server disconnect" || !this.place) return;
-    this.rejoinTimer = setTimeout(() => this.socket.connect(), REJOIN_MS);
+    this.place = null;
+    this.events.onReplaced();
   }
 
   private onConnect(): void {

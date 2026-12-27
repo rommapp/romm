@@ -48,6 +48,8 @@ export const REFUSALS = {
   "Incorrect password": "password",
   "Not authorized to join this room": "forbidden",
   "Not authorized to open a room for this game": "forbidden",
+  "This game cannot use a link cable": "noLink",
+  "Room is busy, try again": "busy",
   "Player already in room": "duplicate",
 } as const;
 

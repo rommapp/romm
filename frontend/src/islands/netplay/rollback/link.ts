@@ -10,10 +10,11 @@ import {
 
 /** What a link core exports beside the single machine's functions. */
 export interface LinkModule extends NetcoreModule {
-  /** Puts the second machine's cartridge in; called before `_nc_load_game`. */
-  _nc_load_second_game(data: number, size: number, path: number): number;
-  /** Picks the machine whose picture and sound come out. */
-  _nc_view(machine: number): void;
+  _nc_link_set_clock(unixSeconds: number): void;
+  /** Puts a game in one machine, before `_nc_load_game`; takes over the bytes. */
+  _nc_link_insert(machine: number, data: number, size: number): number;
+  /** Picks the machine seen and heard here, which leaves the state alone. */
+  _nc_link_view(machine: number): void;
   _nc_link_sram(machine: number): number;
   _nc_link_sram_size(machine: number): number;
 }
@@ -27,11 +28,17 @@ export class LinkNetcore extends Netcore {
     this.pair = module;
   }
 
-  /** Boots both cartridges, showing the machine of `seat`. */
+  /**
+   * Boots both cartridges, showing the machine of `seat`.
+   *
+   * Args:
+   *   clock: Unix time the cartridges' clocks start from, the same for both players.
+   */
   static async bootPair(
     factory: NetcoreFactory,
     games: readonly GameImage[],
     seat: number,
+    clock: number,
     settings: BootSettings = {},
   ): Promise<LinkNetcore> {
     const [first, second] = games;
@@ -40,13 +47,18 @@ export class LinkNetcore extends Netcore {
       factory as NetcoreFactory<LinkModule>,
       settings,
     );
-    if (
-      !module._nc_load_second_game(...copyIn(module, second)) ||
-      !module._nc_load_game(...copyIn(module, first))
-    ) {
+    module._nc_link_set_clock(clock);
+    for (const [machine, { bytes }] of [first, second].entries()) {
+      const data = module._malloc(bytes.length);
+      module.HEAPU8.set(bytes, data);
+      if (!module._nc_link_insert(machine, data, bytes.length)) {
+        throw new Error("The core refused a game");
+      }
+    }
+    if (!module._nc_load_game(...copyIn(module, first))) {
       throw new Error("The core refused a game");
     }
-    module._nc_view(seat);
+    module._nc_link_view(seat);
     return new LinkNetcore(module);
   }
 

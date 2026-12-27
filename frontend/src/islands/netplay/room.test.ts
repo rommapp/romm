@@ -29,9 +29,9 @@ class FakeSocket implements NetplaySocket {
   disconnect() {
     this.connected = false;
   }
-  drop() {
+  drop(reason = "transport close") {
     this.connected = false;
-    this.fire("disconnect", "transport close");
+    this.fire("disconnect", reason);
   }
   on(event: string, handler: Handler) {
     this.handlers.set(event, handler);
@@ -74,6 +74,7 @@ beforeEach(() => {
     onDatagram: vi.fn(),
     onStream: vi.fn(),
     onReturn: vi.fn(),
+    onReplaced: vi.fn(),
   };
   room = new RoomClient(socket, "a", events);
 });
@@ -111,6 +112,8 @@ describe("RoomClient", () => {
     ["Room is full", "full"],
     ["Incorrect password", "password"],
     ["Not authorized to join this room", "forbidden"],
+    ["This game cannot use a link cable", "noLink"],
+    ["Room is busy, try again", "busy"],
     ["Something new", "unknown"],
   ])("names the refusal %s", async (answer, reason) => {
     socket.answers = [[answer]];
@@ -169,6 +172,16 @@ describe("RoomClient", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(socket.names()).toEqual(["open-room", "join-room", "open-room"]);
     expect(events.onReturn).toHaveBeenCalledOnce();
+  });
+
+  it("gives its seat up to another tab instead of taking it back", async () => {
+    socket.answers = [[null, PLAYERS]];
+    await room.join("r1", TICKET);
+    socket.drop("io server disconnect");
+    socket.connect();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(events.onReplaced).toHaveBeenCalledOnce();
+    expect(socket.names()).toEqual(["join-room"]);
   });
 
   it("does not come back to a room it left", async () => {

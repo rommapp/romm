@@ -30,6 +30,8 @@ export interface Launch {
   /** The player in each seat, null for one left empty. */
   seats: (string | null)[];
   options: Record<string, string>;
+  /** Unix time the cartridges' clocks start from. */
+  clock: number;
   maxRollback: number;
   /** Bytes of machine state at the front of the body, or none to boot afresh. */
   stateSize: number | null;

@@ -46,9 +46,9 @@ describe("ReliableStream", () => {
 
   it("paces a message larger than its window", () => {
     const { streams, got, run, sent } = pair();
-    const message = big(CHUNK_BYTES * 100);
+    const message = big(CHUNK_BYTES * 400);
     streams[0]!.post(message);
-    expect(sent()).toBe(32);
+    expect(sent()).toBe(128);
     run();
     expect(got[1]).toEqual([message]);
   });

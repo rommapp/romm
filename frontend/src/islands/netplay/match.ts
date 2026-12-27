@@ -48,8 +48,8 @@ export interface MatchOptions {
   /** Boots a machine for this launch; `games` holds the cartridge of each seat. */
   boot: (
     games: GameTag[],
-    options: Record<string, string>,
     seat: number,
+    launch: Pick<Launch, "options" | "clock">,
   ) => Promise<Machine>;
   onChange: () => void;
   /** Called after each shown frame, to play its sound. */
@@ -142,7 +142,7 @@ export class Match {
   }
 
   hasLeft(peer: string): boolean {
-    return this.left.has(peer);
+    return this.left.has(peer) || !this.players.includes(peer);
   }
 
   /** The players in the room, in seat order. */
@@ -437,6 +437,7 @@ export class Match {
       generation,
       seats: from.seats,
       options: from.options,
+      clock: this.launch?.clock ?? Math.floor(Date.now() / 1000),
       maxRollback: this.rollbackWindow(from.seats),
       stateSize: from.state?.length ?? null,
       saveSizes: from.saves.map((save) => save?.length ?? null),
@@ -488,8 +489,8 @@ export class Match {
     try {
       this.machine ??= await this.options.boot(
         this.cartridges(),
-        launch.options,
         this.seat,
+        launch,
       );
     } catch (error) {
       console.error("Booting the netplay core failed", error);

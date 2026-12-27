@@ -1,10 +1,10 @@
 const DATA = 0;
 const ACK = 1;
 const HEADER = 6;
-/** Small enough for any data channel and for one socket message. */
-export const CHUNK_BYTES = 16 * 1024;
+/** The server drops relayed payloads over 4096 bytes. */
+export const CHUNK_BYTES = 3 * 1024;
 /** Chunks sent ahead of their acknowledgement, which paces a big state. */
-const WINDOW = 32;
+const WINDOW = 128;
 const RESEND_MS = 1500;
 
 export interface ReliableOptions {
