@@ -2,7 +2,7 @@
 
 ## Scanning (`handler/scan_handler.py`, `handler/scan/`)
 
-The scan types, metadata sources and rescan rules live in `handler/scan/sources.py`, the per-source lookups in `handler/scan/lookups.py`, the merge of their answers into a rom's columns in `handler/scan/merge.py`, and the matching of a moved or renamed file to its missing entry in `handler/scan/reassociation.py`.
+The scan types, metadata sources and rescan rules live in `handler/scan/sources.py`, the per-source lookups in `handler/scan/lookups.py`, the merge of their answers into a rom's columns in `handler/scan/merge.py`, and the matching of a moved or renamed file to its missing entry in `handler/scan/reassociation.py`. `handler/scan/new_roms.py` stores new ROMs in groups, and `handler/scan/unchanged.py` finds the ROMs a quick scan can skip.
 
 | Type            | Behavior                                                                                  |
 | --------------- | ----------------------------------------------------------------------------------------- |

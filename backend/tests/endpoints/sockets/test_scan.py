@@ -75,6 +75,7 @@ from handler.redis_handler import async_cache, redis_lock, scan_queue
 from handler.roms.files import RomFilesRefresh
 from handler.scan import new_roms as new_roms_module
 from handler.scan import reassociation as reassociation_module
+from handler.scan import unchanged as unchanged_module
 from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
 from handler.socket_handler import socket_handler, user_room
@@ -1428,6 +1429,7 @@ def patch_identify_platform(mocker, fs_roms: list[FSRom]) -> tuple[Mock, Mock]:
     mocker.patch.object(fs_firmware_handler, "get_firmware", AsyncMock(return_value=[]))
     mocker.patch.object(fs_rom_handler, "get_roms", AsyncMock(return_value=fs_roms))
     db_rom = mocker.patch.object(scan_module, "db_rom_handler")
+    mocker.patch.object(unchanged_module, "db_rom_handler", db_rom)
     db_rom.get_roms_by_fs_name.return_value = {}
     db_rom.get_quick_scan_roms.return_value = []
     db_rom.mark_missing_roms.return_value = []
