@@ -94,7 +94,7 @@ def upgrade() -> None:
                 path_parts.append(emulator)
             new_path = "/".join(path_parts)
 
-            # File by file, since ROMs without their own folder shared this one.
+            # Files move one by one, since several ROMs can share the old folder.
             old_abs = os.path.join(
                 ASSETS_BASE_PATH, *old_path.split("/"), row.file_name
             )

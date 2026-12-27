@@ -80,13 +80,13 @@ def _references(conn: sa.Connection) -> list[Reference]:
 
 
 def _free_title(
-    conn: sa.Connection, notes: sa.Table, note: Any, roms: tuple[int, int]
+    conn: sa.Connection, notes: sa.Table, note: Any, rom_ids: tuple[int, int]
 ) -> str:
     """A numbered title, unused as far as the database's own comparison goes."""
     for number in count(2):
         title = f"{note.title[:390]} ({number})"
         used = sa.select(notes.c.id).where(
-            notes.c.rom_id.in_(roms),
+            notes.c.rom_id.in_(rom_ids),
             notes.c.user_id == note.user_id,
             notes.c.title == title,
         )
@@ -100,7 +100,7 @@ def _settle_clash(
     reference: Reference,
     older: Any,
     newer: Any,
-    roms: tuple[int, int],
+    rom_ids: tuple[int, int],
 ) -> None:
     """Make one row out of two that can't both belong to the kept entry."""
     table = reference.table
@@ -111,7 +111,7 @@ def _settle_clash(
 
     if table.name == "rom_notes" and older.content not in ("", newer.content):
         if newer.content:
-            title = _free_title(conn, table, older, roms)
+            title = _free_title(conn, table, older, rom_ids)
             conn.execute(sa.update(table).where(is_row(older)).values(title=title))
             return
         older, newer = newer, older
@@ -131,9 +131,9 @@ def _settle_clash(
         conn.execute(sa.update(table).where(is_row(newer)).values(filled))
 
 
-def _unhide(conn: sa.Connection, rom_user: sa.Table, roms: tuple[int, int]) -> None:
+def _unhide(conn: sa.Connection, rom_user: sa.Table, rom_ids: tuple[int, int]) -> None:
     """Show both entries to users who hid only one, since they still saw the other."""
-    hidden = sa.and_(rom_user.c.rom_id.in_(roms), rom_user.c.hidden == sa.true())
+    hidden = sa.and_(rom_user.c.rom_id.in_(rom_ids), rom_user.c.hidden == sa.true())
     users = conn.scalars(
         sa.select(rom_user.c.user_id)
         .where(hidden)
@@ -172,9 +172,11 @@ def _merge(
                     SimpleNamespace(**dict(zip(names, row, strict=True)))
                     for row in (clash[: len(names)], clash[len(names) :])
                 ]
-                # Of two as old, the kept entry's row counts as the newer.
-                pair.sort(key=lambda row: str(getattr(row, "updated_at", "")))
-                _settle_clash(conn, reference, pair[0], pair[1], (duplicate, keep))
+                # The sort is stable, so on a tie the kept entry's row counts as newer.
+                older, newer = sorted(
+                    pair, key=lambda row: str(getattr(row, "updated_at", ""))
+                )
+                _settle_clash(conn, reference, older, newer, (duplicate, keep))
         conn.execute(
             sa.update(table).where(column == duplicate).values({column.name: keep})
         )
@@ -183,7 +185,7 @@ def _merge(
 def upgrade() -> None:
     connection = op.get_bind()
 
-    # By digest, since MariaDB compares paths without case and disks may not.
+    # Grouped by digest, since MariaDB ignores case in paths and disks may not.
     digest = full_path_digest_sql(connection)
     groups = connection.execute(sa.text(f"""
             SELECT roms.id, kept.keep_id
