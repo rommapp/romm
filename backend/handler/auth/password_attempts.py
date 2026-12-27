@@ -7,16 +7,18 @@ from dataclasses import dataclass
 from typing import Final
 
 from fastapi import HTTPException, status
+from redis.client import Pipeline
 
 from config import ROMM_AUTH_SECRET_KEY
-from handler.redis_handler import sync_cache
+from handler.redis_handler import as_text, sync_cache
 from logger.logger import log
-from utils.rate_limit import count_in_window
 
 # Different wrong passwords one address may try for one account each window.
 PASSWORD_ATTEMPT_LIMIT: Final = 10
 PASSWORD_ATTEMPT_WINDOW_SECONDS: Final = 5 * 60
-_KEY_PREFIX: Final = "romm:password-attempts"
+_KEY_PREFIX: Final = "romm:password-attempts:digests"
+_CHECKING: Final = "checking"
+_WRONG: Final = "wrong"
 
 
 class TooManyPasswordAttemptsException(HTTPException):
@@ -45,7 +47,10 @@ def fold_username(username: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class PasswordAttempts:
-    """The wrong passwords an address tried for an account in the current window."""
+    """The wrong passwords an address tried for an account in the current window.
+
+    A Redis hash of password digests, each `_CHECKING` or `_WRONG`.
+    """
 
     username: str
     address: str | None
@@ -56,25 +61,51 @@ class PasswordAttempts:
         name = hashlib.sha256(fold_username(self.username).encode()).hexdigest()
         return f"{_KEY_PREFIX}:{name}:{self.address}"
 
-    def refuse_when_spent(self) -> None:
-        """Raise a 429 once the window's attempts are used up."""
-        try:
-            count = int(sync_cache.get(self._key) or 0)
-        except Exception:  # noqa: BLE001 - an outage must not refuse every sign-in
-            log.exception("Failed to read the password attempts")
-            return
-        if count >= PASSWORD_ATTEMPT_LIMIT:
-            raise TooManyPasswordAttemptsException
+    def reserve(self, password: str) -> None:
+        """Count a password before it is checked, so parallel guesses share one limit.
 
-    def add(self, password: str) -> None:
-        """Count a wrong password, once per window however often it is repeated."""
-        # A client that keeps sending an outdated password must not use up the
-        # attempts of the person signing in from the same address.
-        repeat_key = f"{self._key}:{password_digest(password)}"
+        Raises:
+            TooManyPasswordAttemptsException: The window's attempts are used up.
+        """
+        digest = password_digest(password)
+
+        def count(pipe: Pipeline) -> None:
+            tried = {
+                as_text(field): as_text(state)
+                for field, state in pipe.hgetall(self._key).items()
+            }
+            pipe.multi()
+            # A client signing in with several requests at once is one attempt.
+            if tried.get(digest) == _CHECKING:
+                return
+            if len(tried) >= PASSWORD_ATTEMPT_LIMIT:
+                raise TooManyPasswordAttemptsException
+            # A client that keeps sending an outdated password must not use up the
+            # attempts of the person signing in from the same address.
+            if digest not in tried:
+                self._write(pipe, digest, _CHECKING)
+
         try:
-            if sync_cache.set(
-                repeat_key, 1, nx=True, ex=PASSWORD_ATTEMPT_WINDOW_SECONDS
-            ):
-                count_in_window(self._key, PASSWORD_ATTEMPT_WINDOW_SECONDS)
+            sync_cache.transaction(count, self._key)
+        except TooManyPasswordAttemptsException:
+            raise
         except Exception:  # noqa: BLE001 - an outage must not refuse every sign-in
             log.exception("Failed to count a password attempt")
+
+    def settle(self, password: str, *, correct: bool) -> None:
+        """Keep a reserved password's attempt when it was wrong, or give it back."""
+        digest = password_digest(password)
+        try:
+            pipe = sync_cache.pipeline()
+            if correct:
+                pipe.hdel(self._key, digest)
+            else:
+                self._write(pipe, digest, _WRONG)
+            pipe.execute()
+        except Exception:  # noqa: BLE001 - an outage must not refuse every sign-in
+            log.exception("Failed to settle a password attempt")
+
+    def _write(self, pipe: Pipeline, digest: str, state: str) -> None:
+        pipe.hset(self._key, digest, state)
+        # Only the write that starts a window sets its TTL.
+        pipe.expire(self._key, PASSWORD_ATTEMPT_WINDOW_SECONDS, nx=True)

@@ -1,5 +1,7 @@
 import base64
+import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import status
@@ -37,40 +39,90 @@ def _basic(username: str, password: str) -> dict[str, str]:
     return {"Authorization": f"Basic {encoded}"}
 
 
+def _try_wrong(attempts: PasswordAttempts, password: str) -> None:
+    attempts.reserve(password)
+    attempts.settle(password, correct=False)
+
+
 def _spend(username: str, address: str | None) -> PasswordAttempts:
     attempts = PasswordAttempts(username, address)
     for i in range(PASSWORD_ATTEMPT_LIMIT):
-        attempts.refuse_when_spent()
-        attempts.add(f"guess-{i}")
+        _try_wrong(attempts, f"guess-{i}")
     return attempts
 
 
 def test_different_wrong_passwords_use_up_the_attempts():
+    attempts = _spend("maria", "10.0.0.1")
     with pytest.raises(TooManyPasswordAttemptsException):
-        _spend("maria", "10.0.0.1").refuse_when_spent()
+        attempts.reserve("another")
 
 
 def test_attempts_are_counted_per_account_and_address():
     _spend("maria", "10.0.0.1")
 
-    PasswordAttempts("maria", "10.0.0.2").refuse_when_spent()
-    PasswordAttempts("other", "10.0.0.1").refuse_when_spent()
+    PasswordAttempts("maria", "10.0.0.2").reserve("another")
+    PasswordAttempts("other", "10.0.0.1").reserve("another")
 
 
 def test_spellings_that_find_the_same_account_share_its_attempts():
     _spend("Maria", "10.0.0.1")
 
     with pytest.raises(TooManyPasswordAttemptsException):
-        PasswordAttempts("mária", "10.0.0.1").refuse_when_spent()
+        PasswordAttempts("mária", "10.0.0.1").reserve("another")
 
 
 def test_a_client_repeating_an_outdated_password_uses_one_attempt():
     attempts = PasswordAttempts("maria", "10.0.0.1")
 
     for _ in range(PASSWORD_ATTEMPT_LIMIT * 2):
-        attempts.add("outdated")
+        _try_wrong(attempts, "outdated")
 
-    attempts.refuse_when_spent()
+    attempts.reserve("current")
+
+
+def test_guesses_sent_together_share_the_attempts(mocker):
+    checked: list[str] = []
+
+    def slow_check(password: str, _hash: str | None) -> bool:
+        checked.append(password)
+        time.sleep(0.05)
+        return False
+
+    mocker.patch.object(auth_handler, "verify_password", side_effect=slow_check)
+
+    def guess(i: int) -> bool:
+        try:
+            auth_handler.check_password_attempt("maria", f"x{i}", None, "10.0.0.1")
+        except TooManyPasswordAttemptsException:
+            return False
+        return True
+
+    with ThreadPoolExecutor(PASSWORD_ATTEMPT_LIMIT * 4) as pool:
+        answers = list(pool.map(guess, range(PASSWORD_ATTEMPT_LIMIT * 4)))
+
+    assert len(checked) == PASSWORD_ATTEMPT_LIMIT
+    assert sum(answers) == PASSWORD_ATTEMPT_LIMIT
+
+
+def test_requests_signing_in_together_use_no_attempts(mocker):
+    """Every request of a Basic auth client checks the password, many at a time."""
+    attempts = PasswordAttempts("maria", "10.0.0.1")
+    for i in range(PASSWORD_ATTEMPT_LIMIT - 1):
+        _try_wrong(attempts, f"x{i}")
+
+    def slow_check(_password: str, _hash: str | None) -> bool:
+        time.sleep(0.05)
+        return True
+
+    mocker.patch.object(auth_handler, "verify_password", side_effect=slow_check)
+
+    def sign_in(_: int) -> bool:
+        return auth_handler.check_password_attempt("maria", "right", None, "10.0.0.1")
+
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(sign_in, range(32)))
+
+    attempts.reserve("one more guess")
 
 
 def test_the_attempts_come_back_after_the_window():
@@ -78,16 +130,15 @@ def test_the_attempts_come_back_after_the_window():
 
     assert all(sync_cache.ttl(key) > 0 for key in sync_cache.keys("romm:password-*"))
     sync_cache.delete(attempts._key)
-    attempts.refuse_when_spent()
+    attempts.reserve("another")
 
 
 def test_a_redis_outage_refuses_nobody(mocker):
-    mocker.patch.object(sync_cache, "get", side_effect=ConnectionError("redis"))
-    mocker.patch.object(sync_cache, "set", side_effect=ConnectionError("redis"))
+    mocker.patch.object(sync_cache, "transaction", side_effect=ConnectionError("redis"))
+    mocker.patch.object(sync_cache, "pipeline", side_effect=ConnectionError("redis"))
 
     attempts = PasswordAttempts("maria", "10.0.0.1")
-    attempts.refuse_when_spent()
-    attempts.add("guess")
+    _try_wrong(attempts, "guess")
 
 
 @pytest.mark.parametrize("username", ["test_admin", "nobody"])

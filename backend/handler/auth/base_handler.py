@@ -209,17 +209,16 @@ class AuthHandler:
         hashed_password: str | None,
         address: str | None,
     ) -> bool:
-        """Verify a password someone supplied, counting it against the address when wrong.
+        """Verify a password someone supplied, counting it against the address unless it is right.
 
         Raises:
             TooManyPasswordAttemptsException: If the address used up its attempts.
         """
         attempts = PasswordAttempts(username, address)
-        attempts.refuse_when_spent()
-        if self.verify_password(password, hashed_password):
-            return True
-        attempts.add(password)
-        return False
+        attempts.reserve(password)
+        matches = self.verify_password(password, hashed_password)
+        attempts.settle(password, correct=matches)
+        return matches
 
     async def get_current_active_user_from_session(
         self, conn: HTTPConnection
