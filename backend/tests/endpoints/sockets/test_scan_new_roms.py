@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from fakeredis import FakeRedis
 from mutagen.id3 import APIC, ID3
 from PIL import Image
 from sqlalchemy import func, select
@@ -28,7 +29,6 @@ from handler.filesystem import (
     fs_resource_handler,
     fs_rom_handler,
 )
-from handler.redis_handler import redis_client
 from handler.scan import new_roms
 from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
@@ -60,6 +60,8 @@ def _scan_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(scan_module, "scan_platform", scan_platform_offline)
     monkeypatch.setattr(scan_module, "SCAN_WORKERS", SLOTS)
     monkeypatch.setattr(new_roms, "MAX_GROUP_DELAY_SECONDS", 3600)
+    # Parallel workers can share one Redis, and with it the stop flag.
+    monkeypatch.setattr(scan_module, "redis_client", FakeRedis())
 
 
 def roms_folder(tmp_path: Path, slug: str) -> Path:
@@ -219,14 +221,11 @@ async def test_a_stopped_scan_stores_what_it_read(
     rebuild = scan_module._rebuild_rom_files
 
     async def stop_after_reading(*args: Any, **kwargs: Any) -> Any:
-        redis_client.set(STOP_SCAN_FLAG, 1)
+        scan_module.redis_client.set(STOP_SCAN_FLAG, 1)
         return await rebuild(*args, **kwargs)
 
     monkeypatch.setattr(scan_module, "_rebuild_rom_files", stop_after_reading)
-    try:
-        stats, _ = await run_scan()
-    finally:
-        redis_client.delete(STOP_SCAN_FLAG)
+    stats, _ = await run_scan()
 
     stored = stored_roms(platform)
     assert 1 <= len(stored) <= SLOTS
