@@ -1,5 +1,5 @@
 /**
- * Fails when a file in src/app is not in the folder its imports and routes call for.
+ * Fails when a file in src is not in the folder its imports and routes call for.
  * Usage: tsx scripts/checkFolders.ts [--json]
  */
 import { execFileSync } from "node:child_process";
@@ -26,7 +26,8 @@ export interface Code {
   layouts: string[];
 }
 
-export type Rule = "page-folder" | "one-route" | "lowest-folder";
+export type Rule =
+  "outside-app" | "page-folder" | "one-route" | "lowest-folder";
 
 export interface Misplaced {
   rule: Rule;
@@ -40,6 +41,7 @@ interface CruisedModule {
   dependencies: { resolved: string }[];
 }
 
+const SIDES = new Set(["app", "lib", "locales", "__generated__", "main.ts"]);
 const DRAWERS = new Set([
   "components",
   "composables",
@@ -108,6 +110,17 @@ function isShared(folder: string): boolean {
   if (!DRAWERS.has(first) || first === "layouts") return false;
   const [group] = rest;
   return first !== "components" || !group || KINDS_OF_COMPONENT.has(group);
+}
+
+export function outsideTheSides({ files }: Code): Misplaced[] {
+  return files
+    .filter((file) => !SIDES.has(file.split("/")[0] ?? ""))
+    .map((file) => ({
+      rule: "outside-app" as const,
+      file,
+      to: `app/${file}`,
+      because: "code in src goes in app or lib",
+    }));
 }
 
 export function misplacedPages({ pages }: Code): Misplaced[] {
@@ -209,12 +222,18 @@ export function aboveTheirUsers(code: Code): Misplaced[] {
 }
 
 export const RULES: Record<Rule, (code: Code) => Misplaced[]> = {
+  "outside-app": outsideTheSides,
   "page-folder": misplacedPages,
   "one-route": outsideTheirRoute,
   "lowest-folder": aboveTheirUsers,
 };
 
-export const CHECKED: Rule[] = ["page-folder", "one-route", "lowest-folder"];
+export const CHECKED: Rule[] = [
+  "outside-app",
+  "page-folder",
+  "one-route",
+  "lowest-folder",
+];
 
 export function renamed(code: Code, moves: Map<string, string>): Code {
   const now = (file: string) => moves.get(file) ?? file;

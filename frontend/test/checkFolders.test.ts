@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aboveTheirUsers,
   misplacedPages,
+  outsideTheSides,
   outsideTheirRoute,
   readCode,
   type Code,
@@ -52,6 +53,27 @@ describe("misplacedPages", () => {
       ],
     });
     expect(misplacedPages(code)).toEqual([]);
+  });
+});
+
+describe("outsideTheSides", () => {
+  it("moves code that sits next to app and lib into app", () => {
+    const code = codeWith([[HOME, "components/Gallery/NewFilter.vue"]]);
+    expect(moves(outsideTheSides(code))).toEqual([
+      [
+        "components/Gallery/NewFilter.vue",
+        "app/components/Gallery/NewFilter.vue",
+      ],
+    ]);
+  });
+
+  it("accepts the four folders of src and main.ts", () => {
+    const code = codeWith([
+      ["main.ts", "locales/index.ts"],
+      [HOME, "lib/utils/tween.ts"],
+      [HOME, "__generated__/index.ts"],
+    ]);
+    expect(outsideTheSides(code)).toEqual([]);
   });
 });
 
