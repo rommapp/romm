@@ -25,31 +25,31 @@ import type {
   StateSchema,
 } from "@/__generated__";
 import {
+  rememberCore,
+  resolveRememberedCore,
+} from "@/app/_rom/_ejs/coreStorage";
+import { exitEmulatorOnce } from "@/app/_rom/_ejs/emulatorJSRuntime";
+import {
+  isLaunchIntent,
+  launchIntentFor,
+  resolveLaunchIntent,
+  type LaunchIntent,
+} from "@/app/_rom/_ejs/launchIntent";
+import {
   resolveBezelHost,
   resolveStoredBezelVisible,
 } from "@/app/_rom/_ejs/playerBezel";
 import { resolveInitialFirmware } from "@/app/_rom/_ejs/playerFirmware";
 import { loadEmulatorJSShaders } from "@/app/_rom/_ejs/playerShaders";
 import { suppressVirtualGamepadZoneTouch } from "@/app/_rom/_ejs/playerTouchGuard";
-import { useSaveStateTabs } from "@/app/_rom/_ejs/useSaveStateTabs";
-import {
-  rememberCore,
-  resolveRememberedCore,
-} from "@/app/_rom/_ejs/views/Player/coreStorage";
-import { exitEmulatorOnce } from "@/app/_rom/_ejs/views/Player/emulatorJSRuntime";
-import {
-  isLaunchIntent,
-  launchIntentFor,
-  resolveLaunchIntent,
-  type LaunchIntent,
-} from "@/app/_rom/_ejs/views/Player/launchIntent";
 import {
   defaultResumeSelection,
   newerThanPick,
   pickSave,
   pickState,
   type ResumeSelection,
-} from "@/app/_rom/_ejs/views/Player/resumeSelection";
+} from "@/app/_rom/_ejs/resumeSelection";
+import { useSaveStateTabs } from "@/app/_rom/_ejs/useSaveStateTabs";
 import { isJsResource, loadScript } from "@/app/_rom/scriptLoader";
 import {
   hasSharedArrayBuffer,

@@ -3,7 +3,7 @@ import type {
   SaveSchema,
   StateSchema,
 } from "@/__generated__";
-import type { ClientTokenSchema } from "@/app/_client-api-tokens/api/client-token";
+import type { ClientTokenSchema } from "@/app/services/api/client-token";
 import type { Collection, SmartCollection } from "@/app/stores/collections";
 import type { Platform } from "@/app/stores/platforms";
 import type { DetailedRom, SimpleRom } from "@/app/stores/roms";

@@ -50,10 +50,12 @@ const DRAWERS = new Set([
   "stores",
   "types",
   "utils",
+  "views",
 ]);
+const KINDS_OF_COMPONENT = new Set(["shared", "Dialogs"]);
 const DIALOG_LOADER = "GlobalDialogs.vue";
 const NOT_CODE =
-  /\.(test|spec|stories|fixtures|plays)\.|Fixture|(^|\/)fixtures\.ts$|(^|\/)test-utils\/|\.d\.ts$/;
+  /\.(test|spec|stories|fixtures|plays)\.|Fixture|(^|\/)fixtures\.ts$|(^|\/)test-utils\//;
 
 export const isCode = (file: string) =>
   /\.(ts|vue|js)$/.test(file) && !NOT_CODE.test(file);
@@ -84,20 +86,28 @@ export function routeFolderOf(file: string): string | null {
 const routeNamesOf = (path: string) =>
   path.split("/").filter(isRouteFolder).join("/");
 
-function insideItsFolder(file: string): string {
+function insideItsFolder(file: string, home: string, feature = false): string {
   const parts = file.split("/").slice(1);
-  if (DRAWERS.has(parts[0] ?? "")) {
-    const drawer = parts.shift();
-    if (drawer === "components" && parts.length > 1) parts.shift();
+  const drawer = DRAWERS.has(parts[0] ?? "") ? parts.shift() : undefined;
+  const [group = ""] = parts;
+  if (
+    (drawer === "components" || drawer === "views") &&
+    parts.length > 1 &&
+    (!feature || KINDS_OF_COMPONENT.has(group))
+  ) {
+    parts.shift();
   }
-  return parts.filter((part) => !isRouteFolder(part)).join("/");
+  const rest = parts.filter((part) => !isRouteFolder(part));
+  if (rest.length > 1 && rest[0] === basename(home)) rest.shift();
+  return rest.join("/");
 }
 
 function isShared(folder: string): boolean {
   const [side, first, ...rest] = folder.split("/");
   if (side !== "app" || !first) return true;
   if (!DRAWERS.has(first) || first === "layouts") return false;
-  return first !== "components" || rest.length === 0 || rest[0] === "shared";
+  const [group] = rest;
+  return first !== "components" || !group || KINDS_OF_COMPONENT.has(group);
 }
 
 export function misplacedPages({ pages }: Code): Misplaced[] {
@@ -158,7 +168,10 @@ function ownersOf(code: Code, roots: Set<string>): Map<string, Set<string>> {
 }
 
 const canMove = (file: string, roots: Set<string>) =>
-  isCode(file) && within(file, "app") && !inIsland(file) && !roots.has(file);
+  within(file, "app") &&
+  !file.endsWith(".d.ts") &&
+  !inIsland(file) &&
+  !roots.has(file);
 
 export function outsideTheirRoute(code: Code): Misplaced[] {
   const { roots } = usersOf(code);
@@ -171,7 +184,7 @@ export function outsideTheirRoute(code: Code): Misplaced[] {
     return {
       rule: "one-route" as const,
       file,
-      to: `${home}/${insideItsFolder(file)}`,
+      to: `${home}/${insideItsFolder(file, home)}`,
       because: `only ${folders.join(" and ")} can reach it`,
     };
   });
@@ -182,13 +195,14 @@ export function aboveTheirUsers(code: Code): Misplaced[] {
   return code.files.flatMap((file) => {
     const folders = [...new Set((users.get(file) ?? []).map(dirname))].sort();
     if (!folders.length || !canMove(file, roots)) return [];
+    if (routeFolderOf(file)) return [];
     const home = common(folders);
     if (isShared(home) || inIsland(home)) return [];
     if (within(file, home) || within(`${home}/`, dirname(file))) return [];
     return {
       rule: "lowest-folder" as const,
       file,
-      to: `${home}/${insideItsFolder(file)}`,
+      to: `${home}/${insideItsFolder(file, home, true)}`,
       because: `everything that uses it is in ${home}`,
     };
   });

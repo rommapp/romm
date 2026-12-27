@@ -15,14 +15,14 @@ import { useQRCode } from "@vueuse/integrations/useQRCode";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ClientTokenUpdatePayload } from "@/__generated__";
+import { useClipboard } from "@/app/composables/useClipboard";
+import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
+import { useSnackbar } from "@/app/composables/useSnackbar";
 import clientTokenApi, {
   CLIENT_TOKEN_NAME_MAX_LENGTH,
   DEVICE_EXCLUDED_SCOPES,
   type ClientTokenSchema,
-} from "@/app/_client-api-tokens/api/client-token";
-import { useClipboard } from "@/app/composables/useClipboard";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
-import { useSnackbar } from "@/app/composables/useSnackbar";
+} from "@/app/services/api/client-token";
 import storeAuth from "@/app/stores/auth";
 import { colorOverlay } from "@/app/tokens";
 import { errorMessage } from "@/app/utils/errorMessage";

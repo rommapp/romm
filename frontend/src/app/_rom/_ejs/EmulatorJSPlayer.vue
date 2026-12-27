@@ -20,7 +20,7 @@ import type {
 import {
   applyEjsGlobals,
   buildEjsConfig,
-} from "@/app/_rom/_ejs/views/Player/emulatorJSConfig";
+} from "@/app/_rom/_ejs/emulatorJSConfig";
 import {
   captureScreenshot,
   dumpSaveFile,
@@ -39,11 +39,8 @@ import {
   createSaveSyncTracker,
   pollSaveFiles,
   toArrayBuffer,
-} from "@/app/_rom/_ejs/views/Player/emulatorJSRuntime";
-import {
-  adaptPpssppSaves,
-  ppssppSavesOf,
-} from "@/app/_rom/_ejs/views/Player/ppssppSaves";
+} from "@/app/_rom/_ejs/emulatorJSRuntime";
+import { adaptPpssppSaves, ppssppSavesOf } from "@/app/_rom/_ejs/ppssppSaves";
 import { createRetryBackoff } from "@/app/_rom/saveSync/retryBackoff";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/app/composables/useSnackbar";

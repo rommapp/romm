@@ -249,6 +249,18 @@ export default withVueTs(
     },
   },
   {
+    files: ["src/**/*.ts", "src/**/*.vue"],
+    ignores: [
+      "**/*.stories.ts",
+      "**/*.test.ts",
+      "src/app/plugins/router.ts",
+      "src/app/router/routes.ts",
+      "**/GlobalDialogs.vue",
+    ],
+    plugins: { romm },
+    rules: { "romm/no-private-route-import": "error" },
+  },
+  {
     files: ["src/lib/**/*.stories.ts", "src/lib/**/*.test.ts"],
     rules: {
       "import-x/no-restricted-paths": ["error", { zones: [libZone] }],
@@ -420,8 +432,8 @@ export default withVueTs(
   {
     files: [
       "src/app/_rom/_ejs/EmulatorJSPlayer.vue",
-      "src/app/_rom/_ejs/views/Player/emulatorJSRuntime.ts",
-      "src/app/_rom/_ejs/views/Player/emulatorJSRuntime.test.ts",
+      "src/app/_rom/_ejs/emulatorJSRuntime.ts",
+      "src/app/_rom/_ejs/emulatorJSRuntime.test.ts",
     ],
     rules: {
       "@typescript-eslint/no-base-to-string": "off",

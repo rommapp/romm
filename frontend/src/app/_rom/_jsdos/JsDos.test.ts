@@ -103,7 +103,7 @@ vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
 
 // The runtime is a document-level singleton with its own suite; here it only
 // has to say which base the emulator payloads follow.
-vi.mock("@/app/_rom/_jsdos/views/Player/jsDosRuntime", () => ({
+vi.mock("@/app/_rom/_jsdos/jsDosRuntime", () => ({
   loadJsDosRuntime: mocks.loadRuntime,
 }));
 

@@ -5,13 +5,13 @@ import { useI18n } from "vue-i18n";
 import type { DeviceSchema } from "@/__generated__/models/DeviceSchema";
 import CreateClientTokenDialog from "@/app/_client-api-tokens/CreateClientTokenDialog.vue";
 import ScopeCell from "@/app/_client-api-tokens/ScopeCell.vue";
-import clientTokenApi, {
-  type ClientTokenSchema,
-} from "@/app/_client-api-tokens/api/client-token";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
+import clientTokenApi, {
+  type ClientTokenSchema,
+} from "@/app/services/api/client-token";
 import deviceApi from "@/app/services/api/device";
 import type { Events } from "@/app/types/emitter";
 import { formatTimestamp } from "@/app/utils";

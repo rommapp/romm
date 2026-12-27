@@ -4,7 +4,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import PlayerShell from "@/app/_rom/PlayerShell.vue";
-import { loadJsDosRuntime } from "@/app/_rom/_jsdos/views/Player/jsDosRuntime";
+import { loadJsDosRuntime } from "@/app/_rom/_jsdos/jsDosRuntime";
 import type { PlayerSaveFile } from "@/app/_rom/saveSync";
 import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
 import {

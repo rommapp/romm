@@ -36,7 +36,7 @@ vi.mock("vue-i18n");
 
 vi.mock("qrcode", () => ({ default: { toDataURL } }));
 
-vi.mock("@/app/_client-api-tokens/api/client-token", () => ({
+vi.mock("@/app/services/api/client-token", () => ({
   CLIENT_TOKEN_NAME_MAX_LENGTH: 255,
   DEVICE_EXCLUDED_SCOPES: ["users.read", "users.write"],
   default: { regenerateToken, updateToken, pairToken, pollPairStatus },

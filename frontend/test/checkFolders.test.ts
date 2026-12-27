@@ -96,6 +96,15 @@ describe("outsideTheirRoute", () => {
     ]);
   });
 
+  it("counts a declaration file as a user", () => {
+    const code = codeWith([
+      [SCAN, "app/utils/scan.ts"],
+      [HOME, "app/types/emitter.d.ts"],
+      ["app/types/emitter.d.ts", "app/utils/scan.ts"],
+    ]);
+    expect(outsideTheirRoute(code)).toEqual([]);
+  });
+
   it("leaves files in lib and in islands", () => {
     const code = codeWith([
       [HOME, "lib/utils/time.ts"],

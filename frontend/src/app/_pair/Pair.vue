@@ -3,7 +3,7 @@
 // native client; either displays the code for manual entry or auto-exchanges
 // it and redirects to the client's custom URL scheme.
 //
-// Ported verbatim from src/app/_pair/views/Pair.vue: the token-exchange flow is the
+// Ported verbatim from src/app/_pair/Pair.vue: the token-exchange flow is the
 // contract with the client device and must not drift.
 import axios from "axios";
 import { computed, onMounted, ref } from "vue";
