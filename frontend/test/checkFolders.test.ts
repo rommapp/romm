@@ -5,6 +5,7 @@ import {
   outsideTheSides,
   outsideTheirRoute,
   readCode,
+  sharedButPrivate,
   type Code,
 } from "../scripts/checkFolders";
 
@@ -157,6 +158,41 @@ describe("aboveTheirUsers", () => {
   it("never treats a drawer as a feature", () => {
     const code = codeWith([["app/stores/roms.ts", "app/utils/rom.ts"]]);
     expect(aboveTheirUsers(code)).toEqual([]);
+  });
+});
+
+describe("sharedButPrivate", () => {
+  const usedByTwo = (file: string, other = SCAN) =>
+    moves(
+      sharedButPrivate(
+        codeWith([
+          [file.startsWith("app/_home/") ? HOME : EJS, file],
+          [other, file],
+        ]),
+      ),
+    );
+
+  it.each([
+    ["app/_home/helper.ts", "app/utils/helper.ts"],
+    ["app/_home/Badge.vue", "app/components/shared/Badge.vue"],
+    ["app/_home/useClock/index.ts", "app/composables/useClock/index.ts"],
+    ["app/_home/api/clock.ts", "app/services/api/clock.ts"],
+  ])("moves %s out when an unrelated page uses it", (file, to) => {
+    expect(usedByTwo(file)).toEqual([[file, to]]);
+  });
+
+  it("moves a file up to the route folder its users share", () => {
+    expect(usedByTwo("app/_rom/_ejs/intent.ts", JSDOS)).toEqual([
+      ["app/_rom/_ejs/intent.ts", "app/_rom/intent.ts"],
+    ]);
+  });
+
+  it("accepts a file used only inside its route folder", () => {
+    const code = codeWith([
+      [EJS, "app/_rom/helper.ts"],
+      [JSDOS, "app/_rom/helper.ts"],
+    ]);
+    expect(sharedButPrivate(code)).toEqual([]);
   });
 });
 

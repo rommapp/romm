@@ -1,7 +1,7 @@
 // @ts-check
 import { posix } from "node:path";
 
-const ROUTE_FOLDER = /^_[a-z]/;
+export const ROUTE_FOLDER = /^_[a-z]/;
 
 /** @param {string} path */
 const fromSrc = (path) =>

@@ -4,9 +4,11 @@
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path/posix";
+import { join } from "node:path";
+import { basename, dirname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { ROUTE_FOLDER } from "../eslint-plugin-romm/rules/no-private-route-import.js";
 
 export interface Link {
   from: string;
@@ -27,7 +29,11 @@ export interface Code {
 }
 
 export type Rule =
-  "outside-app" | "page-folder" | "one-route" | "lowest-folder";
+  | "outside-app"
+  | "page-folder"
+  | "one-route"
+  | "private-folder"
+  | "lowest-folder";
 
 export interface Misplaced {
   rule: Rule;
@@ -62,7 +68,7 @@ const NOT_CODE =
 export const isCode = (file: string) =>
   /\.(ts|vue|js)$/.test(file) && !NOT_CODE.test(file);
 
-const isRouteFolder = (name: string) => /^_[a-z]/.test(name);
+const isRouteFolder = (name: string) => ROUTE_FOLDER.test(name);
 const within = (file: string, folder: string) => file.startsWith(`${folder}/`);
 const inIsland = (path: string) => within(`${path}/`, "app/islands");
 const kebab = (name: string) =>
@@ -221,10 +227,38 @@ export function aboveTheirUsers(code: Code): Misplaced[] {
   });
 }
 
+function sharedFolderFor(path: string): string {
+  if (path.endsWith(".vue")) return "app/components/shared";
+  if (/^use[A-Z]/.test(path)) return "app/composables";
+  return path.startsWith("api/") ? "app/services" : "app/utils";
+}
+
+export function sharedButPrivate(code: Code): Misplaced[] {
+  const { roots, users } = usersOf(code);
+  return code.files.flatMap((file) => {
+    const folder = routeFolderOf(file);
+    if (!folder || !canMove(file, roots)) return [];
+    const usedBy = users.get(file) ?? [];
+    const outside = usedBy.filter((user) => !within(user, folder)).sort();
+    if (!outside.length) return [];
+    const shared = common([...new Set(usedBy.map(dirname))].sort());
+    const inside = insideItsFolder(file, shared);
+    const home =
+      isShared(shared) || inIsland(shared) ? sharedFolderFor(inside) : shared;
+    return {
+      rule: "private-folder" as const,
+      file,
+      to: `${home}/${inside}`,
+      because: `${outside.join(" and ")} can't import from ${folder}`,
+    };
+  });
+}
+
 export const RULES: Record<Rule, (code: Code) => Misplaced[]> = {
   "outside-app": outsideTheSides,
   "page-folder": misplacedPages,
   "one-route": outsideTheirRoute,
+  "private-folder": sharedButPrivate,
   "lowest-folder": aboveTheirUsers,
 };
 
@@ -232,6 +266,7 @@ export const CHECKED: Rule[] = [
   "outside-app",
   "page-folder",
   "one-route",
+  "private-folder",
   "lowest-folder",
 ];
 
@@ -384,9 +419,16 @@ function dialogOpeners(files: string[], links: Link[]): Link[] {
 }
 
 export function readCode(): Code {
-  const bin = fromRoot("node_modules/.bin/depcruise");
-  const args = ["src", "--config", ".dependency-cruiser.js", "-T", "json"];
-  const out = execFileSync(bin, args, {
+  const bin = "node_modules/dependency-cruiser/bin/dependency-cruiser.mjs";
+  const args = [
+    fromRoot(bin),
+    "src",
+    "--config",
+    ".dependency-cruiser.js",
+    "-T",
+    "json",
+  ];
+  const out = execFileSync(process.execPath, args, {
     cwd: fromRoot("."),
     encoding: "utf8",
     maxBuffer: 1 << 28,
@@ -422,7 +464,10 @@ export function readCode(): Code {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = readCode();
-  const misplaced = CHECKED.flatMap((rule) => RULES[rule](code));
+  const found = CHECKED.flatMap((rule) => RULES[rule](code));
+  const misplaced = found.filter(
+    ({ file }, i) => found.findIndex((move) => move.file === file) === i,
+  );
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(misplaced, null, 2));
   } else {
