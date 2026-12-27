@@ -1740,6 +1740,41 @@ def test_get_rom_hides_scan_claims(client: TestClient, access_token: str, rom: R
     assert response.json()["igdb_metadata"] == {"youtube_video_id": "x"}
 
 
+@pytest.mark.parametrize(
+    "provider,provider_id,metadata",
+    [
+        ("igdb", "1", {"age_ratings": "M"}),
+        ("launchbox", "1", {"video_url": None}),
+        ("hltb", "1", {"main_story": "long"}),
+        ("steam", "1", {"achievements": 5}),
+    ],
+)
+def test_update_rom_rejects_raw_metadata_its_response_cannot_hold(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    provider: str,
+    provider_id: str,
+    metadata: dict[str, Any],
+):
+    headers = {"Authorization": f"Bearer {access_token}"}
+    # The stored match, so that no provider is asked again.
+    db_rom_handler.update_rom(rom.id, {f"{provider}_id": int(provider_id)})
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers=headers,
+        data={
+            f"{provider}_id": provider_id,
+            f"raw_{provider}_metadata": json.dumps(metadata),
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    shown = client.get(f"/api/roms/{rom.id}", headers=headers)
+    assert shown.status_code == status.HTTP_200_OK
+
+
 @pytest.mark.parametrize("form_key", ["raw_igdb_metadata", "raw_manual_metadata"])
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))

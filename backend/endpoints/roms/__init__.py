@@ -419,6 +419,12 @@ class RomUpdateForm(BaseModel):
 
 
 MANUAL_METADATA_ADAPTER: Final = TypeAdapter(ManualMetadata)
+# Each provider's blob as a rom's response declares it.
+PROVIDER_METADATA_ADAPTERS: Final[dict[str, TypeAdapter[Any]]] = {
+    column: TypeAdapter(field.annotation)
+    for column in PROVIDER_METADATA_COLUMNS
+    if (field := DetailedRomSchema.model_fields.get(column)) and field.annotation
+}
 LOCKED_FIELDS_ADAPTER: Final = TypeAdapter(list[LockableField])
 
 # The columns each lock keeps when a rom is unmatched. A locked manual keeps
@@ -2541,6 +2547,16 @@ async def update_rom(
                 confine_provider_media(
                     raw_metadata, getattr(rom, f"{provider}_metadata"), rom, form_key
                 )
+            # The rom's responses validate the stored blob, so it has to fit them.
+            try:
+                PROVIDER_METADATA_ADAPTERS[f"{provider}_metadata"].validate_python(
+                    raw_metadata
+                )
+            except PydanticValidationError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Invalid {form_key}: {exc}",
+                ) from exc
             stored = getattr(rom, f"{provider}_metadata")
             # The scan's claims are hidden from the editor, so they outlive an edit
             # for as long as the match stands.
