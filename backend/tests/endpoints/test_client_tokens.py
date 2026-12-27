@@ -664,11 +664,7 @@ class TestHeldRequests:
         token, _ = make_device_token(admin_user, None, scopes=self.SCOPES)
         stale = db_client_token_handler.get_token(token.id)
         db_client_token_handler.update_token(token, {"enabled": False})
-        mocker.patch.object(
-            client_tokens_endpoints.db_client_token_handler,
-            "get_token",
-            return_value=stale,
-        )
+        mocker.patch.object(db_client_token_handler, "get_token", return_value=stale)
 
         response = client.patch(
             f"/api/client-tokens/{token.id}",
