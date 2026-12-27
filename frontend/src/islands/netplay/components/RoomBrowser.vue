@@ -2,8 +2,8 @@
 // RoomBrowser: the rooms open for a game, and the form that opens another.
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
+import type { RoomsResponse } from "@/__generated__";
 import type { CreateRoom } from "@/islands/netplay/composables/useOnlinePlay";
-import type { OpenRoom } from "@/islands/netplay/contract";
 import {
   RButton,
   REmptyState,
@@ -18,7 +18,7 @@ import { focusFromInput } from "@/utils/autofocus";
 defineOptions({ inheritAttrs: false });
 
 const props = defineProps<{
-  rooms: Record<string, OpenRoom>;
+  rooms: Record<string, RoomsResponse>;
   loading: boolean;
   /** The name a new room starts with. */
   defaultName: string;

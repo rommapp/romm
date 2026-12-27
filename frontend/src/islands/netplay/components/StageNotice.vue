@@ -44,7 +44,7 @@ withDefaults(
   padding: 24px;
   border: 1px solid var(--r-color-border);
   border-radius: var(--r-radius-lg);
-  background: var(--r-color-bg-elevated);
+  background: var(--r-color-panel);
   text-align: center;
 }
 .stage-notice__title,

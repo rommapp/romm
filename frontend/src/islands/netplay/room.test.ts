@@ -57,8 +57,20 @@ class FakeSocket implements NetplaySocket {
 
 const TICKET = { gameId: 7, core: "fceumm", build: "b1", playerName: "Ana" };
 const PLAYERS: RoomPlayers = {
-  a: { socketId: "sid-a", player_name: "Ana", slot: 0 },
-  b: { socketId: "sid-b", player_name: "Bo", slot: 1 },
+  a: {
+    socketId: "sid-a",
+    player_name: "Ana",
+    slot: 0,
+    game_id: "7",
+    connected: true,
+  },
+  b: {
+    socketId: "sid-b",
+    player_name: "Bo",
+    slot: 1,
+    game_id: "7",
+    connected: true,
+  },
 };
 
 let socket: FakeSocket;

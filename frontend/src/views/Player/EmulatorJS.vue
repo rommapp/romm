@@ -51,7 +51,6 @@ import {
   userStorage,
   useUserLocalStorage,
 } from "@/composables/useUserLocalStorage";
-import { rollbackCores } from "@/islands/netplay/contract";
 import type { SaveChoice } from "@/islands/netplay/saves";
 import snapshotApi from "@/islands/snapshots/api";
 import {
@@ -307,16 +306,16 @@ useEventListener(document, "fullscreenchange", () => {
 
 // Input-only online play where the platform has a core for it, and otherwise the
 // video netplay of EmulatorJS's nightly build.
-const onlineCores = computed(() =>
-  rom.value && configStore.config.EJS_NETPLAY_ENABLED
-    ? rollbackCores(heartbeatStore.value.EMULATION, rom.value.platform_slug)
-    : [],
-);
+const hasOnlineCore = computed(() => {
+  const { ROLLBACK_CORES, LINK_CORES } = heartbeatStore.value.EMULATION;
+  const slug = rom.value?.platform_slug.toLowerCase() ?? "";
+  return [ROLLBACK_CORES, LINK_CORES].some((cores) => cores[slug]?.length);
+});
 const onlineOpen = ref(false);
 const onlineMounted = ref(false);
 
 function onPlayOnline() {
-  if (!onlineCores.value.length) {
+  if (!hasOnlineCore.value) {
     void onPlay({ video: true });
     return;
   }

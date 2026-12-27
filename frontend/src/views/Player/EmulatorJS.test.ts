@@ -90,8 +90,12 @@ vi.mock("@/stores/config", () => ({
   }),
 }));
 
-vi.mock("@/islands/netplay/contract", () => ({
-  rollbackCores: () => mocks.onlineCores,
+vi.mock("@/stores/heartbeat", () => ({
+  default: () => ({
+    value: {
+      EMULATION: { ROLLBACK_CORES: { ps2: mocks.onlineCores }, LINK_CORES: {} },
+    },
+  }),
 }));
 
 vi.mock("@/stores/playing", async () => {

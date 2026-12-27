@@ -49,7 +49,11 @@ function offset(event: PointerEvent) {
 }
 
 function capture(event: PointerEvent) {
-  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  try {
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  } catch {
+    // The finger lifted before this ran, and its release is on the way.
+  }
 }
 
 function isDown(event: PointerEvent) {

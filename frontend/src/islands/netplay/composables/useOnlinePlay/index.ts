@@ -11,15 +11,11 @@ import {
   type Ref,
 } from "vue";
 import { useI18n } from "vue-i18n";
+import type { RoomsResponse } from "@/__generated__";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useSnackbar } from "@/composables/useSnackbar";
-import { fetchOpenRooms } from "@/islands/netplay/api";
-import {
-  RoomRefused,
-  rollbackCores,
-  type OpenRoom,
-  type Refusal,
-} from "@/islands/netplay/contract";
+import { fetchRollbackRooms } from "@/islands/netplay/api";
+import { RoomRefused, type Refusal } from "@/islands/netplay/contract";
 import {
   ControlReader,
   controlsFor,
@@ -59,8 +55,8 @@ import { createRetryBackoff } from "@/utils/saveSync/retryBackoff";
 import { uuidv7 } from "@/utils/uuid";
 import { createSaveSyncTracker } from "@/views/Player/emulatorJSRuntime";
 
-/** Cores that run two linked machines, named apart from the single ones. */
-const LINK_SUFFIX = "_link";
+/** What names a core that runs two linked machines, after the single one's name. */
+const LINK_SUFFIX = /_link$/;
 const SAVE_POLL_MS = 1000;
 const STATS_MS = 500;
 /** How long leaving a link room waits for the other side's word on a save. */
@@ -130,22 +126,21 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   const heartbeat = storeHeartbeat();
   const alive = useIsAlive();
 
-  const cores = computed(() =>
-    input.rom.value
-      ? rollbackCores(heartbeat.value.EMULATION, input.rom.value.platform_slug)
-      : [],
-  );
+  const coresIn = (maps: Record<string, string[]>) =>
+    maps[input.rom.value?.platform_slug.toLowerCase() ?? ""] ?? [];
   const core = computed(() => {
-    const single = cores.value.filter((name) => !name.endsWith(LINK_SUFFIX));
-    return (
-      single.find((name) => name === input.core.value) ?? single[0] ?? null
-    );
+    const cores = coresIn(heartbeat.value.EMULATION.ROLLBACK_CORES);
+    return cores.find((name) => name === input.core.value) ?? cores[0] ?? null;
   });
   const linkCore = computed(
-    () => cores.value.find((name) => name.endsWith(LINK_SUFFIX)) ?? null,
+    () => coresIn(heartbeat.value.EMULATION.LINK_CORES)[0] ?? null,
+  );
+  /** The core that plays the same games alone, whose settings and saves apply. */
+  const soloCore = computed(
+    () => core.value ?? linkCore.value?.replace(LINK_SUFFIX, "") ?? null,
   );
 
-  const rooms = ref<Record<string, OpenRoom>>({});
+  const rooms = ref<Record<string, RoomsResponse>>({});
   const loadingRooms = ref(false);
   const step = ref<"browse" | "entering" | "lobby" | "game">("browse");
   const error = ref<EntryError | null>(null);
@@ -193,12 +188,8 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const { rom } = input;
     if (!rom.value) return;
     loadingRooms.value = true;
-    const found: Record<string, OpenRoom> = await fetchOpenRooms(rom.value.id);
+    rooms.value = await fetchRollbackRooms(rom.value.id);
     loadingRooms.value = false;
-    // Rooms of the video netplay sit in the same list, for the older player.
-    rooms.value = Object.fromEntries(
-      Object.entries(found).filter(([, room]) => room.mode === "rollback"),
-    );
   }
 
   async function create(options: CreateRoom) {
@@ -216,7 +207,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   async function join(id: string, password?: string) {
     const found = rooms.value[id];
     if (!found) return;
-    await enter(found.room_name, !!found.link, (room, ticket) =>
+    await enter(found.room_name, found.link, (room, ticket) =>
       room.join(id, ticket, password),
     );
   }
@@ -235,8 +226,6 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     step.value = "entering";
     error.value = null;
     wakeAudio();
-    // A save is filed under the core that plays the game alone, which reads it too.
-    const saveCore = core.value ?? coreName;
     let entering: Seat | null = null;
     try {
       const loaded = await loadCore(coreName).catch((cause: unknown) => {
@@ -245,7 +234,13 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       });
       const deviceId = await thisDevice();
       if (!alive.value) return;
-      entering = sitDown(rom, loaded, link, saveCore, deviceId);
+      entering = sitDown(
+        rom,
+        loaded,
+        link,
+        soloCore.value ?? coreName,
+        deviceId,
+      );
       seat = entering;
       Object.assign(lobby, { name, link });
       await take(entering.room, {
@@ -278,7 +273,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const room: RoomClient = new RoomClient(createNetplaySocket(), self, {
       onPlayers: (players) => {
         const ids = Object.keys(players).sort(
-          (a, b) => (players[a]!.slot ?? 0) - (players[b]!.slot ?? 0),
+          (a, b) => players[a]!.slot - players[b]!.slot,
         );
         for (const id of ids) names.set(id, players[id]!.player_name);
         for (const id of ids) if (id !== self) mesh.add(id);
@@ -423,9 +418,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     lobby.isHost = match.host === self;
     lobby.isReady = match.ready;
     lobby.seats = Object.keys(room.players)
-      .sort(
-        (a, b) => (room.players[a]!.slot ?? 0) - (room.players[b]!.slot ?? 0),
-      )
+      .sort((a, b) => room.players[a]!.slot - room.players[b]!.slot)
       .map((id) => ({
         id,
         name: names.get(id) ?? "",
@@ -489,7 +482,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     wakeAudio();
     if (!seat || !lobby.canStart) return;
     const options = Object.fromEntries(
-      Object.entries(configStore.getEJSCoreOptions(core.value)).map(
+      Object.entries(configStore.getEJSCoreOptions(soloCore.value)).map(
         ([key, value]) => [key, String(value)],
       ),
     );
@@ -501,7 +494,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const rom = input.rom.value!;
     layout.value = padLayout(seat!.core.core);
     controls = new ControlReader(
-      controlsFor(rom.id, configStore.getEJSControls(core.value)),
+      controlsFor(rom.id, configStore.getEJSControls(soloCore.value)),
       layout.value.analog,
     );
     stopTicker = startTicker((now) => {
