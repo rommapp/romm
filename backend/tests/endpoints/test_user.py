@@ -797,8 +797,14 @@ def test_uploading_an_avatar_removes_the_synced_oidc_one(
 
 @pytest.mark.parametrize(
     "ui_settings",
-    ['{"a": NaN}', '{"a": 1e999}', '{"a": ' + "9" * 5000 + "}", '{"a":' + "[" * 50_000],
-    ids=["nan", "infinity", "digits", "nested"],
+    [
+        '{"a": NaN}',
+        '{"a": 1e999}',
+        '{"a": ' + "9" * 5000 + "}",
+        '{"a":' + "[" * 50_000,
+        '{"a":' + "[" * 32 + "]" * 32 + "}",
+    ],
+    ids=["nan", "infinity", "digits", "nested", "deep"],
 )
 def test_ui_settings_a_json_column_cannot_hold_are_rejected(
     client, access_token: str, viewer_user: User, ui_settings: str
@@ -810,3 +816,15 @@ def test_ui_settings_a_json_column_cannot_hold_are_rejected(
     )
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_ui_settings_as_deep_as_accepted_are_stored(
+    client, access_token: str, viewer_user: User
+):
+    response = client.put(
+        f"/api/users/{viewer_user.id}",
+        data={"ui_settings": '{"a":' + "[" * 29 + "]" * 29 + "}"},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_200_OK

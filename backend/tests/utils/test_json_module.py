@@ -9,6 +9,11 @@ def test_reads_plain_json():
     }
 
 
+def test_reads_nesting_a_json_column_can_hold():
+    raw = "[" * 29 + "[1]" + "]" * 29
+    assert loads_strict(raw)
+
+
 @pytest.mark.parametrize(
     "raw",
     [
@@ -18,9 +23,10 @@ def test_reads_plain_json():
         '{"a": 1e999}',
         "9" * 5000,
         "[" * 200_000,
+        "[" * 32 + "1" + "]" * 32,
         b"\xff\xfe\xfd",
     ],
-    ids=["cut", "nan", "infinity", "overflow", "digits", "nested", "not-utf8"],
+    ids=["cut", "nan", "infinity", "overflow", "digits", "nested", "deep", "not-utf8"],
 )
 def test_anything_a_json_column_cannot_hold_is_a_value_error(raw: str | bytes):
     with pytest.raises(ValueError):

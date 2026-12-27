@@ -41,6 +41,24 @@ def _finite_float(text: str) -> float:
     return value
 
 
+# MariaDB refuses a JSON column value nested 32 levels deep.
+_MAX_DEPTH = 30
+
+
+def _depth_exceeds(value: Any, limit: int) -> bool:
+    level = [value]
+    for _ in range(limit + 1):
+        level = [
+            child
+            for parent in level
+            if isinstance(parent, dict | list)
+            for child in (parent.values() if isinstance(parent, dict) else parent)
+        ]
+        if not level:
+            return False
+    return True
+
+
 def loads_strict(raw: str | bytes) -> Any:
     """Parse JSON a client sent, accepting only what a JSON column can store.
 
@@ -49,8 +67,11 @@ def loads_strict(raw: str | bytes) -> Any:
             or a number too large to parse.
     """
     try:
-        return json.loads(
+        value = json.loads(
             raw, parse_constant=_refuse_constant, parse_float=_finite_float
         )
     except RecursionError as exc:
         raise ValueError("the JSON is nested too deep") from exc
+    if _depth_exceeds(value, _MAX_DEPTH):
+        raise ValueError("the JSON is nested too deep")
+    return value
