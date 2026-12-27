@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // synctest.mjs for cores that draw with WebGL: runs in headless Chromium, with
 // one straight and one rewound copy of the game, each on its own canvas.
+// A core that compiles hot code does so in the rewound copy only.
 // Usage: synctest-gl.mjs <core> <game> [frames] [depth] [frame.png]
+// JIT=0|1|2 is off, in the background or at once, PROGRAMS=n sets how many
+// random programs test it, and BROWSER=firefox changes the engine.
 import { createReadStream, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -9,7 +12,7 @@ import { basename, resolve } from "node:path";
 
 const [core, game, frames = "1800", depth = "8", picture] =
   process.argv.slice(2);
-const { chromium } = createRequire(import.meta.url)("playwright");
+const { chromium, firefox } = createRequire(import.meta.url)("playwright");
 
 const dist = resolve(import.meta.dirname, "dist");
 const server = createServer((request, response) => {
@@ -31,9 +34,15 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-const browser = await chromium.launch({
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-});
+const browser = await (process.env.BROWSER === "firefox"
+  ? // Its headless mode has no WebGL: needs a display, or xvfb-run.
+    firefox.launch({
+      headless: false,
+      firefoxUserPrefs: { "webgl.force-enabled": true },
+    })
+  : chromium.launch({
+      args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    }));
 const page = await browser.newPage();
 page.on("console", (message) => {
   if (process.env.VERBOSE || message.type() === "log")
@@ -43,10 +52,10 @@ page.on("pageerror", (error) => console.log(`page error: ${error.stack}`));
 await page.goto(`${origin}/page`);
 
 const result = await page.evaluate(
-  async ({ core, total, back }) => {
+  async ({ core, total, back, jit, programs }) => {
     const bytes = new Uint8Array(await (await fetch("/game")).arrayBuffer());
     const factory = (await import(`/${core}.mjs`)).default;
-    const load = async () => {
+    const load = async (compiler) => {
       const canvas = document.createElement("canvas");
       canvas.width = 640;
       canvas.height = 480;
@@ -56,6 +65,7 @@ const result = await page.evaluate(
       nc.HEAPU8.set(bytes, ptr);
       if (!nc._nc_load_game(ptr, bytes.length, nc.stringToNewUTF8("/game.z64")))
         throw new Error("The core refused the game");
+      nc._nc_set_jit?.(compiler);
       nc.gl = canvas.getContext("webgl2");
       nc.canvas = canvas;
       return nc;
@@ -87,11 +97,19 @@ const result = await page.evaluate(
       return result;
     };
 
-    const straight = await load();
-    const rolled = await load();
+    const straight = await load(0);
+    const rolled = await load(jit);
+    // Lets the browser finish compiling, as it does between real frames.
+    const { port1, port2 } = new MessageChannel();
+    const breathe = () =>
+      new Promise((done) => {
+        port1.onmessage = done;
+        port2.postMessage(0);
+      });
     const differences = [];
     let failures = 0;
     for (let f = 0; f < total; f++) {
+      await breathe();
       for (const port of [0, 1]) press(straight, port, inputs[f][port]);
       const start = performance.now();
       straight._nc_run(1);
@@ -137,6 +155,12 @@ const result = await page.evaluate(
         differences.push(`frame ${f}: states differ at ${at.join(", ")}`);
       }
     }
+    // Random programs, interpreted and compiled. -1 is a compiler still at work.
+    const finalHash = rolled._nc_hash(0) >>> 0;
+    let wrongPrograms = 0;
+    if (jit && programs && rolled._nc_test_jit)
+      while ((wrongPrograms = rolled._nc_test_jit(12345, programs)) < 0)
+        await breathe();
     const spread = (list) => {
       const sorted = [...list].sort((a, b) => a - b);
       const at = (p) =>
@@ -152,7 +176,9 @@ const result = await page.evaluate(
       differences,
       counters,
       failures,
-      finalHash: rolled._nc_hash(0) >>> 0,
+      finalHash,
+      wrongPrograms,
+      programHash: (rolled._nc_test_jit_hash?.() ?? 0) >>> 0,
       stateBytes: straight._nc_state_size(),
       fps: straight._nc_fps(),
       size: [straight._nc_video_width(), straight._nc_video_height()],
@@ -162,11 +188,17 @@ const result = await page.evaluate(
       rollbackMs: rollback.slice(1).map(spread),
     };
   },
-  { core, total: Number(frames), back: Number(depth) },
+  {
+    core,
+    total: Number(frames),
+    back: Number(depth),
+    jit: Number(process.env.JIT ?? 1),
+    programs: Number(process.env.PROGRAMS ?? 2000),
+  },
 );
 if (picture)
   writeFileSync(picture, await page.locator("canvas").first().screenshot());
 await browser.close();
 server.close();
 console.log(JSON.stringify({ core, frames: Number(frames), ...result }));
-process.exitCode = result.failures ? 1 : 0;
+process.exitCode = result.failures || result.wrongPrograms ? 1 : 0;
