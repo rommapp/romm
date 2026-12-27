@@ -15,6 +15,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import InfoPanel from "@/components/Gallery/InfoPanel.vue";
+import PlatformDescription from "@/components/Gallery/PlatformDescription.vue";
 import PlatformIcon from "@/components/shared/PlatformIcon.vue";
 import Stat from "@/components/shared/Stat.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
@@ -42,7 +43,7 @@ const props = defineProps<{
   tab: string;
   tabs: RTabNavItem[];
   tags: string[];
-  /** User-authored platform description, empty when unset. */
+  /** User-authored platform description in Markdown, empty when unset. */
   description: string;
   stats: StatRow[];
   providers: ProviderChip[];
@@ -127,7 +128,7 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
     </template>
 
     <template v-if="description" #description>
-      {{ description }}
+      <PlatformDescription :platform-id="platform.id" :content="description" />
     </template>
 
     <template v-if="stats.length" #stats>
@@ -243,6 +244,11 @@ const iconSize = computed(() => (xs.value ? 116 : 148));
   min-height: var(--r-coll-cover-h);
   display: grid;
   place-items: center;
+}
+
+/* Keeps the centred icon in place when a long description is expanded. */
+.info-panel :deep(.info-panel__cover) {
+  max-height: 340px;
 }
 
 /* Keep the platform icon prominent on phones (it's the page's identity)

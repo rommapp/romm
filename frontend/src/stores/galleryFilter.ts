@@ -19,6 +19,9 @@ export type FilterType =
   | "tags"
   | "releaseTypes";
 
+/** The highest possible average rating. */
+export const MAX_RATING = 100;
+
 export type FilterLogicOperator = "any" | "all" | "none";
 // A rom has one platform, so matching all of several is impossible.
 export type PlatformFilterLogic = Exclude<FilterLogicOperator, "all">;
@@ -79,6 +82,9 @@ const buildDefaultFilterState = () => ({
   selectedLengthMaxHours: null as number | null,
   selectedReleaseYearMin: null as number | null,
   selectedReleaseYearMax: null as number | null,
+  // Average rating bounds, on the metadata providers' scale of 0 to MAX_RATING.
+  selectedRatingMin: null as number | null,
+  selectedRatingMax: null as number | null,
   // Logic operators for multi-select filters
   platformsLogic: "any" as PlatformFilterLogic,
   genresLogic: "any" as FilterLogicOperator,
@@ -247,6 +253,10 @@ export default defineStore("galleryFilter", {
     setSelectedFilterReleaseYears(min: number | null, max: number | null) {
       this.selectedReleaseYearMin = min;
       this.selectedReleaseYearMax = max;
+    },
+    setSelectedFilterRating(min: number | null, max: number | null) {
+      this.selectedRatingMin = min;
+      this.selectedRatingMax = max;
     },
     setFilterMatched(value: boolean | null) {
       this.filterMatched = value;
@@ -509,7 +519,9 @@ export default defineStore("galleryFilter", {
         this.selectedLengthMinHours !== null ||
         this.selectedLengthMaxHours !== null ||
         this.selectedReleaseYearMin !== null ||
-        this.selectedReleaseYearMax !== null,
+        this.selectedReleaseYearMax !== null ||
+        this.selectedRatingMin !== null ||
+        this.selectedRatingMax !== null,
       );
     },
     reset() {
@@ -536,6 +548,8 @@ export default defineStore("galleryFilter", {
       this.selectedLengthMaxHours = null;
       this.selectedReleaseYearMin = null;
       this.selectedReleaseYearMax = null;
+      this.selectedRatingMin = null;
+      this.selectedRatingMax = null;
       this.filterMatched = null;
       this.filterFavorites = null;
       this.filterDuplicates = null;

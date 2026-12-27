@@ -94,7 +94,7 @@ function updateManualMetadata(
     />
     <RComboboxField
       :model-value="manual.companies ?? []"
-      :label="t('rom.companies')"
+      :label="t('rom.companies', 2)"
       prefix-label="stacked"
       variant="outlined"
       density="comfortable"
@@ -103,7 +103,7 @@ function updateManualMetadata(
     />
     <RComboboxField
       :model-value="manual.publishers ?? []"
-      :label="t('rom.publishers')"
+      :label="t('rom.publishers', 2)"
       prefix-label="stacked"
       variant="outlined"
       density="comfortable"
@@ -112,7 +112,7 @@ function updateManualMetadata(
     />
     <RComboboxField
       :model-value="manual.developers ?? []"
-      :label="t('rom.developers')"
+      :label="t('rom.developers', 2)"
       prefix-label="stacked"
       variant="outlined"
       density="comfortable"
@@ -121,7 +121,7 @@ function updateManualMetadata(
     />
     <RComboboxField
       :model-value="manual.genres ?? []"
-      :label="t('rom.genres')"
+      :label="t('rom.genres', 2)"
       prefix-label="stacked"
       variant="outlined"
       density="comfortable"
@@ -130,7 +130,7 @@ function updateManualMetadata(
     />
     <RComboboxField
       :model-value="manual.franchises ?? []"
-      :label="t('rom.franchises')"
+      :label="t('rom.franchises', 2)"
       prefix-label="stacked"
       variant="outlined"
       density="comfortable"
@@ -162,7 +162,7 @@ function updateManualMetadata(
     <RSelect
       :model-value="manual.release_types ?? []"
       :items="RELEASE_TYPE_ITEMS"
-      :label="t('rom.release-types')"
+      :label="t('rom.release-types', 2)"
       :info="t('rom.release-types-hint')"
       prefix-label="stacked"
       variant="outlined"

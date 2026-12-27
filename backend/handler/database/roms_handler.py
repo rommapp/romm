@@ -77,6 +77,7 @@ from models.collection import Collection, CollectionRom, SmartCollection
 from models.platform import Platform
 from models.rom import (
     ALTERNATIVE_NAME_SOURCES,
+    DERIVED_ROM_COLUMNS,
     IDENTITY_KEY_SOURCE_COLUMNS,
     METADATA_SOURCE_FACET_COLUMNS,
     ROM_IS_IDENTIFIED,
@@ -112,7 +113,6 @@ from models.rom import (
 )
 from models.steam_library import SteamLibraryEntry
 from utils import get_version
-from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.arcade_platforms import PLAYABLE_ARCADE_SET_PLATFORMS
 from utils.database import (
     ROMS_SEARCH_COVER_INDEX,
@@ -132,7 +132,6 @@ from utils.fulltext import (
 )
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
-from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.sql_dialect import (
     Analyze,
     DialectCase,
@@ -351,15 +350,6 @@ def _search_relevance(phrases: Sequence[str]) -> ColumnElement[int]:
     )
     return _of_this_rom(case((holds_a_phrase, 1), else_=0))
 
-
-# (column, the columns it is computed from, how) for the `roms` columns a
-# mapper event keeps in sync, which `update_rom` has to recompute itself.
-_DERIVED_ROM_COLUMNS: tuple[
-    tuple[str, tuple[str, ...], Callable[[Mapping[str, Any]], Any]], ...
-] = (
-    ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
-    ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
-)
 
 # Filter dropdowns read the narrow `roms_facets` mirror instead of `roms`,
 # whose rows carry the raw metadata blobs. Keys are `RomFiltersDict` fields.
@@ -3045,7 +3035,7 @@ class DBRomsHandler(DBBaseHandler):
             }
 
         # The bulk update() skips the mapper events that keep these in sync.
-        derived = [d for d in _DERIVED_ROM_COLUMNS if data.keys() & d[1]]
+        derived = [d for d in DERIVED_ROM_COLUMNS if data.keys() & d[1]]
         missing = list(
             dict.fromkeys(c for _, cols, _ in derived for c in cols if c not in data)
         )

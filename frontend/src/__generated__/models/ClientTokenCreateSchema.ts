@@ -6,6 +6,7 @@ export type ClientTokenCreateSchema = {
     id: number;
     name: string;
     scopes: Array<string>;
+    enabled: boolean;
     expires_at: (string | null);
     last_used_at: (string | null);
     created_at: string;

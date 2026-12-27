@@ -1,8 +1,12 @@
+import asyncio
+import json
 from datetime import timedelta
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from main import app
 from tests.factories import make_device_token
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
@@ -15,7 +19,7 @@ from handler.database import (
     db_user_handler,
 )
 from handler.redis_handler import sync_cache
-from models.client_token import ClientToken
+from models.client_token import CLIENT_TOKEN_NAME_MAX_LENGTH, ClientToken
 from models.device import Device
 from models.permission import PermAction, PermEntity
 from models.user import Role, User
@@ -166,6 +170,17 @@ class TestClientTokenCRUD:
             headers={"Authorization": f"Bearer {access_token}"},
         )
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_create_token_name_too_long(self, client, access_token, admin_user):
+        response = client.post(
+            "/api/client-tokens",
+            json={
+                "name": "x" * (CLIENT_TOKEN_NAME_MAX_LENGTH + 1),
+                "scopes": ["roms.read"],
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
     def test_create_token_invalid_expiry(self, client, access_token, admin_user):
         response = client.post(
@@ -410,6 +425,254 @@ class TestClientTokenScopeCeiling:
             headers={"Authorization": f"Bearer {viewer_access_token}"},
         )
         assert response.status_code == status.HTTP_200_OK
+
+
+class TestClientTokenUpdate:
+    @pytest.fixture
+    def headers(self, access_token) -> dict[str, str]:
+        return {"Authorization": f"Bearer {access_token}"}
+
+    def test_renames_and_changes_scopes_but_keeps_the_secret(
+        self, client, headers, admin_user
+    ):
+        token, raw = make_device_token(admin_user, None, scopes="me.read")
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}",
+            json={"name": "  Deck  ", "scopes": ["roms.read", "roms.read"]},
+            headers=headers,
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        body = response.json()
+        assert (body["name"], body["scopes"]) == ("Deck", ["roms.read"])
+        assert "raw_token" not in body
+        bearer = {"Authorization": f"Bearer {raw}"}
+        assert client.get("/api/roms", headers=bearer).status_code == 200
+        assert client.get("/api/users/me", headers=bearer).status_code == 403
+
+    def test_fields_left_out_keep_their_values(self, client, headers, admin_user):
+        token, _ = make_device_token(admin_user, None, scopes="me.read")
+
+        body = client.patch(
+            f"/api/client-tokens/{token.id}", json={"name": "Deck"}, headers=headers
+        ).json()
+
+        assert body["scopes"] == ["me.read"]
+        assert body["enabled"] is True
+
+    def test_a_disabled_token_is_refused_until_enabled(
+        self, client, headers, admin_user
+    ):
+        token, raw = make_device_token(admin_user, None, scopes="me.read")
+        bearer = {"Authorization": f"Bearer {raw}"}
+        url = f"/api/client-tokens/{token.id}"
+
+        client.patch(url, json={"enabled": False}, headers=headers)
+        assert client.get("/api/users/me", headers=bearer).status_code == 401
+
+        client.patch(url, json={"enabled": True}, headers=headers)
+        assert client.get("/api/users/me", headers=bearer).status_code == 200
+
+    def test_regenerating_keeps_a_token_disabled(self, client, headers, admin_user):
+        token, _ = make_device_token(admin_user, None, scopes="me.read", enabled=False)
+
+        response = client.put(
+            f"/api/client-tokens/{token.id}/regenerate", headers=headers
+        )
+
+        assert response.json()["enabled"] is False
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"name": "   "},
+            {"name": "x" * (CLIENT_TOKEN_NAME_MAX_LENGTH + 1)},
+            {"scopes": []},
+        ],
+    )
+    def test_rejects_invalid_values(self, client, headers, admin_user, payload):
+        token, _ = make_device_token(admin_user, None)
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}", json=payload, headers=headers
+        )
+
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    def test_a_token_cannot_widen_its_own_scopes(self, client, admin_user):
+        token, raw = make_device_token(admin_user, None, scopes="me.read me.write")
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}",
+            json={"scopes": ["me.read", "me.write", "users.write"]},
+            headers={"Authorization": f"Bearer {raw}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.scopes == "me.read me.write"
+
+    def test_a_token_cannot_edit_a_broader_one(self, client, admin_user):
+        _, raw = make_device_token(admin_user, None, scopes="me.read me.write")
+        broad, _ = make_device_token(admin_user, None, scopes="me.read users.write")
+
+        response = client.patch(
+            f"/api/client-tokens/{broad.id}",
+            json={"enabled": False},
+            headers={"Authorization": f"Bearer {raw}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_a_lapsed_scope_can_stay_but_not_be_added(
+        self, client, viewer_access_token, viewer_user
+    ):
+        headers = {"Authorization": f"Bearer {viewer_access_token}"}
+        lapsed, _ = make_device_token(viewer_user, None, scopes="me.read users.write")
+        plain, _ = make_device_token(viewer_user, None, scopes="me.read")
+        payload = {"scopes": ["me.read", "users.write", "roms.read"]}
+
+        kept = client.patch(
+            f"/api/client-tokens/{lapsed.id}", json=payload, headers=headers
+        )
+        added = client.patch(
+            f"/api/client-tokens/{plain.id}", json=payload, headers=headers
+        )
+
+        assert kept.status_code == status.HTTP_200_OK
+        assert added.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_a_device_bound_token_cannot_gain_user_management(
+        self, client, headers, admin_user
+    ):
+        db_device_handler.add_device(Device(id="deck", user_id=admin_user.id))
+        token, _ = make_device_token(admin_user, "deck", scopes="me.read")
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}",
+            json={"scopes": ["me.read", "users.write"]},
+            headers=headers,
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.scopes == "me.read"
+
+    def test_another_users_token_is_not_found(self, client, headers, viewer_user):
+        token, _ = make_device_token(viewer_user, None)
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}", json={"name": "Mine"}, headers=headers
+        )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def _held_request(
+    method: str, path: str, raw: str, body: dict[str, Any], change: dict[str, Any]
+) -> int:
+    """Send a request whose token changes after its headers and before its body.
+
+    Returns:
+        The response status.
+    """
+    token = db_client_token_handler.get_token_by_hash(
+        auth_handler.hash_client_token(raw)
+    )
+    assert token is not None
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        assert db_client_token_handler.update_token(token, change) is not None
+        return {"type": "http.request", "body": json.dumps(body).encode()}
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"authorization", f"Bearer {raw}".encode()),
+            (b"content-type", b"application/json"),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+        "state": {},
+    }
+    asyncio.run(app(scope, receive, send))
+    return int(sent[0]["status"])
+
+
+class TestHeldRequests:
+    SCOPES = "me.read me.write users.write"
+
+    @pytest.mark.parametrize(
+        "change, body, expected",
+        [
+            ({"enabled": False}, {"enabled": True}, 401),
+            ({"hashed_token": "0" * 64}, {"name": "Mine"}, 401),
+            ({"scopes": "me.read me.write"}, {"scopes": SCOPES.split()}, 403),
+            ({"scopes": "me.read"}, {"name": "Mine"}, 403),
+        ],
+    )
+    def test_a_token_cannot_undo_a_change_to_itself(
+        self, client, admin_user, change, body, expected
+    ):
+        token, raw = make_device_token(admin_user, None, scopes=self.SCOPES)
+
+        code = _held_request(
+            "PATCH", f"/api/client-tokens/{token.id}", raw, body, change
+        )
+
+        assert code == expected
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.name == token.name
+        for field, value in change.items():
+            assert getattr(stored, field) == value
+
+    @pytest.mark.parametrize(
+        "change, expected",
+        [({"enabled": False}, 401), ({"scopes": "me.read me.write"}, 403)],
+    )
+    def test_a_changed_token_cannot_create_another(
+        self, client, admin_user, change, expected
+    ):
+        _, raw = make_device_token(admin_user, None, scopes=self.SCOPES)
+        body = {"name": "Spare", "scopes": ["users.write"]}
+
+        assert (
+            _held_request("POST", "/api/client-tokens", raw, body, change) == expected
+        )
+        assert db_client_token_handler.count_tokens_by_user(admin_user.id) == 1
+
+    def test_an_edit_based_on_a_stale_read_is_refused(
+        self, client, access_token, admin_user, mocker
+    ):
+        token, _ = make_device_token(admin_user, None, scopes=self.SCOPES)
+        stale = db_client_token_handler.get_token(token.id)
+        db_client_token_handler.update_token(token, {"enabled": False})
+        mocker.patch.object(db_client_token_handler, "get_token", return_value=stale)
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}",
+            json={"scopes": ["me.read"]},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
 
 
 class TestClientTokenSelfRevoke:
@@ -697,6 +960,35 @@ class TestClientTokenPairing:
         )
         assert exchange_resp.status_code == status.HTTP_200_OK
 
+    def test_a_disabled_token_cannot_be_paired(self, client, access_token, admin_user):
+        token, _ = make_device_token(admin_user, None, enabled=False)
+
+        response = client.post(
+            f"/api/client-tokens/{token.id}/pair",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_disabling_a_token_stops_its_pending_code(
+        self, client, access_token, admin_user
+    ):
+        headers = {"Authorization": f"Bearer {access_token}"}
+        token, _ = make_device_token(admin_user, None)
+        code = client.post(
+            f"/api/client-tokens/{token.id}/pair", headers=headers
+        ).json()["code"]
+        client.patch(
+            f"/api/client-tokens/{token.id}", json={"enabled": False}, headers=headers
+        )
+
+        response = client.post("/api/client-tokens/exchange", json={"code": code})
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.hashed_token == token.hashed_token
+
     def test_pair_status_pending(self, client, access_token, admin_user):
         create_resp = client.post(
             "/api/client-tokens",
@@ -905,6 +1197,25 @@ class TestRevocationClosesDeviceSockets:
         assert response.status_code == status.HTTP_200_OK
         close.assert_awaited_once_with([token_id])
 
+    @pytest.mark.parametrize("payload", [{"enabled": False}, {"scopes": ["me.read"]}])
+    def test_disabling_or_rescoping_a_token(
+        self, client, headers, token_id, close, payload
+    ):
+        response = client.patch(
+            f"/api/client-tokens/{token_id}", json=payload, headers=headers
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        close.assert_awaited_once_with([token_id])
+
+    def test_renaming_a_token_closes_nothing(self, client, headers, token_id, close):
+        response = client.patch(
+            f"/api/client-tokens/{token_id}", json={"name": "Deck"}, headers=headers
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        close.assert_not_awaited()
+
     def test_exchanging_a_pair_code(self, client, headers, token_id, close):
         code = client.post(
             f"/api/client-tokens/{token_id}/pair", headers=headers
@@ -973,6 +1284,7 @@ class TestDeviceBoundTokenManagement:
     @pytest.mark.parametrize(
         "method, path",
         [
+            ("patch", "/api/client-tokens/{id}"),
             ("put", "/api/client-tokens/{id}/regenerate"),
             ("post", "/api/client-tokens/{id}/pair"),
             ("delete", "/api/client-tokens/{id}"),
@@ -990,7 +1302,10 @@ class TestDeviceBoundTokenManagement:
         target, _ = make_device_token(admin_user, device_id, scopes="me.read")
 
         response = client.request(
-            method, path.format(id=target.id), headers=bound_headers
+            method,
+            path.format(id=target.id),
+            json={"name": "Taken"} if method == "patch" else None,
+            headers=bound_headers,
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND

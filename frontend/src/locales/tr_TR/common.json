@@ -136,6 +136,8 @@
   "server-stats": "Sunucu istatistikleri",
   "settings": "Ayarlar",
   "show-full-hash": "Tam {label} hash değerini göster",
+  "show-less": "Daha az göster",
+  "show-more": "Daha fazla göster",
   "show-password": "Şifreyi göster",
   "shuffle": "Karıştır",
   "size": "Boyut",

@@ -118,3 +118,35 @@ describe("useGalleryFilterUrl release year", () => {
     );
   });
 });
+
+describe("useGalleryFilterUrl rating", () => {
+  it("reads the range from the URL", async () => {
+    await mountAt("/search?ratingMin=79.5&ratingMax=100");
+
+    expect(storeGalleryFilter()).toMatchObject({
+      selectedRatingMin: 79.5,
+      selectedRatingMax: 100,
+    });
+  });
+
+  it("ignores bounds the API would reject", async () => {
+    await mountAt("/search?ratingMin=-1&ratingMax=101");
+
+    expect(storeGalleryFilter()).toMatchObject({
+      selectedRatingMin: null,
+      selectedRatingMax: null,
+    });
+  });
+
+  it("writes the range to the URL", async () => {
+    const router = await mountAt("/search");
+
+    storeGalleryFilter().setSelectedFilterRating(80, null);
+
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.query).toEqual({
+        ratingMin: "80",
+      }),
+    );
+  });
+});

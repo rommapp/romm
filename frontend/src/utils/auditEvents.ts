@@ -395,6 +395,10 @@ const DESCRIBERS: Record<AuditAction, Describer> = {
     "mdi-key-plus",
     "audit.action-client-token-create",
   ),
+  "client_token.edit": edited(
+    "mdi-key-outline",
+    "audit.action-client-token-edit",
+  ),
   "client_token.regenerate": simple(
     "mdi-key-change",
     "audit.action-client-token-regenerate",

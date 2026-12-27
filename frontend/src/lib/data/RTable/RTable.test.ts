@@ -44,3 +44,44 @@ describe("RTable entrance", () => {
     expect(enteringRows(wrapper)).toHaveLength(0);
   });
 });
+
+describe("RTable row keys", () => {
+  function mountClickable() {
+    const wrapper = mount(RTable, {
+      props: { columns, items, itemKey: "id", clickableRows: true },
+      slots: { "cell.name": '<button class="inner">Edit</button>' },
+      attachTo: document.body,
+    });
+    return { wrapper, row: wrapper.find(".r-table__row") };
+  }
+
+  function press(el: Element, key: string) {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+    });
+    el.dispatchEvent(event);
+    return event;
+  }
+
+  it.each(["Enter", " "])("leaves %j to a control inside the row", (key) => {
+    const { wrapper, row } = mountClickable();
+
+    const event = press(row.find(".inner").element, key);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(wrapper.emitted("row:click")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it.each(["Enter", " "])("clicks the focused row on %j", (key) => {
+    const { wrapper, row } = mountClickable();
+
+    const event = press(row.element, key);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(wrapper.emitted("row:click")).toHaveLength(1);
+    wrapper.unmount();
+  });
+});

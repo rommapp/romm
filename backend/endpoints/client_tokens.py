@@ -1,9 +1,10 @@
 import json
+from typing import Annotated, Any
 
 from fastapi import HTTPException
 from fastapi import Path as PathVar
 from fastapi import Request, status
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from decorators.auth import protected_route, raise_auth_error
 from endpoints.responses.base import BaseModel
@@ -13,6 +14,7 @@ from endpoints.responses.client_token import (
     ClientTokenPairSchema,
     ClientTokenSchema,
 )
+from handler.audit_handler import change, changed_fields
 from handler.auth.base_handler import auth_handler
 from handler.auth.constants import Scope
 from handler.auth.dependencies import assert_admin_for_admin
@@ -20,7 +22,7 @@ from handler.database import db_client_token_handler
 from handler.redis_handler import sync_cache
 from handler.socket_handler import close_client_token_sockets
 from models.audit_event import AuditAction
-from models.client_token import ClientToken
+from models.client_token import CLIENT_TOKEN_NAME_MAX_LENGTH, ClientToken
 from utils.auth import (
     request_client_token_id,
     require_unbound_token,
@@ -35,8 +37,11 @@ from utils.client_tokens import (
     generate_pair_code,
     parse_expiry,
     record_token_event,
+    refresh_token_caller,
+    validate_added_scopes,
     validate_scopes,
     validate_token_device,
+    validate_token_enabled,
     validate_token_reissue,
     validate_token_within_caller,
 )
@@ -51,9 +56,25 @@ MAX_TOKENS_PER_USER = 25
 
 
 class ClientTokenCreatePayload(BaseModel):
-    name: str
+    name: str = Field(max_length=CLIENT_TOKEN_NAME_MAX_LENGTH)
     scopes: list[str] = Field(min_length=1)
     expires_in: str | None = None
+
+
+class ClientTokenUpdatePayload(BaseModel):
+    name: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=CLIENT_TOKEN_NAME_MAX_LENGTH,
+            ),
+        ]
+        | None
+    ) = None
+    scopes: list[str] | None = Field(default=None, min_length=1)
+    enabled: bool | None = None
 
 
 class ClientTokenExchangePayload(BaseModel):
@@ -80,6 +101,9 @@ def create_token(
 ) -> ClientTokenCreateSchema:
     """Create a client token. The response contains the token's secret, which cannot be retrieved again."""
     require_unbound_token(request, "create tokens")
+    refresh_token_caller(request)
+    if Scope.ME_WRITE not in request.auth.scopes:
+        raise_auth_error(request)
     user = request.user
     validate_scopes(payload.scopes, request.auth.scopes)
 
@@ -113,6 +137,76 @@ def list_tokens(request: Request) -> list[ClientTokenSchema]:
     return [
         build_schema(t) for t in tokens if token_reaches_device(request, t.device_id)
     ]
+
+
+@protected_route(
+    router.patch,
+    "/{token_id}",
+    [Scope.ME_WRITE],
+    responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": (
+                "The token grants, or the request adds, scopes the caller does not hold,"
+                " or the request adds a user management scope to a device-bound token."
+            )
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The caller has no token with this ID that it can see."
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": "Another request changed the token during this update."
+        },
+    },
+)
+async def update_token(
+    request: Request,
+    token_id: int,
+    payload: ClientTokenUpdatePayload,
+) -> ClientTokenSchema:
+    """Rename a token, change its scopes, or enable or disable it, keeping its secret and any field left out of the request."""
+    token = db_client_token_handler.get_token(
+        token_id=token_id, user_id=request.user.id
+    )
+    if token is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Token not found",
+        )
+    # After the read above, so a token can't undo a change made to itself in between.
+    refresh_token_caller(request)
+    if Scope.ME_WRITE not in request.auth.scopes:
+        raise_auth_error(request)
+    validate_token_device(request, token)
+    validate_token_within_caller(request, token)
+
+    data: dict[str, Any] = payload.model_dump(
+        include={"name", "enabled"}, exclude_none=True
+    )
+    stored_scopes = set(token.scopes.split())
+    if payload.scopes is not None and set(payload.scopes) != stored_scopes:
+        # A stored scope the account has lost can stay, since it grants nothing new.
+        validate_added_scopes(request, token, set(payload.scopes) - stored_scopes)
+        data["scopes"] = " ".join(dict.fromkeys(payload.scopes))
+
+    changed = changed_fields(token, data, data)
+    if not changed:
+        return build_schema(token)
+
+    audit_data: dict[str, Any] = {"changed": changed}
+    for field in ("name", "enabled"):
+        if field in changed:
+            audit_data[field] = change(token, data, field)
+
+    updated = db_client_token_handler.update_token(token, data)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Token changed during the update, try again",
+        )
+    record_token_event(request, AuditAction.CLIENT_TOKEN_EDIT, updated, audit_data)
+    if {"scopes", "enabled"} & set(changed):
+        await close_client_token_sockets([token_id])
+    return build_schema(updated)
 
 
 @protected_route(
@@ -214,7 +308,7 @@ async def regenerate_token(
     [Scope.ME_WRITE],
     responses={
         status.HTTP_403_FORBIDDEN: {
-            "description": "The token has scopes the caller no longer holds."
+            "description": "The token is disabled, or it has scopes the caller no longer holds."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no token with this ID that it can see."
@@ -236,6 +330,7 @@ def pair_token(
         )
     validate_token_device(request, token)
     validate_token_reissue(request, token)
+    validate_token_enabled(token)
 
     code = generate_pair_code()
     redis_key = f"pair:{code}"
@@ -271,7 +366,9 @@ def pair_status(
 @router.post(
     "/exchange",
     responses={
-        status.HTTP_403_FORBIDDEN: {"description": "The token's owner is disabled."},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The token or its owner is disabled."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": (
                 "The code is unknown, expired or already used, or its token no"

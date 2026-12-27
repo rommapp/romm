@@ -218,31 +218,39 @@ const showMergedCompanies = computed(
   () => publishers.value.length === 0 && developers.value.length === 0,
 );
 const overviewSections = computed<InfoGridSection[]>(() => [
-  { label: t("rom.genres"), items: genres.value, filter: "genres" },
   {
-    label: t("rom.release-types"),
+    label: t("rom.genres", genres.value.length),
+    items: genres.value,
+    filter: "genres",
+  },
+  {
+    label: t("rom.release-types", releaseTypes.value.length),
     items: releaseTypes.value,
     filter: "releaseTypes",
     itemTitle: (item) => releaseTypeLabel(item, t),
   },
   {
-    label: t("rom.developers"),
+    label: t("rom.developers", developers.value.length),
     items: developers.value,
     filter: "developers",
   },
   {
-    label: t("rom.publishers"),
+    label: t("rom.publishers", publishers.value.length),
     items: publishers.value,
     filter: "publishers",
   },
   {
-    label: t("rom.companies"),
+    label: t("rom.companies", companies.value.length),
     items: showMergedCompanies.value ? companies.value : [],
     filter: "companies",
   },
-  { label: t("rom.franchises"), items: franchises.value, filter: "franchises" },
   {
-    label: t("rom.collections"),
+    label: t("rom.franchises", franchises.value.length),
+    items: franchises.value,
+    filter: "franchises",
+  },
+  {
+    label: t("rom.collections", collections.value.length),
     items: collections.value,
     filter: "collections",
   },

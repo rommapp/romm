@@ -90,6 +90,7 @@ from models.user import User
 from utils import emoji
 from utils.concurrency import gather_all
 from utils.filesystem import sanitize_filename
+from utils.genre_sources import GENRE_SOURCE_COLUMNS, compute_genre_source
 from utils.platform_aliases import (
     resolve_fs_folder,
     resolve_fs_slug,
@@ -354,6 +355,18 @@ def _log_identified(rom_attrs: dict[str, Any], fs_rom: FSRom) -> None:
             )
 
 
+def _set_genre_source(rom_attrs: dict[str, Any], rom: Rom) -> None:
+    """Rank the providers' genres by the current metadata priority."""
+    # The mapper event misses a new priority over unchanged metadata. Columns
+    # absent from `rom_attrs` keep their stored value, so rank those too.
+    rom_attrs["genre_source"] = compute_genre_source(
+        {
+            column: rom_attrs[column] if column in rom_attrs else getattr(rom, column)
+            for column in GENRE_SOURCE_COLUMNS
+        }
+    )
+
+
 def _set_pico8_cover(rom_attrs: dict[str, Any], platform: Platform) -> None:
     # Use PICO-8 cartridge PNG as cover art if no cover is set.
     # PICO-8 .p8.png files are valid PNG images whose visual content is the
@@ -417,6 +430,7 @@ async def scan_rom(
         # No source to ask, and nothing stored that an answer could change. Embedding
         # a title id can have renamed the file since its tags were read.
         merge_tags(rom_attrs, {}, [], [])
+        _set_genre_source(rom_attrs, rom)
         _set_pico8_cover(rom_attrs, platform)
         return _unidentified_rom(rom_attrs, rom, set())
 
@@ -555,6 +569,7 @@ async def scan_rom(
         )
         keep_base_fields(rom_attrs, rom)
 
+    _set_genre_source(rom_attrs, rom)
     _set_pico8_cover(rom_attrs, platform)
 
     # If not found in any metadata source, we return the rom with the default values

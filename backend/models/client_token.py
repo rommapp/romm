@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import TIMESTAMP, ForeignKey, String
+from sqlalchemy import TIMESTAMP, ForeignKey, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from handler.auth.constants import DEVICE_EXCLUDED_SCOPES
@@ -12,6 +12,8 @@ from models.base import BaseModel
 if TYPE_CHECKING:
     from models.device import Device
     from models.user import User
+
+CLIENT_TOKEN_NAME_MAX_LENGTH: Final = 255
 
 
 class ClientToken(BaseModel):
@@ -22,9 +24,10 @@ class ClientToken(BaseModel):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    name: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(CLIENT_TOKEN_NAME_MAX_LENGTH))
     hashed_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[str] = mapped_column(String(1000))
+    enabled: Mapped[bool] = mapped_column(default=True, server_default=true())
     expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
 
