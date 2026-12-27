@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException, Request, status
+from starlette.authentication import AuthCredentials
 
 from endpoints.responses.client_token import (
     ClientTokenAdminSchema,
@@ -14,11 +15,12 @@ from endpoints.responses.client_token import (
 from handler.audit_handler import AuditTarget, record
 from handler.auth.base_handler import auth_handler
 from handler.auth.constants import DEVICE_EXCLUDED_SCOPES
+from handler.auth.hybrid_auth import resolve_client_token
 from handler.database import db_client_token_handler, db_user_handler
 from handler.redis_handler import sync_cache
 from models.audit_event import AuditAction, AuditTargetType
 from models.client_token import ClientToken
-from utils.auth import token_reaches_device
+from utils.auth import request_client_token_id, token_reaches_device
 from utils.rate_limit import enforce_rate_limit, get_client_ip
 
 PAIR_CODE_LENGTH = 8
@@ -79,6 +81,22 @@ def validate_token_device(request: Request, token: ClientToken) -> None:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Token not found",
         )
+
+
+def refresh_token_caller(request: Request) -> None:
+    """Reload the scopes of the client token making the request, with a 401 once it stops working."""
+    # Authentication runs before the body arrives, so a caller can hold a request open
+    # while its token is disabled, narrowed or regenerated.
+    if request_client_token_id(request) is None:
+        return
+    identity = resolve_client_token(request.headers["Authorization"].split()[1])
+    if identity is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    request.scope["auth"] = AuthCredentials(identity.scopes)
 
 
 def validate_token_enabled(token: ClientToken) -> None:

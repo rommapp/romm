@@ -141,19 +141,25 @@ class DBClientTokensHandler(DBBaseHandler):
     @begin_session
     def update_token(
         self,
-        token_id: int,
-        user_id: int,
+        current: ClientToken,
         data: dict[str, Any],
         session: Session = INJECTED_SESSION,
     ) -> ClientToken | None:
-        owned = (ClientToken.id == token_id, ClientToken.user_id == user_id)
-        session.execute(
+        """Write the changed fields, or return None if the token's access changed since `current` was read."""
+        result = session.execute(
             update(ClientToken)
-            .where(*owned)
+            .where(
+                ClientToken.id == current.id,
+                ClientToken.hashed_token == current.hashed_token,
+                ClientToken.scopes == current.scopes,
+                ClientToken.enabled == current.enabled,
+            )
             .values(**data)
-            .execution_options(synchronize_session="evaluate")
+            .execution_options(synchronize_session=False)
         )
-        return session.scalar(select(ClientToken).where(*owned))
+        if affected_rows(result) == 0:
+            return None
+        return session.get(ClientToken, current.id)
 
     @begin_session
     def count_tokens_by_user(

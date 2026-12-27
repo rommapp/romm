@@ -37,6 +37,7 @@ from utils.client_tokens import (
     generate_pair_code,
     parse_expiry,
     record_token_event,
+    refresh_token_caller,
     validate_added_scopes,
     validate_scopes,
     validate_token_device,
@@ -100,6 +101,9 @@ def create_token(
 ) -> ClientTokenCreateSchema:
     """Create a client token. The response contains the token's secret, which cannot be retrieved again."""
     require_unbound_token(request, "create tokens")
+    refresh_token_caller(request)
+    if Scope.ME_WRITE not in request.auth.scopes:
+        raise_auth_error(request)
     user = request.user
     validate_scopes(payload.scopes, request.auth.scopes)
 
@@ -142,12 +146,15 @@ def list_tokens(request: Request) -> list[ClientTokenSchema]:
     responses={
         status.HTTP_403_FORBIDDEN: {
             "description": (
-                "The token has scopes the caller does not hold, or the request adds"
-                " one, or it adds a user management scope to a device-bound token."
+                "The token grants, or the request adds, scopes the caller does not hold,"
+                " or the request adds a user management scope to a device-bound token."
             )
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no token with this ID that it can see."
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": "Another request changed the token during this update."
         },
     },
 )
@@ -165,6 +172,10 @@ async def update_token(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Token not found",
         )
+    # After the read above, so a token can't undo a change made to itself in between.
+    refresh_token_caller(request)
+    if Scope.ME_WRITE not in request.auth.scopes:
+        raise_auth_error(request)
     validate_token_device(request, token)
     validate_token_within_caller(request, token)
 
@@ -186,13 +197,11 @@ async def update_token(
         if field in changed:
             audit_data[field] = change(token, data, field)
 
-    updated = db_client_token_handler.update_token(
-        token_id=token_id, user_id=request.user.id, data=data
-    )
+    updated = db_client_token_handler.update_token(token, data)
     if updated is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Token not found",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Token changed during the update, try again",
         )
     record_token_event(request, AuditAction.CLIENT_TOKEN_EDIT, updated, audit_data)
     if {"scopes", "enabled"} & set(changed):
@@ -299,7 +308,7 @@ async def regenerate_token(
     [Scope.ME_WRITE],
     responses={
         status.HTTP_403_FORBIDDEN: {
-            "description": "The token is disabled, or has scopes the caller no longer holds."
+            "description": "The token is disabled, or it has scopes the caller no longer holds."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no token with this ID that it can see."

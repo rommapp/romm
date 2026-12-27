@@ -1,8 +1,12 @@
+import asyncio
+import json
 from datetime import timedelta
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
+from main import app
 from tests.factories import make_device_token
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
@@ -549,6 +553,114 @@ class TestClientTokenUpdate:
         )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def _held_request(
+    method: str, path: str, raw: str, body: dict[str, Any], change: dict[str, Any]
+) -> int:
+    """Send a request whose token changes after its headers and before its body.
+
+    Returns:
+        The response status.
+    """
+    token = db_client_token_handler.get_token_by_hash(
+        auth_handler.hash_client_token(raw)
+    )
+    assert token is not None
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        assert db_client_token_handler.update_token(token, change) is not None
+        return {"type": "http.request", "body": json.dumps(body).encode()}
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"authorization", f"Bearer {raw}".encode()),
+            (b"content-type", b"application/json"),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+        "state": {},
+    }
+    asyncio.run(app(scope, receive, send))
+    return int(sent[0]["status"])
+
+
+class TestHeldRequests:
+    SCOPES = "me.read me.write users.write"
+
+    @pytest.mark.parametrize(
+        "change, body, expected",
+        [
+            ({"enabled": False}, {"enabled": True}, 401),
+            ({"hashed_token": "0" * 64}, {"name": "Mine"}, 401),
+            ({"scopes": "me.read me.write"}, {"scopes": SCOPES.split()}, 403),
+            ({"scopes": "me.read"}, {"name": "Mine"}, 403),
+        ],
+    )
+    def test_a_token_cannot_undo_a_change_to_itself(
+        self, client, admin_user, change, body, expected
+    ):
+        token, raw = make_device_token(admin_user, None, scopes=self.SCOPES)
+
+        code = _held_request(
+            "PATCH", f"/api/client-tokens/{token.id}", raw, body, change
+        )
+
+        assert code == expected
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.name == token.name
+        for field, value in change.items():
+            assert getattr(stored, field) == value
+
+    @pytest.mark.parametrize(
+        "change, expected",
+        [({"enabled": False}, 401), ({"scopes": "me.read me.write"}, 403)],
+    )
+    def test_a_changed_token_cannot_create_another(
+        self, client, admin_user, change, expected
+    ):
+        _, raw = make_device_token(admin_user, None, scopes=self.SCOPES)
+        body = {"name": "Spare", "scopes": ["users.write"]}
+
+        assert (
+            _held_request("POST", "/api/client-tokens", raw, body, change) == expected
+        )
+        assert db_client_token_handler.count_tokens_by_user(admin_user.id) == 1
+
+    def test_an_edit_based_on_a_stale_read_is_refused(
+        self, client, access_token, admin_user, mocker
+    ):
+        token, _ = make_device_token(admin_user, None, scopes=self.SCOPES)
+        stale = db_client_token_handler.get_token(token.id)
+        db_client_token_handler.update_token(token, {"enabled": False})
+        mocker.patch.object(
+            client_tokens_endpoints.db_client_token_handler,
+            "get_token",
+            return_value=stale,
+        )
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}",
+            json={"scopes": ["me.read"]},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_409_CONFLICT
 
 
 class TestClientTokenSelfRevoke:
