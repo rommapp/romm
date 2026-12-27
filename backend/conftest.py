@@ -43,3 +43,9 @@ _tag = re.sub(r"[^A-Za-z0-9_]", "_", os.environ.get("ROMM_TEST_DB_TAG", ""))
 _base = f"romm_test_tmp_{_tag}" if _tag else "romm_test"
 _xdist_worker = os.environ.get("PYTEST_XDIST_WORKER")
 os.environ["DB_NAME"] = f"{_base}_{_xdist_worker}" if _xdist_worker else _base
+os.environ["DB_SQLITE_PATH"] = str(
+    Path(__file__).resolve().parent.parent
+    / "romm_test"
+    / "database"
+    / f"{os.environ['DB_NAME']}.db"
+)

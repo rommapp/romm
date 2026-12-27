@@ -1,0 +1,1290 @@
+{
+  "postgres-stock": [
+    {
+      "rest": {
+        "app_mb": 213,
+        "database_mb": 27
+      },
+      "peak": {
+        "app_mb": 247,
+        "scan_mb": 136,
+        "database_mb": 117
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 77,
+          "p95_ms": 1116
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 216,
+          "p95_ms": 976
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 266,
+          "p95_ms": 980
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 131,
+          "p95_ms": 977
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 66,
+          "p95_ms": 363
+        }
+      },
+      "scan": {
+        "roms_per_s": 31.0,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 14.4,
+            "p95_ms": 14.4,
+            "max_ms": 14.4
+          },
+          "insert new ROM": {
+            "count": 249,
+            "p50_ms": 17.6,
+            "p95_ms": 28.8,
+            "max_ms": 114.3
+          },
+          "save scanned metadata": {
+            "count": 249,
+            "p50_ms": 18.4,
+            "p95_ms": 27.3,
+            "max_ms": 51.4
+          },
+          "sync files": {
+            "count": 249,
+            "p50_ms": 5.0,
+            "p95_ms": 8.7,
+            "max_ms": 14.4
+          },
+          "read existing ROM": {
+            "count": 248,
+            "p50_ms": 8.7,
+            "p95_ms": 16.4,
+            "max_ms": 42.1
+          },
+          "update existing ROM": {
+            "count": 248,
+            "p50_ms": 9.3,
+            "p95_ms": 13.6,
+            "max_ms": 20.6
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 102.6,
+            "p95_ms": 102.6,
+            "max_ms": 102.6
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 213,
+        "database_mb": 28
+      },
+      "peak": {
+        "app_mb": 247,
+        "scan_mb": 136,
+        "database_mb": 114
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 85,
+          "p95_ms": 1113
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 208,
+          "p95_ms": 962
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 262,
+          "p95_ms": 954
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 150,
+          "p95_ms": 542
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 66,
+          "p95_ms": 374
+        }
+      },
+      "scan": {
+        "roms_per_s": 30.7,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 14.3,
+            "p95_ms": 14.3,
+            "max_ms": 14.3
+          },
+          "insert new ROM": {
+            "count": 247,
+            "p50_ms": 17.2,
+            "p95_ms": 28.3,
+            "max_ms": 110.3
+          },
+          "save scanned metadata": {
+            "count": 247,
+            "p50_ms": 18.2,
+            "p95_ms": 28.9,
+            "max_ms": 60.4
+          },
+          "sync files": {
+            "count": 247,
+            "p50_ms": 4.9,
+            "p95_ms": 7.9,
+            "max_ms": 13.3
+          },
+          "read existing ROM": {
+            "count": 246,
+            "p50_ms": 8.6,
+            "p95_ms": 16.6,
+            "max_ms": 45.0
+          },
+          "update existing ROM": {
+            "count": 246,
+            "p50_ms": 9.1,
+            "p95_ms": 14.9,
+            "max_ms": 21.3
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 152.2,
+            "p95_ms": 152.2,
+            "max_ms": 152.2
+          }
+        }
+      }
+    }
+  ],
+  "postgres-small": [
+    {
+      "rest": {
+        "app_mb": 213,
+        "database_mb": 17
+      },
+      "peak": {
+        "app_mb": 248,
+        "scan_mb": 136,
+        "database_mb": 60
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 192,
+          "p95_ms": 1393
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 285,
+          "p95_ms": 793
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 333,
+          "p95_ms": 813
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 158,
+          "p95_ms": 573
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 80,
+          "p95_ms": 486
+        }
+      },
+      "scan": {
+        "roms_per_s": 21.9,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 21.7,
+            "p95_ms": 21.7,
+            "max_ms": 21.7
+          },
+          "insert new ROM": {
+            "count": 176,
+            "p50_ms": 25.0,
+            "p95_ms": 45.2,
+            "max_ms": 139.6
+          },
+          "save scanned metadata": {
+            "count": 176,
+            "p50_ms": 25.6,
+            "p95_ms": 42.1,
+            "max_ms": 68.4
+          },
+          "sync files": {
+            "count": 176,
+            "p50_ms": 6.7,
+            "p95_ms": 12.5,
+            "max_ms": 16.2
+          },
+          "read existing ROM": {
+            "count": 175,
+            "p50_ms": 13.0,
+            "p95_ms": 21.6,
+            "max_ms": 86.0
+          },
+          "update existing ROM": {
+            "count": 175,
+            "p50_ms": 12.3,
+            "p95_ms": 19.2,
+            "max_ms": 30.6
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 143.3,
+            "p95_ms": 143.3,
+            "max_ms": 143.3
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 213,
+        "database_mb": 18
+      },
+      "peak": {
+        "app_mb": 247,
+        "scan_mb": 136,
+        "database_mb": 57
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 95,
+          "p95_ms": 1084
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 214,
+          "p95_ms": 658
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 275,
+          "p95_ms": 1003
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 201,
+          "p95_ms": 683
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 59,
+          "p95_ms": 379
+        }
+      },
+      "scan": {
+        "roms_per_s": 31.5,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 13.2,
+            "p95_ms": 13.2,
+            "max_ms": 13.2
+          },
+          "insert new ROM": {
+            "count": 252,
+            "p50_ms": 17.1,
+            "p95_ms": 29.5,
+            "max_ms": 128.5
+          },
+          "save scanned metadata": {
+            "count": 252,
+            "p50_ms": 17.7,
+            "p95_ms": 27.9,
+            "max_ms": 62.8
+          },
+          "sync files": {
+            "count": 252,
+            "p50_ms": 4.8,
+            "p95_ms": 8.4,
+            "max_ms": 15.5
+          },
+          "read existing ROM": {
+            "count": 252,
+            "p50_ms": 8.3,
+            "p95_ms": 15.9,
+            "max_ms": 42.1
+          },
+          "update existing ROM": {
+            "count": 252,
+            "p50_ms": 8.8,
+            "p95_ms": 13.6,
+            "max_ms": 22.0
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 102.8,
+            "p95_ms": 102.8,
+            "max_ms": 102.8
+          }
+        }
+      }
+    }
+  ],
+  "mariadb-stock": [
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 134
+      },
+      "peak": {
+        "app_mb": 239,
+        "scan_mb": 129,
+        "database_mb": 304
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 169,
+          "p95_ms": 1258
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 262,
+          "p95_ms": 911
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 331,
+          "p95_ms": 1131
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 159,
+          "p95_ms": 1240
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 59,
+          "p95_ms": 382
+        }
+      },
+      "scan": {
+        "roms_per_s": 25.6,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 78.8,
+            "p95_ms": 78.8,
+            "max_ms": 78.8
+          },
+          "insert new ROM": {
+            "count": 205,
+            "p50_ms": 19.4,
+            "p95_ms": 32.4,
+            "max_ms": 115.8
+          },
+          "save scanned metadata": {
+            "count": 205,
+            "p50_ms": 23.9,
+            "p95_ms": 41.2,
+            "max_ms": 108.2
+          },
+          "sync files": {
+            "count": 205,
+            "p50_ms": 5.0,
+            "p95_ms": 9.7,
+            "max_ms": 77.0
+          },
+          "read existing ROM": {
+            "count": 205,
+            "p50_ms": 10.5,
+            "p95_ms": 20.0,
+            "max_ms": 52.7
+          },
+          "update existing ROM": {
+            "count": 205,
+            "p50_ms": 9.7,
+            "p95_ms": 15.6,
+            "max_ms": 35.0
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 471.0,
+            "p95_ms": 471.0,
+            "max_ms": 471.0
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 150
+      },
+      "peak": {
+        "app_mb": 240,
+        "scan_mb": 130,
+        "database_mb": 299
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 132,
+          "p95_ms": 824
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 194,
+          "p95_ms": 810
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 350,
+          "p95_ms": 816
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 216,
+          "p95_ms": 1108
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 43,
+          "p95_ms": 310
+        }
+      },
+      "scan": {
+        "roms_per_s": 25.1,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 38.0,
+            "p95_ms": 38.0,
+            "max_ms": 38.0
+          },
+          "insert new ROM": {
+            "count": 201,
+            "p50_ms": 19.3,
+            "p95_ms": 43.4,
+            "max_ms": 115.2
+          },
+          "save scanned metadata": {
+            "count": 201,
+            "p50_ms": 24.2,
+            "p95_ms": 41.4,
+            "max_ms": 63.7
+          },
+          "sync files": {
+            "count": 201,
+            "p50_ms": 5.2,
+            "p95_ms": 11.2,
+            "max_ms": 75.5
+          },
+          "read existing ROM": {
+            "count": 201,
+            "p50_ms": 10.7,
+            "p95_ms": 21.6,
+            "max_ms": 41.6
+          },
+          "update existing ROM": {
+            "count": 201,
+            "p50_ms": 9.8,
+            "p95_ms": 17.9,
+            "max_ms": 82.2
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 507.3,
+            "p95_ms": 507.3,
+            "max_ms": 507.3
+          }
+        }
+      }
+    }
+  ],
+  "mariadb-small": [
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 54
+      },
+      "peak": {
+        "app_mb": 247,
+        "scan_mb": 129,
+        "database_mb": 152
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 898,
+          "p95_ms": 1710
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 1217,
+          "p95_ms": 1329
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 1600,
+          "p95_ms": 2233
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 542,
+          "p95_ms": 704
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 306,
+          "p95_ms": 384
+        }
+      },
+      "scan": {
+        "roms_per_s": 3.1,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 366.5,
+            "p95_ms": 366.5,
+            "max_ms": 366.5
+          },
+          "insert new ROM": {
+            "count": 26,
+            "p50_ms": 235.0,
+            "p95_ms": 339.2,
+            "max_ms": 356.0
+          },
+          "save scanned metadata": {
+            "count": 26,
+            "p50_ms": 331.5,
+            "p95_ms": 465.6,
+            "max_ms": 467.7
+          },
+          "sync files": {
+            "count": 26,
+            "p50_ms": 9.6,
+            "p95_ms": 20.2,
+            "max_ms": 27.3
+          },
+          "read existing ROM": {
+            "count": 25,
+            "p50_ms": 28.5,
+            "p95_ms": 51.2,
+            "max_ms": 52.9
+          },
+          "update existing ROM": {
+            "count": 25,
+            "p50_ms": 14.0,
+            "p95_ms": 35.7,
+            "max_ms": 44.5
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 20676.4,
+            "p95_ms": 20676.4,
+            "max_ms": 20676.4
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 54
+      },
+      "peak": {
+        "app_mb": 252,
+        "scan_mb": 129,
+        "database_mb": 156
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 1103,
+          "p95_ms": 1748
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 1309,
+          "p95_ms": 2414
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 1521,
+          "p95_ms": 1949
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 484,
+          "p95_ms": 1416
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 307,
+          "p95_ms": 410
+        }
+      },
+      "scan": {
+        "roms_per_s": 3.2,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 368.3,
+            "p95_ms": 368.3,
+            "max_ms": 368.3
+          },
+          "insert new ROM": {
+            "count": 26,
+            "p50_ms": 235.0,
+            "p95_ms": 311.8,
+            "max_ms": 378.5
+          },
+          "save scanned metadata": {
+            "count": 26,
+            "p50_ms": 333.0,
+            "p95_ms": 442.2,
+            "max_ms": 463.8
+          },
+          "sync files": {
+            "count": 26,
+            "p50_ms": 10.4,
+            "p95_ms": 17.9,
+            "max_ms": 18.1
+          },
+          "read existing ROM": {
+            "count": 25,
+            "p50_ms": 27.0,
+            "p95_ms": 44.8,
+            "max_ms": 46.1
+          },
+          "update existing ROM": {
+            "count": 25,
+            "p50_ms": 14.4,
+            "p95_ms": 42.4,
+            "max_ms": 42.5
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 20135.5,
+            "p95_ms": 20135.5,
+            "max_ms": 20135.5
+          }
+        }
+      }
+    }
+  ],
+  "sqlite-low": [
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 0
+      },
+      "peak": {
+        "app_mb": 255,
+        "scan_mb": 146,
+        "database_mb": 0
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 62,
+          "p95_ms": 909
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 108,
+          "p95_ms": 569
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 179,
+          "p95_ms": 582
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 62,
+          "p95_ms": 446
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 49,
+          "p95_ms": 418
+        }
+      },
+      "scan": {
+        "roms_per_s": 41.8,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 14.1,
+            "p95_ms": 14.1,
+            "max_ms": 14.1
+          },
+          "insert new ROM": {
+            "count": 335,
+            "p50_ms": 12.3,
+            "p95_ms": 27.7,
+            "max_ms": 98.5
+          },
+          "save scanned metadata": {
+            "count": 335,
+            "p50_ms": 12.3,
+            "p95_ms": 26.9,
+            "max_ms": 48.4
+          },
+          "sync files": {
+            "count": 335,
+            "p50_ms": 4.0,
+            "p95_ms": 17.4,
+            "max_ms": 35.5
+          },
+          "read existing ROM": {
+            "count": 334,
+            "p50_ms": 5.9,
+            "p95_ms": 8.4,
+            "max_ms": 29.5
+          },
+          "update existing ROM": {
+            "count": 334,
+            "p50_ms": 4.5,
+            "p95_ms": 17.0,
+            "max_ms": 48.9
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 296.5,
+            "p95_ms": 296.5,
+            "max_ms": 296.5
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 0
+      },
+      "peak": {
+        "app_mb": 257,
+        "scan_mb": 146,
+        "database_mb": 0
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 56,
+          "p95_ms": 913
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 119,
+          "p95_ms": 568
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 179,
+          "p95_ms": 595
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 41,
+          "p95_ms": 518
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 27,
+          "p95_ms": 371
+        }
+      },
+      "scan": {
+        "roms_per_s": 49.8,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 13.7,
+            "p95_ms": 13.7,
+            "max_ms": 13.7
+          },
+          "insert new ROM": {
+            "count": 399,
+            "p50_ms": 11.8,
+            "p95_ms": 23.8,
+            "max_ms": 97.8
+          },
+          "save scanned metadata": {
+            "count": 399,
+            "p50_ms": 11.5,
+            "p95_ms": 16.7,
+            "max_ms": 34.9
+          },
+          "sync files": {
+            "count": 399,
+            "p50_ms": 3.8,
+            "p95_ms": 6.1,
+            "max_ms": 16.3
+          },
+          "read existing ROM": {
+            "count": 398,
+            "p50_ms": 5.6,
+            "p95_ms": 7.4,
+            "max_ms": 32.9
+          },
+          "update existing ROM": {
+            "count": 398,
+            "p50_ms": 4.3,
+            "p95_ms": 6.1,
+            "max_ms": 25.8
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 327.2,
+            "p95_ms": 327.2,
+            "max_ms": 327.2
+          }
+        }
+      }
+    }
+  ],
+  "sqlite-mid": [
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 0
+      },
+      "peak": {
+        "app_mb": 336,
+        "scan_mb": 159,
+        "database_mb": 0
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 62,
+          "p95_ms": 1275
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 133,
+          "p95_ms": 713
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 222,
+          "p95_ms": 757
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 82,
+          "p95_ms": 619
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 32,
+          "p95_ms": 372
+        }
+      },
+      "scan": {
+        "roms_per_s": 46.5,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 13.4,
+            "p95_ms": 13.4,
+            "max_ms": 13.4
+          },
+          "insert new ROM": {
+            "count": 373,
+            "p50_ms": 12.3,
+            "p95_ms": 26.3,
+            "max_ms": 111.8
+          },
+          "save scanned metadata": {
+            "count": 373,
+            "p50_ms": 12.1,
+            "p95_ms": 20.8,
+            "max_ms": 29.5
+          },
+          "sync files": {
+            "count": 373,
+            "p50_ms": 4.0,
+            "p95_ms": 6.8,
+            "max_ms": 19.3
+          },
+          "read existing ROM": {
+            "count": 372,
+            "p50_ms": 5.9,
+            "p95_ms": 8.8,
+            "max_ms": 33.1
+          },
+          "update existing ROM": {
+            "count": 372,
+            "p50_ms": 4.5,
+            "p95_ms": 6.4,
+            "max_ms": 28.2
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 248.4,
+            "p95_ms": 248.4,
+            "max_ms": 248.4
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 0
+      },
+      "peak": {
+        "app_mb": 315,
+        "scan_mb": 159,
+        "database_mb": 0
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 54,
+          "p95_ms": 911
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 124,
+          "p95_ms": 513
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 185,
+          "p95_ms": 559
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 65,
+          "p95_ms": 453
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 64,
+          "p95_ms": 312
+        }
+      },
+      "scan": {
+        "roms_per_s": 50.1,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 9.8,
+            "p95_ms": 9.8,
+            "max_ms": 9.8
+          },
+          "insert new ROM": {
+            "count": 401,
+            "p50_ms": 11.7,
+            "p95_ms": 20.7,
+            "max_ms": 89.0
+          },
+          "save scanned metadata": {
+            "count": 401,
+            "p50_ms": 11.4,
+            "p95_ms": 18.4,
+            "max_ms": 26.3
+          },
+          "sync files": {
+            "count": 401,
+            "p50_ms": 3.8,
+            "p95_ms": 6.1,
+            "max_ms": 63.3
+          },
+          "read existing ROM": {
+            "count": 401,
+            "p50_ms": 5.5,
+            "p95_ms": 7.2,
+            "max_ms": 29.2
+          },
+          "update existing ROM": {
+            "count": 401,
+            "p50_ms": 4.3,
+            "p95_ms": 7.0,
+            "max_ms": 39.2
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 198.5,
+            "p95_ms": 198.5,
+            "max_ms": 198.5
+          }
+        }
+      }
+    }
+  ],
+  "sqlite-high": [
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 0
+      },
+      "peak": {
+        "app_mb": 459,
+        "scan_mb": 160,
+        "database_mb": 0
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 58,
+          "p95_ms": 1333
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 141,
+          "p95_ms": 629
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 203,
+          "p95_ms": 752
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 63,
+          "p95_ms": 548
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 34,
+          "p95_ms": 368
+        }
+      },
+      "scan": {
+        "roms_per_s": 61.1,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 13.1,
+            "p95_ms": 13.1,
+            "max_ms": 13.1
+          },
+          "insert new ROM": {
+            "count": 490,
+            "p50_ms": 9.6,
+            "p95_ms": 18.0,
+            "max_ms": 110.8
+          },
+          "save scanned metadata": {
+            "count": 490,
+            "p50_ms": 9.2,
+            "p95_ms": 19.4,
+            "max_ms": 34.2
+          },
+          "sync files": {
+            "count": 490,
+            "p50_ms": 1.8,
+            "p95_ms": 4.1,
+            "max_ms": 22.3
+          },
+          "read existing ROM": {
+            "count": 489,
+            "p50_ms": 5.6,
+            "p95_ms": 7.4,
+            "max_ms": 42.7
+          },
+          "update existing ROM": {
+            "count": 489,
+            "p50_ms": 2.4,
+            "p95_ms": 3.8,
+            "max_ms": 33.6
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 229.7,
+            "p95_ms": 229.7,
+            "max_ms": 229.7
+          }
+        }
+      }
+    },
+    {
+      "rest": {
+        "app_mb": 205,
+        "database_mb": 0
+      },
+      "peak": {
+        "app_mb": 447,
+        "scan_mb": 160,
+        "database_mb": 0
+      },
+      "requests": {
+        "gallery": {
+          "requests": 15,
+          "failed": 0,
+          "p50_ms": 57,
+          "p95_ms": 1384
+        },
+        "platform page": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 141,
+          "p95_ms": 559
+        },
+        "search": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 189,
+          "p95_ms": 659
+        },
+        "ROM detail": {
+          "requests": 10,
+          "failed": 0,
+          "p50_ms": 60,
+          "p95_ms": 422
+        },
+        "save status": {
+          "requests": 5,
+          "failed": 0,
+          "p50_ms": 35,
+          "p95_ms": 332
+        }
+      },
+      "scan": {
+        "roms_per_s": 62.0,
+        "errors": {},
+        "steps": {
+          "mark missing": {
+            "count": 1,
+            "p50_ms": 10.9,
+            "p95_ms": 10.9,
+            "max_ms": 10.9
+          },
+          "insert new ROM": {
+            "count": 497,
+            "p50_ms": 9.6,
+            "p95_ms": 25.9,
+            "max_ms": 102.5
+          },
+          "save scanned metadata": {
+            "count": 497,
+            "p50_ms": 9.3,
+            "p95_ms": 18.6,
+            "max_ms": 46.1
+          },
+          "sync files": {
+            "count": 497,
+            "p50_ms": 1.8,
+            "p95_ms": 3.9,
+            "max_ms": 24.3
+          },
+          "read existing ROM": {
+            "count": 496,
+            "p50_ms": 5.6,
+            "p95_ms": 7.2,
+            "max_ms": 29.5
+          },
+          "update existing ROM": {
+            "count": 496,
+            "p50_ms": 2.4,
+            "p95_ms": 3.1,
+            "max_ms": 38.7
+          },
+          "refresh smart collections": {
+            "count": 1,
+            "p50_ms": 231.8,
+            "p95_ms": 231.8,
+            "max_ms": 231.8
+          }
+        }
+      }
+    }
+  ]
+}

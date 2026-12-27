@@ -7,7 +7,7 @@ from sqlalchemy.exc import OperationalError
 
 from handler.database.base_handler import sync_engine
 from utils import fulltext
-from utils.database import is_postgresql
+from utils.database import is_mariadb, is_mysql
 from utils.fulltext import (
     DEFAULT_FULLTEXT_SETTINGS,
     FulltextSettings,
@@ -16,7 +16,7 @@ from utils.fulltext import (
     split_fulltext_words,
 )
 
-IS_FULLTEXT_ENGINE = not is_postgresql(sync_engine)
+IS_FULLTEXT_ENGINE = is_mysql(sync_engine) or is_mariadb(sync_engine)
 
 
 @pytest.fixture(autouse=True)

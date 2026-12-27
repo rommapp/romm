@@ -1,0 +1,29 @@
+{
+  "mariadb-64": {
+    "median_ms": 185.5,
+    "total_s": 36.5,
+    "over_1000_ms": {
+      "sort-player_count-asc": 6495.5,
+      "bool-matched-true": 3204.0,
+      "bool-missing-true": 1622.5,
+      "bool-verified-true": 5639.5,
+      "bool-matched-false": 2045.5,
+      "search-a b": 1705.0,
+      "combo-5platforms-matched": 2120.0,
+      "combo-search-as-matched": 3241.5
+    },
+    "failed": 0
+  },
+  "mariadb-128": {
+    "median_ms": 170.75,
+    "total_s": 22.0,
+    "over_1000_ms": {
+      "sort-player_count-asc": 3675.5,
+      "bool-matched-true": 1472.0,
+      "bool-verified-true": 2602.0,
+      "bool-matched-false": 1024.0,
+      "combo-search-as-matched": 1599.5
+    },
+    "failed": 0
+  }
+}

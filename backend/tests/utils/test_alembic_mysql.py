@@ -10,6 +10,8 @@ from sqlalchemy.dialects import mysql
 from handler.database.base_handler import sync_engine
 from utils.alembic_mysql import GuardedMySQLImpl, drop_index_backing_foreign_keys
 
+pytestmark = pytest.mark.usefixtures("sqlite_without_foreign_keys")
+
 PARENT = "alembic_guard_parent"
 CHILD = "alembic_guard_child"
 

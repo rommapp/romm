@@ -1,0 +1,770 @@
+{
+  "none": {
+    "postgres_ms": 296.5,
+    "mariadb_ms": 230.0,
+    "sqlite_ms": 247.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-name-asc": {
+    "postgres_ms": 398.5,
+    "mariadb_ms": 240.5,
+    "sqlite_ms": 225.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-created_at-asc": {
+    "postgres_ms": 158.0,
+    "mariadb_ms": 198.0,
+    "sqlite_ms": 281.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-updated_at-asc": {
+    "postgres_ms": 150.5,
+    "mariadb_ms": 164.0,
+    "sqlite_ms": 135.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": ["postgres", "mariadb"],
+      "letters": ["postgres", "mariadb"]
+    }
+  },
+  "sort-fs_size_bytes-asc": {
+    "postgres_ms": 130.0,
+    "mariadb_ms": 151.5,
+    "sqlite_ms": 113.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-first_release_date-asc": {
+    "postgres_ms": 143.5,
+    "mariadb_ms": 182.0,
+    "sqlite_ms": 128.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-average_rating-asc": {
+    "postgres_ms": 152.0,
+    "mariadb_ms": 181.5,
+    "sqlite_ms": 120.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": ["postgres"],
+      "letters": []
+    }
+  },
+  "sort-hltb_main_story-asc": {
+    "postgres_ms": 140.5,
+    "mariadb_ms": 184.0,
+    "sqlite_ms": 116.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-player_count-asc": {
+    "postgres_ms": 156.5,
+    "mariadb_ms": 3320.5,
+    "sqlite_ms": 118.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-last_played-asc": {
+    "postgres_ms": 308.5,
+    "mariadb_ms": 287.5,
+    "sqlite_ms": 138.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-rating-asc": {
+    "postgres_ms": 162.5,
+    "mariadb_ms": 199.5,
+    "sqlite_ms": 208.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-name-desc": {
+    "postgres_ms": 247.5,
+    "mariadb_ms": 194.0,
+    "sqlite_ms": 301.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-created_at-desc": {
+    "postgres_ms": 127.0,
+    "mariadb_ms": 231.5,
+    "sqlite_ms": 127.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "sort-average_rating-desc": {
+    "postgres_ms": 136.5,
+    "mariadb_ms": 184.5,
+    "sqlite_ms": 115.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": ["postgres"],
+      "letters": []
+    }
+  },
+  "ungrouped": {
+    "postgres_ms": 129.5,
+    "mariadb_ms": 151.0,
+    "sqlite_ms": 107.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-matched-true": {
+    "postgres_ms": 209.0,
+    "mariadb_ms": 1210.5,
+    "sqlite_ms": 178.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-favorite-true": {
+    "postgres_ms": 17.0,
+    "mariadb_ms": 13.5,
+    "sqlite_ms": 11.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-duplicate-true": {
+    "postgres_ms": 109.0,
+    "mariadb_ms": 454.0,
+    "sqlite_ms": 81.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-last_played-true": {
+    "postgres_ms": 197.0,
+    "mariadb_ms": 199.5,
+    "sqlite_ms": 112.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-playable-true": {
+    "postgres_ms": 96.0,
+    "mariadb_ms": 178.0,
+    "sqlite_ms": 66.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-missing-true": {
+    "postgres_ms": 222.0,
+    "mariadb_ms": 553.0,
+    "sqlite_ms": 47.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-physical-true": {
+    "postgres_ms": 16.0,
+    "mariadb_ms": 13.0,
+    "sqlite_ms": 11.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-has_ra-true": {
+    "postgres_ms": 119.5,
+    "mariadb_ms": 110.0,
+    "sqlite_ms": 250.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-has_saves-true": {
+    "postgres_ms": 98.5,
+    "mariadb_ms": 260.0,
+    "sqlite_ms": 78.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-has_states-true": {
+    "postgres_ms": 96.5,
+    "mariadb_ms": 162.0,
+    "sqlite_ms": 80.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-verified-true": {
+    "postgres_ms": 199.5,
+    "mariadb_ms": 2151.5,
+    "sqlite_ms": 166.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-has_soundtrack-true": {
+    "postgres_ms": 172.5,
+    "mariadb_ms": 167.5,
+    "sqlite_ms": 65.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "bool-matched-false": {
+    "postgres_ms": 57.0,
+    "mariadb_ms": 864.0,
+    "sqlite_ms": 48.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-a": {
+    "postgres_ms": 104.0,
+    "mariadb_ms": 184.0,
+    "sqlite_ms": 98.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-as": {
+    "postgres_ms": 85.0,
+    "mariadb_ms": 143.0,
+    "sqlite_ms": 77.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-ast": {
+    "postgres_ms": 79.0,
+    "mariadb_ms": 88.5,
+    "sqlite_ms": 63.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-astr": {
+    "postgres_ms": 69.0,
+    "mariadb_ms": 75.0,
+    "sqlite_ms": 60.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-astra": {
+    "postgres_ms": 68.5,
+    "mariadb_ms": 156.0,
+    "sqlite_ms": 58.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-astral": {
+    "postgres_ms": 225.5,
+    "mariadb_ms": 78.5,
+    "sqlite_ms": 58.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-zz": {
+    "postgres_ms": 13.5,
+    "mariadb_ms": 56.5,
+    "sqlite_ms": 23.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-ph": {
+    "postgres_ms": 67.5,
+    "mariadb_ms": 156.5,
+    "sqlite_ms": 217.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-mario": {
+    "postgres_ms": 22.0,
+    "mariadb_ms": 30.0,
+    "sqlite_ms": 26.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-a b": {
+    "postgres_ms": 104.5,
+    "mariadb_ms": 872.0,
+    "sqlite_ms": 81.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-a|zz": {
+    "postgres_ms": 102.5,
+    "mariadb_ms": 179.5,
+    "sqlite_ms": 100.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-as-page2": {
+    "postgres_ms": 81.5,
+    "mariadb_ms": 156.0,
+    "sqlite_ms": 75.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-as-name-desc": {
+    "postgres_ms": 87.0,
+    "mariadb_ms": 169.0,
+    "sqlite_ms": 80.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "search-as-ungrouped": {
+    "postgres_ms": 72.0,
+    "mariadb_ms": 106.0,
+    "sqlite_ms": 57.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "platform-top": {
+    "postgres_ms": 74.5,
+    "mariadb_ms": 76.5,
+    "sqlite_ms": 55.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "platforms-5": {
+    "postgres_ms": 105.5,
+    "mariadb_ms": 88.0,
+    "sqlite_ms": 84.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "collection-id": {
+    "postgres_ms": 15.5,
+    "mariadb_ms": 13.5,
+    "sqlite_ms": 11.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-genres-1": {
+    "postgres_ms": 96.5,
+    "mariadb_ms": 262.5,
+    "sqlite_ms": 98.5,
+    "failed": 0,
+    "differs": {
+      "total": ["mariadb"],
+      "members": ["mariadb"],
+      "ordered": ["mariadb"],
+      "letters": ["mariadb"]
+    }
+  },
+  "list-franchises-1": {
+    "postgres_ms": 27.5,
+    "mariadb_ms": 99.5,
+    "sqlite_ms": 51.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-collections-1": {
+    "postgres_ms": 26.0,
+    "mariadb_ms": 104.0,
+    "sqlite_ms": 50.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-companies-1": {
+    "postgres_ms": 27.5,
+    "mariadb_ms": 109.0,
+    "sqlite_ms": 54.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-publishers-1": {
+    "postgres_ms": 29.5,
+    "mariadb_ms": 105.0,
+    "sqlite_ms": 53.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-developers-1": {
+    "postgres_ms": 90.0,
+    "mariadb_ms": 160.0,
+    "sqlite_ms": 92.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-age_ratings-1": {
+    "postgres_ms": 28.0,
+    "mariadb_ms": 111.0,
+    "sqlite_ms": 57.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-regions-1": {
+    "postgres_ms": 99.0,
+    "mariadb_ms": 153.0,
+    "sqlite_ms": 186.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-languages-1": {
+    "postgres_ms": 116.0,
+    "mariadb_ms": 158.5,
+    "sqlite_ms": 209.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-player_counts-1": {
+    "postgres_ms": 135.0,
+    "mariadb_ms": 162.5,
+    "sqlite_ms": 107.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "list-game_modes-1": {
+    "postgres_ms": 282.0,
+    "mariadb_ms": 325.0,
+    "sqlite_ms": 121.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "range-release-year": {
+    "postgres_ms": 113.5,
+    "mariadb_ms": 96.5,
+    "sqlite_ms": 86.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "range-average-rating": {
+    "postgres_ms": 157.0,
+    "mariadb_ms": 122.5,
+    "sqlite_ms": 142.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "combo-5platforms-genre": {
+    "postgres_ms": 80.5,
+    "mariadb_ms": 105.0,
+    "sqlite_ms": 66.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "combo-search-a-genre": {
+    "postgres_ms": 89.5,
+    "mariadb_ms": 179.0,
+    "sqlite_ms": 111.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "combo-5platforms-matched": {
+    "postgres_ms": 104.5,
+    "mariadb_ms": 751.5,
+    "sqlite_ms": 90.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "combo-search-as-matched": {
+    "postgres_ms": 109.5,
+    "mariadb_ms": 1273.0,
+    "sqlite_ms": 113.0,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "combo-search-a-5platforms": {
+    "postgres_ms": 89.0,
+    "mariadb_ms": 118.0,
+    "sqlite_ms": 173.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  },
+  "combo-5platforms-saves-states": {
+    "postgres_ms": 79.5,
+    "mariadb_ms": 164.0,
+    "sqlite_ms": 56.5,
+    "failed": 0,
+    "differs": {
+      "total": [],
+      "members": [],
+      "ordered": [],
+      "letters": []
+    }
+  }
+}

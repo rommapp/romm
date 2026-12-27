@@ -65,7 +65,7 @@ from models.rom import Rom, RomFile
 from models.user import Role, User
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
 from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
-from utils.database import get_db_url
+from utils.database import get_db_url, is_sqlite
 
 engine = create_engine(get_db_url(), pool_pre_ping=True)
 session = sessionmaker(bind=engine, expire_on_commit=False)
@@ -106,6 +106,11 @@ socket.socket.connect = _guarded_connect  # type: ignore[method-assign,assignmen
 socket.socket.connect_ex = _guarded_connect_ex  # type: ignore[method-assign,assignment]
 
 
+def _delete_sqlite_files(database: str) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{database}{suffix}").unlink(missing_ok=True)
+
+
 def _ensure_database_exists() -> None:
     """Create the (possibly per-xdist-worker) test database if it's missing.
 
@@ -116,6 +121,9 @@ def _ensure_database_exists() -> None:
     url = get_db_url()
     db_name = url.database
     if not db_name:
+        return
+    if ROMM_DB_DRIVER == "sqlite":
+        _delete_sqlite_files(db_name)
         return
 
     # The name is interpolated into a CREATE DATABASE statement below;
@@ -151,6 +159,12 @@ def _drop_database() -> None:
     """Drop the temporary database a ROMM_TEST_DB_TAG run created."""
     url = get_db_url()
     db_name = url.database
+    if ROMM_DB_DRIVER == "sqlite":
+        engine.dispose()
+        sync_engine.dispose()
+        assert db_name
+        _delete_sqlite_files(db_name)
+        return
     if not db_name or not re.fullmatch(r"[A-Za-z0-9_]+", db_name):
         return
 
@@ -792,3 +806,23 @@ def expired_refresh_token(admin_user: User) -> str:
         },
         oct_key,
     )
+
+
+@pytest.fixture
+def sqlite_without_foreign_keys() -> Iterator[None]:
+    """Run on SQLite as `alembic/env.py` does, since a rebuild needs foreign keys off."""
+    if not is_sqlite(sync_engine):
+        yield
+        return
+
+    def disable(dbapi_connection: Any, *_args: Any) -> None:
+        dbapi_connection.execute("PRAGMA foreign_keys = OFF")
+
+    def enable(dbapi_connection: Any, *_args: Any) -> None:
+        dbapi_connection.execute("PRAGMA foreign_keys = ON")
+
+    event.listen(sync_engine, "checkout", disable)
+    event.listen(sync_engine, "checkin", enable)
+    yield
+    event.remove(sync_engine, "checkout", disable)
+    event.remove(sync_engine, "checkin", enable)

@@ -38,6 +38,7 @@ from utils.database import (
     is_mysql,
     is_mysql_server,
     is_postgresql,
+    is_sqlite,
     probe_trigger_name,
     release_day_ranges,
     trigger_ddl_is_blocked,
@@ -299,14 +300,32 @@ def test_get_db_url_picks_the_driver(driver: str, drivername: str) -> None:
 @pytest.mark.parametrize(
     "name, value",
     [
-        ("ROMM_DB_DRIVER", "sqlite"),
+        ("ROMM_DB_DRIVER", "oracle"),
         ("DB_PASSWD", ""),
         ("DB_QUERY_JSON", "{not json"),
     ],
 )
 def test_get_db_url_exits_on_a_bad_environment(name: str, value: str) -> None:
-    with patch(f"utils.database.{name}", value), pytest.raises(SystemExit):
+    with (
+        patch("utils.database.ROMM_DB_DRIVER", "mariadb"),
+        patch(f"utils.database.{name}", value),
+        pytest.raises(SystemExit),
+    ):
         get_db_url()
+
+
+def test_get_db_url_needs_only_a_path_for_sqlite() -> None:
+    with (
+        patch("utils.database.ROMM_DB_DRIVER", "sqlite"),
+        patch("utils.database.DB_SQLITE_PATH", "/romm/database/romm.db"),
+        patch("utils.database.DB_USER", None),
+        patch("utils.database.DB_PASSWD", None),
+    ):
+        url = get_db_url()
+
+    assert url.drivername == "sqlite+romm"
+    assert url.database == "/romm/database/romm.db"
+    assert (url.username, url.password, url.host) == (None, None, None)
 
 
 @pytest.mark.parametrize(
@@ -331,7 +350,7 @@ def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
 def test_the_mysql_driver_sends_a_uuid_a_mariadb_server_can_store() -> None:
     """MariaDB 10.7+ turns on native UUID binds, so the driver gets a raw `uuid.UUID`."""
     with sync_engine.connect() as conn:
-        if is_postgresql(conn):
+        if is_postgresql(conn) or is_sqlite(conn):
             pytest.skip("only MariaDB and MySQL go through the mysql driver")
     channel_id = uuid.uuid7()
 

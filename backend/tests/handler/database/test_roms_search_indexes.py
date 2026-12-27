@@ -16,6 +16,8 @@ from handler.database.roms.rom_filters import RomFilterParams
 from models.rom import ROM_RANGE_COLUMNS, Rom
 from utils.roms_columns import ROM_SEARCH_INDEXES, ensure_roms_columns
 
+pytestmark = pytest.mark.usefixtures("sqlite_without_foreign_keys")
+
 RANGE_BOUNDS = {
     "hltb_main_story_min": "generated_hltb_main_story",
     "hltb_main_story_max": "generated_hltb_main_story",
@@ -106,7 +108,8 @@ def test_a_rebuild_of_a_range_column_widens_the_indexes_again():
         before = {
             name: _columns_of(connection, name) for name, _, _ in ROM_SEARCH_INDEXES
         }
-        connection.execute(sa.text(f"ALTER TABLE roms DROP COLUMN {column}"))
+        with Operations.context(MigrationContext.configure(connection)) as operations:
+            operations.drop_column("roms", column)
         # MariaDB commits DDL at once, so assert only after the column is back.
         narrowed = _columns_of(connection, "idx_roms_name_sort_key")
 

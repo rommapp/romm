@@ -14,7 +14,7 @@ from handler.database.base_handler import (
     sync_session,
     truncate_fractional_seconds,
 )
-from utils.database import is_mysql_server, is_postgresql, is_statement_timeout
+from utils.database import is_mysql_server, is_statement_timeout
 
 
 class _Cursor:
@@ -176,15 +176,26 @@ SLOW_SELECT = {
         "SELECT COUNT(*) FROM information_schema.collations a, "
         "information_schema.collations b, information_schema.collations c"
     ),
+    "sqlite": (
+        "SELECT COUNT(*) FROM (WITH RECURSIVE n(i) AS "
+        "(SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000000) SELECT i FROM n)"
+    ),
+}
+QUICK_SELECT = {
+    "postgresql": "SELECT pg_sleep(0.4)",
+    "mysql": "SELECT SLEEP(0.4)",
+    "sqlite": SLOW_SELECT["sqlite"].replace("50000000", "2000000"),
 }
 
 
-def test_a_select_past_its_time_limit_is_stopped():
-    slow = SLOW_SELECT["postgresql" if is_postgresql(sync_engine) else "mysql"]
+def _for_engine(statements: dict[str, str]) -> str:
+    return statements.get(sync_engine.dialect.name, statements["mysql"])
 
+
+def test_a_select_past_its_time_limit_is_stopped():
     with pytest.raises(DBAPIError) as raised:
         with sync_session.begin() as session, statement_timeout(0.2):
-            session.execute(sa.text(slow)).all()
+            session.execute(sa.text(_for_engine(SLOW_SELECT))).all()
 
     assert is_statement_timeout(raised.value)
 
@@ -194,5 +205,4 @@ def test_statements_outside_the_block_have_no_time_limit():
         pass
 
     with sync_session.begin() as session:
-        sleep = "pg_sleep(0.4)" if is_postgresql(sync_engine) else "SLEEP(0.4)"
-        session.execute(sa.text(f"SELECT {sleep}")).all()
+        session.execute(sa.text(_for_engine(QUICK_SELECT))).all()

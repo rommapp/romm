@@ -100,6 +100,9 @@ DB_USER: Final[str | None] = _get_env("DB_USER")
 DB_PASSWD: Final[str | None] = _get_env("DB_PASSWD")
 DB_NAME: Final[str] = _get_env("DB_NAME", "romm")
 DB_QUERY_JSON: Final[str | None] = _get_env("DB_QUERY_JSON")
+DB_SQLITE_PATH: Final[str] = _get_env(
+    "DB_SQLITE_PATH", f"{ROMM_BASE_PATH}/database/{DB_NAME}.db"
+)
 ROMM_DB_DRIVER: Final[str] = _get_env("ROMM_DB_DRIVER", "mariadb")
 # Kept under the idle `wait_timeout` a host may impose; -1 never recycles.
 DB_POOL_RECYCLE_SECONDS: Final[int] = safe_int(_get_env("DB_POOL_RECYCLE_SECONDS"), 300)

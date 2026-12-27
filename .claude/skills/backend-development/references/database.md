@@ -2,11 +2,12 @@
 
 ## Engines
 
-| Database       | Driver                     | Status    |
-| -------------- | -------------------------- | --------- |
-| MariaDB 10.11+ | `mariadb+mariadbconnector` | Default   |
-| MySQL 8.0.17+  | `mysql+pymysql`            | Supported |
-| PostgreSQL     | `postgresql+psycopg`       | Supported |
+| Database       | Driver                     | Status                                    |
+| -------------- | -------------------------- | ----------------------------------------- |
+| MariaDB 10.11+ | `mariadb+mariadbconnector` | Default                                   |
+| MySQL 8.0.17+  | `mysql+pymysql`            | Supported                                 |
+| PostgreSQL     | `postgresql+psycopg`       | Supported                                 |
+| SQLite         | `sqlite+romm`              | Experimental (tried on 3.53.1), not in CI |
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so 10.11 is the oldest LTS still receiving fixes.
 
@@ -15,6 +16,16 @@ CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migrat
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py` (`DialectCase` and the helpers built on it), which picks each engine's spelling when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
+
+### SQLite
+
+`ROMM_DB_DRIVER=sqlite` keeps the database in one file (`DB_SQLITE_PATH`) in WAL mode, which needs a local disk. `utils/sqlite_dialect.py` holds the dialect: connection settings, `BEGIN IMMEDIATE` for writes, schema changes and `FOR UPDATE`, and the query timeout.
+
+A new database gets the frozen schema in `alembic/sqlite_baseline.sql`, which matches revision `0174_save_appdata_hash`, and then runs every later revision like any other engine. Never edit the baseline to add a later change. A revision needs a SQLite branch only for SQL written by hand (triggers, views, JSON functions); `0175_ifdb_metadata.py` is an example.
+
+SQLite can't alter most of a table in place, so `utils/alembic_sqlite.py` sends those operations to `rebuild_table` in `utils/sqlite_rebuild.py`, which copies the table and puts its indexes and triggers back. Don't rebuild `roms` any other way: dropping it while foreign keys are on deletes every row that references a ROM. All pending revisions share one transaction, checked for broken references before it commits.
+
+Known differences: column length limits are not enforced, accented titles sort after `Z`, letter case only matches for ASCII, and usernames that differ only by case are separate accounts.
 
 ## Gallery search
 

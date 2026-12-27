@@ -1,0 +1,74 @@
+{
+  "postgres-stock": {
+    "median_ms": 108.5,
+    "total_s": 8.1,
+    "over_1000_ms": {},
+    "failed": 0
+  },
+  "postgres-small": {
+    "median_ms": 113.5,
+    "total_s": 8.0,
+    "over_1000_ms": {},
+    "failed": 0
+  },
+  "mariadb-stock": {
+    "median_ms": 169.25,
+    "total_s": 22.4,
+    "over_1000_ms": {
+      "sort-player_count-asc": 3976.0,
+      "bool-matched-true": 1565.0,
+      "bool-verified-true": 2608.0,
+      "bool-matched-false": 1016.0,
+      "combo-search-as-matched": 1590.0
+    },
+    "failed": 0
+  },
+  "mariadb-small": {
+    "median_ms": 432.0,
+    "total_s": 138.6,
+    "over_1000_ms": {
+      "sort-player_count-asc": 6327.0,
+      "bool-matched-true": 3426.0,
+      "bool-duplicate-true": 1541.0,
+      "bool-missing-true": 1828.5,
+      "bool-has_saves-true": 1188.5,
+      "bool-verified-true": 6606.5,
+      "bool-matched-false": 2486.5,
+      "search-a b": 2215.0,
+      "list-genres-1": 8072.0,
+      "list-franchises-1": 7689.5,
+      "list-collections-1": 7241.0,
+      "list-companies-1": 7182.5,
+      "list-publishers-1": 7157.0,
+      "list-developers-1": 7420.0,
+      "list-age_ratings-1": 7520.0,
+      "list-regions-1": 8225.5,
+      "list-languages-1": 7579.0,
+      "list-player_counts-1": 7983.5,
+      "list-game_modes-1": 7594.0,
+      "combo-5platforms-genre": 2427.0,
+      "combo-search-a-genre": 5888.5,
+      "combo-5platforms-matched": 2920.0,
+      "combo-search-as-matched": 3465.5
+    },
+    "failed": 0
+  },
+  "sqlite-low": {
+    "median_ms": 91.75,
+    "total_s": 7.0,
+    "over_1000_ms": {},
+    "failed": 0
+  },
+  "sqlite-mid": {
+    "median_ms": 95.5,
+    "total_s": 7.3,
+    "over_1000_ms": {},
+    "failed": 0
+  },
+  "sqlite-high": {
+    "median_ms": 91.25,
+    "total_s": 6.9,
+    "over_1000_ms": {},
+    "failed": 0
+  }
+}

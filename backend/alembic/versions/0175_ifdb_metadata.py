@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from models.rom import IFDB_ID_MAX_LENGTH
-from utils.database import MIN_AGE_COLUMN, column_names, is_postgresql
+from utils.database import MIN_AGE_COLUMN, column_names, is_postgresql, is_sqlite
 from utils.roms_columns import (
     IFDB_METADATA_COLUMN,
     ROMS_METADATA_VIEW_COLUMNS,
@@ -21,6 +21,7 @@ from utils.roms_columns import (
     ensure_roms_columns,
     ifdb_fed_columns,
     rebuild_generated_columns,
+    rebuild_sqlite_facet_triggers,
 )
 
 # revision identifiers, used by Alembic.
@@ -79,6 +80,11 @@ _MYSQL_TRIGGERS = {
 
 def _rebuild_triggers(pg: bool, mirrored: list[tuple[str, str]]) -> None:
     """Recreate the roms_facets sync triggers over the given column list."""
+    conn = op.get_bind()
+    if is_sqlite(conn):
+        rebuild_sqlite_facet_triggers(conn, mirrored)
+        return
+
     targets = ", ".join(target for target, _ in mirrored)
     values = ", ".join(f"NEW.{source}" for _, source in mirrored)
 
@@ -153,7 +159,7 @@ def downgrade() -> None:
     # columns, since each one copies the whole roms table.
     rebuild_generated_columns(
         conn,
-        add=ifdb_fed_columns(pg, with_ifdb=False),
+        add=ifdb_fed_columns(pg, with_ifdb=False, sqlite=is_sqlite(conn)),
         drop=[
             column
             for column in (IFDB_METADATA_COLUMN, IFDB_ID_COLUMN)

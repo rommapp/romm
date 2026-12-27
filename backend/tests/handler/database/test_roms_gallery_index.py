@@ -21,7 +21,7 @@ from models.platform import Platform
 from models.rom import Rom
 from models.user import User
 
-POSTGRESQL = engine.dialect.name == "postgresql"
+WEIGHS_ACCENTS = engine.dialect.name in ("mariadb", "mysql")
 
 # Digits, punctuation, accents and mixed case are where letter runs could split.
 NAMES = [
@@ -40,7 +40,7 @@ NAMES = [
 
 def _first_tiles(firsts: list[str]) -> dict[str, int]:
     """Return each letter's first position. MariaDB counts "é" as a plain "e"."""
-    if not POSTGRESQL:
+    if WEIGHS_ACCENTS:
         firsts = ["e" if letter == "é" else letter for letter in firsts]
     return {letter: firsts.index(letter) for letter in firsts}
 
@@ -218,7 +218,7 @@ def test_only_the_ranked_read_filters_again(rom: Rom, grouped: bool) -> None:
         )
 
     assert ids == [rom.id]
-    assert filter_roms.call_count == (1 if POSTGRESQL and grouped else 0)
+    assert filter_roms.call_count == (1 if grouped and not WEIGHS_ACCENTS else 0)
 
 
 def test_letters_follow_a_cached_id_list(platform: Platform) -> None:

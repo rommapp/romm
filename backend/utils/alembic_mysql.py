@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from alembic import op
 from alembic.ddl.mysql import MySQLImpl
 
-from utils.database import is_mysql_server, is_postgresql
+from utils.database import is_mysql_server, is_postgresql, is_sqlite
 
 
 class GuardedMySQLImpl(MySQLImpl):
@@ -73,7 +73,7 @@ def drop_index_backing_foreign_keys(table: str, index: str) -> None:
         return
     keys = (
         []
-        if is_postgresql(conn)
+        if is_postgresql(conn) or is_sqlite(conn)
         else [
             (name, fk)
             for fk in inspector.get_foreign_keys(table)

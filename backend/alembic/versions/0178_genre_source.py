@@ -8,7 +8,7 @@ Create Date: 2026-12-27 00:00:00.000000
 
 from alembic import op
 
-from utils.database import column_names, is_postgresql
+from utils.database import column_names, is_postgresql, is_sqlite
 from utils.roms_columns import (
     GENRE_SOURCE_COLUMN,
     ROMS_METADATA_VIEW_COLUMNS,
@@ -41,7 +41,9 @@ def downgrade() -> None:
     # This also runs on a replay, since a run that died after the ALTER left no view.
     rebuild_generated_columns(
         conn,
-        add=genre_columns(is_postgresql(conn), with_genre_source=False),
+        add=genre_columns(
+            is_postgresql(conn), with_genre_source=False, sqlite=is_sqlite(conn)
+        ),
         drop=[GENRE_SOURCE_COLUMN] if present else [],
         view_columns=ROMS_METADATA_VIEW_COLUMNS,
     )

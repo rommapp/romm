@@ -1,13 +1,16 @@
 """Per-engine SQL spellings, chosen when the statement compiles."""
 
 import json
+import operator
 from collections.abc import Callable, Collection, Sequence
+from functools import partial
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy import SQLColumnExpression
 from sqlalchemy.dialects import mysql as sa_mysql
 from sqlalchemy.dialects import postgresql as sa_pg
+from sqlalchemy.dialects import sqlite as sa_sqlite
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql import ClauseElement, ColumnElement, func
 from sqlalchemy.sql.compiler import DDLCompiler, SQLCompiler
@@ -16,6 +19,8 @@ from sqlalchemy.sql.elements import ClauseList
 from sqlalchemy.sql.operators import OperatorType, comma_op
 from sqlalchemy.sql.selectable import FromClause, Select
 from sqlalchemy.sql.visitors import InternalTraversal
+
+from utils.database import DatabaseBind, is_postgresql, is_sqlite
 
 # A JSON column holding an array: `Mapped[list[str] | None]`, `Mapped[set[int]]`...
 type JsonArrayColumn = SQLColumnExpression[Collection[Any] | None]
@@ -38,24 +43,39 @@ def _compiles_on_mysql_family[F: Callable[..., str]](
 
 
 class DialectCase[T](ColumnElement[T]):
-    """`mysql` on MySQL and MariaDB, `postgresql` elsewhere, typed as `postgresql`."""
+    """`mysql` on MySQL and MariaDB, `sqlite` on SQLite, `postgresql` elsewhere.
+
+    Typed as `postgresql`, which SQLite also runs when it has no spelling of its own.
+    """
 
     inherit_cache = True
-    # Both branches are traversed, so their binds are part of the cache key.
+    # Every branch is traversed, so their binds are part of the cache key.
     _traverse_internals = [
         ("postgresql", InternalTraversal.dp_clauseelement),
         ("mysql", InternalTraversal.dp_clauseelement),
+        ("sqlite", InternalTraversal.dp_clauseelement),
     ]
 
-    def __init__(self, *, postgresql: ColumnElement[T], mysql: ClauseElement) -> None:
+    def __init__(
+        self,
+        *,
+        postgresql: ColumnElement[T],
+        mysql: ClauseElement,
+        sqlite: ClauseElement | None = None,
+    ) -> None:
         self.postgresql = postgresql
         self.mysql = mysql
+        self.sqlite = postgresql if sqlite is None else sqlite
         self.type = postgresql.type
 
-    # FROM inference and correlation see the tables either branch reads.
+    # FROM inference and correlation see the tables any branch reads.
     @property
     def _from_objects(self) -> list[FromClause]:
-        return [*self.postgresql._from_objects, *self.mysql._from_objects]
+        return [
+            *self.postgresql._from_objects,
+            *self.mysql._from_objects,
+            *self.sqlite._from_objects,
+        ]
 
     # Group and negate each branch on its own, so `NOT (a OR b)` keeps its parens;
     # a comma list stays flat, since a grouped ORDER BY list is a row value.
@@ -65,11 +85,14 @@ class DialectCase[T](ColumnElement[T]):
         return DialectCase(
             postgresql=self.postgresql.self_group(against=against),
             mysql=self.mysql.self_group(against=against),
+            sqlite=self.sqlite.self_group(against=against),
         )
 
     def _negate(self) -> ColumnElement[T]:
         return DialectCase(
-            postgresql=self.postgresql._negate(), mysql=self.mysql._negate()
+            postgresql=self.postgresql._negate(),
+            mysql=self.mysql._negate(),
+            sqlite=self.sqlite._negate(),
         )
 
 
@@ -85,6 +108,25 @@ def _dialect_case_mysql(
     element: DialectCase[Any], compiler: SQLCompiler, **kw: Any
 ) -> str:
     return compiler.process(element.mysql, **kw)
+
+
+@compiles(DialectCase, "sqlite")
+def _dialect_case_sqlite(
+    element: DialectCase[Any], compiler: SQLCompiler, **kw: Any
+) -> str:
+    return compiler.process(element.sqlite, **kw)
+
+
+def has_on_conflict(conn: DatabaseBind) -> bool:
+    """Whether the engine spells an upsert `INSERT ... ON CONFLICT`."""
+    return is_postgresql(conn) or is_sqlite(conn)
+
+
+def on_conflict_insert(
+    conn: DatabaseBind, table: type[Any]
+) -> sa_pg.Insert | sa_sqlite.Insert:
+    """An INSERT into `table` that takes an ON CONFLICT clause, for `has_on_conflict` engines."""
+    return sa_sqlite.insert(table) if is_sqlite(conn) else sa_pg.insert(table)
 
 
 def nulls_last[T](sort_key: SQLColumnExpression[T], descending: bool) -> DialectCase[T]:
@@ -162,6 +204,15 @@ def _jsonb_text_array(values: JsonArrayValues) -> ColumnElement[Any]:
     return sa.type_coerce(values, sa_pg.ARRAY(sa_pg.TEXT))
 
 
+def _sqlite_json_holds(
+    column: JsonArrayColumn,
+    matches: Callable[[ColumnElement[Any]], ColumnElement[bool]],
+) -> ColumnElement[bool]:
+    items = func.json_each(column).table_valued("value")
+    held = sa.select(sa.literal(1)).select_from(items).where(matches(items.c.value))
+    return sa.case((column.is_not(None), held.exists()))
+
+
 def json_array_contains_value(
     column: JsonArrayColumn, value: str | int
 ) -> ColumnElement[bool]:
@@ -175,6 +226,7 @@ def json_array_contains_value(
         ),
         # JSON_CONTAINS takes JSON text, even for a number.
         mysql=func.json_contains(column, json.dumps(value)),
+        sqlite=_sqlite_json_holds(column, lambda item: item == value),
     )
 
 
@@ -194,6 +246,7 @@ def json_array_contains_any(
             else sa.or_(*(_jsonb_contains(column, v) for v in values))
         ),
         mysql=func.json_overlaps(column, json.dumps(values)),
+        sqlite=_sqlite_json_holds(column, lambda item: item.in_(values)),
     )
 
 
@@ -211,6 +264,9 @@ def json_array_contains_all(
             else sa.and_(*(_jsonb_contains(column, v) for v in values))
         ),
         mysql=func.json_contains(column, json.dumps(values)),
+        sqlite=sa.and_(
+            *(_sqlite_json_holds(column, partial(operator.eq, v)) for v in values)
+        ),
     )
 
 

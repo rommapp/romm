@@ -31,7 +31,6 @@ from sqlalchemy import (
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import literal, not_, or_, select, true, union, update
 from sqlalchemy.dialects import mysql as sa_mysql
-from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
     ColumnProperty,
@@ -118,8 +117,9 @@ from utils.database import (
     ROMS_SEARCH_COVER_INDEX,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     epoch_ms_in_ranges,
+    is_mariadb,
+    is_mysql,
     is_non_blank,
-    is_postgresql,
     release_day_ranges,
     rom_unset_flag_column,
     year_range_ms,
@@ -138,10 +138,12 @@ from utils.sql_dialect import (
     exact_equals,
     force_index_on_mysql,
     fulltext_match,
+    has_on_conflict,
     json_array_contains_all,
     json_array_contains_any,
     json_array_contains_value,
     nulls_last,
+    on_conflict_insert,
     optimizer_hint_on_mysql,
     straight_join_on_mysql,
 )
@@ -2312,12 +2314,13 @@ class DBRomsHandler(DBBaseHandler):
         """
         if bucket is not None:
             return query.with_only_columns(Rom.id, bucket.expression)
-        postgres = is_postgresql(session.get_bind())
+        bind = session.get_bind()
+        has_collation_weights = is_mysql(bind) or is_mariadb(bind)
         # The dedup window already carries the name, so a grouped name sort reads
         # it there instead of looking each tile up in `roms`. A search also
         # orders by relevance, which needs the `roms` columns.
         if (
-            postgres
+            not has_collation_weights
             and filters.group_by_meta_id
             and not filters.search_term
             and sort_key.column is Rom.name_sort_key
@@ -2359,7 +2362,7 @@ class DBRomsHandler(DBBaseHandler):
                 )
             )
         letter = func.substring(sort_key.column, 1, 1)
-        if postgres:
+        if not has_collation_weights:
             return query.with_only_columns(Rom.id, letter)
         # The collation weight groups "é" with "e" the way MariaDB sorts them,
         # without the extra sort a window function costs.
@@ -3453,7 +3456,7 @@ class DBRomsHandler(DBBaseHandler):
         for rom_id, status in statuses.items():
             rom_ids_by_status.setdefault(status, []).append(rom_id)
 
-        postgresql = is_postgresql(session.get_bind())
+        bind = session.get_bind()
         updated = 0
         for status, rom_ids in rom_ids_by_status.items():
             for chunk in batched(rom_ids, _ROM_USER_WRITE_BATCH_SIZE, strict=False):
@@ -3461,9 +3464,9 @@ class DBRomsHandler(DBBaseHandler):
                 # snapshot would hide (and then refuse) a row another writer commits.
                 rows = [{"rom_id": rom_id, "user_id": user_id} for rom_id in chunk]
                 insert_missing: Insert
-                if postgresql:
+                if has_on_conflict(bind):
                     insert_missing = (
-                        sa_pg.insert(RomUser)
+                        on_conflict_insert(bind, RomUser)
                         .values(rows)
                         .on_conflict_do_nothing(index_elements=["rom_id", "user_id"])
                     )

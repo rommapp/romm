@@ -11,9 +11,10 @@ starting its own module, so its columns join the same copy. 0108 remains the
 floor the front-loading and `drop_roms_columns` are anchored to.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import compress
-from typing import Any
+from typing import Any, NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ENUM
@@ -41,10 +42,13 @@ from utils.database import (
     full_path_digest_sql,
     is_mariadb,
     is_postgresql,
+    is_sqlite,
     rom_desc_index_name,
     rom_sort_index_name,
     rom_unset_flag_column,
 )
+from utils.sqlite_dialect import NOW_SQL
+from utils.sqlite_rebuild import rebuild_table
 
 TABLE = "roms"
 VIEW = "roms_metadata"
@@ -560,6 +564,10 @@ def _postgres_hltb_main_story() -> str:
 _POSTGRES_PRIMARY_REGION = f"left(regions ->> 0, {PRIMARY_REGION_LENGTH})"
 
 
+def _postgres_text(source: str, path: str) -> str:
+    return f"{source} ->> '{path.removeprefix('$.')}'"
+
+
 def _postgres_age_ratings(with_gog: bool) -> str:
     """A call to 0098's helper, or to the overload that also reads GOG."""
     args = "manual_metadata, igdb_metadata, ss_metadata, launchbox_metadata"
@@ -569,12 +577,227 @@ def _postgres_age_ratings(with_gog: bool) -> str:
 
 
 # ---------------------------------------------------------------------------
+# SQLite expressions
+# ---------------------------------------------------------------------------
+
+AGE_RATINGS_COLUMN = "generated_age_ratings"
+_SQLITE_RATING_DECIMALS = 6
+_SQLITE_UNSET = "('null', 'None', '0', '0.0')"
+
+
+def _sqlite_text(source: str, path: str) -> str:
+    return f"CAST(json_extract({source}, '{path}') AS TEXT)"
+
+
+def _sqlite_is_digits(value: str) -> str:
+    return f"({value} GLOB '[0-9]*' AND {value} NOT GLOB '*[^0-9]*')"
+
+
+def _sqlite_is_decimal(value: str) -> str:
+    return (
+        f"({value} GLOB '[0-9]*' AND {value} NOT GLOB '*[^0-9.]*' "
+        f"AND {value} NOT GLOB '*.*.*' AND {value} NOT GLOB '*.')"
+    )
+
+
+def _sqlite_array_expr(
+    key: str, sources: list[str], preferred_by: str | None = None
+) -> str:
+    def branch(src: str, condition: str = "") -> str:
+        return (
+            f"CASE WHEN {condition}json_array_length({src}, '$.{key}') > 0 "
+            f"THEN json_extract({src}, '$.{key}') END"
+        )
+
+    branches = [branch(src) for src in sources]
+    if preferred_by:
+        branches[1:1] = [
+            branch(src, f"{preferred_by} = '{src}' AND ") for src in sources[1:]
+        ]
+    return f"COALESCE({', '.join(branches)}, json_array())"
+
+
+def _sqlite_int_date_branch(src: str, mult: int) -> str:
+    val = _sqlite_text(src, "$.first_release_date")
+    return (
+        f"WHEN {_sqlite_is_digits(val)} AND {val} NOT IN {_SQLITE_UNSET} "
+        f"THEN CAST({val} AS INTEGER) * {mult}"
+    )
+
+
+def _sqlite_gamelist_date_branch() -> str:
+    val = _sqlite_text("gamelist_metadata", "$.first_release_date")
+    moment = " || ".join(
+        (
+            f"substr({val}, 1, 4)",
+            "'-'",
+            f"substr({val}, 5, 2)",
+            "'-'",
+            f"substr({val}, 7, 2)",
+            "' '",
+            f"substr({val}, 10, 2)",
+            "':'",
+            f"substr({val}, 12, 2)",
+            "':'",
+            f"substr({val}, 14, 2)",
+        )
+    )
+    shape = "[0-9]" * 8 + "T" + "[0-9]" * 6
+    return (
+        f"WHEN {val} GLOB '{shape}' AND datetime({moment}) = {moment} "
+        f"THEN CAST(strftime('%s', {moment}) AS INTEGER) * 1000"
+    )
+
+
+def _sqlite_first_release_date(late_sources: list[str]) -> str:
+    branches = [
+        *(_sqlite_int_date_branch(src, mult) for src, mult in _DATE_SOURCES),
+        _sqlite_gamelist_date_branch(),
+        *(_sqlite_int_date_branch(src, 1000) for src in late_sources),
+    ]
+    return f"CASE {' '.join(branches)} END"
+
+
+def _sqlite_rating(source: str, key: str, multiplier: int) -> str:
+    val = _sqlite_text(source, f"$.{key}")
+    return (
+        f"CASE WHEN {_sqlite_is_decimal(val)} AND {val} NOT IN {_SQLITE_UNSET} "
+        f"THEN ROUND(CAST({val} AS REAL), 2) * {multiplier} END"
+    )
+
+
+def _sqlite_rating_count() -> str:
+    branches = []
+    for src in _IGDB_SOURCES:
+        val = _sqlite_text(src, "$.total_rating_count")
+        branches.append(
+            f"CASE WHEN {_sqlite_is_digits(val)} THEN CAST({val} AS INTEGER) END"
+        )
+    return f"COALESCE({', '.join(branches)}, 0)"
+
+
+def _sqlite_hltb_main_story() -> str:
+    val = _sqlite_text("hltb_metadata", "$.main_story")
+    return (
+        f"CASE WHEN {_sqlite_is_digits(val)} AND {val} NOT IN {_SQLITE_UNSET} "
+        f"THEN CAST({val} AS INTEGER) END"
+    )
+
+
+_SQLITE_PRIMARY_REGION = (
+    f"substr(json_extract(regions, '$[0]'), 1, {PRIMARY_REGION_LENGTH})"
+)
+
+
+def _sqlite_rating_list_branch(src: str) -> str:
+    return (
+        f"CASE WHEN json_array_length({src}, '$.age_ratings') > 0 THEN "
+        f"(SELECT json_group_array(json_extract(e.value, '$.rating')) "  # nosec B608
+        f"FROM json_each({src}, '$.age_ratings') e) END"
+    )
+
+
+def sqlite_age_ratings(row: str) -> str:
+    """The age ratings of `row`, a query since SQLite bars one from a generated column."""
+    esrb = f"json_extract({row}.launchbox_metadata, '$.esrb')"
+    branches = [
+        f"json_extract({row}.manual_metadata, '$.age_ratings')",
+        _sqlite_rating_list_branch(f"{row}.igdb_metadata"),
+        _sqlite_rating_list_branch(f"{row}.ss_metadata"),
+        f"CASE WHEN {esrb} IS NOT NULL AND {esrb} != '' THEN json_array({esrb}) END",
+        _sqlite_rating_list_branch(f"{row}.{GOG_METADATA_COLUMN}"),
+    ]
+    return f"COALESCE({', '.join(branches)}, json_array())"
+
+
+def rebuild_sqlite_facet_triggers(
+    conn: sa.Connection, mirrored: list[tuple[str, str]]
+) -> None:
+    """Recreate the SQLite triggers that copy each (facet, `roms` column) into `roms_facets`."""
+    targets = ", ".join(target for target, _ in mirrored)
+    values = ", ".join(
+        sqlite_age_ratings("NEW") if source == AGE_RATINGS_COLUMN else f"NEW.{source}"
+        for _, source in mirrored
+    )
+    updates = ", ".join(f"{target} = excluded.{target}" for target, _ in mirrored)
+    body = (
+        f"INSERT INTO {FACETS_TABLE} (rom_id, {targets}) "  # nosec B608
+        f"VALUES (NEW.id, {values}) "
+        f"ON CONFLICT (rom_id) DO UPDATE SET {updates}, updated_at = {NOW_SQL};"
+    )
+    for event in ("insert", "update"):
+        name = f"{FACETS_TABLE}_after_{event}"
+        conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {name}")
+        conn.exec_driver_sql(
+            f"CREATE TRIGGER {name} AFTER {event.upper()} ON {TABLE} "
+            f"FOR EACH ROW BEGIN {body} END"
+        )
+
+
+# ---------------------------------------------------------------------------
 # Catalog
 # ---------------------------------------------------------------------------
 
 
+class _Spelling(NamedTuple):
+    json_type: str
+    float_type: str
+    text: Callable[[str, str], str]
+    array: Callable[[str, list[str], str | None], str]
+    first_release_date: Callable[[list[str]], str]
+    rating: Callable[[str, str, int], str]
+    rating_count: Callable[[], str]
+    hltb_main_story: Callable[[], str]
+    primary_region: str
+    age_ratings: Callable[[bool], str] | None
+
+
+_MARIA = _Spelling(
+    json_type="JSON",
+    float_type="DOUBLE",
+    text=_maria_text,
+    array=_maria_array_expr,
+    first_release_date=_maria_first_release_date,
+    rating=_maria_rating,
+    rating_count=_maria_rating_count,
+    hltb_main_story=_maria_hltb_main_story,
+    primary_region=_MARIA_PRIMARY_REGION,
+    age_ratings=_maria_age_ratings,
+)
+_POSTGRES = _Spelling(
+    json_type="JSONB",
+    float_type="DOUBLE PRECISION",
+    text=_postgres_text,
+    array=_postgres_array_expr,
+    first_release_date=_postgres_first_release_date,
+    rating=_postgres_rating,
+    rating_count=_postgres_rating_count,
+    hltb_main_story=_postgres_hltb_main_story,
+    primary_region=_POSTGRES_PRIMARY_REGION,
+    age_ratings=_postgres_age_ratings,
+)
+_SQLITE = _Spelling(
+    json_type="JSON",
+    float_type="FLOAT",
+    text=_sqlite_text,
+    array=_sqlite_array_expr,
+    first_release_date=_sqlite_first_release_date,
+    rating=_sqlite_rating,
+    rating_count=_sqlite_rating_count,
+    hltb_main_story=_sqlite_hltb_main_story,
+    primary_region=_SQLITE_PRIMARY_REGION,
+    age_ratings=None,
+)
+
+
+def _spelling(pg: bool, sqlite: bool) -> _Spelling:
+    if sqlite:
+        return _SQLITE
+    return _POSTGRES if pg else _MARIA
+
+
 def player_count_column(
-    pg: bool, *, legacy: bool = False, arcadedb: bool = True
+    pg: bool, *, legacy: bool = False, arcadedb: bool = True, sqlite: bool = False
 ) -> GeneratedColumn:
     """The first player count above one, or else the first count, or NULL if none.
 
@@ -585,10 +808,8 @@ def player_count_column(
     sources = _PLAYER_COUNT_SOURCES + (
         [ARCADEDB_METADATA_COLUMN] if arcadedb and not legacy else []
     )
-    raw = [
-        f"{src} ->> 'player_count'" if pg else _maria_text(src, "$.player_count")
-        for src in sources
-    ]
+    spelling = _spelling(pg, sqlite)
+    raw = [spelling.text(src, "$.player_count") for src in sources]
     if legacy:
         branches = [f"NULLIF({value}, '1')" for value in raw] + ["'1'"]
     else:
@@ -619,6 +840,7 @@ def store_fed_columns(
     with_arcadedb: bool = False,
     with_ifdb: bool = False,
     with_genre_source: bool = False,
+    sqlite: bool = False,
 ) -> list[GeneratedColumn]:
     """The columns 0123 redefined, with or without each of `_LATE_SOURCES` in their chains.
 
@@ -636,7 +858,7 @@ def store_fed_columns(
         with_gog = with_steam
     included = (with_steam, with_gog, with_arcadedb, with_ifdb)
     late_sources = list(compress(_LATE_SOURCES, included))
-    array_expr = _postgres_array_expr if pg else _maria_array_expr
+    spelling = _spelling(pg, sqlite)
     columns = []
     for name, sources in STORE_FED_ARRAY_SOURCES.items():
         key = name[len("generated_") :]
@@ -651,27 +873,26 @@ def store_fed_columns(
         columns.append(
             GeneratedColumn(
                 name,
-                "JSONB" if pg else "JSON",
-                array_expr(key, chain, preferred_by),
+                spelling.json_type,
+                spelling.array(key, chain, preferred_by),
             )
         )
 
-    date_expr = _postgres_first_release_date if pg else _maria_first_release_date
     release_date = GeneratedColumn(
         "generated_first_release_date",
         "BIGINT",
-        date_expr(late_sources),
+        spelling.first_release_date(late_sources),
     )
 
-    rating_expr = _postgres_rating if pg else _maria_rating
     rating_sources = _RATING_SOURCES + ([_STEAM_RATING] if with_steam else [])
     rating_sources += [_GOG_RATING] if with_gog else []
     rating_sources += [_IFDB_RATING] if with_ifdb else []
-    ratings = [rating_expr(src, key, mult) for src, key, mult in rating_sources]
+    ratings = [spelling.rating(src, key, mult) for src, key, mult in rating_sources]
+    average = _average_expr(ratings)
     average_rating = GeneratedColumn(
         "generated_average_rating",
-        "DOUBLE PRECISION" if pg else "DOUBLE",
-        _average_expr(ratings),
+        spelling.float_type,
+        f"ROUND({average}, {_SQLITE_RATING_DECIMALS})" if sqlite else average,
     )
 
     # A flag repeats its value's expression, so `_reads_source` finds a provider in
@@ -682,7 +903,12 @@ def store_fed_columns(
 
 
 def gog_fed_columns(
-    pg: bool, *, with_gog: bool, with_arcadedb: bool = False, with_ifdb: bool = False
+    pg: bool,
+    *,
+    with_gog: bool,
+    with_arcadedb: bool = False,
+    with_ifdb: bool = False,
+    sqlite: bool = False,
 ) -> list[GeneratedColumn]:
     """The 0098 columns only GOG extends, with or without it in their chains.
 
@@ -691,25 +917,29 @@ def gog_fed_columns(
             GOG, as it does from 0171 on.
         with_ifdb: Whether the franchise chain then reads IFDB, as it does from 0175 on.
     """
-    array_expr = _postgres_array_expr if pg else _maria_array_expr
+    spelling = _spelling(pg, sqlite)
     franchise_sources = _FRANCHISE_SOURCES + ([GOG_METADATA_COLUMN] if with_gog else [])
     franchise_sources += [ARCADEDB_METADATA_COLUMN] if with_arcadedb else []
     franchise_sources += [IFDB_METADATA_COLUMN] if with_ifdb else []
-    return [
+    columns = [
         GeneratedColumn(
             "generated_franchises",
-            "JSONB" if pg else "JSON",
-            array_expr("franchises", franchise_sources),
-        ),
-        GeneratedColumn(
-            "generated_age_ratings",
-            "JSONB" if pg else "JSON",
-            _postgres_age_ratings(with_gog) if pg else _maria_age_ratings(with_gog),
-        ),
+            spelling.json_type,
+            spelling.array("franchises", franchise_sources, None),
+        )
     ]
+    if spelling.age_ratings:
+        columns.append(
+            GeneratedColumn(
+                AGE_RATINGS_COLUMN, spelling.json_type, spelling.age_ratings(with_gog)
+            )
+        )
+    return columns
 
 
-def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
+def provider_fed_columns(
+    pg: bool, *, current: bool, sqlite: bool = False
+) -> list[GeneratedColumn]:
     """Every array, date and rating column that a provider in `_LATE_SOURCES` feeds.
 
     Args:
@@ -723,35 +953,52 @@ def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
             with_arcadedb=current,
             with_ifdb=current,
             with_genre_source=current,
+            sqlite=sqlite,
         ),
         *gog_fed_columns(
-            pg, with_gog=current, with_arcadedb=current, with_ifdb=current
+            pg,
+            with_gog=current,
+            with_arcadedb=current,
+            with_ifdb=current,
+            sqlite=sqlite,
         ),
     ]
 
 
-def arcadedb_fed_columns(pg: bool, *, with_arcadedb: bool) -> list[GeneratedColumn]:
+def arcadedb_fed_columns(
+    pg: bool, *, with_arcadedb: bool, sqlite: bool = False
+) -> list[GeneratedColumn]:
     """The columns 0171 redefined, with or without Arcade Database in their chains."""
     columns = [
-        *store_fed_columns(pg, with_steam=True, with_arcadedb=with_arcadedb),
-        *gog_fed_columns(pg, with_gog=True, with_arcadedb=with_arcadedb),
+        *store_fed_columns(
+            pg, with_steam=True, with_arcadedb=with_arcadedb, sqlite=sqlite
+        ),
+        *gog_fed_columns(pg, with_gog=True, with_arcadedb=with_arcadedb, sqlite=sqlite),
     ]
     names = {
         *ARCADEDB_FED_COLUMNS,
         rom_unset_flag_column("generated_first_release_date"),
     }
     return [column for column in columns if column.name in names] + [
-        player_count_column(pg, arcadedb=with_arcadedb)
+        player_count_column(pg, arcadedb=with_arcadedb, sqlite=sqlite)
     ]
 
 
-def ifdb_fed_columns(pg: bool, *, with_ifdb: bool) -> list[GeneratedColumn]:
+def ifdb_fed_columns(
+    pg: bool, *, with_ifdb: bool, sqlite: bool = False
+) -> list[GeneratedColumn]:
     """The columns 0175 redefined, with or without IFDB in their chains."""
     columns = [
         *store_fed_columns(
-            pg, with_steam=True, with_arcadedb=True, with_ifdb=with_ifdb
+            pg,
+            with_steam=True,
+            with_arcadedb=True,
+            with_ifdb=with_ifdb,
+            sqlite=sqlite,
         ),
-        *gog_fed_columns(pg, with_gog=True, with_arcadedb=True, with_ifdb=with_ifdb),
+        *gog_fed_columns(
+            pg, with_gog=True, with_arcadedb=True, with_ifdb=with_ifdb, sqlite=sqlite
+        ),
     ]
     names = {
         *IFDB_FED_COLUMNS,
@@ -760,7 +1007,9 @@ def ifdb_fed_columns(pg: bool, *, with_ifdb: bool) -> list[GeneratedColumn]:
     return [column for column in columns if column.name in names]
 
 
-def genre_columns(pg: bool, *, with_genre_source: bool) -> list[GeneratedColumn]:
+def genre_columns(
+    pg: bool, *, with_genre_source: bool, sqlite: bool = False
+) -> list[GeneratedColumn]:
     """The column 0177 redefined, with or without `genre_source` in its chain."""
     columns = store_fed_columns(
         pg,
@@ -768,35 +1017,36 @@ def genre_columns(pg: bool, *, with_genre_source: bool) -> list[GeneratedColumn]
         with_arcadedb=True,
         with_ifdb=True,
         with_genre_source=with_genre_source,
+        sqlite=sqlite,
     )
     return [column for column in columns if column.name == GENRES_COLUMN]
 
 
-def generated_columns(pg: bool) -> list[GeneratedColumn]:
+def generated_columns(pg: bool, *, sqlite: bool = False) -> list[GeneratedColumn]:
     """Every generated column in the catalog, at its current definition."""
-    array_expr = _postgres_array_expr if pg else _maria_array_expr
+    spelling = _spelling(pg, sqlite)
     hltb_main_story = GeneratedColumn(
         HLTB_MAIN_STORY_COLUMN,
         "BIGINT",
-        _postgres_hltb_main_story() if pg else _maria_hltb_main_story(),
+        spelling.hltb_main_story(),
     )
     return [
         GeneratedColumn(
             PRIMARY_REGION_COLUMN,
             f"VARCHAR({PRIMARY_REGION_LENGTH})",
-            _POSTGRES_PRIMARY_REGION if pg else _MARIA_PRIMARY_REGION,
+            spelling.primary_region,
         ),
-        *provider_fed_columns(pg, current=True),
+        *provider_fed_columns(pg, current=True, sqlite=sqlite),
         *[
             GeneratedColumn(
-                name, "JSONB" if pg else "JSON", array_expr(key, _IGDB_SOURCES)
+                name, spelling.json_type, spelling.array(key, _IGDB_SOURCES, None)
             )
             for name, key in TAG_COLUMNS
         ],
         GeneratedColumn(
             RATING_COUNT_COLUMN,
             "BIGINT",
-            _postgres_rating_count() if pg else _maria_rating_count(),
+            spelling.rating_count(),
         ),
         hltb_main_story,
         hltb_main_story.unset_flag,
@@ -876,7 +1126,15 @@ def _full_path_hash_ddl(conn: sa.Connection) -> str:
     return ddl
 
 
-def roms_metadata_view_sql(pg: bool, columns: list[tuple[str, str]]) -> str:
+def roms_metadata_view_sql(
+    pg: bool, columns: list[tuple[str, str]], *, sqlite: bool = False
+) -> str:
+    now = NOW_SQL if sqlite else "NOW()"
+    if sqlite:
+        columns = [
+            (sqlite_age_ratings(TABLE) if name == AGE_RATINGS_COLUMN else name, alias)
+            for name, alias in columns
+        ]
     projections = ",\n    ".join(
         # 0098 exposed player_count as text; kept so later CREATE OR REPLACE
         # VIEW statements on PostgreSQL still match the column's type.
@@ -891,8 +1149,8 @@ def roms_metadata_view_sql(pg: bool, columns: list[tuple[str, str]]) -> str:
         f"CREATE VIEW {VIEW} AS\n"  # nosec B608
         "SELECT\n"
         "    id AS rom_id,\n"
-        "    NOW() AS created_at,\n"
-        "    NOW() AS updated_at,\n"
+        f"    {now} AS created_at,\n"
+        f"    {now} AS updated_at,\n"
         f"    {projections}\n"
         f"FROM {TABLE}"
     )
@@ -1007,8 +1265,9 @@ def _generated_column_indexes(
 
 
 def _drop_index_sql(conn: sa.Connection, name: str) -> str:
-    """DROP INDEX, which PostgreSQL spells without the table."""
-    return f"DROP INDEX {name}" if is_postgresql(conn) else f"DROP INDEX {name} ON {TABLE}"  # fmt: skip
+    """DROP INDEX, which PostgreSQL and SQLite spell without the table."""
+    named = is_postgresql(conn) or is_sqlite(conn)
+    return f"DROP INDEX {name}" if named else f"DROP INDEX {name} ON {TABLE}"
 
 
 def restore_generated_indexes(
@@ -1045,7 +1304,7 @@ def _drop_indexes_spanning(conn: sa.Connection, columns: set[str]) -> None:
     """Drop the indexes a DROP COLUMN would otherwise narrow rather than remove."""
     # PostgreSQL drops an index with its column; MariaDB and MySQL keep a
     # composite one over the columns that remain, unique and all.
-    if not columns or is_postgresql(conn):
+    if not columns or is_postgresql(conn) or is_sqlite(conn):
         return
     for index in sa.inspect(conn).get_indexes(TABLE):
         spanned = {name for name in index["column_names"] if name}
@@ -1068,7 +1327,7 @@ def rebuild_generated_columns(
         drop: columns to remove outright.
         view_columns: what `roms_metadata` projects afterwards.
     """
-    pg = is_postgresql(conn)
+    pg, sqlite = is_postgresql(conn), is_sqlite(conn)
     present = column_names(conn, TABLE)
     actions = [
         f"DROP COLUMN {name}"
@@ -1079,25 +1338,36 @@ def rebuild_generated_columns(
     _drop_indexes_spanning(conn, {name for name in drop if name in present})
     # The view projects columns being dropped, so it goes first.
     conn.execute(sa.text(f"DROP VIEW IF EXISTS {VIEW}"))
-    conn.execute(sa.text(f"ALTER TABLE {TABLE}\n" + ",\n".join(actions)))  # nosec B608
+    if sqlite:
+        rebuild_table(
+            conn,
+            TABLE,
+            dict.fromkeys(drop) | {column.name: column.ddl for column in add},
+        )
+    else:
+        conn.execute(
+            sa.text(f"ALTER TABLE {TABLE}\n" + ",\n".join(actions))  # nosec B608
+        )
     restore_generated_indexes(conn)
-    conn.execute(sa.text(roms_metadata_view_sql(pg, view_columns)))
+    conn.exec_driver_sql(roms_metadata_view_sql(pg, view_columns, sqlite=sqlite))
 
 
 def ensure_roms_columns(conn: sa.Connection) -> None:
     """Add every column of this module the table lacks, in one ALTER TABLE."""
-    pg = is_postgresql(conn)
+    pg, sqlite = is_postgresql(conn), is_sqlite(conn)
     present = {column["name"]: column for column in sa.inspect(conn).get_columns(TABLE)}
 
     missing_plain = [column for column in PLAIN_COLUMNS if column.name not in present]
     missing_generated = [
-        column for column in generated_columns(pg) if column.name not in present
+        column
+        for column in generated_columns(pg, sqlite=sqlite)
+        if column.name not in present
     ]
     # The engine reports a generated column's expression, so an outdated chain is
     # recognisable by the late provider or `genre_source` it does not read yet.
     outdated = [
         column
-        for column in provider_fed_columns(pg, current=True)
+        for column in provider_fed_columns(pg, current=True, sqlite=sqlite)
         if column.name in present
         and any(
             source in column.expression
@@ -1110,7 +1380,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         or not _reads_source(present[PLAYER_COUNT_COLUMN], ARCADEDB_METADATA_COLUMN)
     )
     if player_count_outdated:
-        outdated.append(player_count_column(pg))
+        outdated.append(player_count_column(pg, sqlite=sqlite))
 
     actions = [f"DROP COLUMN {column.name}" for column in outdated]
     actions += [
@@ -1128,9 +1398,17 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         # PostgreSQL will not drop a column the view projects.
         if outdated:
             conn.execute(sa.text(f"DROP VIEW IF EXISTS {VIEW}"))
-        conn.execute(
-            sa.text(f"ALTER TABLE {TABLE}\n" + ",\n".join(actions))
-        )  # nosec B608
+        if sqlite:
+            rebuild_table(
+                conn,
+                TABLE,
+                {c.name: _plain_column_ddl(conn, c) for c in missing_plain}
+                | {c.name: c.ddl for c in outdated + missing_generated},
+            )
+        else:
+            conn.execute(
+                sa.text(f"ALTER TABLE {TABLE}\n" + ",\n".join(actions))
+            )  # nosec B608
 
     # Outside the block above so a replay after a run that died mid-ALTER
     # still indexes the columns it did add.
@@ -1142,7 +1420,9 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
     # Outside the block above so a run that died between the ALTER and this
     # statement gets its view back on the replay.
     if not sa.inspect(conn).has_table(VIEW):
-        conn.execute(sa.text(roms_metadata_view_sql(pg, ROMS_METADATA_VIEW_COLUMNS)))
+        conn.exec_driver_sql(
+            roms_metadata_view_sql(pg, ROMS_METADATA_VIEW_COLUMNS, sqlite=sqlite)
+        )
 
     # The digest default only exists to fill the copy; the model has none. A
     # run that died between the two statements finishes here on the replay.
@@ -1237,6 +1517,8 @@ def refresh_facet_player_counts(conn: sa.Connection) -> None:
     mirrored = f"{FACETS_TABLE}.player_count"
     if is_postgresql(conn):
         differs = f"{current} IS DISTINCT FROM {mirrored}"
+    elif is_sqlite(conn):
+        differs = f"{current} IS NOT {mirrored}"
     else:
         # Compare bytes, since `<>` errors when the two tables use different collations.
         differs = f"NOT (CAST({current} AS BINARY) <=> CAST({mirrored} AS BINARY))"

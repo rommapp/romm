@@ -61,6 +61,14 @@ class TestDialectCase:
 
         assert _where_sql(case, dialect) == expected
 
+    def test_sqlite_gets_its_own_branch_when_it_has_one(self):
+        case = DialectCase(
+            postgresql=_T.c.v == 1, mysql=_T.c.v == 2, sqlite=_T.c.v.is_not(None)
+        )
+
+        assert _where_sql(case, sqlite.dialect()) == "t.v IS NOT NULL"
+        assert _where_sql(~case, sqlite.dialect()) == "t.v IS NULL"
+
     def test_an_or_branch_keeps_its_precedence_under_not_and_and(self):
         case = DialectCase(
             postgresql=sa.or_(_T.c.v == 1, _T.c.v == 2), mysql=_T.c.v == 3
@@ -196,6 +204,7 @@ class TestJsonArrayContainsOnTheRunningEngine:
                     {"id": 1, "tags": ["rpg", "puzzle"]},
                     {"id": 2, "tags": ["rpg"]},
                     {"id": 3, "tags": [7, 9]},
+                    {"id": 4, "tags": sa.null()},
                 ],
             )
         yield table

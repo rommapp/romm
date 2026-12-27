@@ -6,6 +6,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import (
     BigInteger,
     Integer,
+    String,
     case,
     cast,
     func,
@@ -69,6 +70,10 @@ def _pg_year(moment: ColumnElement[Any]) -> ColumnElement[int]:
     return cast(func.date_part("year", moment), Integer)
 
 
+def _sqlite_year(moment: ColumnElement[Any]) -> ColumnElement[int]:
+    return cast(func.strftime("%Y", moment), Integer)
+
+
 def splits_by_local_year(key: str) -> bool:
     """Whether a sort's groups depend on the caller's UTC offset."""
     return key in _TIMESTAMP_KEYS
@@ -84,6 +89,9 @@ def _local_year(timestamp: Any, utc_offset_minutes: int) -> ColumnElement[int]:
             + literal_column("INTERVAL '1 minute'") * offset
         ),
         mysql=func.year(func.timestampadd(literal_column("MINUTE"), offset, timestamp)),
+        sqlite=_sqlite_year(
+            func.datetime(timestamp, literal(f"{utc_offset_minutes} minutes", String))
+        ),
     )
 
 
@@ -103,6 +111,13 @@ def _epoch_ms_year(milliseconds: Any) -> ColumnElement[int]:
             + (cast(pg_days, Integer) - literal_column(str(_EPOCH_DAY_NUMBER)))
         ),
         mysql=func.year(func.from_days(maria_days)),
+        sqlite=_sqlite_year(
+            func.date(
+                (pg_days - literal_column(str(_EPOCH_DAY_NUMBER)))
+                * literal_column(str(MS_PER_DAY // 1000)),
+                literal_column("'unixepoch'"),
+            )
+        ),
     )
 
 

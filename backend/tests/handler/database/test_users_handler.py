@@ -15,7 +15,7 @@ from models.device import Device
 from models.play_session import PlaySession
 from models.rom import Rom
 from models.user import Role, User
-from utils.database import is_postgresql
+from utils.database import is_mariadb, is_mysql
 from utils.datetime import to_utc
 
 
@@ -119,7 +119,7 @@ class TestDeleteUser:
     ):
         # A restored dump puts the unique key first, so InnoDB checks the user with it.
         with sync_engine.connect() as conn:
-            if not is_postgresql(conn):
+            if is_mysql(conn) or is_mariadb(conn):
                 conn.execute(text("ALTER TABLE play_sessions FORCE"))
         started = datetime.now(timezone.utc).replace(microsecond=0)
         for user in (admin_user, editor_user):

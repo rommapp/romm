@@ -12,11 +12,13 @@ from models.base import BaseModel
 from models.collection import VirtualCollection
 from models.rom import RomMetadata, SiblingRom
 from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
+from utils.alembic_sqlite import sqlite_migration
 from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
     alembic_command_runs_revisions,
     get_db_url,
     is_binlog_trigger_privilege_error,
+    is_sqlite,
     trigger_ddl_is_blocked,
     unsupported_server_version,
 )
@@ -119,7 +121,10 @@ def run_migrations_online() -> None:
 
     """
 
-    engine = create_engine(get_db_url())
+    url = get_db_url()
+    if url.get_backend_name() == "sqlite" and url.database:
+        Path(url.database).parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(url)
 
     with engine.connect() as connection:
         context.configure(
@@ -132,6 +137,11 @@ def run_migrations_online() -> None:
 
         if message := unsupported_server_version(connection.dialect):
             raise CommandError(message)
+
+        if is_sqlite(connection) and will_run_revisions():
+            with sqlite_migration(connection):
+                context.run_migrations()
+            return
 
         # The probe first: one statement, and free on the other dialects.
         if trigger_ddl_is_blocked(connection) and will_run_revisions():

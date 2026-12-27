@@ -1175,6 +1175,10 @@ class TestRomFileSizeSidecarInvalidation:
         assert int(_filter_values_cache_version()) == before + 1
 
 
+@pytest.mark.skipif(
+    sync_engine.dialect.name == "sqlite",
+    reason="SQLite locks with BEGIN IMMEDIATE, which tests/utils/test_sqlite.py covers",
+)
 class TestRomFileSizeLocking:
     """Concurrent writers to one rom serialise on its row, taken before the
     file write so the foreign key check cannot lock it first."""

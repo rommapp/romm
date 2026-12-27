@@ -13,6 +13,7 @@ from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
 from logger.logger import log
 from models import load_all_models
 from utils.database import get_db_url, is_mysql_server
+from utils.sqlite_dialect import limit_statement
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
 # up, so `pool_pre_ping` alone is not enough.
@@ -130,7 +131,12 @@ def _apply_statement_timeout(
     executemany: bool,
 ) -> tuple[str, Any]:
     seconds = _statement_timeout.get()
-    if seconds is None or not statement.lstrip().upper().startswith("SELECT"):
+    if not statement.lstrip().upper().startswith("SELECT"):
+        seconds = None
+    if conn.dialect.name == "sqlite":
+        limit_statement(cursor.connection, seconds)
+        return statement, parameters
+    if seconds is None:
         return statement, parameters
     statement, setup = bound_statement(conn.dialect, statement, seconds)
     if setup:

@@ -1,0 +1,350 @@
+{
+  "postgres": [
+    {
+      "rest_mb": {
+        "app": 210,
+        "database": 16
+      },
+      "scanning": {
+        "requests": {
+          "gallery": {
+            "requests": 15,
+            "failed": 0,
+            "p50_ms": 269,
+            "p95_ms": 1084
+          },
+          "platform": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 259,
+            "p95_ms": 789
+          },
+          "search": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 292,
+            "p95_ms": 780
+          },
+          "detail": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 281,
+            "p95_ms": 1057
+          },
+          "save": {
+            "requests": 5,
+            "failed": 0,
+            "p50_ms": 59,
+            "p95_ms": 327
+          }
+        },
+        "peak_mb": {
+          "app": 243,
+          "scan": 133,
+          "database": 62
+        },
+        "scan": {
+          "roms_per_s": 30.2,
+          "errors": {},
+          "steps_ms": {
+            "mark missing": {
+              "count": 1,
+              "p50": 14.0,
+              "max": 14.0
+            },
+            "insert": {
+              "count": 242,
+              "p50": 18.0,
+              "max": 115.6
+            },
+            "save metadata": {
+              "count": 242,
+              "p50": 18.5,
+              "max": 57.1
+            },
+            "sync files": {
+              "count": 242,
+              "p50": 4.9,
+              "max": 14.5
+            },
+            "read": {
+              "count": 242,
+              "p50": 8.7,
+              "max": 45.0
+            },
+            "update": {
+              "count": 242,
+              "p50": 9.5,
+              "max": 24.5
+            },
+            "smart collections": {
+              "count": 1,
+              "p50": 110.0,
+              "max": 110.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "rest_mb": {
+        "app": 210,
+        "database": 27
+      },
+      "scanning": {
+        "requests": {
+          "gallery": {
+            "requests": 15,
+            "failed": 0,
+            "p50_ms": 270,
+            "p95_ms": 1101
+          },
+          "platform": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 257,
+            "p95_ms": 761
+          },
+          "search": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 293,
+            "p95_ms": 601
+          },
+          "detail": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 206,
+            "p95_ms": 768
+          },
+          "save": {
+            "requests": 5,
+            "failed": 0,
+            "p50_ms": 66,
+            "p95_ms": 369
+          }
+        },
+        "peak_mb": {
+          "app": 246,
+          "scan": 133,
+          "database": 58
+        },
+        "scan": {
+          "roms_per_s": 30.4,
+          "errors": {},
+          "steps_ms": {
+            "mark missing": {
+              "count": 1,
+              "p50": 14.9,
+              "max": 14.9
+            },
+            "insert": {
+              "count": 243,
+              "p50": 17.6,
+              "max": 96.9
+            },
+            "save metadata": {
+              "count": 243,
+              "p50": 18.5,
+              "max": 45.2
+            },
+            "sync files": {
+              "count": 243,
+              "p50": 4.9,
+              "max": 16.5
+            },
+            "read": {
+              "count": 243,
+              "p50": 8.7,
+              "max": 42.4
+            },
+            "update": {
+              "count": 243,
+              "p50": 9.4,
+              "max": 67.2
+            },
+            "smart collections": {
+              "count": 1,
+              "p50": 110.1,
+              "max": 110.1
+            }
+          }
+        }
+      }
+    }
+  ],
+  "sqlite": [
+    {
+      "rest_mb": {
+        "app": 202,
+        "database": 0
+      },
+      "scanning": {
+        "requests": {
+          "gallery": {
+            "requests": 15,
+            "failed": 0,
+            "p50_ms": 215,
+            "p95_ms": 680
+          },
+          "platform": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 143,
+            "p95_ms": 510
+          },
+          "search": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 199,
+            "p95_ms": 679
+          },
+          "detail": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 56,
+            "p95_ms": 549
+          },
+          "save": {
+            "requests": 5,
+            "failed": 0,
+            "p50_ms": 43,
+            "p95_ms": 390
+          }
+        },
+        "peak_mb": {
+          "app": 258,
+          "scan": 143,
+          "database": 0
+        },
+        "scan": {
+          "roms_per_s": 49.0,
+          "errors": {},
+          "steps_ms": {
+            "mark missing": {
+              "count": 1,
+              "p50": 15.1,
+              "max": 15.1
+            },
+            "insert": {
+              "count": 393,
+              "p50": 11.8,
+              "max": 96.2
+            },
+            "save metadata": {
+              "count": 393,
+              "p50": 11.7,
+              "max": 89.1
+            },
+            "sync files": {
+              "count": 393,
+              "p50": 3.9,
+              "max": 16.9
+            },
+            "read": {
+              "count": 392,
+              "p50": 5.7,
+              "max": 34.2
+            },
+            "update": {
+              "count": 392,
+              "p50": 4.6,
+              "max": 23.5
+            },
+            "smart collections": {
+              "count": 1,
+              "p50": 260.7,
+              "max": 260.7
+            }
+          }
+        }
+      }
+    },
+    {
+      "rest_mb": {
+        "app": 202,
+        "database": 0
+      },
+      "scanning": {
+        "requests": {
+          "gallery": {
+            "requests": 15,
+            "failed": 0,
+            "p50_ms": 224,
+            "p95_ms": 947
+          },
+          "platform": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 167,
+            "p95_ms": 518
+          },
+          "search": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 225,
+            "p95_ms": 604
+          },
+          "detail": {
+            "requests": 10,
+            "failed": 0,
+            "p50_ms": 52,
+            "p95_ms": 451
+          },
+          "save": {
+            "requests": 5,
+            "failed": 0,
+            "p50_ms": 44,
+            "p95_ms": 355
+          }
+        },
+        "peak_mb": {
+          "app": 255,
+          "scan": 143,
+          "database": 0
+        },
+        "scan": {
+          "roms_per_s": 49.2,
+          "errors": {},
+          "steps_ms": {
+            "mark missing": {
+              "count": 1,
+              "p50": 13.0,
+              "max": 13.0
+            },
+            "insert": {
+              "count": 394,
+              "p50": 11.7,
+              "max": 94.7
+            },
+            "save metadata": {
+              "count": 394,
+              "p50": 11.6,
+              "max": 101.2
+            },
+            "sync files": {
+              "count": 394,
+              "p50": 3.9,
+              "max": 37.6
+            },
+            "read": {
+              "count": 393,
+              "p50": 5.6,
+              "max": 32.7
+            },
+            "update": {
+              "count": 393,
+              "p50": 4.5,
+              "max": 19.1
+            },
+            "smart collections": {
+              "count": 1,
+              "p50": 247.7,
+              "max": 247.7
+            }
+          }
+        }
+      }
+    }
+  ]
+}

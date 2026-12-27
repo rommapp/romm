@@ -21,7 +21,7 @@ from handler.database import (
     db_rom_handler,
     roms_handler,
 )
-from handler.database.base_handler import sync_session
+from handler.database.base_handler import sync_engine, sync_session
 from models.collection import Collection
 from models.permission import HiddenEntity, PermEntity
 from models.platform import Platform
@@ -253,7 +253,9 @@ def test_get_random_rom_does_not_page_or_count(
 
     rom_queries = [sql for sql in executed_statements if " roms" in sql.lower()]
     assert rom_queries, "expected the pick to query the roms table"
-    assert not [sql for sql in rom_queries if "offset" in sql.lower()]
+    # SQLite writes a plain LIMIT as "LIMIT ? OFFSET ?", with 0 for the offset.
+    if sync_engine.dialect.name != "sqlite":
+        assert not [sql for sql in rom_queries if "offset" in sql.lower()]
 
 
 def test_get_random_rom_falls_back_when_sampling_misses(

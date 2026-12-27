@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as sa_pg
+from sqlalchemy.dialects import registry
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
@@ -15,11 +16,18 @@ from config import (
     DB_PASSWD,
     DB_PORT,
     DB_QUERY_JSON,
+    DB_SQLITE_PATH,
     DB_USER,
     ROMM_DB_DRIVER,
 )
 from logger.formatter import highlight as hl
 from logger.logger import log
+from utils.sqlite_dialect import DRIVER_NAME as SQLITE_DRIVER_NAME
+from utils.sqlite_dialect import is_interrupted
+
+registry.register(
+    SQLITE_DRIVER_NAME.replace("+", "."), "utils.sqlite_dialect", "RommSQLiteDialect"
+)
 
 # These helpers only read `.engine`, which an Engine answers with itself.
 type DatabaseBind = sa.Engine | sa.Connection
@@ -27,6 +35,9 @@ type DatabaseBind = sa.Engine | sa.Connection
 
 def get_db_url() -> sa.URL:
     """The database connection URL built from the environment, exiting when it is incomplete."""
+    if ROMM_DB_DRIVER == "sqlite":
+        return sa.URL.create(SQLITE_DRIVER_NAME, database=DB_SQLITE_PATH)
+
     if ROMM_DB_DRIVER == "mariadb":
         driver = "mariadb+mariadbconnector"
     elif ROMM_DB_DRIVER == "mysql":
@@ -188,12 +199,12 @@ class ExactText(sa.types.TypeDecorator[str]):
 
 
 def exact_collation(conn: DatabaseBind) -> str | None:
-    """The collation `ExactString` needs on this server, None on PostgreSQL."""
+    """The collation `ExactString` needs on this server, None on PostgreSQL and SQLite."""
     return _exact_collation(conn.engine.dialect)
 
 
 def _exact_collation(dialect: sa.Dialect) -> str | None:
-    if dialect.name == "postgresql":
+    if dialect.name in ("postgresql", "sqlite"):
         return None
     # The dialect is named `mysql` when the MySQL driver reaches a MariaDB server.
     if getattr(dialect, "is_mariadb", False):
@@ -203,6 +214,10 @@ def _exact_collation(dialect: sa.Dialect) -> str | None:
 
 def is_postgresql(conn: DatabaseBind) -> bool:
     return conn.engine.name == "postgresql"
+
+
+def is_sqlite(conn: DatabaseBind) -> bool:
+    return conn.engine.name == "sqlite"
 
 
 def is_mysql(conn: DatabaseBind) -> bool:
@@ -285,6 +300,8 @@ def is_statement_timeout(exc: BaseException) -> bool:
     orig = getattr(exc, "orig", exc)
     if getattr(orig, "sqlstate", None) == STATEMENT_TIMEOUT_SQLSTATE:
         return True
+    if is_interrupted(orig):
+        return True
     return _driver_errno(exc) in STATEMENT_TIMEOUT_ERRNOS
 
 
@@ -331,8 +348,8 @@ def has_column(conn: sa.Connection, table: str, column: str) -> bool:
 
 
 def column_collation(conn: sa.Connection, table: str, column: str) -> str | None:
-    """Return a column's stored collation, or None on PostgreSQL."""
-    if is_postgresql(conn):
+    """Return a column's stored collation, or None on PostgreSQL and SQLite."""
+    if is_postgresql(conn) or is_sqlite(conn):
         return None
     return conn.execute(
         sa.text(

@@ -88,7 +88,7 @@ from models.rom import (  # noqa: E402
 )
 from models.sync_session import SyncSession, SyncSessionStatus  # noqa: E402
 from models.user import Role, User  # noqa: E402
-from utils.database import is_postgresql  # noqa: E402
+from utils.database import is_postgresql, is_sqlite  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Static data pools used to fabricate believable metadata.
@@ -1088,6 +1088,8 @@ def _pin_utc(
     """A connect listener pinning sessions to UTC, so timestamps never hit a DST gap."""
 
     def listener(dbapi_conn: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
+        if is_sqlite(sync_engine):
+            return
         cur = dbapi_conn.cursor()
         try:
             cur.execute(
@@ -2085,7 +2087,7 @@ def _seed_tables(conn: Connection) -> list[str]:
 
 def _wipe(conn: Connection, postgresql: bool) -> None:
     """Empty the seeded tables with TRUNCATE, far faster than DELETE on a big library."""
-    from sqlalchemy import text
+    from sqlalchemy import inspect, text
 
     # TRUNCATE skips ON DELETE CASCADE, so the tables a cascade would have
     # emptied are truncated too.
@@ -2094,6 +2096,12 @@ def _wipe(conn: Connection, postgresql: bool) -> None:
     # nosec B608 - table names come from the database's own catalog, not user input
     if postgresql:
         conn.execute(text(f"TRUNCATE {', '.join(tables)}"))  # nosec B608
+        return
+    if is_sqlite(conn):
+        ordered = inspect(conn).get_sorted_table_and_fkc_names()
+        for table, _ in reversed(ordered):
+            if table in tables:
+                conn.execute(text(f"DELETE FROM {table}"))  # nosec B608
         return
     conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
     try:
@@ -2114,6 +2122,9 @@ def _analyze(postgresql: bool) -> None:
         # nosec B608 - table names come from the database's own catalog, not user input
         if postgresql:
             conn.execute(text(f"ANALYZE {', '.join(tables)}"))  # nosec B608
+        elif is_sqlite(conn):
+            for table in tables:
+                conn.execute(text(f"ANALYZE {table}"))  # nosec B608
         else:
             # MariaDB and MySQL answer with a status row per table.
             conn.execute(

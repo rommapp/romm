@@ -13,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from logger.logger import log
-from utils.database import is_postgresql
+from utils.database import is_postgresql, is_sqlite
 
 # The tokens InnoDB's parser reads out of a word: "dr." holds only "dr".
 FULLTEXT_TOKEN_REGEX = re.compile(r"\w+(?:'\w+)*")
@@ -76,7 +76,7 @@ def _server_fulltext_settings(engine: Engine) -> FulltextSettings:
 
 def fulltext_settings(engine: Engine) -> FulltextSettings | None:
     """The server's InnoDB full-text settings, or None while they can't be read."""
-    if is_postgresql(engine):
+    if is_postgresql(engine) or is_sqlite(engine):
         return DEFAULT_FULLTEXT_SETTINGS
     try:
         return _server_fulltext_settings(engine)

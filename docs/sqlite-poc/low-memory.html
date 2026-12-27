@@ -1,0 +1,970 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RomM on low-memory machines (2026-12-27)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        color-scheme: light;
+        --page: #f9f9f9;
+        --surface: #ffffff;
+        --ink: #191919;
+        --ink-2: #666666;
+        --grid: #e7e7e7;
+        --axis: #c2c2c2;
+        --app: #5c5c5c;
+        --scan: #999999;
+        --postgres: #257de0;
+        --mariadb: #f47230;
+        --sqlite: #00b894;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 32px 24px 36px;
+      }
+      h1 {
+        font-size: 20px;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      header p {
+        color: var(--ink-2);
+        margin: 0 0 16px;
+        max-width: 860px;
+      }
+      .engine {
+        display: inline-block;
+        background: var(--c);
+        color: #000;
+        font-weight: 600;
+        font-size: 12px;
+        line-height: 1.3;
+        padding: 2px 8px;
+        border-radius: 4px;
+        white-space: nowrap;
+      }
+      .e-postgres {
+        --c: var(--postgres);
+        color: #fff;
+      }
+      .e-mariadb {
+        --c: var(--mariadb);
+      }
+      .e-sqlite,
+      .e-tuned {
+        --c: var(--sqlite);
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        margin: 0 0 18px;
+        align-items: center;
+      }
+      .legend span:not(.engine) {
+        color: var(--ink-2);
+        font-size: 13px;
+        margin-left: 6px;
+      }
+      section,
+      .tile {
+        background: var(--surface);
+        border: 1px solid var(--grid);
+        border-radius: 8px;
+      }
+      section {
+        padding: 18px 20px 14px;
+        margin: 0 0 16px;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+        margin: 0 0 16px;
+      }
+      .tile {
+        padding: 14px 16px;
+      }
+      .tile .label {
+        font-size: 13px;
+        color: var(--ink-2);
+      }
+      .tile .value {
+        font-size: 28px;
+        font-weight: 600;
+        line-height: 1.25;
+        margin: 2px 0;
+      }
+      .tile .note {
+        font-size: 12px;
+        color: var(--ink-2);
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        margin: 0 0 16px;
+      }
+      .pair section {
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 2px;
+      }
+      .sub {
+        color: var(--ink-2);
+        font-size: 13px;
+        margin: 0 0 12px;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      svg text {
+        font-family: inherit;
+      }
+      .tick {
+        font-size: 11px;
+        fill: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .cat {
+        font-size: 13px;
+        fill: var(--ink);
+      }
+      .val {
+        font-size: 11px;
+        fill: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .hit {
+        fill: transparent;
+      }
+      .hit:focus {
+        outline: 1px solid var(--axis);
+      }
+      .key {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        background: var(--app);
+        margin-right: 4px;
+      }
+      .tuning {
+        width: 100%;
+      }
+      .tuning td,
+      .tuning th {
+        padding: 5px 10px;
+      }
+      .tuning .changed {
+        font-weight: 600;
+      }
+      .tuning + h3,
+      .advice h3 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 16px 0 2px;
+      }
+      h3 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 16px 0 2px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+      }
+      pre {
+        margin: 6px 0 0;
+        padding: 10px 12px;
+        background: var(--page);
+        border: 1px solid var(--grid);
+        border-radius: 6px;
+        font:
+          12px/1.5 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          monospace;
+        white-space: pre-wrap;
+      }
+      .advice p {
+        margin: 2px 0 0;
+        font-size: 13px;
+      }
+      .foot {
+        color: var(--ink-2);
+        font-size: 12px;
+        margin: 8px 0 0;
+      }
+      details {
+        color: var(--ink-2);
+        font-size: 12px;
+        margin-top: 6px;
+      }
+      table {
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+        margin-top: 6px;
+        color: var(--ink);
+      }
+      th,
+      td {
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--grid);
+        text-align: right;
+      }
+      th {
+        color: var(--ink-2);
+        font-weight: 500;
+        font-size: 12px;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+        padding-left: 0;
+      }
+      a {
+        color: #1a5fb4;
+      }
+      .checks {
+        width: 100%;
+        font-size: 13px;
+      }
+      .checks td {
+        text-align: left;
+        vertical-align: middle;
+      }
+      .checks td:first-child {
+        font-size: 20px;
+        line-height: 1;
+        width: 40px;
+      }
+      .checks tr:last-child td {
+        border-bottom: 0;
+      }
+      .checks td:last-child {
+        color: var(--ink-2);
+      }
+      .tip {
+        position: fixed;
+        pointer-events: none;
+        opacity: 0;
+        background: var(--surface);
+        color: var(--ink);
+        border: 1px solid var(--grid);
+        border-radius: 6px;
+        padding: 6px 9px;
+        font-size: 12px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+      }
+      @media (max-width: 760px) {
+        .tiles {
+          grid-template-columns: 1fr 1fr;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>
+          RomM on a small machine: SQLite uses the least memory, slimmed
+          Postgres is 40 MB behind
+        </h1>
+        <p>
+          One API worker, 10 people browsing during a scan, 20,153 ROMs,
+          everything limited to the same two CPU cores. 2026-12-27. See also
+          <a href="sqlite-vs-postgres.html">SQLite as a database for RomM</a>.
+        </p>
+      </header>
+      <div class="legend">
+        <div><span class="engine e-postgres">Postgres</span></div>
+        <div><span class="engine e-mariadb">MariaDB</span></div>
+        <div>
+          <span class="engine e-sqlite">SQLite</span
+          ><span>named by cache size; 64 MB is the "tuned" setup</span>
+        </div>
+        <div>
+          <span
+            >Every setting I changed is listed under "How each setup was
+            tuned"</span
+          >
+        </div>
+      </div>
+      <div class="tiles">
+        <div class="tile">
+          <div class="label">SQLite 2 MB vs stock MariaDB</div>
+          <div class="value">−268 MB</div>
+          <div class="note">Peak of 402 MB, not 670 MB.</div>
+        </div>
+        <div class="tile">
+          <div class="label">SQLite 2 MB vs stock Postgres</div>
+          <div class="value">−96 MB</div>
+          <div class="note">Peak of 402 MB, not 498 MB.</div>
+        </div>
+        <div class="tile">
+          <div class="label">SQLite 2 MB vs slim Postgres</div>
+          <div class="value">−40 MB</div>
+          <div class="note">Peak of 402 MB, not 442 MB.</div>
+        </div>
+      </div>
+      <section>
+        <h2>Peak memory during a scan</h2>
+        <p class="sub">
+          In MB. Lower is better. <span class="key"></span>RomM API &nbsp;
+          <span class="key" style="background: var(--scan)"></span>scan process
+          &nbsp; Coloured part: the database. SQLite runs inside the two grey
+          parts.
+        </p>
+        <svg
+          id="peak"
+          role="img"
+          aria-label="Peak memory by setup, values in the table view"
+        ></svg>
+        <details>
+          <summary>Table view</summary>
+          <table id="peak-table"></table>
+        </details>
+      </section>
+      <div class="pair">
+        <section>
+          <h2>Memory at rest</h2>
+          <p class="sub">
+            API plus database, before any load, in MB. Lower is better.
+          </p>
+          <svg
+            id="rest"
+            role="img"
+            aria-label="Memory at rest by setup, values in the table view"
+          ></svg>
+        </section>
+        <section>
+          <h2>Scan write speed</h2>
+          <p class="sub">
+            ROMs written per second while 10 people browse. Higher is better.
+          </p>
+          <svg
+            id="scan"
+            role="img"
+            aria-label="Scan write speed by setup, values in the table view"
+          ></svg>
+        </section>
+      </div>
+      <div class="pair">
+        <section>
+          <h2>Typical gallery read</h2>
+          <p class="sub">
+            Median of 64 gallery views, one at a time, in ms. Lower is better.
+          </p>
+          <svg
+            id="reads"
+            role="img"
+            aria-label="Median gallery read by setup, values in the table view"
+          ></svg>
+        </section>
+        <section>
+          <h2>Typical search during a scan</h2>
+          <p class="sub">
+            Median search while 10 people browse, in ms. Lower is better.
+          </p>
+          <svg
+            id="search"
+            role="img"
+            aria-label="Median search during a scan by setup, values in the table view"
+          ></svg>
+        </section>
+      </div>
+      <section>
+        <h2>All numbers</h2>
+        <table id="all-table"></table>
+      </section>
+      <section class="advice">
+        <h2>How to slim down what you have</h2>
+        <p class="sub">
+          Every setup named here was measured, except where it says so. Compose
+          lines go under the database service.
+        </p>
+        <h3>Any database: run one API worker</h3>
+        <p>
+          Saves about 237 MB, more than any database change here. The default is
+          2. On Postgres, the API used 484 MB with two workers and 247 MB with
+          one (separate runs). The cost is less room for several people at once.
+        </p>
+        <pre>WEB_SERVER_CONCURRENCY=1</pre>
+        <h3>
+          <span class="engine e-postgres">Postgres</span> Use the slim settings:
+          saves 56 MB
+        </h3>
+        <p>
+          Gallery reads barely change (114 ms, was 109 ms). Raise
+          <code>max_connections</code> if you add API workers; I only tested 20
+          with one. <code>io_method</code> needs Postgres 18.
+        </p>
+        <pre>
+command: postgres -c shared_buffers=16MB -c work_mem=2MB -c maintenance_work_mem=16MB -c wal_buffers=1MB -c max_connections=20 -c max_worker_processes=2 -c max_parallel_workers=0 -c autovacuum_max_workers=1 -c io_method=sync -c jit=off</pre>
+        <h3>
+          <span class="engine e-mariadb">MariaDB</span> Trim, but keep the 128
+          MB buffer: saves 37 MB
+        </h3>
+        <p>
+          No slowdown measured. Need more? Set the buffer to <code>64M</code> to
+          save 99 MB in total, but slow filters get about twice as slow
+          ("verified": 5.6 s, was 2.6 s). Don't use the 16 MB setup: scans drop
+          to 3 ROMs/s. Moving to slim Postgres saves 228 MB.
+        </p>
+        <pre>
+command: mariadbd --innodb-buffer-pool-size=128M --innodb-log-buffer-size=4M --max-connections=30 --key-buffer-size=1M</pre>
+        <h3>
+          <span class="engine e-sqlite">SQLite</span> Leave the cache at 2 MB
+        </h3>
+        <p>
+          That is already SQLite's default. 64 MB adds 211 MB at peak and reads
+          no faster.
+        </p>
+      </section>
+      <section>
+        <h2>How each setup was tuned</h2>
+        <p class="sub">
+          Changed values are in bold. I changed them together, so I can't say
+          how much each one saves.
+        </p>
+        <h3><span class="engine e-postgres">Postgres 18</span></h3>
+        <table class="tuning">
+          <tr>
+            <th>Setting</th>
+            <th>Stock</th>
+            <th>Slim</th>
+          </tr>
+          <tr>
+            <td><code>shared_buffers</code></td>
+            <td>128 MB</td>
+            <td class="changed">16 MB</td>
+          </tr>
+          <tr>
+            <td><code>work_mem</code></td>
+            <td>4 MB</td>
+            <td class="changed">2 MB</td>
+          </tr>
+          <tr>
+            <td><code>maintenance_work_mem</code></td>
+            <td>64 MB</td>
+            <td class="changed">16 MB</td>
+          </tr>
+          <tr>
+            <td><code>wal_buffers</code></td>
+            <td>4 MB</td>
+            <td class="changed">1 MB</td>
+          </tr>
+          <tr>
+            <td><code>max_connections</code></td>
+            <td>100</td>
+            <td class="changed">20</td>
+          </tr>
+          <tr>
+            <td><code>max_worker_processes</code></td>
+            <td>8</td>
+            <td class="changed">2</td>
+          </tr>
+          <tr>
+            <td><code>max_parallel_workers</code></td>
+            <td>8</td>
+            <td class="changed">0</td>
+          </tr>
+          <tr>
+            <td><code>autovacuum_max_workers</code></td>
+            <td>3</td>
+            <td class="changed">1</td>
+          </tr>
+          <tr>
+            <td><code>io_method</code></td>
+            <td>worker</td>
+            <td class="changed">sync</td>
+          </tr>
+          <tr>
+            <td><code>jit</code></td>
+            <td>on</td>
+            <td class="changed">off</td>
+          </tr>
+        </table>
+        <h3><span class="engine e-mariadb">MariaDB 13.0.2</span></h3>
+        <table class="tuning">
+          <tr>
+            <th>Setting</th>
+            <th>Stock</th>
+            <th>Trimmed</th>
+            <th>64 MB</th>
+            <th>16 MB</th>
+          </tr>
+          <tr>
+            <td><code>innodb_buffer_pool_size</code></td>
+            <td>128 MB</td>
+            <td>128 MB</td>
+            <td class="changed">64 MB</td>
+            <td class="changed">16 MB</td>
+          </tr>
+          <tr>
+            <td><code>innodb_log_buffer_size</code></td>
+            <td>16 MB</td>
+            <td class="changed">4 MB</td>
+            <td class="changed">4 MB</td>
+            <td class="changed">2 MB</td>
+          </tr>
+          <tr>
+            <td><code>max_connections</code></td>
+            <td>151</td>
+            <td class="changed">30</td>
+            <td class="changed">30</td>
+            <td class="changed">20</td>
+          </tr>
+          <tr>
+            <td><code>key_buffer_size</code></td>
+            <td>128 MB</td>
+            <td class="changed">1 MB</td>
+            <td class="changed">1 MB</td>
+            <td class="changed">1 MB</td>
+          </tr>
+          <tr>
+            <td><code>aria_pagecache_buffer_size</code></td>
+            <td>128 MB</td>
+            <td>128 MB</td>
+            <td>128 MB</td>
+            <td class="changed">8 MB</td>
+          </tr>
+          <tr>
+            <td><code>tmp_table_size</code></td>
+            <td>16 MB</td>
+            <td>16 MB</td>
+            <td>16 MB</td>
+            <td class="changed">4 MB</td>
+          </tr>
+          <tr>
+            <td><code>max_heap_table_size</code></td>
+            <td>16 MB</td>
+            <td>16 MB</td>
+            <td>16 MB</td>
+            <td class="changed">4 MB</td>
+          </tr>
+        </table>
+        <h3><span class="engine e-sqlite">SQLite 3.53.1</span></h3>
+        <table class="tuning">
+          <tr>
+            <th>Setting</th>
+            <th>Python default</th>
+            <th>2 MB</th>
+            <th>16 MB</th>
+            <th>64 MB</th>
+          </tr>
+          <tr>
+            <td><code>cache_size</code></td>
+            <td>2 MB</td>
+            <td>2 MB</td>
+            <td class="changed">16 MB</td>
+            <td class="changed">64 MB</td>
+          </tr>
+          <tr>
+            <td><code>synchronous</code></td>
+            <td>FULL</td>
+            <td>FULL</td>
+            <td>FULL</td>
+            <td class="changed">NORMAL</td>
+          </tr>
+          <tr>
+            <td><code>journal_mode</code></td>
+            <td>DELETE</td>
+            <td class="changed">WAL</td>
+            <td class="changed">WAL</td>
+            <td class="changed">WAL</td>
+          </tr>
+          <tr>
+            <td><code>busy_timeout</code></td>
+            <td>5 s</td>
+            <td class="changed">15 s</td>
+            <td class="changed">15 s</td>
+            <td class="changed">15 s</td>
+          </tr>
+          <tr>
+            <td><code>temp_store</code></td>
+            <td>default</td>
+            <td class="changed">memory</td>
+            <td class="changed">memory</td>
+            <td class="changed">memory</td>
+          </tr>
+          <tr>
+            <td><code>write transactions</code></td>
+            <td>DEFERRED</td>
+            <td class="changed">IMMEDIATE</td>
+            <td class="changed">IMMEDIATE</td>
+            <td class="changed">IMMEDIATE</td>
+          </tr>
+        </table>
+      </section>
+      <p class="foot">
+        Middle of 2 rounds; load ran 10 s per round, with 10 searches in each.
+        Small gaps are noise: slim Postgres scanned at 21.9 and 31.5 ROMs/s.
+        MariaDB trimmed and 64 MB ran later the same day, not alternating with
+        the rest. Desktop CPU cores, so a Raspberry Pi or NAS will be slower.
+        Not counted: nginx, Valkey, other background processes and the system's
+        file cache. RomM ran directly on the machine, not in its Alpine
+        container, so real totals will differ. No failed requests. Measured with
+        an early build of the SQLite support; a second run on this branch gave
+        400 MB for SQLite and 438 MB for slim Postgres.
+      </p>
+    </main>
+    <div class="tip" id="tip"></div>
+    <script>
+      const ENGINES = {
+        postgres: { name: "Postgres", color: "var(--postgres)" },
+        mariadb: { name: "MariaDB", color: "var(--mariadb)" },
+        sqlite: { name: "SQLite", color: "var(--sqlite)" },
+      };
+      const tag = (key, name = ENGINES[key].name) =>
+        `<span class="engine e-${key}">${name}</span>`;
+      const int = (v) => Math.round(v).toLocaleString("en-US");
+      const tip = document.getElementById("tip");
+
+      function make(svg, W, H) {
+        svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+        return (name, attrs, text) => {
+          const node = document.createElementNS(
+            "http://www.w3.org/2000/svg",
+            name,
+          );
+          for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+          if (text !== undefined) node.textContent = text;
+          svg.appendChild(node);
+          return node;
+        };
+      }
+
+      function hover(node, html) {
+        node.setAttribute("tabindex", "0");
+        const show = (x, y) => {
+          tip.innerHTML = html;
+          tip.style.left =
+            Math.min(x + 12, innerWidth - tip.offsetWidth - 8) + "px";
+          tip.style.top = y + 12 + "px";
+          tip.style.opacity = 1;
+        };
+        const hide = () => {
+          tip.style.opacity = 0;
+        };
+        node.addEventListener("mousemove", (e) => show(e.clientX, e.clientY));
+        node.addEventListener("focus", () => {
+          const b = node.getBoundingClientRect();
+          show(b.left + b.width / 2, b.top);
+        });
+        node.addEventListener("mouseleave", hide);
+        node.addEventListener("blur", hide);
+      }
+
+      function barPath(x, y, w, h, rounded) {
+        const r = rounded ? Math.min(4, w / 2) : 0;
+        return `M${x},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h - r} Q${x + w},${y + h} ${x + w - r},${y + h} H${x} Z`;
+      }
+
+      function bars(
+        id,
+        { groups, max, step, unit, W, labelW, rowGap, format = int },
+      ) {
+        const barH = 16,
+          gap = 2,
+          axisH = 24,
+          right = 48,
+          top = 4;
+        const height = (g) => g.bars.length * (barH + gap) - gap;
+        const H =
+          top +
+          groups.reduce((sum, g) => sum + height(g) + rowGap, 0) -
+          rowGap +
+          8 +
+          axisH;
+        const el = make(document.getElementById(id), W, H);
+        const plotW = W - labelW - right,
+          scale = (v) => (v / max) * plotW,
+          bottom = H - axisH;
+        for (let v = 0; v <= max; v += step) {
+          const x = labelW + scale(v);
+          el("line", {
+            x1: x,
+            x2: x,
+            y1: top,
+            y2: bottom,
+            stroke: v === 0 ? "var(--axis)" : "var(--grid)",
+          });
+          el(
+            "text",
+            { x, y: bottom + 16, "text-anchor": "middle", class: "tick" },
+            v === max ? `${int(v)} ${unit}` : int(v),
+          );
+        }
+        let y = top;
+        for (const g of groups) {
+          el(
+            "text",
+            {
+              x: labelW - 12,
+              y: y + height(g) / 2 + 4,
+              "text-anchor": "end",
+              class: "cat",
+            },
+            g.label,
+          );
+          for (const bar of g.bars) {
+            const parts = bar.parts.filter((p) => p.value > 0);
+            const total = parts.reduce((sum, p) => sum + p.value, 0);
+            let x = labelW;
+            parts.forEach((p, i) => {
+              const last = i === parts.length - 1,
+                w = scale(p.value);
+              el("path", {
+                d: barPath(x, y, last ? w : w - 2, barH, last),
+                fill: p.color,
+              });
+              x += w;
+            });
+            el(
+              "text",
+              { x: x + 6, y: y + barH - 4, class: "val" },
+              format(total),
+            );
+            const detail = bar.tip ?? `${format(total)} ${unit}`;
+            const title = true ? "" : `<b>${g.label}</b> · `;
+            hover(
+              el("rect", {
+                x: labelW,
+                y: y - 1,
+                width: plotW + right,
+                height: barH + 2,
+                class: "hit",
+              }),
+              `${title}${tag(bar.engine, g.label)}<br>${detail}`,
+            );
+            y += barH + gap;
+          }
+          y += rowGap - gap;
+        }
+      }
+
+      function table(id, head, rows) {
+        document.getElementById(id).innerHTML =
+          `<tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>` +
+          rows
+            .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+            .join("");
+      }
+
+      const SETUPS = [
+        {
+          name: "SQLite, 2 MB",
+          engine: "sqlite",
+          rest: 205,
+          app: 256,
+          scan: 146,
+          database: 0,
+          speed: 45.8,
+          read: 91.75,
+          search: 179,
+        },
+        {
+          name: "SQLite, 16 MB",
+          engine: "sqlite",
+          rest: 205,
+          app: 325.5,
+          scan: 159,
+          database: 0,
+          speed: 48.3,
+          read: 95.5,
+          search: 203.5,
+        },
+        {
+          name: "SQLite, 64 MB",
+          engine: "sqlite",
+          rest: 205,
+          app: 453,
+          scan: 160,
+          database: 0,
+          speed: 61.6,
+          read: 91.25,
+          search: 196,
+        },
+        {
+          name: "Postgres, slim",
+          engine: "postgres",
+          rest: 230.5,
+          app: 247.5,
+          scan: 136,
+          database: 58.5,
+          speed: 26.7,
+          read: 113.5,
+          search: 304,
+        },
+        {
+          name: "Postgres, stock",
+          engine: "postgres",
+          rest: 240.5,
+          app: 247,
+          scan: 136,
+          database: 115.5,
+          speed: 30.9,
+          read: 108.5,
+          search: 264,
+        },
+        {
+          name: "MariaDB, trimmed",
+          engine: "mariadb",
+          rest: 320,
+          app: 240,
+          scan: 130,
+          database: 263,
+          speed: 27.4,
+          read: 170.75,
+          search: 302,
+        },
+        {
+          name: "MariaDB, 64 MB",
+          engine: "mariadb",
+          rest: 287,
+          app: 242.5,
+          scan: 129.5,
+          database: 199.5,
+          speed: 24.1,
+          read: 185.5,
+          search: 444.5,
+        },
+        {
+          name: "MariaDB, 16 MB",
+          engine: "mariadb",
+          rest: 259,
+          app: 249.5,
+          scan: 129,
+          database: 154,
+          speed: 3.2,
+          read: 432,
+          search: 1560.5,
+        },
+        {
+          name: "MariaDB, stock",
+          engine: "mariadb",
+          rest: 347,
+          app: 239.5,
+          scan: 129.5,
+          database: 301.5,
+          speed: 25.4,
+          read: 169.25,
+          search: 340.5,
+        },
+      ];
+      const amount = (value, color) =>
+        `<b style="color:${color}">${int(value)} MB</b>`;
+      const peak = (s) => Math.floor(s.app + s.scan + s.database);
+      bars("peak", {
+        W: 1000,
+        labelW: 140,
+        rowGap: 14,
+        max: 700,
+        step: 100,
+        unit: "MB",
+        format: (v) => int(Math.floor(v)),
+        groups: SETUPS.map((s) => ({
+          label: s.name,
+          bars: [
+            {
+              engine: s.engine,
+              parts: [
+                { value: s.app, color: "var(--app)" },
+                { value: s.scan, color: "var(--scan)" },
+                { value: s.database, color: ENGINES[s.engine].color },
+              ],
+              tip: `API ${amount(s.app, "var(--app)")}, scan ${amount(s.scan, "var(--scan)")}, database ${amount(s.database, ENGINES[s.engine].color)}`,
+            },
+          ],
+        })),
+      });
+      table(
+        "peak-table",
+        [
+          "Setup",
+          "API (MB)",
+          "Scan process (MB)",
+          "Database (MB)",
+          "Total (MB)",
+        ],
+        SETUPS.map((s) => [
+          tag(s.engine, s.name),
+          int(s.app),
+          int(s.scan),
+          int(s.database),
+          int(peak(s)),
+        ]),
+      );
+
+      const panel = (id, key, max, step, unit, format = int) =>
+        bars(id, {
+          W: 480,
+          labelW: 122,
+          rowGap: 14,
+          max,
+          step,
+          unit,
+          format,
+          groups: SETUPS.map((s) => ({
+            label: s.name,
+            bars: [
+              {
+                engine: s.engine,
+                parts: [{ value: s[key], color: ENGINES[s.engine].color }],
+              },
+            ],
+          })),
+        });
+      const tenth = (v) => v.toFixed(1);
+      panel("rest", "rest", 400, 100, "MB", (v) => int(Math.floor(v)));
+      panel("scan", "speed", 80, 20, "ROMs/s", tenth);
+      panel("reads", "read", 500, 100, "ms");
+      panel("search", "search", 1600, 400, "ms");
+      table(
+        "all-table",
+        [
+          "Setup",
+          "At rest (MB)",
+          "Peak (MB)",
+          "Scan writes (ROMs/s)",
+          "Gallery read (ms)",
+          "Search during a scan (ms)",
+        ],
+        SETUPS.map((s) => [
+          tag(s.engine, s.name),
+          int(Math.floor(s.rest)),
+          int(peak(s)),
+          tenth(s.speed),
+          int(s.read),
+          int(s.search),
+        ]),
+      );
+    </script>
+  </body>
+</html>

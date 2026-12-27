@@ -8,6 +8,7 @@ from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_rom_handler
+from handler.database.base_handler import sync_engine
 from handler.database.roms_handler import ScannedRom, StoredRom
 from handler.scan import new_roms
 from handler.scan.new_roms import (
@@ -19,6 +20,7 @@ from handler.scan.new_roms import (
 from models.base import FILE_NAME_MAX_LENGTH
 from models.platform import Platform
 from models.rom import Rom, RomFile
+from utils.database import is_sqlite
 
 # Far below the group delay `no_timer` sets, so only a lost waiter reaches it.
 DEADLINE_SECONDS = 20
@@ -290,6 +292,9 @@ class TestFailures:
         # The taken one is tried again without its files.
         assert transactions == [3, 1, 1, 1, 1]
 
+    @pytest.mark.skipif(
+        is_sqlite(sync_engine), reason="SQLite does not enforce column lengths"
+    )
     async def test_a_rom_the_database_refuses_fails_alone(self, platform: Platform):
         too_long = "x" * (FILE_NAME_MAX_LENGTH + 1)
 

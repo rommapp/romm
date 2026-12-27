@@ -6,13 +6,12 @@ from typing import Any, Final
 
 from sqlalchemy import Insert, Row, delete, func, select, tuple_
 from sqlalchemy.dialects import mysql as sa_mysql
-from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from models.rom import Rom, RomIdentityKey, RomSiblingGroup
-from utils.database import is_postgresql
 from utils.sibling_groups import sibling_groups
+from utils.sql_dialect import has_on_conflict, on_conflict_insert
 
 IdentityKey = tuple[int, int, str]
 
@@ -163,11 +162,12 @@ def _write(
 
 def _upsert(session: Session, rows: list[dict[str, int]]) -> Insert:
     """Insert `rows`, moving a row another writer committed since this one read it."""
-    if is_postgresql(session.get_bind()):
-        pg_insert = sa_pg.insert(RomSiblingGroup).values(rows)
-        return pg_insert.on_conflict_do_update(
+    bind = session.get_bind()
+    if has_on_conflict(bind):
+        insert = on_conflict_insert(bind, RomSiblingGroup).values(rows)
+        return insert.on_conflict_do_update(
             index_elements=["rom_id"],
-            set_={"group_id": pg_insert.excluded.group_id},
+            set_={"group_id": insert.excluded.group_id},
         )
     mysql_insert = sa_mysql.insert(RomSiblingGroup).values(rows)
     return mysql_insert.on_duplicate_key_update(group_id=mysql_insert.inserted.group_id)

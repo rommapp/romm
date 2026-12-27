@@ -36,6 +36,7 @@ from models.collection import Collection, SmartCollection
 from models.platform import Platform
 from models.rom import FULL_PATH_HASH_LENGTH, Rom, RomFile, compute_full_path_hash
 from models.user import User
+from utils.alembic_sqlite import BASELINE_REVISION
 from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
     HLTB_MAIN_STORY_COLUMN,
@@ -52,6 +53,7 @@ from utils.database import (
     has_column,
     is_mariadb,
     is_postgresql,
+    is_sqlite,
     rom_desc_index_name,
     rom_sort_index_name,
     rom_unset_flag_column,
@@ -79,6 +81,8 @@ from utils.roms_columns import (
     rebuild_generated_columns,
     store_fed_columns,
 )
+
+pytestmark = pytest.mark.usefixtures("sqlite_without_foreign_keys")
 
 # `compare_metadata` yields flat tuples for schema-level diffs, and a list of
 # tuples for column-level ones. Only these two name an index.
@@ -206,6 +210,7 @@ def test_the_migrated_full_path_digest_matches_the_models(
 
     A mismatch would make every pre-existing rom look new to the unique index.
     """
+    _skip_before_the_sqlite_baseline("0126")
     with sync_engine.connect() as connection:
         digest: str = connection.execute(
             sa.text(
@@ -218,7 +223,17 @@ def test_the_migrated_full_path_digest_matches_the_models(
     assert digest == compute_full_path_hash(fs_path, fs_name)
 
 
+def _skip_before_the_sqlite_baseline(revision: str) -> None:
+    if sync_engine.dialect.name == "sqlite" and revision <= BASELINE_REVISION:
+        pytest.skip(f"SQLite databases start at {BASELINE_REVISION}")
+
+
 def _load_migration(filename: str) -> ModuleType:
+    _skip_before_the_sqlite_baseline(filename)
+    return _import_migration(filename)
+
+
+def _import_migration(filename: str) -> ModuleType:
     """Import a revision by file name, which no package path can reach."""
     path = Path(__file__).parent.parent / "alembic" / "versions" / filename
     spec = importlib.util.spec_from_file_location(path.stem, path)
@@ -1510,15 +1525,24 @@ def test_has_column_reflects_the_migrated_schema():
 
 
 def _roms_alters(connection: sa.Connection) -> list[str]:
-    """Record every ALTER TABLE roms the connection issues from here on."""
+    """Record every ALTER TABLE roms, or SQLite rebuild of it, issued from here on."""
     statements: list[str] = []
 
     @sa.event.listens_for(connection, "before_cursor_execute")
     def _record(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
-        if re.match(r"ALTER TABLE roms\b", statement.lstrip(), re.IGNORECASE):
+        if re.match(
+            r"ALTER TABLE (_rebuild_)?roms\b", statement.lstrip(), re.IGNORECASE
+        ):
             statements.append(statement)
 
     return statements
+
+
+def _stored(connection: sa.Connection, columns: list[str]) -> list[str]:
+    """Leave out the age ratings on SQLite, which computes them in the view."""
+    if not is_sqlite(connection):
+        return columns
+    return [column for column in columns if column != "generated_age_ratings"]
 
 
 def _generation_expressions(connection: sa.Connection) -> dict[str, str]:
@@ -1570,7 +1594,8 @@ def test_the_roms_columns_helper_rebuilds_a_narrowed_sort_index():
     spanned = (rom_unset_flag_column(column), column, "id")
 
     with sync_engine.begin() as connection:
-        connection.execute(sa.text(f"ALTER TABLE roms DROP COLUMN {column}"))
+        with Operations.context(MigrationContext.configure(connection)) as operations:
+            operations.drop_column("roms", column)
         assert _schema_of(connection, "roms")[1].get(rom_sort_index_name(column)) != (
             spanned,
             False,
@@ -1590,9 +1615,8 @@ def test_the_roms_columns_helper_restores_the_titles_column():
     """The titles column, which `roms_search` copies, comes back with the others."""
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "roms")
-        connection.execute(
-            sa.text(f"ALTER TABLE roms DROP COLUMN {SEARCH_TITLES_COLUMN}")
-        )
+        with Operations.context(MigrationContext.configure(connection)) as operations:
+            operations.drop_column("roms", SEARCH_TITLES_COLUMN)
 
         ensure_roms_columns(connection)
 
@@ -1624,11 +1648,11 @@ def test_dropping_the_roms_columns_takes_the_sort_indexes_with_them():
 def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
     """0123 taught the metadata chains to read Steam; an older table is rebuilt."""
     with sync_engine.begin() as connection:
-        pg = is_postgresql(connection)
+        pg, sqlite = is_postgresql(connection), is_sqlite(connection)
         before = _schema_of(connection, "roms")
         genres = next(
             column
-            for column in store_fed_columns(pg, with_steam=False)
+            for column in store_fed_columns(pg, with_steam=False, sqlite=sqlite)
             if column.name == "generated_genres"
         )
         rebuild_generated_columns(
@@ -1656,13 +1680,13 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_steam():
 def test_the_roms_columns_helper_redefines_a_column_that_predates_gog():
     """0169 taught the metadata chains to read GOG; an older table is rebuilt."""
     with sync_engine.begin() as connection:
-        pg = is_postgresql(connection)
+        pg, sqlite = is_postgresql(connection), is_sqlite(connection)
         before = _schema_of(connection, "roms")
         rebuild_generated_columns(
             connection,
             add=[
-                *store_fed_columns(pg, with_steam=True, with_gog=False),
-                *gog_fed_columns(pg, with_gog=False),
+                *store_fed_columns(pg, with_steam=True, with_gog=False, sqlite=sqlite),
+                *gog_fed_columns(pg, with_gog=False, sqlite=sqlite),
             ],
             drop=[],
             view_columns=ROMS_METADATA_VIEW_COLUMNS,
@@ -1674,11 +1698,11 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_gog():
         assert _schema_of(connection, "roms") == before
         assert len(alters) == 1
         expressions = _generation_expressions(connection)
-        for column in provider_fed_columns(pg, current=True):
+        for column in provider_fed_columns(pg, current=True, sqlite=sqlite):
             assert (GOG_METADATA_COLUMN in column.expression) == (
                 GOG_METADATA_COLUMN in expressions[column.name]
             )
-        for name in GOG_ONLY_FED_COLUMNS:
+        for name in _stored(connection, GOG_ONLY_FED_COLUMNS):
             assert GOG_METADATA_COLUMN in expressions[name]
         assert sa.inspect(connection).has_table("roms_metadata")
 
@@ -1686,16 +1710,16 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_gog():
 def test_the_roms_columns_helper_redefines_a_column_that_predates_arcadedb():
     """0171 taught the metadata chains to read Arcade Database; an older table is rebuilt."""
     with sync_engine.begin() as connection:
-        pg = is_postgresql(connection)
+        pg, sqlite = is_postgresql(connection), is_sqlite(connection)
         before = _schema_of(connection, "roms")
         rebuild_generated_columns(
             connection,
-            add=arcadedb_fed_columns(pg, with_arcadedb=False),
+            add=arcadedb_fed_columns(pg, with_arcadedb=False, sqlite=sqlite),
             drop=[],
             view_columns=ROMS_METADATA_VIEW_COLUMNS,
         )
         expressions = _generation_expressions(connection)
-        for column in ARCADEDB_FED_COLUMNS:
+        for column in _stored(connection, ARCADEDB_FED_COLUMNS):
             assert ARCADEDB_METADATA_COLUMN not in expressions[column]
             assert column not in STORE_FED_COLUMNS or (
                 STEAM_METADATA_COLUMN in expressions[column]
@@ -1707,7 +1731,7 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_arcadedb():
         assert _schema_of(connection, "roms") == before
         assert len(alters) == 1
         expressions = _generation_expressions(connection)
-        for column in ARCADEDB_FED_COLUMNS:
+        for column in _stored(connection, ARCADEDB_FED_COLUMNS):
             assert ARCADEDB_METADATA_COLUMN in expressions[column]
         assert sa.inspect(connection).has_table("roms_metadata")
 
@@ -1715,16 +1739,16 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_arcadedb():
 def test_the_roms_columns_helper_redefines_a_column_that_predates_ifdb():
     """0175 taught the metadata chains to read IFDB; an older table is rebuilt."""
     with sync_engine.begin() as connection:
-        pg = is_postgresql(connection)
+        pg, sqlite = is_postgresql(connection), is_sqlite(connection)
         before = _schema_of(connection, "roms")
         rebuild_generated_columns(
             connection,
-            add=ifdb_fed_columns(pg, with_ifdb=False),
+            add=ifdb_fed_columns(pg, with_ifdb=False, sqlite=sqlite),
             drop=[],
             view_columns=ROMS_METADATA_VIEW_COLUMNS,
         )
         expressions = _generation_expressions(connection)
-        for column in IFDB_FED_COLUMNS:
+        for column in _stored(connection, IFDB_FED_COLUMNS):
             assert IFDB_METADATA_COLUMN not in expressions[column]
         alters = _roms_alters(connection)
 
@@ -1733,7 +1757,7 @@ def test_the_roms_columns_helper_redefines_a_column_that_predates_ifdb():
         assert _schema_of(connection, "roms") == before
         assert len(alters) == 1
         expressions = _generation_expressions(connection)
-        for column in IFDB_FED_COLUMNS:
+        for column in _stored(connection, IFDB_FED_COLUMNS):
             assert IFDB_METADATA_COLUMN in expressions[column]
         assert sa.inspect(connection).has_table("roms_metadata")
 
@@ -1903,7 +1927,7 @@ def _system_keys(connection: sa.Connection) -> dict[str, str]:
     return {key: name for key, name in rows}
 
 
-GROUP_RENAME = _load_migration("0137_rename_system_groups.py")
+GROUP_RENAME = _import_migration("0137_rename_system_groups.py")
 
 
 def _upgrade_group_rename(connection: sa.Connection) -> None:
@@ -2273,6 +2297,7 @@ type Migrate = Callable[[str], None]
 @pytest.fixture
 def scratch_database() -> Iterator[sa.Engine]:
     """An empty database for running old migrations against old data."""
+    _skip_before_the_sqlite_baseline("0001")
     url = get_db_url()
     name = f"{url.database}_s"
     server = sa.create_engine(url, isolation_level="AUTOCOMMIT", poolclass=sa.NullPool)

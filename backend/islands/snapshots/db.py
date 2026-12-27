@@ -15,7 +15,6 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects import mysql as sa_mysql
-from sqlalchemy.dialects import postgresql as sa_pg
 from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
@@ -46,7 +45,7 @@ from models.device import Device
 from models.device_channel_sync import DeviceChannelSync
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotPin, SnapshotState
-from utils.database import is_postgresql
+from utils.sql_dialect import has_on_conflict, on_conflict_insert
 
 _FREEZING_KINDS = (SnapshotKind.CHANNEL, SnapshotKind.BRANCH)
 
@@ -59,11 +58,12 @@ def _upsert_device_sync(
 ) -> None:
     """Insert device sync rows, setting `update` from the new row where one exists."""
     upsert: Insert
-    if is_postgresql(session.get_bind()):
-        pg_insert = sa_pg.insert(DeviceChannelSync).values(rows)
-        upsert = pg_insert.on_conflict_do_update(
+    bind = session.get_bind()
+    if has_on_conflict(bind):
+        insert = on_conflict_insert(bind, DeviceChannelSync).values(rows)
+        upsert = insert.on_conflict_do_update(
             index_elements=["device_id", "channel_id"],
-            set_={name: pg_insert.excluded[name] for name in update},
+            set_={name: insert.excluded[name] for name in update},
         )
     else:
         mysql_insert = sa_mysql.insert(DeviceChannelSync).values(rows)
