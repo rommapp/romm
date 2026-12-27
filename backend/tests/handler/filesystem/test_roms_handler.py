@@ -662,7 +662,9 @@ class TestFSRomsHandler:
             result = handler.exclude_multi_roms(roms)
             assert result == ["Game1", "Game2"]
 
-    def test_build_rom_file_single_file(self, rom_single: Rom, handler: FSRomsHandler):
+    async def test_build_rom_file_single_file(
+        self, rom_single: Rom, handler: FSRomsHandler
+    ):
         """Test _build_rom_file with actual single ROM file"""
         rom_path = Path(rom_single.fs_path)
         file_name = rom_single.fs_name
@@ -675,7 +677,9 @@ class TestFSRomsHandler:
             }
         )
 
-        rom_file = handler._build_rom_file(rom_single, rom_path, file_name, file_hash)
+        rom_file = await handler._build_rom_file(
+            rom_single, rom_path, file_name, file_hash
+        )
 
         assert isinstance(rom_file, RomFile)
         assert rom_file.file_name == file_name
@@ -687,7 +691,9 @@ class TestFSRomsHandler:
         assert rom_file.last_modified is not None
         assert rom_file.category is None  # No category matching for this path
 
-    def test_build_rom_file_with_category(self, rom_multi: Rom, handler: FSRomsHandler):
+    async def test_build_rom_file_with_category(
+        self, rom_multi: Rom, handler: FSRomsHandler
+    ):
         """Test _build_rom_file with category detection"""
         # Test with DLC category
         rom_path = Path(rom_multi.full_path, "dlc")
@@ -707,7 +713,7 @@ class TestFSRomsHandler:
         test_file.write_text("Test DLC content")
 
         try:
-            rom_file = handler._build_rom_file(
+            rom_file = await handler._build_rom_file(
                 rom_multi, rom_path, file_name, file_hash
             )
 
@@ -720,7 +726,7 @@ class TestFSRomsHandler:
                 test_file.unlink()
 
     @pytest.mark.parametrize("folder", ["", "translations"])
-    def test_build_rom_file_files_a_patch_format_as_a_patch(
+    async def test_build_rom_file_files_a_patch_format_as_a_patch(
         self, rom_multi: Rom, handler: FSRomsHandler, folder: str
     ):
         rom_path = Path(rom_multi.full_path, folder)
@@ -733,7 +739,7 @@ class TestFSRomsHandler:
         )
 
         try:
-            rom_file = handler._build_rom_file(
+            rom_file = await handler._build_rom_file(
                 rom_multi, rom_path, file_name, file_hash
             )
             assert rom_file.category == RomFileCategory.PATCH
@@ -748,7 +754,7 @@ class TestFSRomsHandler:
         ],
     )
     @pytest.mark.parametrize("file_name", ["guide.cbz", "guide.cbr"])
-    def test_build_rom_file_files_a_comic_archive_by_its_folder(
+    async def test_build_rom_file_files_a_comic_archive_by_its_folder(
         self,
         rom_multi: Rom,
         handler: FSRomsHandler,
@@ -765,7 +771,7 @@ class TestFSRomsHandler:
         )
 
         try:
-            rom_file = handler._build_rom_file(
+            rom_file = await handler._build_rom_file(
                 rom_multi, rom_path, file_name, file_hash
             )
             assert rom_file.category == category

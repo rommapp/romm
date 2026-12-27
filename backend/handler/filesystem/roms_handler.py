@@ -712,7 +712,7 @@ class FSRomsHandler(FSHandler):
             return RomFileCategory.PATCH
         return cls._folder_category(rom, rom_path)
 
-    def _build_rom_file(
+    async def _build_rom_file(
         self,
         rom: Rom,
         rom_path: Path,
@@ -735,28 +735,27 @@ class FSRomsHandler(FSHandler):
             )
 
             if is_allowed_audio_file(file_name):
-                meta = extract_audio_meta(str(abs_file_path))
+                meta = await asyncio.to_thread(extract_audio_meta, str(abs_file_path))
                 if meta:
                     track_meta = TrackMeta(rom_id=rom.id, **track_meta_columns(meta))
             elif is_chiptune_file(file_name):
                 # Untagged, but the row lists the file in the music catalog.
                 track_meta = TrackMeta(rom_id=rom.id)
 
+        if file_size_bytes is None or last_modified is None:
+            stat = await asyncio.to_thread(os.stat, abs_file_path)
+            if file_size_bytes is None:
+                file_size_bytes = stat.st_size
+            if last_modified is None:
+                last_modified = stat.st_mtime
+
         return RomFile(
             rom=rom,
             rom_id=rom.id,
             file_name=file_name,
             file_path=str(rom_path),
-            file_size_bytes=(
-                file_size_bytes
-                if file_size_bytes is not None
-                else os.stat(abs_file_path).st_size
-            ),
-            last_modified=(
-                last_modified
-                if last_modified is not None
-                else os.path.getmtime(abs_file_path)
-            ),
+            file_size_bytes=file_size_bytes,
+            last_modified=last_modified,
             category=matching_category,
             track_meta=track_meta,
             crc_hash=file_hash["crc_hash"],
@@ -1071,7 +1070,7 @@ class FSRomsHandler(FSHandler):
                         chd_sha1_hash="",
                     )
 
-                rom_file = self._build_rom_file(
+                rom_file = await self._build_rom_file(
                     rom=rom,
                     rom_path=rel_dir,
                     file_name=file_name,
@@ -1158,7 +1157,7 @@ class FSRomsHandler(FSHandler):
 
             if members:
                 rom_md5_h, rom_sha1_h = archive_md5_h, archive_sha1_h
-                rom_file = self._build_rom_file(
+                rom_file = await self._build_rom_file(
                     rom=rom,
                     rom_path=Path(rel_roms_path),
                     file_name=rom.fs_name,
@@ -1181,7 +1180,7 @@ class FSRomsHandler(FSHandler):
                     return crc
 
                 rom_crc_c = await asyncio.to_thread(_hash_raw_archive, rom_crc_c)
-                rom_file = self._build_rom_file(
+                rom_file = await self._build_rom_file(
                     rom=rom,
                     rom_path=Path(rel_roms_path),
                     file_name=rom.fs_name,
@@ -1220,7 +1219,7 @@ class FSRomsHandler(FSHandler):
                     chd_sha1_hash="",
                 )
 
-            rom_file = self._build_rom_file(
+            rom_file = await self._build_rom_file(
                 rom=rom,
                 rom_path=Path(rel_roms_path),
                 file_name=rom.fs_name,

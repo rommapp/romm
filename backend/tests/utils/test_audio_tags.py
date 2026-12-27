@@ -1,6 +1,8 @@
 import base64
 import io
 import shutil
+import tracemalloc
+import zlib
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -398,3 +400,80 @@ class TestAudioFileTypes:
     @pytest.mark.parametrize("name", ["a.spc", "b.txt", "mp3"])
     def test_other_files_are_not(self, name: str):
         assert not is_allowed_audio_file(name)
+
+
+def _id3_file(path: Path, frames: list[tuple[bytes, bytes, bool]]) -> Path:
+    """An MP3 whose ID3v2.4 tag holds (id, body, compressed) frames."""
+
+    def syncsafe(value: int) -> bytes:
+        return bytes(value >> shift & 0x7F for shift in (21, 14, 7, 0))
+
+    tag = b""
+    for frame_id, body, compressed in frames:
+        if compressed:
+            body = syncsafe(len(body)) + zlib.compress(body)
+        tag += frame_id + syncsafe(len(body)) + bytes([0, 9 * compressed]) + body
+    audio = (b"\xff\xfb\x90\x00" + b"\0" * 413) * 8
+    path.write_bytes(b"ID3\x04\0\0" + syncsafe(len(tag)) + tag + audio)
+    return path
+
+
+class TestCompressedFrames:
+    """Compressed ID3 frames share one budget per file."""
+
+    def test_reads_a_compressed_frame(self, tmp_path: Path):
+        path = _id3_file(tmp_path / "a.mp3", [(b"TIT2", b"\x03Opening", True)])
+
+        meta = extract_audio_meta(str(path))
+
+        assert meta is not None
+        assert meta["title"] == "Opening"
+
+    def test_frames_past_the_budget_are_not_inflated(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(audio_tags, "MAX_ID3_INFLATED_BYTES", 1024 * 1024)
+        oversized = b"\x03" + b"a" * (64 * 1024 * 1024)
+        path = _id3_file(
+            tmp_path / "a.mp3",
+            [(b"TALB", b"\x03Album", False), (b"TIT2", oversized, True)]
+            + [(b"TPE1", oversized, True)],
+        )
+        del oversized
+
+        tracemalloc.start()
+        try:
+            meta = extract_audio_meta(str(path))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        assert meta is not None
+        assert meta["album"] == "Album"
+        assert meta["title"] is None
+        assert peak < 16 * 1024 * 1024
+
+    def test_each_file_starts_a_new_budget(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(audio_tags, "MAX_ID3_INFLATED_BYTES", 12)
+        path = _id3_file(tmp_path / "a.mp3", [(b"TIT2", b"\x03Opening", True)])
+
+        for _ in range(3):
+            meta = extract_audio_meta(str(path))
+            assert meta is not None
+            assert meta["title"] == "Opening"
+
+
+@pytest.mark.parametrize(
+    ("track", "expected"),
+    [
+        ("9" * 5000, None),
+        ("0" * 5000 + "7", 7),
+        ("007/12", 7),
+        ("0", 0),
+        ("32768", None),
+    ],
+)
+def test_a_track_number_of_any_length_parses(track: str, expected: int | None):
+    assert track_meta_columns({"track": track})["track"] == expected
