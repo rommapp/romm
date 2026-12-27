@@ -147,6 +147,7 @@ describe("RoomClient", () => {
     socket.fire("input", { from: "b", to: null, bytes });
     socket.fire("input", { from: "b", to: "c", bytes });
     socket.fire("input", { from: "x", to: null, bytes });
+    socket.fire("input", { from: "b", to: null, bytes: 4_000_000_000 });
     socket.fire("data-message", { from: "b", to: "a", bytes });
     socket.fire("webrtc-signal", { sender: "sid-b", offer: { sdp: "s" } });
     expect(events.onDatagram).toHaveBeenCalledExactlyOnceWith(

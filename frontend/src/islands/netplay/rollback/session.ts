@@ -215,6 +215,13 @@ export class RollbackSession {
     this.standAt(this.settled(), read);
   }
 
+  /** Leaves the machine at the newest settled frame, for a session that ends. */
+  settle(): void {
+    this.replay();
+    const frame = this.settled();
+    if (frame < this.frame) this.core.load(this.slot(frame));
+  }
+
   private standAt(frame: number, read: (frame: number) => void): void {
     if (frame >= this.frame) {
       read(frame);

@@ -196,7 +196,9 @@ export class RoomClient implements Relay {
     frame: DatagramFrame,
     event: "onDatagram" | "onStream",
   ): void {
-    if (!frame?.bytes || frame.from === this.self) return;
+    // A number here would allocate that many bytes.
+    if (!(frame?.bytes instanceof ArrayBuffer)) return;
+    if (frame.from === this.self) return;
     if (frame.to !== null && frame.to !== this.self) return;
     if (frame.from in this.players) {
       this.events[event](frame.from, new Uint8Array(frame.bytes));

@@ -1,5 +1,8 @@
+from contextlib import nullcontext
 from dataclasses import replace
 from unittest.mock import AsyncMock
+
+import pytest
 
 from islands.netplay.room_store import netplay_handler
 from islands.netplay.tasks import CleanupNetplayTask
@@ -21,18 +24,30 @@ async def test_disabled_cleanup_does_not_access_rooms(monkeypatch):
     get_all.assert_not_awaited()
 
 
-async def test_enabled_cleanup_removes_only_empty_rooms(monkeypatch):
-    monkeypatch.setattr(
-        netplay_handler,
-        "get_all",
-        AsyncMock(
-            return_value={
-                "empty": {"players": {}, "seats": {}},
-                "active": {"players": {"player1": {}}, "seats": {}},
-            }
-        ),
-    )
+@pytest.fixture
+def listed(monkeypatch) -> AsyncMock:
+    """One empty and one active room in the listing; yields the store's delete."""
+    listing = {
+        "empty": {"players": {}, "seats": {}},
+        "active": {"players": {"player1": {}}, "seats": {}},
+    }
+    monkeypatch.setattr(netplay_handler, "get_all", AsyncMock(return_value=listing))
+    monkeypatch.setattr(netplay_handler, "get", AsyncMock(side_effect=listing.get))
+    monkeypatch.setattr(netplay_handler, "lock", lambda _room_id: nullcontext())
     delete = AsyncMock()
     monkeypatch.setattr(netplay_handler, "delete", delete)
+    return delete
+
+
+async def test_enabled_cleanup_removes_only_empty_rooms(listed):
     await CleanupNetplayTask().run()
-    delete.assert_awaited_once_with(["empty"])
+    listed.assert_awaited_once_with(["empty"])
+
+
+async def test_cleanup_spares_a_room_opened_again_since_the_listing(
+    listed, monkeypatch
+):
+    reopened = {"players": {"player1": {}}, "seats": {}}
+    monkeypatch.setattr(netplay_handler, "get", AsyncMock(return_value=reopened))
+    await CleanupNetplayTask().run()
+    listed.assert_not_awaited()

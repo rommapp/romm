@@ -342,6 +342,66 @@ describe("Match", () => {
     expect(room.machines.get("b")!.batteries).toEqual([0]);
   });
 
+  /** A launch as a modified client could send it, carrying a save of its own. */
+  async function forged(seats: (string | null)[], changes = {}) {
+    const body = Uint8Array.of(0, 0, 0, 9, 0, 99, 0, 0, 99);
+    return encodeMessage(
+      {
+        type: "launch",
+        generation: 1001,
+        seats,
+        options: {},
+        clock: 0,
+        maxRollback: 12,
+        stateSize: 8,
+        saveSizes: [1],
+        ...changes,
+      },
+      await pack(body),
+    );
+  }
+
+  it("keeps the host's machine and save when a guest launches another", async () => {
+    const room = new Room(["a", "b"]);
+    await room.play("a");
+    await room.run(100, mash);
+    room.matches.get("a")!.receiveMessage("b", await forged(["a", "b"]));
+    await room.run(300, mash);
+    for (const [id, match] of room.matches) {
+      expect(match.phase).toBe("playing");
+      expect(match.stats!.desyncs).toBe(0);
+      expect(room.machines.get(id)!.batteries).toEqual([0]);
+    }
+  });
+
+  it("lets a guest drop a silent player from the host's game", async () => {
+    const room = new Room(["a", "b", "c"]);
+    await room.play("a");
+    room.exit("c");
+    await room.run(30);
+    room.matches.get("b")!.dropMissing();
+    await room.run(300, mash);
+    for (const match of room.matches.values()) {
+      expect(match.seats).toEqual(["a", "b", null]);
+      expect(match.phase).toBe("playing");
+      expect(match.stats!.desyncs).toBe(0);
+    }
+  });
+
+  it.each([
+    { maxRollback: 5000 },
+    { generation: 1e300 },
+    { seats: "ab" },
+    { saveSizes: [-1] },
+  ])("ignores a launch with %o", async (changes) => {
+    const room = new Room(["a", "b"]);
+    await room.play("a");
+    const guest = room.matches.get("b")!;
+    guest.receiveMessage("a", await forged(["a", "b"], changes));
+    await room.run(10);
+    expect(guest.phase).toBe("playing");
+  });
+
   it("plays on without a player who is gone", async () => {
     const room = new Room(["a", "b", "c"]);
     await room.play("a");

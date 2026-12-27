@@ -59,6 +59,8 @@ REJOIN_GRACE_SECONDS: Final = 30
 LINK_MAX_PLAYERS: Final = 2
 # Far above an input packet, the only thing a match relays often.
 MAX_RELAY_BYTES: Final = 4096
+# Room for a session description with many candidates.
+MAX_SIGNAL_BYTES: Final = 64 * 1024
 MAX_FIELD_LENGTH: Final = 255
 CORE_PATTERN: Final = re.compile(r"[a-z0-9_]{1,64}")
 BUILD_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
@@ -350,6 +352,7 @@ async def open_room(sid: str, data: RoomData) -> str | None:
     max_players = data.get("maxPlayers")
     if not isinstance(max_players, int) or max_players < 1:
         max_players = DEFAULT_MAX_PLAYERS
+    max_players = min(max_players, DEFAULT_MAX_PLAYERS)
 
     new_room = NetplayRoom(
         owner=sid,
@@ -410,6 +413,12 @@ async def join_room(
 
     if not session_id or not player_id:
         return "Invalid data: sessionId and playerId required"
+    if not _fields_are_valid(data, session_id, player_id):
+        return "Invalid data: malformed room"
+
+    authenticated = await _authenticated_identity(sid)
+    if authenticated is None:
+        return NOT_AUTHORIZED_TO_JOIN
 
     # Before the lookup, so rejoining the current room reads it without this socket.
     await leave_room(sid)
@@ -422,7 +431,7 @@ async def join_room(
                 return "Room not found"
 
             refusal, replaced_sid = await _take_seat(
-                sid, data, session_id, player_id, current_room
+                sid, data, session_id, player_id, current_room, authenticated[0]
             )
             if refusal is not None:
                 return refusal
@@ -464,7 +473,12 @@ def _games_are_shared(user: User, room: NetplayRoom, rom_id: int) -> bool:
 
 
 async def _take_seat(
-    sid: str, data: RoomData, session_id: str, player_id: str, room: NetplayRoom
+    sid: str,
+    data: RoomData,
+    session_id: str,
+    player_id: str,
+    room: NetplayRoom,
+    user: User,
 ) -> tuple[str | None, str | None]:
     """Seat a joining player, who will run the game too.
 
@@ -472,18 +486,10 @@ async def _take_seat(
         why they were refused, and the still open socket their seat was taken over from
     """
     extra_data = data["extra"]
-    if not _fields_are_valid(data, session_id, player_id):
-        return "Invalid data: malformed room", None
-
     drop_expired_seats(room, time.time())
     if not room["players"]:
         await netplay_handler.delete([session_id])
         return "Room not found", None
-
-    authenticated = await _authenticated_identity(sid)
-    if authenticated is None:
-        return NOT_AUTHORIZED_TO_JOIN, None
-    user = authenticated[0]
 
     resumed_id = _seat_to_resume(room, player_id, user.id)
     resumed = room["players"][resumed_id] if resumed_id is not None else None
@@ -612,8 +618,11 @@ async def webrtc_signal(sid: str, data: WebRTCSignalData) -> None:
     target = data.get("target")
     # Signals relay only between peers of one room, so a client cannot inject an
     # offer or answer into a session it never joined.
-    if not target or not await _is_room_peer(sid, target):
+    if not isinstance(target, str) or not await _is_room_peer(sid, target):
         log.warning("Netplay signal to a non-peer rejected")
+        return
+    if not _fits_relay(data, MAX_SIGNAL_BYTES):
+        log.warning("Dropped an oversized netplay signal")
         return
 
     payload = {
@@ -637,9 +646,9 @@ async def disconnect(sid: str) -> None:
     await _leave_current_room(sid, hold_seat=True)
 
 
-def _fits_relay(data: Any) -> bool:
-    """Whether a payload is within the relay limit, counting binary, text and structure."""
-    budget = MAX_RELAY_BYTES
+def _fits_relay(data: Any, limit: int = MAX_RELAY_BYTES) -> bool:
+    """Whether a payload is within a relay limit, counting binary, text and structure."""
+    budget = limit
     pending = [data]
     while pending and budget >= 0:
         value = pending.pop()
@@ -665,9 +674,11 @@ async def _broadcast_to_room(sid: str, event: str, data: Any) -> None:
         log.debug(f"Dropped an oversized netplay {event}")
         return
     session_id = session.get(ROOM_SESSION_KEY)
-    if session_id:
+    if session_id and isinstance(data, dict):
+        # Peers act on who sent a packet, so the sender cannot name themselves.
+        stamped = {**data, "from": session.get(PLAYER_SESSION_KEY)}
         await netplay_socket_handler.socket_server.emit(
-            event, data, room=_socket_room(session_id), skip_sid=sid
+            event, stamped, room=_socket_room(session_id), skip_sid=sid
         )
 
 

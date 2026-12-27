@@ -424,6 +424,15 @@ class TestWebRtcSignalRelay:
         assert await_args is not None
         assert await_args.args[1]["requestRenegotiate"] is True
 
+    async def test_drops_an_oversized_signal(self, server, rooms):
+        rooms.store["room-1"] = _room()
+        server.sessions["sid"] = {"session_id": "room-1"}
+        sdp = "x" * (netplay_module.MAX_SIGNAL_BYTES + 1)
+
+        await webrtc_signal("sid", {"target": "sid-owner", "offer": {"sdp": sdp}})
+
+        server.emit.assert_not_awaited()
+
     async def test_drops_a_signal_from_a_socket_with_no_room(
         self, mocker, server, rooms
     ):
@@ -533,6 +542,16 @@ class TestRoomIsolation:
     ):
         data: Any = _open()
         data["maxPlayers"] = "lots"
+
+        await open_room("sid", data)
+
+        assert rooms.store["room-1"]["max_players"] == DEFAULT_MAX_PLAYERS
+
+    async def test_holds_no_more_players_than_a_core_has_seats(
+        self, server, rooms, authorized
+    ):
+        data = _open()
+        data["maxPlayers"] = DEFAULT_MAX_PLAYERS + 1
 
         await open_room("sid", data)
 

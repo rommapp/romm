@@ -72,21 +72,41 @@ const RESYNC_WINDOW_MS = 60_000;
 const MAX_RESYNCS = 5;
 /** Launch numbers carry the seat that made them, so two at once never tie. */
 const SEATS = 4;
+/** Launches whose answers are kept, as a peer's answer can come before the launch. */
+const MAX_LAUNCHES = 16;
 
-/** The bytes a launch with a running state unpacks to, once its peer-sent sizes are believable. */
+const isWithin = (value: unknown, low: number, high: number) =>
+  Number.isSafeInteger(value) && low <= Number(value) && Number(value) <= high;
+
+/** Whether a peer's launch holds values this side can act on. */
+function isSound(launch: Launch): boolean {
+  const { generation, seats, clock, maxRollback, stateSize, saveSizes } =
+    launch;
+  return (
+    isWithin(generation, 1, 0x7fffffff) &&
+    Array.isArray(seats) &&
+    isWithin(seats.length, 1, SEATS) &&
+    seats.every((id) => id === null || typeof id === "string") &&
+    Number.isSafeInteger(clock) &&
+    isWithin(maxRollback, 1, MAX_ROLLBACK) &&
+    (stateSize === null || isWithin(stateSize, 0, MAX_STATE_BYTES)) &&
+    Array.isArray(saveSizes) &&
+    saveSizes.length <= SEATS &&
+    saveSizes.every(
+      (size) => size === null || isWithin(size, 0, MAX_SAVE_BYTES),
+    )
+  );
+}
+
+/** The bytes a launch with a running state unpacks to, once its state fits the machine. */
 function unpackedSize(
   { stateSize, saveSizes }: Launch,
   machine: Machine,
 ): number {
-  const saves = saveSizes.map((size) => size ?? 0);
-  if (
-    stateSize !== machine.stateSize ||
-    saves.length > SEATS ||
-    !saves.every((size) => size >= 0 && size <= MAX_SAVE_BYTES)
-  ) {
+  if (stateSize !== machine.stateSize) {
     throw new Error("The launch does not fit this machine");
   }
-  return saves.reduce((sum, size) => sum + size, stateSize);
+  return saveSizes.reduce<number>((sum, size) => sum + (size ?? 0), stateSize);
 }
 
 /** Loads what a launch carries, and keeps it as the first frame. */
@@ -312,7 +332,7 @@ export class Match {
 
   leave(): void {
     this.tell({ type: "bye" });
-    this.session = null;
+    this.endSession();
     this.phase = "ended";
   }
 
@@ -339,12 +359,7 @@ export class Match {
         this.peerSaves.set(peer, message.present ? body.slice() : null);
         break;
       case "launch":
-        if (
-          message.generation > this.generation &&
-          this.mayLaunch(peer, message)
-        ) {
-          void this.follow(message, body, message.stateSize !== null);
-        }
+        this.receiveLaunch(peer, message, body);
         break;
       case "launched":
         this.countLaunched(message.generation, peer, message.hash);
@@ -395,9 +410,46 @@ export class Match {
     return [...this.hellos.values()].some(({ playing }) => playing);
   }
 
+  private receiveLaunch(
+    peer: string,
+    launch: Launch,
+    body: Uint8Array<ArrayBuffer>,
+  ): void {
+    if (!isSound(launch) || launch.generation <= this.generation) return;
+    if (!this.mayLaunch(peer, launch)) return;
+    const { self } = this.options;
+    if (!this.leads || !launch.seats.includes(self)) {
+      void this.follow(launch, body, launch.stateSize !== null);
+      return;
+    }
+    // Following would store the peer's state as this player's save, so everyone
+    // goes on from this machine instead, without whoever the peer dropped.
+    if (!this.machine || this.isOver()) return;
+    this.generation = launch.generation;
+    this.relaunch(
+      this.seats.map((id, seat) =>
+        id === self || launch.seats[seat] === id ? id : null,
+      ),
+    );
+  }
+
+  /** Whether the running game is this player's to hand out: exactly one player's is. */
+  private get leads(): boolean {
+    return this.options.link ? this.seat === 0 : this.ownsSave;
+  }
+
   private mayLaunch(peer: string, launch: Launch): boolean {
     if (this.seats.length) return this.seats.includes(peer);
-    return peer === this.host || launch.stateSize !== null;
+    // Nobody joins a running link game, so there a state is never a first launch.
+    return peer === this.host
+      ? !this.options.link || launch.stateSize === null
+      : !this.options.link && launch.stateSize !== null;
+  }
+
+  /** Drops the session with the machine at a frame no guess went into, so its save can be stored. */
+  private endSession(): void {
+    this.session?.settle();
+    this.session = null;
   }
 
   /** The seated player who speaks for the game: the first one still here. */
@@ -546,7 +598,7 @@ export class Match {
     const first = this.launch === null;
     this.generation = generation;
     this.launch = launch;
-    this.session = null;
+    this.endSession();
     this.seats = launch.seats;
     this.phase = first ? "loading" : "syncing";
     if (first && launch.stateSize === null) {
@@ -600,7 +652,12 @@ export class Match {
     hash: number,
   ): void {
     let hashes = this.launched.get(generation);
-    if (!hashes) this.launched.set(generation, (hashes = new Map()));
+    if (!hashes) {
+      if (this.launched.size >= MAX_LAUNCHES) {
+        this.launched.delete(Math.min(...this.launched.keys()));
+      }
+      this.launched.set(generation, (hashes = new Map()));
+    }
     hashes.set(player, hash);
     if (generation !== this.generation || this.session || this.isOver()) return;
     const seated = this.seats.filter((id): id is string => id !== null);
@@ -649,7 +706,7 @@ export class Match {
   private end(reason: EndReason | null): void {
     this.phase = "ended";
     this.ended = reason;
-    this.session = null;
+    this.endSession();
     this.options.onChange();
   }
 }

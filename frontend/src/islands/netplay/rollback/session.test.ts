@@ -101,6 +101,15 @@ function play(frames: number, link: Link, options = {}) {
 }
 
 describe("RollbackSession", () => {
+  it("settles on a frame no guess went into", () => {
+    const { cores, sessions, pads } = pair({ delay: 1000 });
+    const start = cores[0]!.value;
+    for (let f = 0; f < 5; f++) sessions[0]!.advance(pads(0, f));
+    expect(cores[0]!.value).not.toBe(start);
+    sessions[0]!.settle();
+    expect(cores[0]!.value).toBe(start);
+  });
+
   it("runs the local input in the frame it was pressed", () => {
     const { cores, sessions, pads } = pair({ delay: 6 });
     const seen: number[] = [];

@@ -44,6 +44,24 @@ describe("ReliableStream", () => {
     expect(got[0]).toEqual([]);
   });
 
+  it("throws away a message past the limit and reads the next", () => {
+    const got: Uint8Array[] = [];
+    const stream = new ReliableStream({
+      send: () => {},
+      onMessage: (message) => got.push(message),
+    });
+    const chunk = (sequence: number, last: boolean, size: number) => {
+      const bytes = new Uint8Array(6 + size);
+      bytes[1] = last ? 1 : 0;
+      new DataView(bytes.buffer).setUint32(2, sequence);
+      return bytes;
+    };
+    stream.receive(chunk(0, false, 40 * 1024 * 1024));
+    stream.receive(chunk(1, true, 40 * 1024 * 1024));
+    stream.receive(chunk(2, true, 3));
+    expect(got).toEqual([new Uint8Array(3)]);
+  });
+
   it("paces a message larger than its window", () => {
     const { streams, got, run, sent } = pair();
     const message = big(CHUNK_BYTES * 400);

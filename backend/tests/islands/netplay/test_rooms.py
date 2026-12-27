@@ -227,6 +227,17 @@ class TestJoin:
 
         assert result == "Invalid data: malformed room"
 
+    @pytest.mark.parametrize("room_id", [ROOM, "no-such-room"])
+    async def test_tells_a_stranger_nothing_about_a_room(
+        self, hosted, rom, mocker, room_id
+    ):
+        lock = mocker.patch.object(netplay_handler, "lock")
+        data = _data("p-guest", rom.id, sessionid=room_id)
+
+        assert await join_room("anonymous", data) == REFUSED
+
+        lock.assert_not_called()
+
 
 class TestPassword:
     @pytest.fixture
@@ -462,14 +473,27 @@ class TestRaces:
 
 
 class TestRelay:
-    async def test_binary_input_passes_through(self, hosted, server):
+    @pytest.mark.parametrize(
+        ("event", "relay"), [("input", relay_input), ("data-message", data_message)]
+    )
+    async def test_names_the_real_sender(self, hosted, server, event, relay):
         packet = bytes(range(256))
 
-        await relay_input("host", packet)
+        await relay("host", {"from": "p-guest", "to": None, "bytes": packet})
 
         server.emit.assert_awaited_with(
-            "input", packet, room=netplay_module._socket_room(ROOM), skip_sid="host"
+            event,
+            {"from": "p-host", "to": None, "bytes": packet},
+            room=netplay_module._socket_room(ROOM),
+            skip_sid="host",
         )
+
+    async def test_drops_a_payload_that_cannot_name_its_sender(self, hosted, server):
+        server.emit.reset_mock()
+
+        await relay_input("host", b"x")
+
+        server.emit.assert_not_awaited()
 
     @pytest.mark.parametrize(
         "payload",
@@ -493,7 +517,7 @@ class TestRelay:
     async def test_a_relay_reads_nothing_from_redis(self, hosted, server, mocker):
         get = mocker.patch.object(netplay_handler, "get", AsyncMock())
 
-        await relay_input("host", b"x")
+        await relay_input("host", {"to": None, "bytes": b"x"})
 
         get.assert_not_awaited()
         server.emit.assert_awaited()

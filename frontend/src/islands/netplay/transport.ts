@@ -31,6 +31,8 @@ const SILENT_MS = 3000;
 /** How long one attempt at a direct path may take before the next. */
 const ATTEMPT_MS = 12_000;
 const MAX_ATTEMPT_MS = 60_000;
+/** Candidates kept for a description that is still to come. */
+const MAX_EARLY = 64;
 /** How long a direct path may stutter before it is set up afresh. */
 const RETRY_MS = 3000;
 const RTT_SMOOTHING = 0.2;
@@ -154,6 +156,7 @@ export class PeerLink {
         });
         await this.addEarly();
       } else if (signal.candidate) {
+        if (this.early.length >= MAX_EARLY) return;
         this.early.push(signal.candidate);
         await this.addEarly();
       }

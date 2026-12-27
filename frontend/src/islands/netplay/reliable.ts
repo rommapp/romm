@@ -6,6 +6,8 @@ export const CHUNK_BYTES = 3 * 1024;
 /** Chunks sent ahead of their acknowledgement, which paces a big state. */
 const WINDOW = 128;
 const RESEND_MS = 1500;
+/** Well above any packed state, so a peer cannot fill this tab's memory. */
+const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 
 export interface ReliableOptions {
   send: (frame: Uint8Array<ArrayBuffer>) => void;
@@ -38,6 +40,7 @@ export class ReliableStream {
   private movedAt = 0;
   private expected = 0;
   private parts: Uint8Array[] = [];
+  private received = 0;
 
   constructor(options: ReliableOptions) {
     this.options = options;
@@ -71,7 +74,10 @@ export class ReliableStream {
     }
     if (sequence === this.expected) {
       this.expected++;
-      this.parts.push(bytes.slice(HEADER));
+      this.received += bytes.length - HEADER;
+      if (this.received <= MAX_MESSAGE_BYTES) {
+        this.parts.push(bytes.slice(HEADER));
+      } else this.parts = [];
       if (view.getUint8(1)) this.finish();
     }
     this.options.send(frame(ACK, this.expected, false));
@@ -101,6 +107,9 @@ export class ReliableStream {
   }
 
   private finish(): void {
+    const { received } = this;
+    this.received = 0;
+    if (received > MAX_MESSAGE_BYTES) return;
     const size = this.parts.reduce((sum, part) => sum + part.length, 0);
     const message = new Uint8Array(size);
     let at = 0;

@@ -16,12 +16,29 @@ class CleanupNetplayTask(PeriodicTask):
 
         netplay_rooms = await netplay_handler.get_all()
         now = time.time()
-        for room in netplay_rooms.values():
+        deleted = 0
+        for room_id, room in netplay_rooms.items():
             drop_expired_seats(room, now)
-        rooms_to_delete = [sid for sid, r in netplay_rooms.items() if not r["players"]]
-        if rooms_to_delete:
-            log.info(f"Cleaning up {len(rooms_to_delete)} empty netplay rooms")
-            await netplay_handler.delete(rooms_to_delete)
+            if not room["players"] and await self._delete_if_empty(room_id, now):
+                deleted += 1
+        if deleted:
+            log.info(f"Cleaned up {deleted} empty netplay rooms")
+
+    async def _delete_if_empty(self, room_id: str, now: float) -> bool:
+        """Delete a room unless someone came in since it was listed."""
+        try:
+            async with netplay_handler.lock(room_id):
+                room = await netplay_handler.get(room_id)
+                if room is None:
+                    return False
+                drop_expired_seats(room, now)
+                if room["players"]:
+                    return False
+                await netplay_handler.delete([room_id])
+                return True
+        except TimeoutError:
+            # Whoever holds the lock is using the room.
+            return False
 
 
 cleanup_netplay_task = CleanupNetplayTask()

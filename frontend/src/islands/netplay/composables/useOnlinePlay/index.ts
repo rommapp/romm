@@ -405,7 +405,10 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     const peer =
       at.match.host === at.room.self ? lobby.seats[1] : lobby.seats[0];
     const tag = peer && !peer.isSelf ? at.match.gameOf(peer.id) : null;
-    if (!tag) return;
+    // The server checked the game it lists, and a peer can claim any other.
+    if (!tag || String(tag.romId) !== at.room.players[peer!.id]?.game_id) {
+      return;
+    }
     const key = cartridgeKey(tag);
     if (at.cartridges.has(key) || fetchingTheirs.has(key)) return;
     if (!theirBackoff.ready()) return;
