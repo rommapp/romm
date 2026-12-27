@@ -238,6 +238,7 @@
   "manual-redownloaded": "Руководство успешно скачано повторно",
   "manual-remove-failed": "Не удалось удалить руководство: {error}",
   "manual-removed": "Руководство успешно удалено",
+  "manual-too-long": "В этом документе слишком много страниц, чтобы показать его здесь. Скачайте его, чтобы прочитать.",
   "manual-upload-target-folder-desc": "Сохраняется во вложенной папке manual/ игры рядом с другими файлами игры.",
   "manual-upload-target-folder-title": "Добавить в папку ROM",
   "manual-upload-target-resources-desc": "Хранится в папке ресурсов. Перезаписывает имеющийся скачанный/загруженный PDF.",

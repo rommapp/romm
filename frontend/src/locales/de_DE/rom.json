@@ -238,6 +238,7 @@
   "manual-redownloaded": "Handbuch erfolgreich erneut heruntergeladen",
   "manual-remove-failed": "Fehler beim Entfernen des Handbuchs: {error}",
   "manual-removed": "Handbuch erfolgreich entfernt",
+  "manual-too-long": "Dieses Dokument hat zu viele Seiten, um hier angezeigt zu werden. Lade es herunter, um es zu lesen.",
   "manual-upload-target-folder-desc": "Wird im Unterordner manual/ des Spiels neben den anderen Spieldateien gespeichert.",
   "manual-upload-target-folder-title": "Zum ROM-Ordner hinzufügen",
   "manual-upload-target-resources-desc": "Wird im Ressourcenordner abgelegt. Überschreibt das vorhandene abgerufene/hochgeladene PDF.",

@@ -238,6 +238,7 @@
   "manual-redownloaded": "Manualul a fost redescărcat cu succes",
   "manual-remove-failed": "Eliminarea manualului a eșuat: {error}",
   "manual-removed": "Manualul a fost eliminat cu succes",
+  "manual-too-long": "Acest document are prea multe pagini pentru a fi afișat aici. Descarcă-l pentru a-l citi.",
   "manual-upload-target-folder-desc": "Se salvează în subfolderul manual/ al jocului, alături de celelalte fișiere ale jocului.",
   "manual-upload-target-folder-title": "Adaugă în folderul ROM-ului",
   "manual-upload-target-resources-desc": "Se stochează în folderul de resurse. Suprascrie PDF-ul preluat/încărcat existent.",

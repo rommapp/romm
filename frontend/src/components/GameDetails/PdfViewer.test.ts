@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   restore: vi.fn(),
   setPage: vi.fn(),
+  setDocument: vi.fn(),
   listeners: new Map<string, (payload: unknown) => void>(),
   viewer: null as { currentPageNumber: number } | null,
 }));
@@ -36,7 +37,7 @@ vi.mock("@/utils/pdfjs", () => ({
     constructor() {
       mocks.viewer = this;
     }
-    setDocument() {}
+    setDocument = mocks.setDocument;
     update() {}
   },
   openPdf: mocks.openPdf,
@@ -80,7 +81,7 @@ function mountViewer() {
     props: { pdfUrl: "/files/My%20manual.pdf?v=1" },
     global: {
       stubs: {
-        PdfThumbnail: true,
+        PdfPageStrip: true,
         RIcon: true,
         RProgressLinear: true,
         RSpinner: true,
@@ -161,6 +162,19 @@ describe("PdfViewer", () => {
     const wrapper = await openViewer();
 
     expect(wrapper.text()).toContain("rom.manual-load-failed");
+  });
+
+  it("shows a document only up to the page count it can scroll through", async () => {
+    mocks.openPdf.mockReturnValue({
+      document: Promise.resolve({ numPages: 10_001 }),
+      close: mocks.close,
+    });
+
+    const wrapper = await openViewer();
+
+    expect(mocks.setDocument).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("rom.manual-too-long");
+    expect(wrapper.find("a[download]").exists()).toBe(true);
   });
 
   it("closes the document with the viewer", async () => {

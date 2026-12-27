@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// PdfThumbnail: one page of the PdfViewer sidebar, drawn once it scrolls into view.
+// PdfThumbnail: one page of the PdfViewer sidebar, drawn once it is in view.
 import { useIntersectionObserver } from "@vueuse/core";
-import { onBeforeUnmount, shallowRef, useTemplateRef, watch } from "vue";
+import { onBeforeUnmount, shallowRef, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PDFDocumentProxy } from "@/utils/pdfjs";
 
@@ -43,14 +43,6 @@ const { stop } = useIntersectionObserver(root, ([entry]) => {
   stop();
   void draw();
 });
-
-watch(
-  () => props.active,
-  (active) => {
-    if (active) root.value?.scrollIntoView({ block: "nearest" });
-  },
-  { flush: "post" },
-);
 
 onBeforeUnmount(() => {
   gone = true;
@@ -97,10 +89,11 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--r-color-brand-primary) 24%, transparent);
   color: var(--r-color-fg);
 }
-/* The ratio only holds the place of a page that has not been drawn yet. */
 .r-pdft__canvas {
+  flex: 1;
+  min-height: 0;
   width: 96px;
-  aspect-ratio: auto 0.75;
+  object-fit: contain;
   background: var(--r-color-surface);
 }
 </style>

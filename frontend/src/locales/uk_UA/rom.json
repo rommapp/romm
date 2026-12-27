@@ -238,6 +238,7 @@
   "manual-redownloaded": "Посібник завантажено повторно",
   "manual-remove-failed": "Не вдалося вилучити посібник: {error}",
   "manual-removed": "Посібник вилучено",
+  "manual-too-long": "У цьому документі забагато сторінок, щоб показати його тут. Завантажте його, щоб прочитати.",
   "manual-upload-target-folder-desc": "Файл буде збережено в підпапці manual/ поряд з іншими файлами гри.",
   "manual-upload-target-folder-title": "Додати до папки ROM",
   "manual-upload-target-resources-desc": "Файл буде збережено в папці ресурсів. Наявний PDF із джерела метаданих або попереднього вивантаження буде замінено.",

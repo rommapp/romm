@@ -75,3 +75,27 @@ export const Paging: Story = {
     await expect(canvas.getByText("1 / 1")).toBeVisible();
   },
 };
+
+export const PageStrip: Story = {
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(1200)}` },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("/ 1200", {}, SLOW);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Toggle sidebar" }),
+    );
+    const strip = within(await canvas.findByRole("navigation"));
+    await strip.findByRole("button", { name: "Page 1" });
+
+    // Only the thumbnails near the view exist, wherever the reader goes.
+    await userEvent.click(canvas.getByRole("button", { name: "Last page" }));
+    const last = await strip.findByRole("button", { name: "Page 1200" });
+    await expect(last).toHaveAttribute("aria-current", "page");
+    await expect(strip.getAllByRole("button").length).toBeLessThan(20);
+
+    await userEvent.click(strip.getByRole("button", { name: "Page 1198" }));
+    await waitFor(() =>
+      expect(canvas.getByRole("spinbutton")).toHaveValue(1198),
+    );
+  },
+};

@@ -238,6 +238,7 @@
   "manual-redownloaded": "Instrukcja została pomyślnie pobrana ponownie",
   "manual-remove-failed": "Nie udało się usunąć instrukcji: {error}",
   "manual-removed": "Instrukcja została pomyślnie usunięta",
+  "manual-too-long": "Ten dokument ma zbyt wiele stron, aby go tutaj wyświetlić. Pobierz go, aby go przeczytać.",
   "manual-upload-target-folder-desc": "Zapisywana w podfolderze manual/ gry obok innych plików gry.",
   "manual-upload-target-folder-title": "Dodaj do folderu ROM-u",
   "manual-upload-target-resources-desc": "Przechowywana w folderze zasobów. Nadpisuje istniejący pobrany/przesłany plik PDF.",

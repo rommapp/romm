@@ -12,7 +12,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import PdfThumbnail from "@/components/GameDetails/PdfThumbnail.vue";
+import PdfPageStrip from "@/components/GameDetails/PdfPageStrip.vue";
 import { useEscapable } from "@/composables/useEscapable";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useReadingProgress } from "@/composables/useReadingProgress";
@@ -53,6 +53,10 @@ const emit = defineEmits<{
   redownload: [];
 }>();
 
+// PDF.js builds a view per page up front, and stops scrolling between pages
+// past this many.
+const MAX_PAGES = 10_000;
+
 const { t } = useI18n();
 const alive = useIsAlive();
 
@@ -60,7 +64,7 @@ const containerEl = useTemplateRef<HTMLDivElement>("container");
 const pagesEl = useTemplateRef<HTMLDivElement>("pages");
 const pdfDocument = shallowRef<PDFDocumentProxy | null>(null);
 const loading = ref(true);
-const failed = ref(false);
+const failure = ref<string | null>(null);
 const page = ref(1);
 const pagesCount = ref(0);
 
@@ -115,6 +119,10 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   try {
     const document = await opened.document;
     if (!alive.value) return;
+    if (document.numPages > MAX_PAGES) {
+      failure.value = t("rom.manual-too-long");
+      return;
+    }
     pdfDocument.value = document;
     pagesCount.value = document.numPages;
     pdfViewer.setDocument(document);
@@ -122,7 +130,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   } catch (error) {
     if (!alive.value) return;
     console.error("Failed to load PDF", error);
-    failed.value = true;
+    failure.value = t("rom.manual-load-failed");
   } finally {
     loading.value = false;
   }
@@ -525,17 +533,10 @@ async function restorePage(pdfViewer: PDFViewer) {
     <div class="r-pdfv__body">
       <nav
         v-if="sidebarOpen && pdfDocument"
-        class="r-pdfv__sidebar r-v2-scroll-hidden"
+        class="r-pdfv__sidebar"
         :aria-label="t('common.page')"
       >
-        <PdfThumbnail
-          v-for="n in pagesCount"
-          :key="n"
-          :document="pdfDocument"
-          :page-number="n"
-          :active="n === page"
-          @select="goTo"
-        />
+        <PdfPageStrip :document="pdfDocument" :page="page" @select="goTo" />
       </nav>
       <div class="r-pdfv__viewer">
         <!-- PDF.js needs an absolutely positioned scroll container. -->
@@ -545,11 +546,8 @@ async function restorePage(pdfViewer: PDFViewer) {
         <div v-if="loading" class="r-pdfv__overlay">
           <RSpinner :size="28" />
         </div>
-        <div v-else-if="failed" class="r-pdfv__overlay">
-          <REmptyState
-            icon="mdi-file-alert-outline"
-            :title="t('rom.manual-load-failed')"
-          />
+        <div v-else-if="failure" class="r-pdfv__overlay">
+          <REmptyState icon="mdi-file-alert-outline" :title="failure" />
         </div>
       </div>
     </div>
@@ -707,7 +705,6 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
 }
 .r-pdfv__sidebar {
   flex: 0 0 136px;
-  overflow-y: auto;
   padding: 8px;
 }
 html[data-bp~="xs"] .r-pdfv__sidebar {

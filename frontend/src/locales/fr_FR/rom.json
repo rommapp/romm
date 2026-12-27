@@ -238,6 +238,7 @@
   "manual-redownloaded": "Manuel retéléchargé avec succès",
   "manual-remove-failed": "Échec de la suppression du manuel : {error}",
   "manual-removed": "Manuel supprimé avec succès",
+  "manual-too-long": "Ce document a trop de pages pour être affiché ici. Téléchargez-le pour le lire.",
   "manual-upload-target-folder-desc": "Enregistré dans le sous-dossier manual/ du jeu, avec les autres fichiers du jeu.",
   "manual-upload-target-folder-title": "Ajouter au dossier de la ROM",
   "manual-upload-target-resources-desc": "Stocké dans le dossier des ressources. Écrase le PDF récupéré/téléversé existant.",

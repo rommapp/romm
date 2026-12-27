@@ -238,6 +238,7 @@
   "manual-redownloaded": "Manualen har hämtats på nytt",
   "manual-remove-failed": "Kunde inte ta bort manualen: {error}",
   "manual-removed": "Manualen har tagits bort",
+  "manual-too-long": "Det här dokumentet har för många sidor för att visas här. Ladda ner det för att läsa det.",
   "manual-upload-target-folder-desc": "Sparas i spelets undermapp manual tillsammans med andra spelfiler.",
   "manual-upload-target-folder-title": "Lägg till i ROM-mappen",
   "manual-upload-target-resources-desc": "Sparas i resursmappen. Ersätter den befintliga hämtade eller uppladdade PDF-filen.",

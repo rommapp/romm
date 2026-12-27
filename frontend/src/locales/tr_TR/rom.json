@@ -238,6 +238,7 @@
   "manual-redownloaded": "Kılavuz başarıyla yeniden indirildi",
   "manual-remove-failed": "Kılavuz kaldırılamadı: {error}",
   "manual-removed": "Kılavuz başarıyla kaldırıldı",
+  "manual-too-long": "Bu belgede burada gösterilemeyecek kadar çok sayfa var. Okumak için indirin.",
   "manual-upload-target-folder-desc": "Oyunun manual/ alt klasörüne diğer oyun dosyalarının yanına kaydedilir.",
   "manual-upload-target-folder-title": "ROM klasörüne ekle",
   "manual-upload-target-resources-desc": "Kaynaklar klasöründe saklanır. Mevcut taranmış/yüklenmiş PDF'in üzerine yazar.",

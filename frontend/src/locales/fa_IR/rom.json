@@ -238,6 +238,7 @@
   "manual-redownloaded": "دفترچه راهنما با موفقیت دوباره دانلود شد",
   "manual-remove-failed": "حذف دفترچه راهنما ناموفق بود: {error}",
   "manual-removed": "دفترچه راهنما با موفقیت حذف شد",
+  "manual-too-long": "این سند صفحات بسیار زیادی دارد و نمی‌توان آن را اینجا نمایش داد. برای خواندن، آن را بارگیری کنید.",
   "manual-upload-target-folder-desc": "در زیرپوشه manual/ بازی، کنار سایر فایل‌های بازی ذخیره می‌شود.",
   "manual-upload-target-folder-title": "افزودن به پوشه ROM",
   "manual-upload-target-resources-desc": "در پوشه منابع ذخیره می‌شود و جایگزین PDF قبلاً دریافت‌شده یا بارگذاری‌شده خواهد شد.",
