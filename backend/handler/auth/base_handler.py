@@ -32,6 +32,7 @@ from config import (
 )
 from decorators.auth import oauth
 from exceptions.auth_exceptions import OAuthCredentialsException, UserDisabledException
+from exceptions.database_exceptions import LastAdminError
 from handler.auth.constants import (
     ALGORITHM,
     CLIENT_TOKEN_PREFIX,
@@ -678,6 +679,7 @@ class OpenIDHandler:
         self, token: Any
     ) -> UserWithClaims | tuple[None, None]:
         from handler.audit_handler import SYSTEM_ACTOR, AuditActor, AuditTarget, record
+        from handler.auth.permission_events import apply_role_change
         from handler.database import db_user_handler
         from models.audit_event import AuditAction
         from models.user import Role, User
@@ -705,15 +707,14 @@ class OpenIDHandler:
 
         metadata = await oauth.openid.load_server_metadata()
         claims_supported = metadata.get("claims_supported")
-        is_email_verified = userinfo.get("email_verified", None)
+        email_verified = userinfo.get("email_verified")
 
-        # Fail if email is explicitly unverified, or `email_verified` is a supported claim and
-        # email is not explicitly verified.
-        if is_email_verified is False or (
-            claims_supported
-            and "email_verified" in claims_supported
-            and is_email_verified is not True
-        ):
+        # A provider that never mentions the claim is trusted. Some send it as
+        # text, so only a value that reads as true counts as verified.
+        claim_expected = email_verified is not None or (
+            claims_supported and "email_verified" in claims_supported
+        )
+        if claim_expected and str(email_verified).lower() != "true":
             log.error("Email is not verified.")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -787,11 +788,16 @@ class OpenIDHandler:
                 )
             # A password account's owner can set its email to someone else's,
             # so only a password-less account's email identifies its owner.
-            if user is not None and user.has_password:
+            # MariaDB and MySQL also match an address that differs in accents or
+            # trailing spaces, which can be someone else's mailbox.
+            if user is not None and (
+                user.has_password or (user.email or "").lower() != email.lower()
+            ):
                 log.error(
-                    "Not linking OIDC sign-in for '%s' to %s: the account has a password",
+                    "Not linking OIDC sign-in for '%s' to %s: the account has %s",
                     hl(email, color=CYAN),
                     hl(user.username, color=CYAN),
+                    "a password" if user.has_password else "a different email",
                 )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -848,10 +854,19 @@ class OpenIDHandler:
             if claims_provided and user.role != role:
                 updates["role"] = role
 
-            if updates:
-                previous_role = user.role
+            previous_role = user.role
+            while updates:
                 try:
-                    user = db_user_handler.update_user(user.id, updates)
+                    user = db_user_handler.update_user(
+                        user.id, updates, keep_an_admin=True
+                    )
+                    break
+                except LastAdminError:
+                    log.warning(
+                        "Keeping %s an admin although the OIDC provider says otherwise: no other admin is left",
+                        hl(user.username, color=CYAN),
+                    )
+                    del updates["role"]
                 except IntegrityError:
                     # Another account claimed the email since the check above
                     if "email" not in updates:
@@ -862,19 +877,20 @@ class OpenIDHandler:
                         hl(email, color=CYAN),
                     )
                     del updates["email"]
-                    if updates:
-                        user = db_user_handler.update_user(user.id, updates)
-                changed = [f for f in ("email", "role") if f in updates]
-                if changed:
-                    data: dict[str, Any] = {"changed": changed, "via": "oidc"}
-                    if "role" in updates:
-                        data["role"] = {"from": previous_role, "to": role}
-                    record(
-                        AuditAction.USER_EDIT,
-                        SYSTEM_ACTOR,
-                        AuditTarget.of_user(user),
-                        data,
-                    )
+
+            changed = [f for f in ("email", "role") if f in updates]
+            if changed:
+                data: dict[str, Any] = {"changed": changed, "via": "oidc"}
+                if "role" in updates:
+                    data["role"] = {"from": previous_role, "to": role}
+                record(
+                    AuditAction.USER_EDIT,
+                    SYSTEM_ACTOR,
+                    AuditTarget.of_user(user),
+                    data,
+                )
+            if "role" in updates:
+                await apply_role_change(user)
 
         log.info("User successfully authenticated: %s", hl(email, color=CYAN))
         return user, userinfo
