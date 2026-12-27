@@ -6,6 +6,7 @@ Create Date: 2025-05-14 18:10:23.522345
 """
 
 import os
+import shutil
 
 from alembic import op
 from sqlalchemy.sql import text
@@ -42,13 +43,17 @@ def upgrade() -> None:
         )
 
         # Build query based on whether emulator exists
-        select_cols = "id, file_path, rom_id" + (", emulator" if has_emulator else "")
+        select_cols = "id, file_path, file_name, rom_id" + (
+            ", emulator" if has_emulator else ""
+        )
         results = conn.execute(text(f"""
                 SELECT {select_cols}
                 FROM {table}
                 WHERE {like_clause}
+                ORDER BY id
             """)).fetchall()  # nosec B608
 
+        moved: dict[str, str] = {}
         for row in results:
             item_id = row.id
             old_path = row.file_path
@@ -72,26 +77,33 @@ def upgrade() -> None:
                 path_parts.append(emulator)
             new_path = "/".join(path_parts)
 
-            old_abs = os.path.join(ASSETS_BASE_PATH, *old_path.split("/"))
-            new_abs = os.path.join(ASSETS_BASE_PATH, *new_path.split("/"))
+            # File by file, since ROMs without their own folder shared this one.
+            old_abs = os.path.join(
+                ASSETS_BASE_PATH, *old_path.split("/"), row.file_name
+            )
+            new_abs = os.path.join(
+                ASSETS_BASE_PATH, *new_path.split("/"), row.file_name
+            )
 
             try:
                 os.makedirs(os.path.dirname(new_abs), exist_ok=True)
 
-                if os.path.exists(old_abs):
-                    if table == "screenshots" and os.path.isdir(old_abs):
-                        # Move files individually to avoid moving directory into itself
-                        for filename in os.listdir(old_abs):
-                            src = os.path.join(old_abs, filename)
-                            dst = os.path.join(new_abs, filename)
-                            os.makedirs(os.path.dirname(dst), exist_ok=True)
-                            os.rename(src, dst)
-                            log.info(f"[{table}] Moved file: {src} -> {dst}")
-                    else:
-                        os.rename(old_abs, new_abs)
-                        log.info(f"[{table}] Moved: {old_abs} -> {new_abs}")
-                else:
+                if old_abs in moved:
+                    if moved[old_abs] != new_abs:
+                        shutil.copy2(moved[old_abs], new_abs)
+                        log.info(f"[{table}] Copied: {moved[old_abs]} -> {new_abs}")
+                elif not os.path.exists(old_abs):
                     log.info(f"[{table}] Old path does not exist: {old_abs}")
+                    # An upgrade that was cut off may have moved it already.
+                    if os.path.exists(new_abs):
+                        moved[old_abs] = new_abs
+                elif os.path.exists(new_abs):
+                    log.info(f"[{table}] Already there, not moving: {new_abs}")
+                    continue
+                else:
+                    os.rename(old_abs, new_abs)
+                    moved[old_abs] = new_abs
+                    log.info(f"[{table}] Moved: {old_abs} -> {new_abs}")
             except Exception as e:
                 log.error(f"[{table}] Error moving {old_abs} to {new_abs}: {e}")
                 continue
