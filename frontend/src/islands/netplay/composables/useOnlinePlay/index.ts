@@ -491,7 +491,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
         ([key, value]) => [key, String(value)],
       ),
     );
-    seat.match.start(options);
+    seat.match.start({ ...options, ...seat.core.options });
   }
 
   // ── Game ─────────────────────────────────────────────────

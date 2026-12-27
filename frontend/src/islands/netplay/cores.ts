@@ -4,6 +4,7 @@ const CORES_PATH = "/assets/netcores";
 
 /** Cores that no commercial game has been tested on yet. */
 export const EXPERIMENTAL_CORES: ReadonlySet<string> = new Set([
+  "mednafen_pce",
   "mupen64plus_next",
 ]);
 
@@ -12,6 +13,8 @@ interface CoreManifest {
   core: string;
   /** SHA-256 of the wasm; two players stay in step only on the same one. */
   build: string;
+  /** Options the build was tested with, which its states rely on. */
+  options: Record<string, string>;
 }
 
 export interface LoadedCore extends CoreManifest {
@@ -28,7 +31,7 @@ async function fetchCoreFile(name: string, init?: RequestInit) {
 /** Fetches a core; the build in the address keeps a cached file from outliving an update. */
 export async function loadCore(core: string): Promise<LoadedCore> {
   const manifest = await fetchCoreFile(`${core}.json`, { cache: "no-cache" });
-  const { build } = (await manifest.json()) as CoreManifest;
+  const { build, options } = (await manifest.json()) as CoreManifest;
   const [wasm, script] = await Promise.all([
     fetchCoreFile(`${core}.wasm?v=${build}`),
     import(
@@ -38,6 +41,7 @@ export async function loadCore(core: string): Promise<LoadedCore> {
   return {
     core,
     build,
+    options,
     factory: script.default,
     wasmBinary: await wasm.arrayBuffer(),
   };

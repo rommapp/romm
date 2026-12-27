@@ -29,3 +29,13 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *ts)
 	ts->tv_nsec = 0;
 	return 0;
 }
+
+/* The players may live in different time zones, so local time is UTC. */
+struct tm *__wrap_localtime(const time_t *when) { return gmtime(when); }
+
+struct tm *__wrap_localtime_r(const time_t *when, struct tm *out)
+{
+	return gmtime_r(when, out);
+}
+
+time_t __wrap_mktime(struct tm *when) { return timegm(when); }

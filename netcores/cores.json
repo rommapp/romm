@@ -25,6 +25,32 @@
       "library": "gambatte_link.a",
       "libretro_common": "libgambatte/libretro-common"
     },
+    "mednafen_pce": {
+      "repo": "https://github.com/libretro/beetle-pce-libretro",
+      "commit": "0d66a33738006cd4d4b05787d3d1c88637383346",
+      "makefile": "Makefile",
+      "library": "mednafen_pce_libretro_emscripten.bc",
+      "libretro_common": "libretro-common",
+      "patch": "patches/mednafen_pce.patch",
+      "options": {
+        "pce_palette": "RGB",
+        "pce_hires_blend": "disabled",
+        "pce_h_overscan": "auto",
+        "pce_psgrevision": "HuC6280A",
+        "pce_resamp_quality": "0",
+        "pce_up_down_allowed": "disabled",
+        "pce_disable_softreset": "disabled",
+        "pce_multitap": "enabled",
+        "pce_default_joypad_type_p1": "2 Buttons",
+        "pce_default_joypad_type_p2": "2 Buttons",
+        "pce_default_joypad_type_p3": "2 Buttons",
+        "pce_default_joypad_type_p4": "2 Buttons",
+        "pce_default_joypad_type_p5": "2 Buttons",
+        "pce_Turbo_Toggling": "disabled",
+        "pce_nospritelimit": "disabled",
+        "pce_ocmultiplier": "1"
+      }
+    },
     "mupen64plus_next": {
       "repo": "https://github.com/EmulatorJS/mupen64plus-libretro-nx",
       "commit": "4a3925d2861f17719586dffb178c1dd5339d3a68",

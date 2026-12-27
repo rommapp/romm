@@ -8,6 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from utils.emulatorjs_cores import (
+    LINK_CORES_BY_PLATFORM,
+    ROLLBACK_CORES_BY_PLATFORM,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DOCKERFILES = ("docker/Dockerfile", "Dockerfile")
@@ -106,3 +111,17 @@ def test_every_netplay_core_has_a_pinned_build() -> None:
     builds = json.loads((NETCORES / "builds.json").read_text())
 
     assert builds.keys() == cores.keys()
+
+
+@pytest.mark.parametrize("dockerfile", DOCKERFILES)
+def test_images_ship_exactly_the_netplay_cores_on_offer(dockerfile: str) -> None:
+    text = (REPO_ROOT / dockerfile).read_text()
+    match = re.search(r"build\.py --check.*?--out \S+ \\\n([^\n]+)", text)
+    assert match, f"{dockerfile} does not name the netplay cores it builds"
+    offered = {
+        core
+        for cores_by_platform in (ROLLBACK_CORES_BY_PLATFORM, LINK_CORES_BY_PLATFORM)
+        for cores in cores_by_platform.values()
+        for core in cores
+    }
+    assert set(match.group(1).split()) == offered

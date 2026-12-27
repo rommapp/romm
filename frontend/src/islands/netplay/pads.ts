@@ -91,6 +91,10 @@ const N64: PadLayout = {
 const BY_CORE: Record<string, PadLayout> = {
   fceumm: TWO_BUTTON,
   nestopia: TWO_BUTTON,
+  mednafen_pce: {
+    ...TWO_BUTTON,
+    face: [[button("II", PAD.b), button("I", PAD.a)]],
+  },
   gambatte: TWO_BUTTON,
   gambatte_link: TWO_BUTTON,
   mgba: { ...TWO_BUTTON, shoulders: SHOULDERS },

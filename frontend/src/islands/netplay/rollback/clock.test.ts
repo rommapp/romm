@@ -22,6 +22,10 @@ describe("FrameClock", () => {
     expect(count(60, 144, 10, 50)).toBeGreaterThan(580);
   });
 
+  it("keeps the game's rate while the peers are level", () => {
+    expect(count(60, 144, 60, -0.45)).toBe(count(60, 144, 60));
+  });
+
   it("does not run a burst of frames after a pause", () => {
     const clock = new FrameClock(60);
     clock.frames(0);

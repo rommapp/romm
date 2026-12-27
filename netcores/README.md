@@ -3,19 +3,27 @@
 Emulator cores built for netplay: no RetroArch, no clock, no main loop. JavaScript says when a frame runs and which buttons are held, so a session can rewind and replay frames. The session itself is `frontend/src/islands/netplay/rollback/`.
 
 - `cores.json` pins the commit of every core and the Emscripten version. Two players stay in step only on identical builds, so each build's hash is written beside it and compared before a game starts.
-- `builds.json` holds the hash each build must have. The Docker image builds the cores itself and stops on any other hash, so run `build.py --pin` after changing a core, its flags or the shim.
+- `builds.json` holds the hash each build must have. The Docker image builds the cores that RomM offers and stops on any other hash, so run `build.py --pin` after changing a core, its flags or the shim.
 - `shim/netcore.c` is the libretro frontend. Every core exports the same `nc_*` functions. `shim/gl.c` is linked only into cores that draw with WebGL 2.
-- `patches/` holds what a core needs changed. A core names its patch in `cores.json`.
+- `patches/` holds what a core needs changed, mostly what its own save state leaves out. A core names its patch in `cores.json`.
+- `options` in `cores.json` are core settings, copied into the build's `.json`. Both players set the same ones with `nc_set_option` before `nc_load_game`.
 - `homebrew/` holds the test games, all written for this project. No other game is ever committed or downloaded.
 
 ```bash
 source /path/to/emsdk/emsdk_env.sh          # the version in cores.json
 python3 netcores/build.py fceumm            # writes netcores/dist/
-sh netcores/homebrew/build.sh               # needs cc65, sdcc and gcc-mips-linux-gnu
+sh netcores/homebrew/build.sh               # its first lines name the compilers
 node netcores/synctest.mjs fceumm netcores/dist/sofa-pong.nes
 ```
 
 `synctest.mjs` rewinds and replays a core on wrong guesses and compares every state with a copy that never rewound. A core joins the netplay list only when it passes.
+
+When a core fails, `leaks.mjs <core> <game> <map> [frames] [depth]` names the variables a load did not put back. The map is `<work>/<core>.map`, written by `build.py`. Caches and output buffers show up too, so check each name in the core's source.
+
+| Core           | Systems tested  | Frame / save / load (ms) | State |
+| -------------- | --------------- | ------------------------ | ----- |
+| `fceumm`       | NES             | 0.1 / 0.01 / 0.03        | 25 KB |
+| `mednafen_pce` | PC Engine cards | 0.25 / 0.02 / 0.03       | 91 KB |
 
 ## Game Boy link cable
 

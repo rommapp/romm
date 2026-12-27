@@ -95,7 +95,8 @@ EJS_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
 }
 
 # The netplay cores (netcores/) that stay in step when each player runs the game.
-# The Famicom Disk System is left out: netplay cores load no BIOS.
+# Left out: platforms that need a BIOS (netplay cores load none) and handhelds with
+# one pad, where a second player could not act.
 ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "nes": ["fceumm"],
     "famicom": ["fceumm"],
@@ -103,6 +104,7 @@ ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "new-style-nes": ["fceumm"],
     "n64": ["mupen64plus_next"],
     "ique-player": ["mupen64plus_next"],
+    "tg16": ["mednafen_pce"],
 }
 
 # The netplay cores that run both ends of a link cable, each with its own game.

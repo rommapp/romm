@@ -47,7 +47,8 @@ COPY netcores/build.py netcores/cores.json netcores/builds.json /netcores/
 COPY netcores/shim /netcores/shim
 COPY netcores/link /netcores/link
 COPY netcores/patches /netcores/patches
-RUN python3 /netcores/build.py --check --work /tmp/netcores --out /netcores/dist
+RUN python3 /netcores/build.py --check --work /tmp/netcores --out /netcores/dist \
+    fceumm gambatte_link mednafen_pce mupen64plus_next
 
 
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION}@${NODE_ALPINE_DIGEST} AS node-stage

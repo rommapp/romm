@@ -28,17 +28,7 @@ P2_X     = 232
     .res 8, 0
 
 .segment "ZEROPAGE"
-pad:      .res 2
-paddle_y: .res 2
-score:    .res 2
-ball_x:   .res 1
-ball_y:   .res 1
-vel_x:    .res 1            ; signed pixels a frame
-vel_y:    .res 1
-serve:    .res 1            ; frames until the ball moves
-frame:    .res 1
-beep:     .res 1
-tmp:      .res 1
+.include "../common/pong-vars.inc"
 ready:    .res 1
 
 .segment "CODE"
@@ -187,166 +177,8 @@ read_pads:
     bcc @bit
     rts
 
-update:
-    inc frame
-    ldx #1
-@paddle:
-    lda #2
-    sta tmp
-    lda pad,x
-    bpl @slow
-    lda #4
-    sta tmp
-@slow:
-    lda pad,x
-    and #BTN_UP
-    beq @not_up
-    lda paddle_y,x
-    sec
-    sbc tmp
-    cmp #TOP
-    bcs @store_up
-    lda #TOP
-@store_up:
-    sta paddle_y,x
-@not_up:
-    lda pad,x
-    and #BTN_DOWN
-    beq @not_down
-    lda paddle_y,x
-    clc
-    adc tmp
-    cmp #BOTTOM - PADDLE_H
-    bcc @store_down
-    lda #BOTTOM - PADDLE_H
-@store_down:
-    sta paddle_y,x
-@not_down:
-    dex
-    bpl @paddle
+.include "../common/pong.inc"
 
-    lda serve
-    beq @moving
-    dec serve
-    rts
-@moving:
-    clc
-    lda ball_x
-    adc vel_x
-    sta ball_x
-    clc
-    lda ball_y
-    adc vel_y
-    sta ball_y
-    cmp #TOP
-    bcs @not_top
-    lda #TOP
-    sta ball_y
-    jsr bounce_y
-@not_top:
-    lda ball_y
-    cmp #BOTTOM - 8
-    bcc @not_bottom
-    lda #BOTTOM - 8
-    sta ball_y
-    jsr bounce_y
-@not_bottom:
-
-    bit vel_x
-    bpl @going_right
-    lda ball_x
-    cmp #P1_X + 8
-    bcs @done
-    cmp #P1_X - 4
-    bcc @miss_left
-    ldx #0
-    jsr hits
-    bcc @done
-    jmp deflect
-@miss_left:
-    ldx #1
-    jmp point
-@going_right:
-    lda ball_x
-    cmp #P2_X - 8
-    bcc @done
-    cmp #P2_X + 4
-    bcs @miss_right
-    ldx #1
-    jsr hits
-    bcc @done
-    jmp deflect
-@miss_right:
-    ldx #0
-    jmp point
-@done:
-    rts
-
-bounce_y:
-    lda #0
-    sec
-    sbc vel_y
-    sta vel_y
-    rts
-
-hits:                       ; carry set when paddle X touches the ball
-    lda ball_y
-    clc
-    adc #8
-    cmp paddle_y,x
-    bcc @no
-    lda paddle_y,x
-    clc
-    adc #PADDLE_H
-    cmp ball_y
-    bcc @no
-    sec
-    rts
-@no:
-    clc
-    rts
-
-deflect:                    ; reverse, one pixel faster up to four
-    lda vel_x
-    bmi @was_left
-    cmp #4
-    bcs @max_right
-    adc #1
-@max_right:
-    sta tmp
-    lda #0
-    sec
-    sbc tmp
-    sta vel_x
-    jmp @spin
-@was_left:
-    lda #0
-    sec
-    sbc vel_x
-    cmp #4
-    bcs @max_left
-    adc #1
-@max_left:
-    sta vel_x
-@spin:                      ; the part of the paddle hit sets the angle
-    lda ball_y
-    clc
-    adc #4
-    sec
-    sbc paddle_y,x
-    cmp #12
-    bcc @up
-    cmp #21
-    bcs @down
-    lda vel_y
-    jmp sound
-@up:
-    lda #$FE
-    sta vel_y
-    jmp sound
-@down:
-    lda #2
-    sta vel_y
 sound:
     lda #%10011111
     sta $4000
@@ -358,39 +190,6 @@ sound:
     sta $4003
     lda #4
     sta beep
-    rts
-
-point:
-    inc score,x
-    lda score,x
-    cmp #10
-    bcc @keep
-    lda #0
-    sta score
-    sta score+1
-@keep:
-    txa
-    bne @to_left
-    lda #1
-    bne @go
-@to_left:
-    lda #$FF
-@go:
-    sta vel_x
-    lda frame               ; the serve angle depends on when it happened
-    lsr a
-    lda #1
-    bcc @angle
-    lda #$FF
-@angle:
-    sta vel_y
-new_ball:
-    lda #124
-    sta ball_x
-    lda #116
-    sta ball_y
-    lda #40
-    sta serve
     rts
 
 draw:
@@ -412,13 +211,10 @@ draw:
     pha
     lda #12
     sta OAM+1,y
+    lda pad,x               ; the top bit is A
+    asl a
     txa
-    bit pad                 ; N is player one's A
-    cpx #0
-    beq @one
-    bit pad+1
-@one:
-    bpl @plain
+    bcc @plain
     lda #3
 @plain:
     sta OAM+2,y
@@ -495,18 +291,4 @@ irq:
     .byte a0,a1,a2,a3,a4,a5,a6,a7
     .res 8, 0
 .endmacro
-    glyph $7E,$66,$66,$66,$66,$66,$7E,$00
-    glyph $18,$38,$18,$18,$18,$18,$7E,$00
-    glyph $7E,$06,$06,$7E,$60,$60,$7E,$00
-    glyph $7E,$06,$06,$3E,$06,$06,$7E,$00
-    glyph $66,$66,$66,$7E,$06,$06,$06,$00
-    glyph $7E,$60,$60,$7E,$06,$06,$7E,$00
-    glyph $7E,$60,$60,$7E,$66,$66,$7E,$00
-    glyph $7E,$06,$0C,$18,$18,$18,$18,$00
-    glyph $7E,$66,$66,$7E,$66,$66,$7E,$00
-    glyph $7E,$66,$66,$7E,$06,$06,$7E,$00
-    glyph $00,$00,$FF,$FF,$FF,$FF,$00,$00   ; 10 wall
-    glyph $18,$18,$18,$18,$00,$00,$00,$00   ; 11 net
-    glyph $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF   ; 12 paddle
-    glyph $3C,$7E,$FF,$FF,$FF,$FF,$7E,$3C   ; 13 ball
-    glyph $00,$00,$00,$00,$00,$00,$00,$00
+.include "../common/glyphs.inc"
