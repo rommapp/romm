@@ -20,8 +20,8 @@ from tests.factories import make_platform, make_rom
 
 from endpoints.sockets import scan as scan_module
 from endpoints.sockets.scan import STOP_SCAN_FLAG, ScanStats
-from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import db_rom_handler
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
+from handler.database import db_permission_handler, db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.database.roms_handler import ScannedRom, StoredRom
 from handler.filesystem import (
@@ -34,6 +34,7 @@ from handler.scan import new_roms
 from handler.scan.audience import ScanAudience
 from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_handler import scan_rom
+from handler.socket_handler import user_room
 from logger.logger import log
 from models.platform import Platform
 from models.rom import Rom, RomFile, TrackMeta
@@ -197,6 +198,38 @@ async def test_a_new_rom_without_a_lookup_is_reported_once(
         for call in socket_manager.emit.await_args_list
         if call.args[0] == "scan:scanning_rom"
     ] == [is_identifying]
+
+
+@pytest.mark.parametrize("rule", ["hidden platform", "unrated hidden"])
+async def test_a_grouped_rom_is_reported_only_to_users_who_can_see_it(
+    platform: Platform,
+    add_files,
+    group_sizes: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    rule: str,
+):
+    viewer_id, restricted_id = 1, 2
+    restricted = (
+        RomVisibilityFilter(hidden_platform_ids=frozenset({platform.id}))
+        if rule == "hidden platform"
+        else RomVisibilityFilter(hide_unrated_roms=True)
+    )
+    monkeypatch.setattr(
+        db_permission_handler,
+        "get_user_visibilities",
+        lambda: {viewer_id: UNRESTRICTED, restricted_id: restricted},
+    )
+    add_files("A.gba", "B.gba")
+    socket_manager = AsyncMock()
+
+    await run_scan(socket_manager=socket_manager)
+
+    assert group_sizes == [2]
+    assert [
+        call.kwargs["to"]
+        for call in socket_manager.emit.await_args_list
+        if call.args[0] == "scan:scanning_rom"
+    ] == [[user_room(viewer_id)]] * 2
 
 
 async def test_a_second_scan_stores_nothing(
