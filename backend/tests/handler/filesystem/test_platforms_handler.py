@@ -1,3 +1,5 @@
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -6,6 +8,10 @@ import pytest
 from config import LIBRARY_BASE_PATH
 from config.config_manager import Config
 from handler.filesystem.platforms_handler import FSPlatformsHandler
+
+
+def _folding_lstat(path: Path) -> os.stat_result:
+    return os.stat(path.parent / path.name.lower())
 
 
 class TestFSPlatformsHandler:
@@ -347,8 +353,73 @@ class TestFSPlatformsHandler:
 
             # Test adding empty platform
             with patch.object(handler, "make_directory") as mock_make_directory:
-                await handler.add_platform("")
-                mock_make_directory.assert_called_once_with("roms/")
+                with pytest.raises(ValueError):
+                    await handler.add_platform("")
+                mock_make_directory.assert_not_called()
+
+    @pytest.fixture
+    def library(self, handler: FSPlatformsHandler, tmp_path: Path) -> Iterator[Path]:
+        handler.base_path = tmp_path
+        (tmp_path / "gba").mkdir()
+        (tmp_path / "Odd \\ name.").mkdir()
+        yield tmp_path
+
+    @pytest.mark.parametrize(
+        "fs_slug",
+        [
+            "",
+            " ",
+            ".",
+            "..",
+            "./gba",
+            "gba/",
+            "gba/.",
+            "gba/roms/Game",
+            "/gba",
+            "gba\n",
+            "gba\0",
+            "gba\\roms",
+            "\ud800",
+            "a" * 101,
+        ],
+    )
+    async def test_a_platform_folder_is_one_plain_name(
+        self, handler, library, config_platform_first, fs_slug
+    ):
+        with patch(
+            "handler.filesystem.platforms_handler.cm.get_config",
+            return_value=config_platform_first,
+        ):
+            with pytest.raises(ValueError):
+                await handler.add_platform(fs_slug)
+
+        assert sorted(p.name for p in library.iterdir()) == ["Odd \\ name.", "gba"]
+
+    @pytest.mark.parametrize("fs_slug", ["gba", "Odd \\ name.", "New 新しい (EU)."])
+    async def test_unusual_folder_names_stay_usable(
+        self, handler, library, config_platform_first, fs_slug
+    ):
+        with patch(
+            "handler.filesystem.platforms_handler.cm.get_config",
+            return_value=config_platform_first,
+        ):
+            assert await handler.resolve_folder(fs_slug) == fs_slug
+
+    async def test_a_name_the_disk_folds_resolves_to_the_listed_folder(
+        self, handler, library, config_platform_first
+    ):
+        """On a disk that ignores case, two spellings open one folder."""
+        with (
+            patch(
+                "handler.filesystem.platforms_handler.cm.get_config",
+                return_value=config_platform_first,
+            ),
+            patch("utils.filesystem.os.lstat", side_effect=_folding_lstat),
+            patch.object(handler, "list_directories", return_value=["gba"]),
+            patch.object(handler, "validate_path", return_value=library),
+        ):
+            assert await handler.resolve_folder("GBA") == "gba"
+            assert await handler.resolve_folder("SNES") == "SNES"
 
     def test_multiple_platforms_handling(self, handler: FSPlatformsHandler, config):
         """Test handling multiple platforms simultaneously"""

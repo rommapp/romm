@@ -164,6 +164,8 @@ class DBPlatformsHandler(DBBaseHandler):
         query: Select[Platform] = INJECTED_PLATFORM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Platform | None:
+        # Two rows can share a folder, so the order keeps the answer stable.
+        query = query.order_by(Platform.id)
         platform = session.scalar(query.filter_by(fs_slug=fs_slug).limit(1))
         if platform:
             return platform

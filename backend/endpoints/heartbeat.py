@@ -465,6 +465,9 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     [],
     status_code=status.HTTP_201_CREATED,
     responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "An entry in the body does not name a single folder."
+        },
         status.HTTP_403_FORBIDDEN: {
             "description": (
                 "The server already has an admin user, and the caller lacks the"
@@ -492,6 +495,15 @@ async def create_setup_platforms(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden",
         )
+
+    for fs_slug in platform_slugs:
+        try:
+            await fs_platform_handler.resolve_folder(fs_slug)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid platform folder: {exc}",
+            ) from exc
 
     if not platform_slugs:
         return {

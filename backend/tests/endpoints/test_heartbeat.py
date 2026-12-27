@@ -583,3 +583,17 @@ def test_create_setup_platforms_handles_permission_errors(
 
             assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
             assert "Failed to create some platform folders" in response.json()["detail"]
+
+
+def test_create_setup_platforms_refuses_a_path(client, admin_user, access_token):
+    with patch(
+        "endpoints.heartbeat.fs_platform_handler.add_platform"
+    ) as mock_add_platform:
+        response = client.post(
+            "/api/setup/platforms",
+            json=["n64", "n64/roms/Game"],
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    mock_add_platform.assert_not_called()

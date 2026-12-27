@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Final
 
-from fastapi import Body
+from fastapi import Body, HTTPException
 from fastapi import Path as PathVar
 from fastapi import Query, Request, status
 
@@ -19,6 +19,7 @@ from handler.auth.dependencies import (
 )
 from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_platform_handler
+from handler.redis_handler import redis_lock
 from handler.scan_handler import scan_platform
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
@@ -37,23 +38,84 @@ router = APIRouter(
     tags=["platforms"],
 )
 
+PLATFORM_CREATE_LOCK: Final = "romm:platform-create-lock"
+# Long enough for another request to finish its metadata lookup.
+PLATFORM_CREATE_LOCK_TIMEOUT_SECONDS: Final = 60
+
 
 @protected_route(
     router.post,
     "",
     [Scope.PLATFORMS_WRITE],
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "The body does not name a single folder."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "The folder's platform was deleted during the request."
+        },
+        status.HTTP_409_CONFLICT: {
+            "description": "The folder is in use by a platform the caller cannot see."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Another platform is still being created."
+        },
+    },
 )
 async def add_platform(
     request: Request,
-    fs_slug: Annotated[str, Body(description="Platform slug.", embed=True)],
+    fs_slug: Annotated[
+        str, Body(description="The name of the platform's folder.", embed=True)
+    ],
 ) -> PlatformSchema:
-    """Create a platform."""
+    """Create a platform, or return the one its folder already belongs to."""
+
+    # Nothing in the database keeps two requests from adding one folder twice.
+    try:
+        async with redis_lock(
+            PLATFORM_CREATE_LOCK, timeout_seconds=PLATFORM_CREATE_LOCK_TIMEOUT_SECONDS
+        ):
+            return await _get_or_create_platform(request, fs_slug)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Another platform is still being created",
+        ) from exc
+
+
+async def _get_or_create_platform(request: Request, fs_slug: str) -> PlatformSchema:
+    try:
+        fs_slug = await fs_platform_handler.resolve_folder(fs_slug)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid platform folder: {exc}",
+        ) from exc
+
+    existing = db_platform_handler.get_platform_by_fs_slug(fs_slug)
+    if existing:
+        if not get_permissions(request).can_see_platform(existing.id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This platform folder is already in use",
+            )
+        fs_slug = existing.fs_slug
 
     try:
         await fs_platform_handler.add_platform(fs_slug=fs_slug)
     except PlatformAlreadyExistsException:
         log.info(f"Detected platform: {hl(fs_slug)}")
+
+    if existing:
+        if existing.missing_from_fs:
+            db_platform_handler.update_platform(existing.id, {"missing_from_fs": False})
+        visible = db_platform_handler.get_platform(
+            existing.id, visibility=get_rom_visibility_filter(request)
+        )
+        return PlatformSchema.model_validate(
+            visible_platform_or_404(request, visible, existing.id)
+        )
 
     scanned_platform = await scan_platform(fs_slug, [fs_slug])
     platform = db_platform_handler.add_platform(scanned_platform)

@@ -2,7 +2,7 @@ import errno
 import os
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Final, Literal
 
@@ -195,12 +195,49 @@ CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 FILE_NAME_MAX_BYTES = 255
 
 
+def check_plain_text(value: str) -> None:
+    """Raise ValueError if `value` holds a control character or can't be stored as UTF-8."""
+    if CONTROL_CHARS.search(value):
+        raise ValueError("Control characters are not allowed")
+    try:
+        value.encode()
+    except UnicodeEncodeError as exc:
+        raise ValueError("Not valid Unicode text") from exc
+
+
 def check_filename_length(filename: str) -> None:
     """Raise ValueError if `filename` is too long for the filesystem to create."""
     if len(filename.encode()) > FILE_NAME_MAX_BYTES:
         raise ValueError(
             f"Filename exceeds the filesystem limit of {FILE_NAME_MAX_BYTES} bytes"
         )
+
+
+def check_folder_name(name: str) -> None:
+    """Raise ValueError unless `name` is one plain folder name, not a path."""
+    if not name.strip() or name in (".", "..") or "/" in name:
+        raise ValueError("Not a folder name")
+    check_plain_text(name)
+    check_filename_length(name)
+
+
+def spelled_on_disk(parent: Path, name: str, entries: Iterable[str]) -> str | None:
+    """The one of `parent`'s `entries` that `name` opens, or None when it opens none.
+
+    A filesystem can ignore case, trailing dots or Unicode composition, so one
+    folder can answer to several names.
+    """
+    try:
+        wanted = os.lstat(parent / name)
+    except OSError:
+        return None
+    for entry in entries:
+        try:
+            if os.path.samestat(wanted, os.lstat(parent / entry)):
+                return entry
+        except OSError:
+            continue
+    return None
 
 
 def fit_filename(name: str, tail: str) -> str:

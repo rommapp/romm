@@ -4,7 +4,7 @@
 /* eslint-disable */
 export type Body_add_platform_api_platforms_post = {
     /**
-     * Platform slug.
+     * The name of the platform's folder.
      */
     fs_slug: string;
 };
