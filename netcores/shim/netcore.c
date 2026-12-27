@@ -10,6 +10,24 @@
 
 #include "netcore.h"
 
+#define WEAK __attribute__((weak))
+
+/* shim/gl.c, for cores that draw with WebGL. */
+WEAK bool nc_gl_request(void *callback);
+WEAK bool nc_gl_start(void);
+
+/* A core that keeps its own snapshots provides all of these; the others go
+ * through retro_serialize. */
+WEAK void rollback_core_boot(void);
+WEAK void rollback_core_mute(int muted);
+WEAK size_t rollback_core_state_size(void);
+WEAK int rollback_core_save(unsigned slot);
+WEAK int rollback_core_load(unsigned slot);
+WEAK uint32_t rollback_core_hash(unsigned slot);
+WEAK uint8_t *rollback_core_export(unsigned slot);
+WEAK int rollback_core_import(unsigned slot);
+WEAK void rollback_core_storage_touched(void);
+
 #define MAX_OPTIONS 128
 #define MAX_AUDIO_FRAMES 8192
 
@@ -97,6 +115,8 @@ static bool environment(unsigned cmd, void *data)
 	case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
 		*(int *)data = RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
 		return true;
+	case RETRO_ENVIRONMENT_SET_HW_RENDER:
+		return nc_gl_request && nc_gl_request(data);
 	default:
 		return false;
 	}
@@ -111,6 +131,12 @@ static void video_refresh(const void *data, unsigned width, unsigned height,
 
 	if (muted || !data)
 		return;
+	if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+		/* Already on the page's canvas; nc_video stays null. */
+		video_width = width;
+		video_height = height;
+		return;
+	}
 	if ((size_t)width * height > video_capacity) {
 		free(video);
 		video_capacity = (size_t)width * height;
@@ -235,7 +261,12 @@ NC_EXPORT int nc_load_game(uint8_t *data, size_t size, const char *path)
 		return 0;
 	for (i = 0; i < NC_MAX_PORTS; i++)
 		retro_set_controller_port_device(i, RETRO_DEVICE_JOYPAD);
-	slot_size = retro_serialize_size();
+	if (nc_gl_start && !nc_gl_start())
+		return 0;
+	if (rollback_core_boot)
+		rollback_core_boot();
+	slot_size = rollback_core_state_size ? rollback_core_state_size()
+	                                     : retro_serialize_size();
 	return slot_size > 0;
 }
 
@@ -278,6 +309,8 @@ NC_EXPORT void nc_set_input(unsigned port, uint32_t buttons, uint32_t left,
 NC_EXPORT void nc_run(int show)
 {
 	muted = !show;
+	if (rollback_core_mute)
+		rollback_core_mute(muted);
 	if (show)
 		audio_frames = 0;
 	retro_run();
@@ -294,18 +327,38 @@ static uint8_t *slot_buffer(unsigned slot)
 	return slots[slot];
 }
 
-NC_EXPORT uint8_t *nc_slot(unsigned slot) { return slot_buffer(slot); }
+/* The state as flat bytes. For a core with its own snapshots this is a copy,
+ * valid until the next call, and nc_slot_written takes changes back. */
+NC_EXPORT uint8_t *nc_slot(unsigned slot)
+{
+	return rollback_core_export ? rollback_core_export(slot)
+	                            : slot_buffer(slot);
+}
+
+NC_EXPORT int nc_slot_written(unsigned slot)
+{
+	return rollback_core_import ? rollback_core_import(slot)
+	                            : slot < NC_MAX_SLOTS;
+}
 
 NC_EXPORT int nc_save(unsigned slot)
 {
-	uint8_t *buffer = slot_buffer(slot);
+	uint8_t *buffer;
+
+	if (rollback_core_save)
+		return rollback_core_save(slot);
+	buffer = slot_buffer(slot);
 
 	return buffer && retro_serialize(buffer, slot_size);
 }
 
 NC_EXPORT int nc_load(unsigned slot)
 {
-	uint8_t *buffer = slot_buffer(slot);
+	uint8_t *buffer;
+
+	if (rollback_core_load)
+		return rollback_core_load(slot);
+	buffer = slot_buffer(slot);
 
 	return buffer && retro_unserialize(buffer, slot_size);
 }
@@ -314,9 +367,13 @@ NC_EXPORT int nc_load(unsigned slot)
  * compared between two copies of the same build. */
 NC_EXPORT uint32_t nc_hash(unsigned slot)
 {
-	const uint8_t *buffer = slot_buffer(slot);
+	const uint8_t *buffer;
 	uint32_t hash = 2166136261u;
 	size_t i;
+
+	if (rollback_core_hash)
+		return rollback_core_hash(slot);
+	buffer = slot_buffer(slot);
 
 	if (!buffer)
 		return 0;
@@ -331,8 +388,11 @@ NC_EXPORT uint32_t nc_hash(unsigned slot)
 	return hash;
 }
 
+/* The caller may write through the pointer until the next frame. */
 NC_EXPORT uint8_t *nc_sram(void)
 {
+	if (rollback_core_storage_touched)
+		rollback_core_storage_touched();
 	return retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
 }
 

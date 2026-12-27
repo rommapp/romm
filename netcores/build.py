@@ -48,13 +48,15 @@ def run(*args: str, cwd: Path | None = None) -> None:
 
 
 def fetch(core: dict, source: Path) -> None:
-    """Check out exactly the pinned commit."""
+    """Check out exactly the pinned commit, with the core's patch applied."""
     if not (source / ".git").exists():
         source.mkdir(parents=True, exist_ok=True)
         run("git", "init", "-q", cwd=source)
         run("git", "remote", "add", "origin", core["repo"], cwd=source)
     run("git", "fetch", "-q", "--depth", "1", "origin", core["commit"], cwd=source)
     run("git", "checkout", "-q", "--force", core["commit"], cwd=source)
+    # Files an earlier patch added are not part of the commit.
+    run("git", "clean", "-q", "-fd", cwd=source)
     if "patch" in core:
         run("git", "apply", str(HERE / core["patch"]), cwd=source)
 
@@ -103,6 +105,7 @@ def build(name: str, work: Path, out: Path, jobs: int) -> str:
         f"-I{common / 'include'}",
         str(HERE / "shim" / "netcore.c"),
         str(HERE / "shim" / "fixed_time.c"),
+        *(str(HERE / path) for path in core.get("shim", [])),
         *(str(common / path) for path in COMMON_SOURCES if (common / path).exists()),
         str(archive),
         "-o",

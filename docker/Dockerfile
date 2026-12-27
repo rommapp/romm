@@ -194,6 +194,7 @@ FROM netcores-emsdk-${BUILDARCH} AS netcores-build
 COPY ./netcores/build.py ./netcores/cores.json ./netcores/builds.json /netcores/
 COPY ./netcores/shim /netcores/shim
 COPY ./netcores/link /netcores/link
+COPY ./netcores/patches /netcores/patches
 # Checks out each core at its pinned commit and fails unless the wasm has its pinned hash.
 RUN python3 /netcores/build.py --check --work /tmp/netcores --out /netcores/dist
 
