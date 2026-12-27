@@ -12,6 +12,7 @@ import { usePlaySession } from "@/composables/usePlaySession";
 import { usePlayerExit } from "@/composables/usePlayerExit";
 import { usePlayerFullscreen } from "@/composables/usePlayerFullscreen";
 import { usePlayerHero } from "@/composables/usePlayerHero";
+import { useSnackbar } from "@/composables/useSnackbar";
 import { usePlayingWhile } from "@/composables/useStageActive";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
 import { userStorage } from "@/composables/useUserLocalStorage";
@@ -52,6 +53,7 @@ const { t } = useI18n();
 const { fullscreenOnPlay } = useFullscreenPref();
 const playSession = usePlaySession();
 const exit = usePlayerExit();
+const snackbar = useSnackbar();
 const alive = useIsAlive();
 
 const rom = shallowRef<DetailedRom | null>(null);
@@ -76,6 +78,7 @@ const host = window.location.hostname;
 
 // Nothing is running, so drop the guard and the input mute the launch armed.
 function abortPlay() {
+  snackbar.error(t("play.parchment-load-failed"));
   gameRunning.value = false;
   frameDocument.value = "";
   ruffle = null;
@@ -154,12 +157,26 @@ async function prepareSaves(target: DetailedRom) {
   }
 }
 
+// Browsers hand keys only to the focused frame, and Ruffle hands them to a game
+// only while its own element has the focus.
+async function focusGame() {
+  // Ruffle misses a focus that lands while it is still sending the event.
+  await nextTick();
+  if (quitting.value) return;
+  focusFromInput(frame.value);
+  focusFromInput(player);
+}
+
 function mountPlayer(): boolean {
   const container = frame.value?.contentDocument?.body;
   if (!ruffle || !container) return false;
 
   const created = ruffle.createPlayer();
   container.appendChild(created);
+  // Behind Ruffle's splash screen the element takes no focus.
+  created.addEventListener("loadeddata", () => void focusGame(), {
+    once: true,
+  });
   void created.load({
     allowFullScreen: true,
     autoplay: "on",
@@ -212,9 +229,6 @@ async function onFrameLoad() {
     abortPlay();
     return;
   }
-  // Browsers deliver keyboard input only to the focused frame.
-  focusFromInput(frame.value);
-
   // Start timing the session only once playback is actually under way, so a
   // failed player creation / load records nothing. The session is ingested
   // on unmount, which is what updates last_played / now_playing / status.
@@ -230,8 +244,8 @@ async function leavePlayer(leave: () => void) {
   if (!(await saveSync.flush())) {
     if (!(await saveSync.confirmDiscard())) {
       // The player is gone, so staying restarts the game on its saves.
-      mountPlayer();
       quitting.value = false;
+      mountPlayer();
       return;
     }
   }

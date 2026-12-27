@@ -102,11 +102,15 @@ export const PageStrip: Story = {
 };
 
 export const PhoneToolbar: Story = {
-  args: { ...Paging.args, redownloadable: true },
+  args: {
+    pdfUrl: `data:application/pdf;base64,${textPdf(1)}`,
+    deletable: true,
+    redownloadable: true,
+  },
   globals: { viewport: { value: "rommPhoneXs" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText("/ 5", {}, SLOW);
+    await canvas.findByText("/ 1", {}, SLOW);
 
     // The tools that act on the document share a row.
     const rows = ["Zoom in", "Download", "Delete"].map((name) => {

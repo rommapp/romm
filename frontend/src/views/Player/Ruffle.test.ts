@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   openRuffle: vi.fn(),
   playSessionStart: vi.fn(),
   flushPlaySession: vi.fn(),
+  snackbarError: vi.fn(),
   push: vi.fn(),
   setPlaying: vi.fn(),
   setStageActive: vi.fn(),
@@ -33,6 +34,10 @@ vi.mock("@/stores/auth", () => ({ default: () => ({ user: { id: 7 } }) }));
 
 vi.mock("@/composables/useConfirm", () => ({
   useConfirm: () => mocks.confirm,
+}));
+
+vi.mock("@/composables/useSnackbar", () => ({
+  useSnackbar: () => ({ error: mocks.snackbarError }),
 }));
 
 vi.mock("@/composables/usePlayerExit", () => ({
@@ -127,8 +132,11 @@ beforeEach(() => {
 });
 
 function makeRuffleSource(): RuffleSourceAPI {
-  const player = Object.assign(document.createElement("div"), {
-    load: vi.fn(),
+  const player: HTMLElement = Object.assign(document.createElement("div"), {
+    load: vi.fn(async () => {
+      await nextTick();
+      player.dispatchEvent(new Event("loadeddata"));
+    }),
     fullscreenEnabled: false,
     enterFullscreen: vi.fn(),
   });
@@ -196,11 +204,31 @@ describe("Ruffle launch", () => {
     wrapper.unmount();
   });
 
+  it("gives a loaded game the keyboard, also after a cancelled quit", async () => {
+    const source = makeRuffleSource();
+    const focus = vi.spyOn(source.createPlayer(), "focus");
+    mocks.openRuffle.mockResolvedValue(source);
+    const wrapper = await mountAndPlay();
+    expect(focus).toHaveBeenCalledOnce();
+
+    localStorage.setItem(`${HOST}/${SWF_KEY}`, stored(sol(1)));
+    saveSyncMocks.push.mockResolvedValue(false);
+    await wrapper.get(".r-player__quit").trigger("click");
+    await flushPromises();
+
+    expect(source.createPlayer().load).toHaveBeenCalledTimes(2);
+    expect(focus).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
   // A failed launch used to leave the running state set, so the browser asked
   // for a leave confirmation with no game behind it.
   it("clears the running state when no Ruffle source is available", async () => {
     const wrapper = await mountAndPlay();
 
+    expect(mocks.snackbarError).toHaveBeenCalledWith(
+      "play.parchment-load-failed",
+    );
     expect(mocks.playSessionStart).not.toHaveBeenCalled();
     expect(mocks.setPlaying).toHaveBeenLastCalledWith(false);
     expect(dispatchUnload().defaultPrevented).toBe(false);
