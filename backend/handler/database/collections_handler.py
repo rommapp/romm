@@ -878,7 +878,7 @@ class DBCollectionsHandler(DBBaseHandler):
                     row[0]: row[1]
                     for row in session.execute(
                         select(Rom.id, cover).where(Rom.id.in_(batch), cover != "")
-                    )
+                    ).all()
                 }
                 paths += [path for rom_id in batch if (path := found.get(rom_id))]
             return cover_urls(paths[:MAX_COLLECTION_COVERS], collection.updated_at)
