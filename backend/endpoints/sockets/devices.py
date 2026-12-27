@@ -15,6 +15,7 @@ from handler.redis_handler import async_cache
 from handler.socket_handler import (
     DEVICES_NAMESPACE,
     client_token_sockets_key,
+    device_room,
     device_scope_room,
     raw_client_token,
     socket_handler,
@@ -32,10 +33,6 @@ SOCKET_TRACKING_TTL_SECONDS: Final = SESSION_MAX_AGE_SECONDS
 # presence within the TTL.
 PRESENCE_TTL_SECONDS: Final = 90
 PRESENCE_REFRESH_SECONDS: Final = 30
-
-
-def device_room(device_id: str) -> str:
-    return f"device:{device_id}"
 
 
 def _presence_key(device_id: str) -> str:
@@ -133,11 +130,12 @@ async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
     # Each room carries events that REST serves only under that scope.
     for scope in Scope:
         if scope in bound.scopes:
-            await socket_handler.socket_server.enter_room(
-                sid,
-                device_scope_room(user_room(bound.user_id), scope),
-                namespace=DEVICES_NAMESPACE,
-            )
+            for room in (user_room(bound.user_id), device_room(bound.device_id)):
+                await socket_handler.socket_server.enter_room(
+                    sid,
+                    device_scope_room(room, scope),
+                    namespace=DEVICES_NAMESPACE,
+                )
     fire_and_forget(_keep_tracked(sid, bound))
 
 

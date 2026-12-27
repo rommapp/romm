@@ -157,6 +157,20 @@ class TestEmitToUser:
             {"room": "me.read:user:5", "namespace": DEVICES_NAMESPACE},
         ]
 
+    async def test_an_event_about_a_device_reaches_no_other_device(self, mocker):
+        manager = MagicMock(emit=AsyncMock())
+        mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)
+        handler = SocketHandler(path="/test")
+
+        await handler.emit_to_user(
+            5, "sync:started", {}, scope=Scope.ASSETS_READ, device_id="ps3"
+        )
+
+        assert [c.kwargs for c in manager.emit.await_args_list] == [
+            {"room": "user:5"},
+            {"room": "assets.read:device:ps3", "namespace": DEVICES_NAMESPACE},
+        ]
+
     async def test_reuses_one_client_on_the_same_loop(self, mocker):
         manager = MagicMock(emit=AsyncMock())
         make = mocker.patch.object(socketio, "AsyncRedisManager", return_value=manager)

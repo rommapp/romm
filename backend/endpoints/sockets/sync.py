@@ -32,6 +32,7 @@ async def emit_sync_started(
             "sync_mode": sync_mode,
         },
         scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -55,6 +56,7 @@ async def emit_sync_progress(
             "current_file": current_file,
         },
         scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -76,6 +78,7 @@ async def emit_sync_completed(
             "operations_failed": operations_failed,
         },
         scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -101,6 +104,7 @@ async def emit_sync_conflict(
             "reason": reason,
         },
         scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -120,4 +124,5 @@ async def emit_sync_error(
             "error": error_message,
         },
         scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )

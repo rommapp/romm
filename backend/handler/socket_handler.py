@@ -68,8 +68,13 @@ def user_room(user_id: int) -> str:
     return f"user:{user_id}"
 
 
+def device_room(device_id: str) -> str:
+    """The ``/devices`` room of one device's sockets."""
+    return f"device:{device_id}"
+
+
 def device_scope_room(room: str, scope: "Scope") -> str:
-    """The ``/devices`` room for a user's events that need ``scope`` over REST."""
+    """The ``/devices`` room for a user's or a device's events that need ``scope`` over REST."""
     return f"{scope}:{room}"
 
 
@@ -145,20 +150,30 @@ class SocketHandler:
         return self._write_manager
 
     async def emit_to_user(
-        self, user_id: int, event: str, payload: dict[str, Any], *, scope: "Scope"
+        self,
+        user_id: int,
+        event: str,
+        payload: dict[str, Any],
+        *,
+        scope: "Scope",
+        device_id: str | None = None,
     ) -> None:
         """Push an event to one user's open tabs and connected devices, logging a failure.
 
         Args:
             scope: what a device's token must hold to receive it, as over REST.
+            device_id: the only device to receive it; every device of the user when None.
         """
         try:
             manager = self.write_manager()
+            devices = (
+                user_room(user_id) if device_id is None else device_room(device_id)
+            )
             await manager.emit(event, payload, room=user_room(user_id))
             await manager.emit(
                 event,
                 payload,
-                room=device_scope_room(user_room(user_id), scope),
+                room=device_scope_room(devices, scope),
                 namespace=DEVICES_NAMESPACE,
             )
         except Exception:  # noqa: BLE001

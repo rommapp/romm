@@ -105,6 +105,8 @@ class TestConnect:
             "device:dev-socket",
             f"devices.read:user:{admin_user.id}",
             f"me.read:user:{admin_user.id}",
+            "devices.read:device:dev-socket",
+            "me.read:device:dev-socket",
         }
 
     async def test_accepts_a_bearer_header(self, enter_room, admin_user, device_token):
