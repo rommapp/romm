@@ -528,11 +528,7 @@ export function isRuffleEmulationSupported(
   config?: Config,
 ) {
   if (heartbeat.EMULATION.DISABLE_RUFFLE_RS) return false;
-  return isWebGamePlatform(platformSlug, config);
-}
 
-/** Whether a platform holds browser games, each of which is either Flash or HTML5. */
-function isWebGamePlatform(platformSlug: string, config?: Config) {
   const slug = resolvePlatformSlug(platformSlug, config);
   return ["flash", "browser"].includes(slug.toLowerCase());
 }
@@ -697,7 +693,9 @@ export function isHtml5Supported(
   config?: Config,
 ) {
   if (!heartbeat.EMULATION.ENABLE_HTML5) return false;
-  return isWebGamePlatform(platformSlug, config);
+
+  const slug = resolvePlatformSlug(platformSlug, config);
+  return slug.toLowerCase() === "browser";
 }
 
 /**

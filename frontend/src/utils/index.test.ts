@@ -209,11 +209,12 @@ describe("Parchment support", () => {
 });
 
 describe("HTML5 support", () => {
-  it("covers the platforms browser games live on", () => {
+  it("covers the browser platform only", () => {
     expect(isHtml5Supported("browser", makeHeartbeat())).toBe(true);
     expect(
       isHtml5Supported("web", makeHeartbeat(), makeConfig({ web: "browser" })),
     ).toBe(true);
+    expect(isHtml5Supported("flash", makeHeartbeat())).toBe(false);
     expect(isHtml5Supported("snes", makeHeartbeat())).toBe(false);
   });
 

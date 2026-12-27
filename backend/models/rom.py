@@ -919,13 +919,14 @@ class RomVisibility(NamedTuple):
 
 
 class RomVisibilityLabel(NamedTuple):
-    """`RomVisibility` plus the name pair the file-delete routes log."""
+    """`RomVisibility` plus the platform slug and the name pair the routes log."""
 
     id: int
     platform_id: int
     min_age: int | None
     name: str | None
     fs_name: str
+    platform_slug: str
 
 
 class RomInstallTarget(NamedTuple):

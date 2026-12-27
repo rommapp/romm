@@ -9,8 +9,8 @@
 // slugs at once (sort comparators, group-by buckets in PlatformsIndex).
 //
 // `emulator` resolves to the in-browser engine that actually drives the
-// platform: "ruffle" for Flash ("html5" when Ruffle is off), "jsdos" for
-// Windows 3.x/9x, "dosbox" when the EJS catalogue picks the dosbox_pure core
+// platform: "ruffle" for Flash ("html5" for the browser platform when Ruffle
+// is off), "jsdos" for Windows 3.x/9x, "dosbox" when the EJS catalogue picks the dosbox_pure core
 // (DOS is wrapped by EJS but distinctive enough to surface by name in the UI),
 // "emulatorjs" for everything else playable, and `null` when no in-browser
 // engine can run it or the user lacks the in-browser play grant.

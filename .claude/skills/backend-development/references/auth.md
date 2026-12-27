@@ -19,7 +19,7 @@ Most entities line up with a scope; `streaming` and `emulation` have none. A `re
 
 `emulation` covers the in-browser players (EmulatorJS, Ruffle, js-dos, PICO-8, EasyRPG, Parchment, HTML5). A `read` grant lets the user play in the browser and join someone else's netplay room, and an "own items only" `read` lets them play but not join. Hosting a room takes `read` and `write`. A password room admits anyone with the password, so the invite stands in for the grant. ROM files are also served for downloads, so the grant hides the players in the UI and is enforced on the netplay sockets, the room list, the EasyRPG file route and the HTML5 file route.
 
-An HTML5 game runs on RomM's own origin with the session cookie, so it can do whatever the user playing it can. `ENABLE_HTML5` is therefore off by default. The Content Security Policy on its files keeps ordinary games from calling other sites, and does not contain a hostile one.
+An HTML5 game runs on RomM's own origin with the session cookie, so it can do whatever the user playing it can. `ENABLE_HTML5` is therefore off by default, and the route serves only ROMs on the `browser` platform and refuses a page opened outside the player (`Sec-Fetch-Dest: document`, which browsers send only over HTTPS and on localhost). The Content Security Policy on its files keeps ordinary games from calling other sites, and does not contain a hostile one.
 
 ## Visibility is access control
 

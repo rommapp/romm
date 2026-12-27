@@ -84,7 +84,7 @@ export function useCanPlay(getRom: () => SimpleRom | null | undefined): {
     () => onHtml5Platform.value && isHtml5Game(getRom()),
   );
 
-  // Flash and HTML5 games share their platforms, and Ruffle can't run a page.
+  // The browser platform holds both Flash and HTML5 games, and Ruffle can't run a page.
   const onRufflePlatform = supportedBy(isRuffleEmulationSupported);
   const canPlayRuffle = computed(
     () => onRufflePlatform.value && !isHtml5Game(getRom()),

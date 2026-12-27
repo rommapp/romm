@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from starlette.responses import FileResponse
 
 from config import DEV_MODE, ENABLE_HTML5
+from config.config_manager import config_manager as cm
 from decorators.auth import protected_route
 from handler.audit_handler import AuditTarget, record
 from handler.auth.constants import Scope
@@ -21,6 +22,7 @@ from models.audit_event import AuditAction
 from models.permission import PermAction, PermEntity
 from models.rom import HTML5_ENTRY_NAME_PATTERN, RomFile
 from utils.nginx import FileRedirectResponse
+from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.router import APIRouter, RomIdPath
 
 router = APIRouter()
@@ -40,6 +42,14 @@ CONTENT_SECURITY_POLICY: Final = "; ".join(
 
 def _not_found(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
+def _is_browser_platform(platform_slug: str) -> bool:
+    # Checked first, as reading the config parses its file and this runs per asset.
+    if platform_slug == UPS.BROWSER:
+        return True
+    remapped = cm.get_config().PLATFORMS_VERSIONS.get(platform_slug, "")
+    return remapped.lower() == UPS.BROWSER
 
 
 def _game_files(files: Iterable[RomFile]) -> dict[str, RomFile]:
@@ -79,10 +89,10 @@ def _media_type(file_name: str) -> str:
     [Scope.ROMS_READ],
     responses={
         status.HTTP_403_FORBIDDEN: {
-            "description": "The caller is not allowed to play games in the browser."
+            "description": "The caller is not allowed to play games in the browser, or opened the page outside the player."
         },
         status.HTTP_404_NOT_FOUND: {
-            "description": "HTML5 games are disabled, no rom the caller can see has this ID, or the game has no file at this path."
+            "description": "HTML5 games are disabled, no rom the caller can see has this ID, the rom is not on the browser platform, or the game has no file at this path."
         },
     },
 )
@@ -100,6 +110,14 @@ def get_html5_file(
     if not ENABLE_HTML5:
         raise _not_found("HTML5 games are disabled")
 
+    # A link to a game would run it as whoever follows it. Browsers send this header
+    # only over HTTPS and on localhost.
+    if request.headers.get("sec-fetch-dest") == "document":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="HTML5 games only open in the player",
+        )
+
     perms = get_permissions(request)
     if not perms.allows(PermEntity.EMULATION, PermAction.READ, owned=True):
         raise HTTPException(
@@ -108,6 +126,9 @@ def get_html5_file(
 
     # A game fetches every asset through here, so the full rom is never loaded.
     rom = visible_rom_or_404(request, db_rom_handler.get_rom_visibility_label(id), id)
+    if not _is_browser_platform(rom.platform_slug):
+        raise _not_found("Not an HTML5 game")
+
     files = _game_files(db_rom_handler.present_rom_file_paths(id))
     entry = find_entry(files)
     if entry is None:

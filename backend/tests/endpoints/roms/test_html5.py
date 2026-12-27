@@ -6,8 +6,9 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from tests.auth_helpers import hide
-from tests.factories import make_rom
+from tests.factories import make_platform, make_rom
 
+from config.config_manager import Config
 from endpoints.roms import html5
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
@@ -52,6 +53,11 @@ def _make_lone_page(library: Path, platform: Platform, name: str) -> Rom:
     on_disk.parent.mkdir(parents=True, exist_ok=True)
     on_disk.write_bytes(PAGE)
     return rom
+
+
+@pytest.fixture
+def platform() -> Platform:
+    return make_platform("browser")
 
 
 @pytest.fixture
@@ -167,6 +173,43 @@ def test_a_rom_without_a_page_is_not_found(
     assert (
         _get(client, headers, rom, "game.swf").status_code == status.HTTP_404_NOT_FOUND
     )
+
+
+@pytest.mark.parametrize("slug", ["flash", "snes"])
+def test_a_page_on_another_platform_is_not_found(
+    client: TestClient, headers, real_library: Path, slug: str
+):
+    rom = _make_game(real_library, make_platform(slug), "Hex GL", "index.html")
+
+    for path in ("", "index.html"):
+        response = _get(client, headers, rom, path)
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_a_platform_remapped_to_browser_is_served(
+    mocker, client: TestClient, headers, real_library: Path
+):
+    config = Config(PLATFORMS_VERSIONS={"web": "browser"})
+    mocker.patch.object(html5.cm, "get_config", return_value=config)
+    rom = _make_game(real_library, make_platform("web"), "Hex GL", "index.html")
+
+    assert _get(client, headers, rom).status_code == status.HTTP_200_OK
+
+
+@pytest.mark.parametrize("path", ["", "index.html", "js/game.js"])
+def test_a_direct_link_is_refused(client: TestClient, headers, game: Rom, path: str):
+    response = _get(client, headers | {"Sec-Fetch-Dest": "document"}, game, path)
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.parametrize("destination", ["iframe", "script", "empty"])
+def test_the_player_and_its_game_are_served(
+    client: TestClient, headers, game: Rom, destination: str
+):
+    response = _get(client, headers | {"Sec-Fetch-Dest": destination}, game)
+
+    assert response.status_code == status.HTTP_200_OK
 
 
 def test_needs_a_sign_in(client: TestClient, game: Rom):
