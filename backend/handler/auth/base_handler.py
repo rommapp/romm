@@ -3,12 +3,12 @@ import hashlib
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Final
 
 import bcrypt
 from fastapi import HTTPException, status
 from joserfc import jwt
-from joserfc.errors import BadSignatureError, DecodeError
+from joserfc.errors import JoseError
 from joserfc.jwk import OctKey
 from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
@@ -54,6 +54,10 @@ oct_key = OctKey.import_key(ROMM_AUTH_SECRET_KEY)
 # Anyone who knows a username can ask for its reset link, so its inbox gets at
 # most one a minute.
 RESET_EMAIL_COOLDOWN_SECONDS = 60
+PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: Final = 10
+# The longest lifetime the web UI offers for an invite; a longer configured
+# default is kept.
+MAX_INVITE_EXPIRY_SECONDS: Final = max(30 * 24 * 60 * 60, INVITE_TOKEN_EXPIRY_SECONDS)
 
 
 def reset_link_base_url() -> str | None:
@@ -109,14 +113,26 @@ def _invite_token_spent() -> HTTPException:
     )
 
 
-# Outlives every OAuth token, so a revoked one can't come back once the key expires.
+# Outlives every OAuth token and reset link, so a revoked one can't come back
+# once the key expires.
 OAUTH_REVOCATION_TTL_SECONDS = max(
-    OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS, OAUTH_REFRESH_TOKEN_EXPIRE_SECONDS
+    OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS,
+    OAUTH_REFRESH_TOKEN_EXPIRE_SECONDS,
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES * 60,
 )
 
 
 def _oauth_revoked_before_key(username: str) -> str:
     return f"oauth-revoked-before:{username}"
+
+
+def _issued_after(claims: dict[str, Any], revoked_before: str | bytes | None) -> bool:
+    """Whether a token was issued after the user's last revocation, if any."""
+    if revoked_before is None:
+        return True
+    # A token without `iat` predates revocation support, so it counts as old.
+    issued_at = claims.get("iat")
+    return isinstance(issued_at, int | float) and issued_at > float(revoked_before)
 
 
 # bcrypt only reads the first 72 bytes and raises on longer secrets.
@@ -134,7 +150,7 @@ def _dummy_password_hash() -> str:
 
 class AuthHandler:
     def __init__(self) -> None:
-        self.reset_passwd_token_expires_in_minutes = 10
+        self.reset_passwd_token_expires_in_minutes = PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
 
     @staticmethod
     def generate_client_token() -> str:
@@ -218,9 +234,11 @@ class AuthHandler:
 
         to_encode = {
             "sub": user.username,
+            "uid": user.id,
             "email": user.email,
             "type": TokenPurpose.RESET,
-            "iat": int(now.timestamp()),
+            # Sub-second, so a link requested right after a revocation outlives it.
+            "iat": now.timestamp(),
             "exp": int(
                 (
                     now + timedelta(minutes=self.reset_passwd_token_expires_in_minutes)
@@ -294,20 +312,22 @@ class AuthHandler:
             HTTPException: If the token is missing or malformed.
             HTTPException: If the user is not found.
             HTTPException: If the token is not for password reset.
+            HTTPException: If the user's credentials changed after it was issued.
         """
         from handler.database import db_user_handler
 
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid token") from exc
 
         if payload.claims.get("type") != TokenPurpose.RESET:
             raise HTTPException(status_code=400, detail="Invalid token purpose")
 
         username = payload.claims.get("sub")
+        user_id = payload.claims.get("uid")
         jti = payload.claims.get("jti")
-        if not username or not jti:
+        if not username or not user_id or not jti:
             raise HTTPException(status_code=400, detail="Invalid token payload")
 
         # One atomic read-and-delete, so two workers can't both redeem the token.
@@ -316,9 +336,17 @@ class AuthHandler:
                 status_code=400, detail="This token has already been used or is invalid"
             )
 
-        user = db_user_handler.get_user_by_username(username)
+        user = db_user_handler.get_user(user_id)
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
+
+        # Revocations are keyed by username, so a renamed user's are not under `sub`.
+        if user.username != username or not _issued_after(
+            payload.claims, sync_cache.get(_oauth_revoked_before_key(username))
+        ):
+            raise HTTPException(
+                status_code=400, detail="This token has already been used or is invalid"
+            )
 
         now = datetime.now(timezone.utc).timestamp()
         if now > payload.claims.get("exp", 0.0):
@@ -470,7 +498,7 @@ class AuthHandler:
         """Decode an invite link token and return its `(jti, role)`."""
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid token") from exc
 
         if payload.claims.get("type") != TokenPurpose.INVITE:
@@ -502,12 +530,9 @@ class OAuthHandler:
 
     @staticmethod
     async def _assert_not_revoked(username: str, claims: dict[str, Any]) -> None:
-        revoked_before = await async_cache.get(_oauth_revoked_before_key(username))
-        if revoked_before is None:
-            return
-        # A token without `iat` predates revocation support, so it counts as old.
-        issued_at = claims.get("iat")
-        if not isinstance(issued_at, int | float) or issued_at <= float(revoked_before):
+        if not _issued_after(
+            claims, await async_cache.get(_oauth_revoked_before_key(username))
+        ):
             raise OAuthCredentialsException
 
     def _create_oauth_token(
@@ -569,7 +594,7 @@ class OAuthHandler:
 
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise OAuthCredentialsException from exc
 
         now = datetime.now(timezone.utc).timestamp()
@@ -608,7 +633,7 @@ class OAuthHandler:
 
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise OAuthCredentialsException from exc
 
         now = datetime.now(timezone.utc).timestamp()
