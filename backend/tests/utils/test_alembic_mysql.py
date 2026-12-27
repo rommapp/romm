@@ -163,7 +163,11 @@ class TestResuming:
         operations.add_column(PARENT, sa.Column("slug", sa.String(9), nullable=False))
         operations.drop_constraint(f"fk_{CHILD}", CHILD, type_="foreignkey")
         operations.alter_column(
-            PARENT, "id", existing_type=sa.Integer(), autoincrement=False
+            PARENT,
+            "id",
+            existing_type=sa.Integer(),
+            existing_nullable=False,
+            autoincrement=False,
         )
         for _ in range(2):
             operations.drop_constraint("PRIMARY", PARENT, type_="primary")
