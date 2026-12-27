@@ -425,8 +425,11 @@ def _fewer_rights(trial: Trial, right: str) -> list[str]:
         if lab.mysql:
             lab.admin(f"GRANT ALL PRIVILEGES ON `{DATABASE}`.* TO '{USER}'@'%'")
         else:
-            lab.admin(f"REVOKE ALL ON roms FROM {USER}", DATABASE)
             lab.admin(f"ALTER TABLE roms OWNER TO {USER}", DATABASE)
+            # As if nothing was ever granted, which REVOKE does not do.
+            lab.admin(
+                "UPDATE pg_class SET relacl = NULL WHERE relname = 'roms'", DATABASE
+            )
     problems = [] if code == 0 else trial.before.problems(now)
     if code == 0:
         problems = trial.after.problems(now, trial.volatile)
