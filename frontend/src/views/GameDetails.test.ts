@@ -182,8 +182,8 @@ describe("GameDetails overview headings", () => {
     ) as VueWrapper;
     const sections = overview.vm.$attrs.sections as InfoGridSection[];
     const labels = sections.map((section) => section.label);
-    expect(labels).toContain("rom.genres-heading:1");
-    expect(labels).toContain("rom.franchises-heading:2");
+    expect(labels).toContain("rom.genres:1");
+    expect(labels).toContain("rom.franchises:2");
   });
 });
 

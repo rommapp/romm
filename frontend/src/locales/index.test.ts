@@ -41,7 +41,7 @@ describe("metadata headings", () => {
     i18n.global.locale.value = locale;
     const { t } = i18n.global;
 
-    expect([1, 2, 5, 21].map((n) => t("rom.genres-heading", n))).toEqual([
+    expect([1, 2, 5, 21].map((n) => t("rom.genres", n))).toEqual([
       one,
       many,
       many,

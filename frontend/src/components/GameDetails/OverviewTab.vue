@@ -268,7 +268,7 @@ const coverSource = computed(() => {
         class="overview-tab__row overview-tab__row--tiles"
       >
         <div class="overview-tab__label">
-          {{ t("rom.collections-heading", userCollectionTiles.length) }}
+          {{ t("rom.collections", userCollectionTiles.length) }}
         </div>
         <div class="overview-tab__field overview-tab__field--scroll-x">
           <CollectionTile
