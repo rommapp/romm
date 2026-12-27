@@ -265,14 +265,20 @@ describe("JsDos runtime loading", () => {
     wrapper.unmount();
   });
 
-  it("reports a js-dos that could not start", async () => {
-    const wrapper = await mountPlayer(makeHandle());
+  it("returns to the launch view when js-dos could not start", async () => {
+    const handle = makeHandle();
+    const wrapper = await mountPlayer(handle);
 
     hostOf().failed("no factory");
+    await flushPromises();
 
     expect(mocks.snackbarError).toHaveBeenCalledWith(
       "play.stream-error-generic",
     );
+    expect(handle.close).toHaveBeenCalled();
+    expect(mocks.playSessionStart).not.toHaveBeenCalled();
+    expect(wrapper.find("iframe").exists()).toBe(false);
+    expect(wrapper.find(".r-player__play").exists()).toBe(true);
     wrapper.unmount();
   });
 });
@@ -307,6 +313,8 @@ describe("JsDos isolated launch", () => {
     await frameLoaded();
 
     expect(mocks.startJsDos).toHaveBeenCalledOnce();
+    expect(mocks.playSessionStart).not.toHaveBeenCalled();
+    hostOf().started();
     expect(mocks.playSessionStart).toHaveBeenCalledOnce();
     wrapper.unmount();
   });

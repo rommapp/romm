@@ -178,6 +178,11 @@ class TestBodySizeLimitMiddleware:
 
         assert client.post("/api/saves", content=body(11)).status_code == 413
 
+    def test_a_kiosk_visitor_can_upload_a_patch(self, body):
+        client = _body_limit_client(_user(KIOSK_USER_ID))
+
+        assert client.post("/api/roms/7/patch", content=body(100)).status_code == 200
+
     def test_leaves_socket_transports_alone(self, body):
         response = _body_limit_client(None).post("/ws/socket.io/", content=body(100))
 

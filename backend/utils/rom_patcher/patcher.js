@@ -141,6 +141,8 @@ try {
   const romFile = new BinFile(romPath);
   const patchFile = new BinFile(patchPath);
   boundReads(patchFile);
+  // A GBA APS patch checks the ROM in 64 KB blocks, and the last one can be shorter.
+  romFile.readBytes = readBytes;
 
   // Parse the patch format
   const patch = RomPatcher.parsePatchFile(patchFile);

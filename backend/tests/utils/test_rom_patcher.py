@@ -1,4 +1,5 @@
 import asyncio
+import binascii
 import bz2
 import gzip
 import io
@@ -963,6 +964,32 @@ class TestRealPatcher:
 
         once = b"newzzzzz" + bytes(range(40, 60)) + b"newzzzzz" + b"\x28\x29"
         assert output.read_bytes() == once * 2
+
+    async def test_a_gba_aps_patch_applies_to_a_rom_with_an_uneven_last_block(
+        self, tmp_path: Path
+    ):
+        rom = tmp_path / "game.gba"
+        patch = tmp_path / "patch.aps"
+        output = tmp_path / "patched.gba"
+        block = 1 << 16
+        source = b"\x11" * (block + 1000)
+        target = source[:block] + b"\x22" * 1000
+        rom.write_bytes(source)
+        patch.write_bytes(
+            b"APS1"
+            + struct.pack("<II", len(source), len(target))
+            + struct.pack(
+                "<IHH",
+                block,
+                binascii.crc_hqx(source[block:], 0xFFFF),
+                binascii.crc_hqx(target[block:], 0xFFFF),
+            )
+            + (b"\x33" * 1000).ljust(block, b"\0")
+        )
+
+        assert await apply_patch(rom, patch, output) is True
+
+        assert output.read_bytes() == target
 
     async def test_an_ips_patch_with_long_records_and_a_stray_end_byte_applies(
         self, tmp_path: Path

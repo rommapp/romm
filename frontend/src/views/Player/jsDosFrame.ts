@@ -21,6 +21,7 @@ export interface JsDosHost {
   /** Resolves with the state the stage ended up in. */
   setFullscreen: (on: boolean) => Promise<boolean>;
   writeSetting: (key: string, value: string) => void;
+  started: () => void;
   failed: (reason: string) => void;
 }
 
@@ -102,6 +103,8 @@ export function startJsDos(
         const setting = value as { key: unknown; value: unknown };
         return host.writeSetting(String(setting.key), String(setting.value));
       }
+      case "started":
+        return host.started();
       case "failed":
         return host.failed(String(value));
       default:

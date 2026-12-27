@@ -149,6 +149,7 @@
       if (document.fullscreenElement) {
         document.dispatchEvent(new Event("fullscreenchange"));
       }
+      void app("started");
     } catch (error) {
       void app("failed", String(error?.message ?? error));
     }

@@ -33,6 +33,8 @@ OWN_LIMIT_PATHS: Final[list[Pattern[str]]] = [
         r"^/api/roms/upload/(?!start/?$)[^/]+/?$",
     )
 ]
+# The one upload a kiosk visitor's read scopes allow, held to the patcher's own limit.
+KIOSK_UPLOAD_PATH: Final[Pattern[str]] = re.compile(r"^/api/roms/\d+/patch/?$")
 
 
 async def _with_body_limit(
@@ -162,7 +164,9 @@ class BodySizeLimitMiddleware:
                 detail="Not authenticated",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        elif getattr(user, "is_kiosk_guest", False):
+        elif getattr(user, "is_kiosk_guest", False) and not KIOSK_UPLOAD_PATH.match(
+            scope["path"]
+        ):
             max_size = self.anonymous_max_size
             too_large = _too_large(max_size)
         elif any(pattern.match(scope["path"]) for pattern in self.own_limit_paths):

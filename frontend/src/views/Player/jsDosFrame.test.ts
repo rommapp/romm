@@ -67,6 +67,7 @@ const host = {
   pushChanges: vi.fn<JsDosHost["pushChanges"]>(() => Promise.resolve()),
   setFullscreen: vi.fn<JsDosHost["setFullscreen"]>((on) => Promise.resolve(on)),
   writeSetting: vi.fn<JsDosHost["writeSetting"]>(),
+  started: vi.fn<JsDosHost["started"]>(),
   failed: vi.fn<JsDosHost["failed"]>(),
 };
 
@@ -105,7 +106,8 @@ beforeAll(async () => {
     },
     host,
   );
-  await vi.waitFor(() => expect(dos.setNoCloud).toHaveBeenCalledWith(true));
+  await vi.waitFor(() => expect(host.started).toHaveBeenCalledOnce());
+  expect(dos.setNoCloud).toHaveBeenCalledWith(true);
   options = Dos.mock.calls[0]![1];
 });
 

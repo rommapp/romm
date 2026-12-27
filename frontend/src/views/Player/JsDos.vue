@@ -174,9 +174,20 @@ async function setFullscreen(on: boolean): Promise<boolean> {
   return isFullscreen.value;
 }
 
+// Nothing is running, so give the launch view back for another try.
+function abortPlay(reason: string) {
+  console.error("[js-dos] Start failed", reason);
+  snackbar.error(t("play.stream-error-generic"));
+  stopDos();
+  saveSync.stop();
+  frameDocument.value = "";
+  gameRunning.value = false;
+}
+
 function onFrameLoad() {
   const view = frame.value?.contentWindow;
-  if (!view || !rom.value) return;
+  const target = rom.value;
+  if (!view || !target) return;
   if (!launch) {
     // The page js-dos ran in is gone, and what it had not saved with it.
     dos?.close();
@@ -190,16 +201,13 @@ function onFrameLoad() {
     pushChanges,
     setFullscreen,
     writeSetting: writeJsDosSetting,
-    failed: (reason) => {
-      console.error("[js-dos] Start failed", reason);
-      snackbar.error(t("play.stream-error-generic"));
-    },
+    started: () => playSession.start(target),
+    failed: abortPlay,
   });
   launch = null;
   if (isFullscreen.value) dos.fullscreenChanged(true);
   // Browsers deliver keyboard input only to the focused frame.
   focusFromInput(frame.value);
-  playSession.start(rom.value);
 }
 
 watch(isFullscreen, (on) => dos?.fullscreenChanged(on));
