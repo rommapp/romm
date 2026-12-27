@@ -39,7 +39,7 @@ const expanded = computed({
 const overflows = computed(() => height.value > COLLAPSED_HEIGHT_PX);
 const clipped = computed(() => overflows.value && !expanded.value);
 
-// Tabbing to a link below the fold has to bring it into view.
+// A focused link below the fold would stay hidden, so expand the text.
 function revealFocused(event: FocusEvent) {
   if (!clipped.value || !clipEl.value) return;
   const target = event.target as HTMLElement;
@@ -92,8 +92,8 @@ function revealFocused(event: FocusEvent) {
   mask-image: linear-gradient(to bottom, black 60%, transparent);
 }
 
-/* Contains the Markdown's margins, so the measured height is the full one.
-   InfoPanel keeps line breaks, which would space out the rendered HTML. */
+/* `flow-root` keeps the Markdown's margins inside the measured height, and
+   `normal` stops InfoPanel's kept line breaks from spacing out the HTML. */
 .r-plat-desc__content {
   display: flow-root;
   white-space: normal;

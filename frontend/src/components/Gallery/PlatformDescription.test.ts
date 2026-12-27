@@ -73,18 +73,21 @@ describe("PlatformDescription", () => {
   it.each([
     { where: "below the fold", bottom: 400, expanded: "true" },
     { where: "above the fold", bottom: 50, expanded: "false" },
-  ])("focusing a link $where", async ({ bottom, expanded }) => {
-    const { wrapper, clip } = await render(900);
-    const link = wrapper.get("a");
-    vi.spyOn(clip.element, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(0, 0, 600, 120),
-    );
-    vi.spyOn(link.element, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(0, bottom - 20, 50, 20),
-    );
+  ])(
+    "sets aria-expanded to $expanded when a link $where is focused",
+    async ({ bottom, expanded }) => {
+      const { wrapper, clip } = await render(900);
+      const link = wrapper.get("a");
+      vi.spyOn(clip.element, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 600, 120),
+      );
+      vi.spyOn(link.element, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, bottom - 20, 50, 20),
+      );
 
-    await link.trigger("focusin");
+      await link.trigger("focusin");
 
-    expect(wrapper.get("button").attributes("aria-expanded")).toBe(expanded);
-  });
+      expect(wrapper.get("button").attributes("aria-expanded")).toBe(expanded);
+    },
+  );
 });

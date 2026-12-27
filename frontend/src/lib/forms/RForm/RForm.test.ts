@@ -23,7 +23,7 @@ describe("RForm Enter-to-submit", () => {
   });
 
   it.each(["button", "link", "editor"])(
-    "leaves Enter in a %s to that control",
+    "leaves Enter to a focused %s",
     async (control) => {
       const wrapper = mountForm();
 

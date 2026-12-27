@@ -60,7 +60,8 @@ const formRef = ref<InstanceType<typeof RForm> | null>(null);
 const customName = ref<string>(props.platform.display_name);
 const description = ref<string>(props.platform.description ?? "");
 const descriptionLabelId = useId();
-// The narrow settings column hides whatever doesn't fit, so only the essentials.
+// The narrow settings column hides buttons that don't fit, so the toolbar has
+// only the essentials.
 const DESCRIPTION_TOOLBAR: ToolbarNames[] = [
   "bold",
   "italic",
