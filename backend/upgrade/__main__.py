@@ -66,10 +66,14 @@ def main() -> int:
     except (UpgradeError, BackupError) as exc:
         log.critical(str(exc))
         return 1
-    except (sa.exc.DBAPIError, OSError) as exc:
+    except Exception as exc:
+        # The backup's own cursors raise the driver's errors as they are.
+        driver_error = build_engine().engine.dialect.loaded_dbapi.Error
+        if not isinstance(exc, (sa.exc.DBAPIError, driver_error, OSError)):
+            raise
         log.critical(
-            f"The database or a disk stopped answering: {exc}. Nothing is lost. The next "
-            "start puts right what was under way."
+            f"The database or a disk refused a step, or stopped answering: {exc}. "
+            "Nothing is lost. The next start puts right what was under way."
         )
         return 1
 

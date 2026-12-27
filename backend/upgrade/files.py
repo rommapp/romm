@@ -30,12 +30,18 @@ def _journal() -> Path | None:
     return Path(path) if path else None
 
 
-def _write_down(journal: Path, entries: Iterable[dict[str, str]]) -> None:
-    with journal.open("a", encoding="utf-8", errors="surrogateescape") as stream:
-        for entry in entries:
-            stream.write(json.dumps(entry) + "\n")
-        stream.flush()
-        os.fsync(stream.fileno())
+def _write_down(journal: Path, entries: list[dict[str, str]]) -> None:
+    """Add to the journal in one step, so one that ends early is a damaged one."""
+    old = _lines(journal)[1:]
+    lines = [json.dumps({"entries": len(old) + len(entries)}), *old]
+    lines += [json.dumps(entry) for entry in entries]
+    replace_file(journal, "\n".join(lines) + "\n")
+
+
+def _lines(journal: Path) -> list[str]:
+    if not journal.exists():
+        return []
+    return journal.read_text("utf-8", "surrogateescape").splitlines()
 
 
 def move_all(moves: Iterable[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
@@ -51,7 +57,7 @@ def move_all(moves: Iterable[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
     ]
     journal = _journal()
     if journal and wanted:
-        _write_down(journal, ({"from": str(s), "to": str(t)} for s, t in wanted))
+        _write_down(journal, [{"from": str(s), "to": str(t)} for s, t in wanted])
     done = []
     for source, target in wanted:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +73,7 @@ def copy_all(copies: Iterable[tuple[Path, Path]]) -> None:
     wanted = [(s, t) for s, t in copies if s.is_file() and not t.exists()]
     journal = _journal()
     if journal and wanted:
-        _write_down(journal, ({"copied": str(s), "to": str(t)} for s, t in wanted))
+        _write_down(journal, [{"copied": str(s), "to": str(t)} for s, t in wanted])
     for source, target in wanted:
         target.parent.mkdir(parents=True, exist_ok=True)
         # Under another name until it is whole, as a file that exists is not copied again.
@@ -130,22 +136,20 @@ class Entry:
 
 def entries(journal: Path) -> list[Entry]:
     """The changes that were written down, oldest first."""
-    if not journal.exists():
-        return []
-    found = []
-    with journal.open(encoding="utf-8", errors="surrogateescape") as stream:
-        for line in stream:
-            # Only the last line can be cut short, and its move had not started.
-            if not line.endswith("\n"):
-                break
-            try:
-                entry = json.loads(line)
-                kind = next(kind for kind in Kind if kind in entry)
-                # An edit's draft is beside the journal, wherever that is now.
-                target = journal.parent / entry["to"]
-                found.append(Entry(kind, Path(entry[kind]), target))
-            except (ValueError, KeyError, TypeError, StopIteration) as exc:
-                raise ArchiveCorruptError(f"{journal} is damaged") from exc
+    found: list[Entry] = []
+    try:
+        header, *lines = [json.loads(line) for line in _lines(journal)] or [
+            {"entries": 0}
+        ]
+        for line in lines:
+            kind = next(kind for kind in Kind if kind in line)
+            # An edit's draft is beside the journal, wherever that is now.
+            target = journal.parent / line["to"]
+            found.append(Entry(kind, Path(line[kind]), target))
+        if header["entries"] != len(found):
+            raise ValueError("lines are missing")
+    except (ValueError, KeyError, TypeError, StopIteration) as exc:
+        raise ArchiveCorruptError(f"{journal} is damaged") from exc
     return found
 
 
@@ -207,7 +211,11 @@ def commit(journal: Path) -> None:
 
 def _drop_holding(journal: Path, *, only_empty: bool) -> None:
     name = f"{HOLDING_PREFIX}{journal.parent.name}"
-    parents = {entry.target.parent for entry in entries(journal)}
+    try:
+        parents = {entry.target.parent for entry in entries(journal)}
+    except ArchiveCorruptError as exc:
+        log.warning(f"Files the upgrade removed may be left in {name} folders: {exc}")
+        return
     folders = {folder for folder in parents if folder.name == name}
     for folder in folders:
         try:
@@ -218,11 +226,15 @@ def _drop_holding(journal: Path, *, only_empty: bool) -> None:
 
 
 def write_json(path: Path, data: object) -> None:
+    replace_file(path, json.dumps(data, indent=2))
+
+
+def replace_file(path: Path, text: str) -> None:
     """Replace `path` in one step, so a crash leaves the old or the new content."""
     temporary = path.with_name(f"{path.name}.tmp")
-    with temporary.open("w", encoding="utf-8") as stream:
+    with temporary.open("w", encoding="utf-8", errors="surrogateescape") as stream:
         make_private(stream.fileno(), 0o600)
-        json.dump(data, stream, indent=2)
+        stream.write(text)
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)

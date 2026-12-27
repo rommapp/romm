@@ -140,6 +140,28 @@ def attempt(
     return result | {"seconds": round(time.monotonic() - started, 1)}
 
 
+def undo_every_release(lab: Lab, report: Callable[[dict[str, Any]], None]) -> None:
+    """A plain upgrade that fails at its end, from each release."""
+    for release in lab.every_release():
+        started = time.monotonic()
+        try:
+            lab.reset(release)
+            before = lab.read()
+            code = lab.run("fail late")
+            problems = [] if code else ["the upgrade did not fail"]
+            if "This build fails after its last migration" not in lab.log:
+                problems.append("it stopped before the end")
+            problems += before.problems(lab.read())
+        except Exception:
+            problems = [f"harness: {traceback.format_exc()[-1500:]}"]
+        report(
+            {"engine": lab.kind, "release": release, "group": "every-release"}
+            | {"fault": "plain failure", "passed": not problems}
+            | {"problems": problems[:12]}
+            | {"seconds": round(time.monotonic() - started, 1)}
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, required=True)
@@ -147,8 +169,16 @@ def main() -> int:
     parser.add_argument("--out", type=Path, help="results, instead of the work folder")
     parser.add_argument("--engine", choices=ENGINES, required=True)
     parser.add_argument("--releases", type=lambda text: text.split(","))
+    parser.add_argument(
+        "--groups", nargs="+", choices=cases.GROUPS, default=cases.GROUPS
+    )
     parser.add_argument("--faults", type=lambda text: text.split(","))
     parser.add_argument("--phases", type=lambda text: text.split(","))
+    parser.add_argument(
+        "--every-release",
+        action="store_true",
+        help="only undo a plain failure, from every release in the fixtures",
+    )
     parser.add_argument("--scale", type=float, default=1.0, help="more or fewer points")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
@@ -161,25 +191,31 @@ def main() -> int:
     lab = Lab(args.engine, args.work, args.fixtures)
     lab.start()
     failed = 0
+
+    def report(result: dict[str, Any]) -> None:
+        nonlocal failed
+        line = json.dumps(result, ensure_ascii=False)
+        print(line[:600], flush=True)
+        with (out_folder / f"{args.engine}.jsonl").open("a") as out:
+            out.write(line + "\n")
+        if not result["passed"]:
+            failed += 1
+            told = [v for k, v in result.items() if k not in ("passed", "problems")]
+            name = "-".join(map(str, told)).replace("/", "-")
+            (logs / f"{name[:150]}.log").write_text(lab.log)
+
+    if args.every_release:
+        undo_every_release(lab, report)
+        return 1 if failed else 0
     for release in args.releases or RELEASES[args.engine]:
         trial = Trial(lab, release, random.Random(args.seed))  # nosec B311
         trial.rehearse()
-        for labels, case in cases.every(trial, args.scale):
+        for labels, case in cases.every(trial, args.scale, args.groups):
             if args.faults and labels["fault"] not in args.faults:
                 continue
             if args.phases and labels.get("phase") not in args.phases:
                 continue
-            result = attempt(trial, labels, case)
-            line = json.dumps(result, ensure_ascii=False)
-            print(line[:600], flush=True)
-            with (out_folder / f"{args.engine}.jsonl").open("a") as out:
-                out.write(line + "\n")
-            if not result["passed"]:
-                failed += 1
-                name = "-".join(
-                    str(v) for v in (args.engine, release, *labels.values())
-                )
-                (logs / f"{name[:150].replace('/', '-')}.log").write_text(lab.log)
+            report(attempt(trial, labels, case))
     return 1 if failed else 0
 
 

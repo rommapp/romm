@@ -90,6 +90,10 @@ class State:
         return found
 
 
+def version_key(tag: str) -> list[int]:
+    return [int(part) for part in tag.split(".")]
+
+
 def _stable(
     table: str, rows: list[dict[str, Any]], volatile: set[tuple[str, str]]
 ) -> list[str]:
@@ -218,6 +222,15 @@ class Lab:
         """`+latin1+latin1_swedish_ci/3.0.0` is a release on a variant of the engine."""
         variant, _, tag = release.rpartition("/")
         return self.fixtures / f"{self.kind}{variant}" / tag
+
+    def every_release(self) -> list[str]:
+        """Each release there is a fixture of, on every variant of the engine."""
+        found = []
+        for folder in sorted(self.fixtures.glob(f"{self.kind}*")):
+            variant = folder.name.removeprefix(self.kind)
+            tags = sorted(folder.iterdir(), key=lambda p: version_key(p.name))
+            found += [f"{variant}/{tag.name}" if variant else tag.name for tag in tags]
+        return found
 
     def reset(self, release: str) -> None:
         """Back to the fixture: the release's own database and files, and no backups."""
@@ -350,6 +363,17 @@ class Lab:
     # Readings
 
     def read(self) -> State:
+        """Again while the server still ends a statement of a killed migration."""
+        for _ in range(20):
+            try:
+                return self._read()
+            except sa.exc.OperationalError as exc:
+                if "concurrent DDL" not in str(exc):
+                    raise
+                time.sleep(1)
+        return self._read()
+
+    def _read(self) -> State:
         engine = sa.create_engine(self.url(True), poolclass=sa.NullPool)
         with engine.connect() as conn:
             rows, schema = (self._mysql if self.mysql else self._postgres)(conn)

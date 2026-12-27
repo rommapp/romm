@@ -87,14 +87,17 @@ def _repair_assets(conn: sa.Connection, name: str) -> None:
         if len(found) == 1:
             wanted[found[0]].append((row.id, target))
 
+    copies: list[tuple[Path, Path]] = []
+    moves: list[tuple[Path, Path]] = []
     for source, claims in wanted.items():
-        (_, first), *others = claims
+        targets = [target for _, target in claims]
         # A file with an owner stays, and the ROMs that shared it get a copy.
-        if source in owned:
-            files.copy_all((source, target) for _, target in claims)
-        else:
-            files.copy_all((source, target) for _, target in others)
-            files.move_all([(source, first)])
+        if source not in owned:
+            moves.append((source, targets.pop(0)))
+        copies += [(source, target) for target in targets]
+    files.copy_all(copies)
+    files.move_all(moves)
+    for claims in wanted.values():
         conn.execute(
             sa.update(table)
             .where(columns.id.in_([row_id for row_id, _ in claims]))

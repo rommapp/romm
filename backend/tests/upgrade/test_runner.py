@@ -538,6 +538,26 @@ def test_a_finished_restore_is_not_done_again_over_newer_data(
     assert (assets / "old" / "a.sav").exists()
 
 
+def test_files_go_back_without_the_database_file(
+    make_runner, engine: Engine, mocker, assets: Path
+):
+    """Once the database is back, only the list of moved files is still needed."""
+    runner = make_runner(HARM + "raise ValueError('broken')")
+    _cut_off(mocker, runner, "_verify_restored", runner)
+    folder = runner.store.backups()[0].path
+    with (folder / "database.sql.zst").open("ab") as damaged:
+        damaged.write(b"x")
+    away = folder.rename(folder.with_name("away"))
+    with pytest.raises(UpgradeError, match="Nothing was changed"):
+        make_runner(TO_HEAD).upgrade()
+    assert not (assets / "old" / "a.sav").exists()
+
+    away.rename(folder)
+    with pytest.raises(UpgradeError, match="was undone"):
+        make_runner("raise ValueError('no')").upgrade()
+    assert (assets / "old" / "a.sav").exists()
+
+
 JOIN = "run(\"INSERT INTO users (name) VALUES ('joined meanwhile')\")\n"
 
 

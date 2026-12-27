@@ -3,14 +3,14 @@
 import json
 import shutil
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from tools.upgrade_faults.lab import DATABASE, USER, mount_disk, sh
 
-from upgrade.engine import Marker, Phase
+from upgrade.engine import MARKER_TABLE, Marker, Phase
 from upgrade.locks import lock_key, lock_name
 from upgrade.mysql import MySQLEngine
 
@@ -21,16 +21,24 @@ type Case = tuple[dict[str, Any], Callable[[], list[str]]]
 KB = 1024
 
 
-def every(trial: Trial, scale: float) -> Iterator[Case]:
+GROUPS = ("strikes", "disks", "damage", "containers", "old-release", "rights")
+
+
+def every(trial: Trial, scale: float, groups: Collection[str]) -> Iterator[Case]:
     def many(count: int) -> int:
         return max(1, round(count * scale))
 
-    yield from strikes(trial, many)
-    yield from full_disks(trial, many)
-    yield from damage(trial)
-    yield from two_containers(trial, many)
-    yield from old_release_between(trial)
-    yield from rights_and_locks(trial)
+    made = {
+        "strikes": lambda: strikes(trial, many),
+        "disks": lambda: full_disks(trial, many),
+        "damage": lambda: damage(trial),
+        "containers": lambda: two_containers(trial, many),
+        "old-release": lambda: old_release_between(trial),
+        "rights": lambda: rights_and_locks(trial),
+    }
+    for group in groups:
+        for labels, case in made[group]():
+            yield {"group": group} | labels, case
 
 
 # a, b, c: something is killed at a moment
@@ -113,7 +121,7 @@ def _full_disk(trial: Trial, name: str, mode: str, fault: dict[str, Any]) -> lis
                 "-C",
                 str(lab.romm),
             )
-            lab.empty(lab.romm)
+            shutil.rmtree(lab.romm / "backups", ignore_errors=True)
             for folder in ("assets", "resources", "config", "library"):
                 (lab.romm / folder).mkdir(exist_ok=True)
             config = lab.romm / "config" / "config.yml"
@@ -317,7 +325,11 @@ def _went_back(
 ) -> list[str]:
     lab = trial.lab
     lab.run("good" if cut else "fail late", cut)
-    problems = [f"before going back: {p}" for p in trial.before.problems(lab.read())]
+    problems = [
+        f"before going back: {p}"
+        for p in trial.before.problems(lab.read())
+        if MARKER_TABLE not in p
+    ]
     content = use(trial)
     size = len(content)
     saves = lab.admin("SELECT COUNT(*) FROM saves", DATABASE)[0][0]
@@ -357,10 +369,17 @@ def rights_and_locks(trial: Trial) -> Iterator[Case]:
 
 
 def _unknown_marker(trial: Trial) -> list[str]:
-    engine = sa.create_engine(trial.lab.url(), poolclass=sa.NullPool)
+    """Refused with nothing changed, until told to carry on without that backup."""
+    lab = trial.lab
+    engine = sa.create_engine(lab.url(), poolclass=sa.NullPool)
     marker = Marker(Phase.MIGRATING, Path("/gone/20200101-000000"))
     MySQLEngine(engine, frozenset()).write_marker(marker)
-    return trial.completed()
+    problems = [] if lab.run("good") else ["it was not refused"]
+    left = trial.before.problems(lab.read())
+    problems += [p for p in left if MARKER_TABLE not in p]
+    if code := lab.run("good", ROMM_UPGRADE_WITHOUT_BACKUP="true"):
+        problems.append(f"exit code {code}")
+    return problems + trial.after.problems(lab.read(), trial.volatile)
 
 
 def _held_lock(trial: Trial) -> list[str]:
@@ -399,6 +418,7 @@ def _fewer_rights(trial: Trial, right: str) -> list[str]:
     else:
         lab.admin("ALTER TABLE roms OWNER TO postgres", DATABASE)
         lab.admin(f"GRANT ALL ON roms TO {USER}", DATABASE)
+    before = lab.read()
     try:
         code = lab.run("good")
         now = lab.read()
@@ -407,7 +427,11 @@ def _fewer_rights(trial: Trial, right: str) -> list[str]:
             lab.admin(f"GRANT ALL PRIVILEGES ON `{DATABASE}`.* TO '{USER}'@'%'")
         else:
             lab.admin(f"ALTER TABLE roms OWNER TO {USER}", DATABASE)
-    problems = [] if code == 0 else trial.before.problems(now)
+            # As if nothing was ever granted, which REVOKE does not do.
+            lab.admin(
+                "UPDATE pg_class SET relacl = NULL WHERE relname = 'roms'", DATABASE
+            )
+    problems = [] if code == 0 else before.problems(now)
     if code == 0:
         problems = trial.after.problems(now, trial.volatile)
     return problems + trial.completed()

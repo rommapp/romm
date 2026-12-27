@@ -97,6 +97,21 @@ def test_an_edit_is_undone_unless_the_file_changed_since(
     assert path.read_text() == after
 
 
+@pytest.mark.parametrize("lost", [9, 60, 1000])
+def test_a_journal_that_lost_its_end_is_noticed(journal, tmp_path: Path, lost: int):
+    for number in range(3):
+        source = tmp_path / f"old{number}"
+        source.write_text("a")
+        files.move_all([(source, tmp_path / f"new{number}")])
+    assert len(files.entries(journal)) == 3
+    whole = journal.read_bytes()
+    journal.write_bytes(whole[: max(len(whole) - lost, 5)])
+    with pytest.raises(ArchiveCorruptError):
+        files.undo(journal)
+    # The upgrade itself is done by then, so it only leaves something to tidy.
+    files.commit(journal)
+
+
 def test_an_edit_that_fails_changes_nothing(journal, tmp_path: Path):
     path = tmp_path / "config.yml"
     path.write_text("old")
