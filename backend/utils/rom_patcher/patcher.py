@@ -65,7 +65,7 @@ MIN_PATCH_OUTPUT_GROWTH_BYTES = 64 * 1024 * 1024
 _PATCHER_BASE_MEMORY_BYTES = 1024 * 1024 * 1024
 # RomPatcher.js keeps a patch as one JavaScript object per change, so one made of
 # tiny changes takes many times its size.
-_PATCHER_MEMORY_PER_PATCH_BYTE = 64
+_PATCHER_MEMORY_PER_PATCH_BYTE = 96
 
 # Exit code patcher.js uses when the patch declares too large an output.
 _OUTPUT_TOO_LARGE_EXIT_CODE = 3

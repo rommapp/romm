@@ -905,6 +905,65 @@ class TestRealPatcher:
         with pytest.raises(PatcherError, match="The patch"):
             await apply_patch(rom, patch, tmp_path / "patched.bin")
 
+    async def test_a_patch_of_single_byte_changes_fits_the_memory_limit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """UPS spends the most memory per patch byte, at three bytes a change."""
+        # Leaves a patch this small little more than its own share.
+        monkeypatch.setattr(rom_patcher, "_PATCHER_BASE_MEMORY_BYTES", 640 << 20)
+        changes = (8 << 20) // 3
+        source = b"\0" * changes * 2
+        target = b"\x01\0" * changes
+        body = b"UPS1" + _ups_number(len(source)) * 2 + b"\x80\x01\0" * changes
+        body += struct.pack("<II", zlib.crc32(source), zlib.crc32(target))
+        rom = tmp_path / "game.bin"
+        patch = tmp_path / "patch.ups"
+        output = tmp_path / "patched.bin"
+        rom.write_bytes(source)
+        patch.write_bytes(body + struct.pack("<I", zlib.crc32(body)))
+
+        assert await apply_patch(rom, patch, output) is True
+
+        assert output.read_bytes() == target
+
+    async def test_a_pmsr_patch_applies(self, tmp_path: Path):
+        rom = tmp_path / "game.bin"
+        patch = tmp_path / "patch.pmsr"
+        output = tmp_path / "patched.bin"
+        # The format is for one game, whose size every output is padded to.
+        size = 40 << 20
+        expected = bytearray(b"rom" * 1000 + bytes(size - 3000 + 10))
+        records = [(5, b"a" * 10), (12, b"b" * 300), (size - 90, b"c" * 100)]
+        rom.write_bytes(b"rom" * 1000)
+        data = b"PMSR" + struct.pack(">I", len(records))
+        for offset, change in records:
+            data += struct.pack(">II", offset, len(change)) + change
+            expected[offset : offset + len(change)] = change
+        patch.write_bytes(data)
+
+        await apply_patch(rom, patch, output)
+
+        assert output.read_bytes() == expected
+
+    async def test_a_vcdiff_patch_applies(self, tmp_path: Path):
+        rom = tmp_path / "game.bin"
+        patch = tmp_path / "patch.xdelta"
+        output = tmp_path / "patched.bin"
+        rom.write_bytes(bytes(range(100)))
+        # Add 3 bytes, run 5, copy 20 from the ROM and 10 from the output.
+        instructions = bytes([4, 0, 5, 19, 20, 19, 10])
+        data, addresses = b"newz", bytes([40, 100])
+        lengths = bytes([38, 0, len(data), len(instructions), len(addresses)])
+        delta = lengths + data + instructions + addresses
+        window = bytes([1, 100, 0, len(delta)]) + delta
+        # Each window copies from the start of its own output.
+        patch.write_bytes(b"\xd6\xc3\xc4\0\x04\x03app" + window * 2)
+
+        assert await apply_patch(rom, patch, output) is True
+
+        once = b"newzzzzz" + bytes(range(40, 60)) + b"newzzzzz" + b"\x28\x29"
+        assert output.read_bytes() == once * 2
+
     async def test_an_ips_patch_with_long_records_and_a_stray_end_byte_applies(
         self, tmp_path: Path
     ):
