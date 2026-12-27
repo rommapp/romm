@@ -338,7 +338,7 @@ def _maria_array_expr(
 
     branches = [branch(src) for src in sources]
     if preferred_by:
-        # After `manual_metadata`, which leads every chain.
+        # These go after `manual_metadata`, which leads every chain.
         branches[1:1] = [
             branch(src, f"{preferred_by} = '{src}' AND ") for src in sources[1:]
         ]
@@ -488,7 +488,7 @@ def _postgres_array_expr(
 ) -> str:
     branches = [f"NULLIF({src} -> '{key}', '[]'::jsonb)" for src in sources]
     if preferred_by:
-        # After `manual_metadata`, which leads every chain.
+        # These go after `manual_metadata`, which leads every chain.
         branches[1:1] = [
             f"CASE WHEN {preferred_by} = '{src}' THEN {value} ELSE NULL END"
             for src, value in zip(sources[1:], branches[1:], strict=True)

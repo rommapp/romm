@@ -31,14 +31,14 @@ def downgrade() -> None:
     conn = op.get_bind()
     present = GENRE_SOURCE_COLUMN in column_names(conn, "roms")
 
-    # A real write, so the triggers re-mirror the genres into roms_facets;
-    # rebuilding a generated column fires none.
+    # This write fires the triggers that mirror the genres into roms_facets,
+    # which rebuilding a generated column does not.
     if present:
         op.execute(
             f"UPDATE roms SET {GENRE_SOURCE_COLUMN} = NULL "  # nosec B608
             f"WHERE {GENRE_SOURCE_COLUMN} IS NOT NULL"
         )
-    # Runs on a replay too: a run that died after the ALTER left no view.
+    # This also runs on a replay, since a run that died after the ALTER left no view.
     rebuild_generated_columns(
         conn,
         add=genre_columns(is_postgresql(conn), with_genre_source=False),

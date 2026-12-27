@@ -5,8 +5,8 @@ from typing import Any, Final
 
 from config.config_manager import config_manager as cm
 
-# The provider columns with genres the `generated_genres` column can read, in
-# its own fallback order. The slug in `scan.priority.metadata` is the prefix.
+# The provider columns whose genres `generated_genres` can read, in its fallback
+# order. Each column's prefix is the provider's slug in `scan.priority.metadata`.
 GENRE_SOURCE_COLUMNS: Final = (
     "igdb_metadata",
     "moby_metadata",
