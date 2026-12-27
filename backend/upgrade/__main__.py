@@ -66,6 +66,12 @@ def main() -> int:
     except (UpgradeError, BackupError) as exc:
         log.critical(str(exc))
         return 1
+    except (sa.exc.DBAPIError, OSError) as exc:
+        log.critical(
+            f"The database or a disk stopped answering: {exc}. Nothing is lost. The next "
+            "start puts right what was under way."
+        )
+        return 1
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -79,8 +85,7 @@ def _run(args: argparse.Namespace) -> int:
                     f"{backup.id}  RomM {backup.version or '?'}  {revision}  {size} KB"
                 )
         case "backup":
-            runner.wait_for_database(60)
-            print(runner.backup(runner.engine.revisions()).id)
+            print(runner.backup_now().id)
         case "verify":
             for backup in runner.store.backups():
                 if args.backup in (None, backup.id):

@@ -10,8 +10,15 @@ import sqlalchemy as sa
 
 from logger.logger import log
 from upgrade.archive import ArchiveWriter, BackupError, TableDigest, read_statements
-from upgrade.engine import MARKER_TABLE, Engine, Progress, Snapshot, ddl_hash
-from upgrade.locks import lock_key
+from upgrade.engine import (
+    MARK_RESTORED,
+    MARKER_TABLE,
+    Engine,
+    Progress,
+    Snapshot,
+    ddl_hash,
+)
+from upgrade.locks import lock_key, take_migration_lock
 
 SESSION = (
     "SET client_encoding = 'UTF8'",
@@ -36,6 +43,8 @@ _NOT_EXTENSION = (
     "NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = {oid} "
     "AND d.classid = '{catalog}'::regclass AND d.deptype = 'e')"
 )
+# Every function a migration makes is named like this.
+_OWN_FUNCTIONS = r"romm\_%"
 _HERE = "current_schema()::regnamespace"
 
 
@@ -47,7 +56,14 @@ def _literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _among(names: list[str]) -> str:
+    """`= ANY` over names, where an empty list matches nothing."""
+    return f"= ANY (ARRAY[{', '.join(map(_literal, names))}]::text[])"
+
+
 class PostgresEngine(Engine):
+    # The schema may be shared, so only RomM's tables and what they use are touched.
+
     @staticmethod
     def _run(conn: sa.Connection, sql: str) -> None:
         # A raw cursor: an empty parameter list would make each % a placeholder.
@@ -64,10 +80,16 @@ class PostgresEngine(Engine):
 
     def lift_limits(self, conn: sa.Connection) -> None:
         for sql in LIMITS:
-            try:
-                self._run(conn, f"SAVEPOINT limits; {sql}; RELEASE limits")
-            except Exception:
-                self._run(conn, "ROLLBACK TO SAVEPOINT limits")
+            self._try(conn, sql)
+
+    def _try(self, conn: sa.Connection, sql: str) -> bool:
+        """Run a statement the server may refuse without losing the transaction."""
+        try:
+            self._run(conn, f"SAVEPOINT attempt; {sql}; RELEASE attempt")
+        except Exception:
+            self._run(conn, "ROLLBACK TO SAVEPOINT attempt")
+            return False
+        return True
 
     def _session(self, conn: sa.Connection) -> None:
         for sql in SESSION:
@@ -89,40 +111,52 @@ class PostgresEngine(Engine):
             + _NOT_EXTENSION.format(oid="c.oid", catalog="pg_class")
             + " ORDER BY relname",
         )
-        return [name for (name,) in rows if name != MARKER_TABLE]
+        return [name for (name,) in rows if self.owns(name)]
 
     def _regclass(self, name: str) -> str:
         return f"{_literal(quote(name))}::regclass"
 
-    def _types(self, conn: sa.Connection) -> list[tuple[str, str]]:
+    def _types(self, conn: sa.Connection, tables: list[str]) -> list[tuple[str, str]]:
+        """The enum types that columns of `tables` have."""
         rows = self._rows(
             conn,
             "SELECT t.typname, string_agg(quote_literal(e.enumlabel), ', ' "
             "ORDER BY e.enumsortorder) FROM pg_type t "
             "JOIN pg_enum e ON e.enumtypid = t.oid "
-            f"WHERE t.typnamespace = {_HERE} AND "  # nosec B608
+            f"WHERE t.typnamespace = {_HERE} AND EXISTS (SELECT 1 "  # nosec B608
+            "FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+            f"WHERE c.relnamespace = {_HERE} AND c.relname {_among(tables)} "
+            "AND NOT a.attisdropped AND a.atttypid IN (t.oid, t.typarray)) AND "
             + _NOT_EXTENSION.format(oid="t.oid", catalog="pg_type")
             + " GROUP BY t.typname ORDER BY t.typname",
         )
         return [(n, f"CREATE TYPE {quote(n)} AS ENUM ({labels})") for n, labels in rows]
 
-    def _functions(self, conn: sa.Connection) -> list[tuple[str, str]]:
-        """Each function's droppable signature and the statement that makes it."""
+    def _functions(
+        self, conn: sa.Connection, tables: list[str]
+    ) -> list[tuple[str, str, bool]]:
+        """Each function's signature, how to make it, and whether it is RomM's own."""
         return [
-            (signature, sql)
-            for signature, sql in self._rows(
+            (signature, sql, own)
+            for signature, sql, own in self._rows(
                 conn,
                 "SELECT quote_ident(p.proname) || '(' || "
                 "pg_get_function_identity_arguments(p.oid) || ')', "
-                "pg_get_functiondef(p.oid) FROM pg_proc p "
+                f"pg_get_functiondef(p.oid), p.proname LIKE '{_OWN_FUNCTIONS}' "
+                "OR EXISTS (SELECT 1 FROM pg_trigger g JOIN pg_class c "
+                "ON c.oid = g.tgrelid WHERE g.tgfoid = p.oid "
+                f"AND c.relnamespace = {_HERE} AND c.relname {_among(tables)}) "
+                "FROM pg_proc p "
                 f"WHERE p.prokind = 'f' AND p.pronamespace = {_HERE} AND "  # nosec B608
                 + _NOT_EXTENSION.format(oid="p.oid", catalog="pg_proc")
                 + " ORDER BY p.oid",
             )
         ]
 
-    def _sequences(self, conn: sa.Connection) -> list[dict[str, Any]]:
-        """Sequences of their own; an identity column brings its own along."""
+    def _sequences(
+        self, conn: sa.Connection, tables: list[str]
+    ) -> list[dict[str, Any]]:
+        """The sequences `tables` own or take defaults from."""
         rows = self._rows(
             conn,
             "SELECT c.relname, format_type(s.seqtypid, NULL), s.seqstart, s.seqincrement, "
@@ -133,7 +167,12 @@ class PostgresEngine(Engine):
             "AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i') "
             "LEFT JOIN pg_class t ON t.oid = d.refobjid "
             "LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid "
-            f"WHERE c.relnamespace = {_HERE} ORDER BY c.relname",  # nosec B608
+            f"WHERE c.relnamespace = {_HERE} AND (t.relname {_among(tables)} "  # nosec B608
+            "OR EXISTS (SELECT 1 FROM pg_depend u JOIN pg_attrdef f ON f.oid = u.objid "
+            "JOIN pg_class o ON o.oid = f.adrelid "
+            "WHERE u.classid = 'pg_attrdef'::regclass AND u.refobjid = c.oid "
+            f"AND o.relnamespace = {_HERE} AND o.relname {_among(tables)})) "
+            "ORDER BY c.relname",
         )
         keys = "name type start increment min max cache cycle table column identity".split()
         sequences = [dict(zip(keys, row, strict=True)) for row in rows]
@@ -242,6 +281,22 @@ class PostgresEngine(Engine):
         )
         return [(name, kind, body.rstrip().rstrip(";")) for name, kind, body in rows]
 
+    def _views_on(self, conn: sa.Connection, tables: list[str]) -> set[str]:
+        """Views that read one of `tables`, directly or through another view."""
+        rows = self._rows(
+            conn,
+            "WITH RECURSIVE reads AS (SELECT DISTINCT r.ev_class AS oid, "
+            "d.refobjid AS on_oid FROM pg_rewrite r JOIN pg_depend d "
+            "ON d.objid = r.oid AND d.classid = 'pg_rewrite'::regclass "
+            "AND d.refclassid = 'pg_class'::regclass WHERE d.refobjid <> r.ev_class), "
+            "found AS (SELECT oid FROM pg_class "
+            f"WHERE relnamespace = {_HERE} AND relname {_among(tables)} "  # nosec B608
+            "UNION SELECT reads.oid FROM reads JOIN found ON found.oid = reads.on_oid) "
+            "SELECT relname FROM pg_class JOIN found USING (oid) "
+            "WHERE relkind IN ('v', 'm')",
+        )
+        return {name for (name,) in rows}
+
     def _copy_out(
         self, conn: sa.Connection, table: str, columns: list[str]
     ) -> Iterator[bytes]:
@@ -297,11 +352,13 @@ class PostgresEngine(Engine):
             conn,
             "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' ORDER BY 1",
         ):
+            result.ddl[f"extension {name}"] = ""
             emit(f"CREATE EXTENSION IF NOT EXISTS {quote(name)}")
-        for name, sql in self._types(conn):
+        tables = [t for t in self._tables(conn) if only is None or t in only]
+        for name, sql in self._types(conn, tables):
             result.ddl[f"type {name}"] = ddl_hash(sql)
             emit(sql)
-        sequences = self._sequences(conn)
+        sequences = self._sequences(conn, tables)
         for seq in sequences:
             if seq["identity"]:
                 continue
@@ -311,11 +368,11 @@ class PostgresEngine(Engine):
                 f"MAXVALUE {seq['max']} START WITH {seq['start']} CACHE {seq['cache']}"
                 + (" CYCLE" if seq["cycle"] else "")
             )
-        for signature, sql in self._functions(conn):
-            result.ddl[f"function {signature}"] = ddl_hash(sql)
-            emit(sql)
+        for signature, sql, own in self._functions(conn, tables):
+            if own:
+                result.ddl[f"function {signature}"] = ddl_hash(sql)
+                emit(sql)
 
-        tables = [t for t in self._tables(conn) if only is None or t in only]
         for done, table in enumerate(tables):
             if progress:
                 progress(done, len(tables))
@@ -354,6 +411,8 @@ class PostgresEngine(Engine):
             for _, sql in self._indexes(conn, table):
                 emit(sql)
         for name, kind, body in self._views(conn):
+            if not self.owns(name):
+                continue
             what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
             sql = f"CREATE {what} {quote(name)} AS {body}"
             result.ddl[f"view {name}"] = ddl_hash(sql)
@@ -385,30 +444,44 @@ class PostgresEngine(Engine):
 
     def restore(self, path: Path, dumped: Snapshot) -> None:
         with self._reader() as conn:
+            take_migration_lock(conn)
             self._run(conn, "BEGIN")
             self._session(conn)
-            present = self._tables(conn)
-            foreign = [t for t in present if not self.owns(t)]
-            if foreign:
-                # Its keys and types tie into what is dropped, so all of it goes back.
-                log.warning(
-                    "Tables RomM did not make go back to the backup too: "
-                    + ", ".join(foreign)
-                )
+            tables = self._tables(conn)
+            types = self._types(conn, tables)
+            sequences = self._sequences(conn, tables)
+            functions = self._functions(conn, tables)
+            others = self._others_that_go(conn, tables, functions)
             for name, kind, _ in reversed(self._views(conn)):
-                what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
-                self._run(conn, f"DROP {what} IF EXISTS {quote(name)} CASCADE")
-            for table in present:
-                if self.owns(table) or table in dumped.tables:
-                    self._run(conn, f"DROP TABLE IF EXISTS {quote(table)} CASCADE")
-            for signature, _ in self._functions(conn):
-                self._run(conn, f"DROP FUNCTION IF EXISTS {signature} CASCADE")
-            for seq in self._sequences(conn):
-                self._run(conn, f"DROP SEQUENCE IF EXISTS {quote(seq['name'])} CASCADE")
-            for name, _ in self._types(conn):
-                self._run(conn, f"DROP TYPE IF EXISTS {quote(name)} CASCADE")
+                if self.owns(name):
+                    what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
+                    self._run(conn, f"DROP {what} IF EXISTS {quote(name)} CASCADE")
+            for table in tables:
+                self._run(conn, f"DROP TABLE IF EXISTS {quote(table)} CASCADE")
+            # Whatever another app uses as well refuses to go, and is not made twice.
+            for signature, _, own in functions:
+                if own:
+                    self._try(conn, f"DROP FUNCTION IF EXISTS {signature}")
+            for seq in sequences:
+                self._try(conn, f"DROP SEQUENCE IF EXISTS {quote(seq['name'])}")
+            for name, _ in types:
+                self._try(conn, f"DROP TYPE IF EXISTS {quote(name)}")
+            for (name,) in self._rows(conn, "SELECT extname FROM pg_extension"):
+                if name != "plpgsql" and f"extension {name}" not in dumped.ddl:
+                    self._try(conn, f"DROP EXTENSION {quote(name)}")
+            left = tuple(
+                f"CREATE {kind} {quote(name)} AS "
+                for kind, name in self._rows(
+                    conn,
+                    "SELECT 'TYPE', typname FROM pg_type WHERE typtype = 'e' "  # nosec B608
+                    f"AND typnamespace = {_HERE} UNION ALL SELECT 'SEQUENCE', relname "
+                    f"FROM pg_class WHERE relkind = 'S' AND relnamespace = {_HERE}",
+                )
+            )
 
             for statement in read_statements(path, TERMINATORS):
+                if statement.sql.startswith(left):
+                    continue
                 if statement.copy_lines is None:
                     self._run(conn, statement.sql)
                     continue
@@ -416,9 +489,69 @@ class PostgresEngine(Engine):
                 with cursor, cursor.copy(statement.sql) as copy:
                     for line in statement.copy_lines:
                         copy.write(line)
+            for what, sql in others:
+                if not self._try(conn, sql):
+                    log.warning(f"{what} is not RomM's, and could not be put back")
+            if sa.inspect(conn).has_table(MARKER_TABLE):
+                self._run(conn, MARK_RESTORED)
             self._run(conn, "COMMIT")
 
+    def _others_that_go(
+        self,
+        conn: sa.Connection,
+        tables: list[str],
+        functions: list[tuple[str, str, bool]],
+    ) -> list[tuple[str, str]]:
+        """What other apps built on RomM's tables, which goes when those are dropped."""
+        found = []
+        rows_of = self._rows(
+            conn,
+            "SELECT quote_ident(p.proname) || '(' || "
+            "pg_get_function_identity_arguments(p.oid) || ')' FROM pg_proc p "
+            "JOIN pg_depend d ON d.objid = p.oid AND d.classid = 'pg_proc'::regclass "
+            "JOIN pg_type t ON t.oid = d.refobjid JOIN pg_class c ON c.oid = t.typrelid "
+            f"WHERE c.relnamespace = {_HERE} AND c.relname {_among(tables)}",  # nosec B608
+        )
+        for signature, sql, own in functions:
+            if not own and (signature,) in rows_of:
+                found.append((f"Function {signature}", sql))
+        on_ours = self._views_on(conn, tables)
+        for name, kind, body in self._views(conn):
+            if name in on_ours and not self.owns(name):
+                what = "MATERIALIZED VIEW" if kind == "m" else "VIEW"
+                made = [f"CREATE {what} {quote(name)} AS {body}"]
+                made += [sql for _, sql in self._indexes(conn, name)]
+                found.append((f"View {name}", "; ".join(made)))
+        for name, table, body in self._rows(
+            conn,
+            "SELECT k.conname, k.conrelid::regclass::text, pg_get_constraintdef(k.oid) "
+            "FROM pg_constraint k JOIN pg_class c ON c.oid = k.confrelid "
+            "JOIN pg_class o ON o.oid = k.conrelid "
+            f"WHERE k.contype = 'f' AND c.relnamespace = {_HERE} "  # nosec B608
+            f"AND c.relname {_among(tables)} AND k.conparentid = 0 AND NOT "
+            f"(o.relnamespace = {_HERE} AND o.relname {_among(tables)})",
+        ):
+            # Rows added since may point at ones the backup lacks, hence NOT VALID.
+            valid = "" if body.endswith("NOT VALID") else " NOT VALID"
+            sql = f"ALTER TABLE {table} ADD CONSTRAINT {quote(name)} {body}{valid}"
+            found.append((f"Foreign key {name} of {table}", sql))
+        return found
+
     # Locks
+
+    def _migration_owners(self, conn: sa.Connection) -> list[int]:
+        rows = self._rows(
+            conn,
+            "SELECT l.pid FROM pg_locks l WHERE l.locktype = 'advisory' "
+            "AND l.granted AND l.classid = 0 AND l.database = "
+            "(SELECT oid FROM pg_database WHERE datname = current_database()) "
+            f"AND l.objid = {lock_key('migrate')}",  # nosec B608
+        )
+        return [pid for (pid,) in rows]
+
+    def migration_running(self) -> bool:
+        with self._reader() as conn:
+            return bool(self._migration_owners(conn))
 
     def hold_lock(self) -> sa.Connection | None:
         conn = self._reader()
@@ -431,21 +564,14 @@ class PostgresEngine(Engine):
         return None
 
     def end_stray_migration(self) -> None:
-        key = lock_key("migrate")
         with self._reader() as conn:
             for attempt in range(1200):
-                owners = self._rows(
-                    conn,
-                    "SELECT l.pid FROM pg_locks l WHERE l.locktype = 'advisory' "
-                    "AND l.granted AND l.classid = 0 AND l.database = "
-                    "(SELECT oid FROM pg_database WHERE datname = current_database()) "
-                    f"AND l.objid = {key}",  # nosec B608
-                )
+                owners = self._migration_owners(conn)
                 if not owners:
                     return
                 if attempt == 0:
                     log.info("Stopping a migration that is still running on the server")
-                    for (pid,) in owners:
+                    for pid in owners:
                         self._run(conn, f"SELECT pg_terminate_backend({pid})")
                 time.sleep(0.5)
         raise BackupError("A migration is still running on the database server")

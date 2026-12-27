@@ -15,7 +15,10 @@ from upgrade.runner import Runner, Settings
 from upgrade.store import Store
 from utils.database import get_db_url
 
-OWN_TABLES = frozenset({"users", "roms", "saves", "odd", "made_by_upgrade"})
+OWN_TABLES = frozenset(
+    {"users", "roms", "saves", "odd", "made_by_upgrade"}
+    | {"rom_names", "a_view_on_a_view"}
+)
 JSON_TYPES = {"postgresql": "JSONB"}
 VIEW = "CREATE VIEW rom_names AS SELECT id, name FROM roms"
 
@@ -62,7 +65,8 @@ def library(database: sa.Engine) -> sa.Engine:
         "name_length INTEGER GENERATED ALWAYS AS (LENGTH(name)) STORED)",
         "CREATE INDEX idx_roms_name ON roms (name)",
         f"CREATE TABLE saves (id {serial} PRIMARY KEY, rom_id INTEGER NOT NULL, "
-        "path VARCHAR(200), FOREIGN KEY (rom_id) REFERENCES roms (id) ON DELETE CASCADE)",
+        "path VARCHAR(200), updated_at TIMESTAMP DEFAULT '2024-01-01 00:00:00', "
+        "FOREIGN KEY (rom_id) REFERENCES roms (id) ON DELETE CASCADE)",
         VIEW,
         "CREATE VIEW a_view_on_a_view AS SELECT name FROM rom_names",
     ]

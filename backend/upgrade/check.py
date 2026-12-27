@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from logger.logger import log
 from models import load_all_models
 from models.base import BaseModel
+from upgrade.locks import take_migration_lock
 from upgrade.store import Backup
 from utils.database import get_db_url
 
@@ -53,6 +54,7 @@ def main() -> int:
     load_all_models()
     engine = sa.create_engine(get_db_url())
     with engine.connect() as conn, Session(conn) as session:
+        take_migration_lock(conn)
         problems = lost_rows(conn, backup) + unreadable_models(session)
         roms = backup.snapshot.tables.get("roms")
         now = conn.scalar(sa.text("SELECT COUNT(*) FROM roms")) or 0
