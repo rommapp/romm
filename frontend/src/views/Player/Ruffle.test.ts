@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   exitLeave: vi.fn(),
   routeLeaveGuard: null as ((to: { fullPath: string }) => unknown) | null,
   getRom: vi.fn(),
+  openRuffle: vi.fn(),
   playSessionStart: vi.fn(),
   flushPlaySession: vi.fn(),
   push: vi.fn(),
@@ -42,6 +43,11 @@ vi.mock("@/composables/usePlayerExit", () => ({
 }));
 
 vi.mock("@/utils/saveSync", () => import("@/test-utils/deviceSaveSync"));
+
+vi.mock("@/utils/ruffleFrame", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/ruffleFrame")>()),
+  openRuffle: mocks.openRuffle,
+}));
 
 vi.mock("@/plugins/router", () => ({
   ROUTES: { ROM: "rom", PLATFORM: "platform" },
@@ -103,25 +109,21 @@ const rom = {
   rom_user: { status: null },
 };
 
-// Swallow the Ruffle runtime <script> injections; the test drives
-// window.RufflePlayer directly.
-beforeEach(() => {
-  const appendChild = document.body.appendChild.bind(document.body);
-  vi.spyOn(document.body, "appendChild").mockImplementation((node) =>
-    (node as Element).tagName === "SCRIPT" ? node : appendChild(node),
-  );
-});
+let frameDocument: Document;
 
 beforeEach(() => {
+  // happy-dom gives a srcdoc frame no document of its own.
+  frameDocument = document.implementation.createHTMLDocument();
+  const frame = HTMLIFrameElement.prototype;
+  vi.spyOn(frame, "contentDocument", "get").mockReturnValue(frameDocument);
+  vi.spyOn(frame, "contentWindow", "get").mockReturnValue(window);
   localStorage.clear();
   saveSyncMocks.prepare.mockResolvedValue([]);
   saveSyncMocks.capture.mockResolvedValue(undefined);
   saveSyncMocks.push.mockResolvedValue(true);
   mocks.confirm.mockResolvedValue(false);
   mocks.getRom.mockResolvedValue({ data: rom });
-  window.RufflePlayer = {
-    newest: () => null,
-  } as unknown as typeof window.RufflePlayer;
+  mocks.openRuffle.mockResolvedValue(null);
 });
 
 function makeRuffleSource(): RuffleSourceAPI {
@@ -155,6 +157,8 @@ async function mountAndPlay(): Promise<VueWrapper> {
   await wrapper.get(".r-player__play").trigger("click");
   await flushPromises();
   await nextTick();
+  await wrapper.get("iframe").trigger("load");
+  await flushPromises();
   return wrapper;
 }
 
@@ -166,14 +170,29 @@ function dispatchUnload(): Event {
 
 describe("Ruffle launch", () => {
   it("guards the unload once a player is running", async () => {
-    window.RufflePlayer = {
-      newest: () => makeRuffleSource(),
-    } as unknown as typeof window.RufflePlayer;
+    mocks.openRuffle.mockResolvedValue(makeRuffleSource());
 
     const wrapper = await mountAndPlay();
 
     expect(mocks.playSessionStart).toHaveBeenCalledOnce();
     expect(dispatchUnload().defaultPrevented).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("runs the game in a frame that cannot navigate the app", async () => {
+    const source = makeRuffleSource();
+    mocks.openRuffle.mockResolvedValue(source);
+
+    const wrapper = await mountAndPlay();
+    const frame = wrapper.get("iframe");
+
+    expect(frame.attributes("srcdoc")).toContain("Content-Security-Policy");
+    expect(frame.attributes("sandbox")).toContain("allow-scripts");
+    expect(frame.attributes("sandbox")).not.toContain("allow-top-navigation");
+    expect(frameDocument.body.children).toHaveLength(1);
+    expect(source.createPlayer().load).toHaveBeenCalledWith(
+      expect.objectContaining({ allowScriptAccess: false }),
+    );
     wrapper.unmount();
   });
 
@@ -214,9 +233,7 @@ function stored(bytes: Uint8Array): string {
 
 describe("Ruffle saves", () => {
   beforeEach(() => {
-    window.RufflePlayer = {
-      newest: () => makeRuffleSource(),
-    } as unknown as typeof window.RufflePlayer;
+    mocks.openRuffle.mockResolvedValue(makeRuffleSource());
   });
 
   it("syncs saves left in storage and restores the synced copy", async () => {
@@ -249,7 +266,7 @@ describe("Ruffle saves", () => {
     expect(saveSyncMocks.push).toHaveBeenCalled();
     expect(localStorage.getItem(`${HOST}/${SWF_KEY}`)).toBeNull();
     expect(mocks.exitLeave).toHaveBeenCalledWith("/rom/1");
-    expect(document.querySelector("#r-ruffle-stage > *")).toBeNull();
+    expect(frameDocument.body.children).toHaveLength(0);
     wrapper.unmount();
   });
 
@@ -304,7 +321,7 @@ describe("Ruffle saves", () => {
     );
     expect(mocks.exitLeave).not.toHaveBeenCalled();
     expect(localStorage.getItem(`${HOST}/${SWF_KEY}`)).toBe(stored(sol(3)));
-    expect(document.getElementById("r-ruffle-stage")?.children).toHaveLength(1);
+    expect(frameDocument.body.children).toHaveLength(1);
     wrapper.unmount();
   });
 });
