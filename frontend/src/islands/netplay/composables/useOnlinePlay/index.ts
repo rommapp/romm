@@ -176,6 +176,8 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   const stats = shallowRef<SessionStats | null>(null);
 
   let seat: Seat | null = null;
+  /** Counts the rooms entered or given up, so a cancelled one goes no further. */
+  let entry = 0;
   const names = new Map<string, string>();
   let context: AudioContext | null = null;
   let audio: FrameAudio | null = null;
@@ -230,6 +232,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     if (!rom || !coreName || step.value !== "browse") return;
     step.value = "entering";
     error.value = null;
+    const current = ++entry;
     wakeAudio();
     let entering: Seat | null = null;
     try {
@@ -238,7 +241,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
         throw new EntryFailure("core");
       });
       const deviceId = await thisDevice();
-      if (!alive.value) return;
+      if (!alive.value || current !== entry) return;
       entering = sitDown(
         rom,
         loaded,
@@ -259,7 +262,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       update();
       await loadOwnGame(entering, rom);
     } catch (cause) {
-      if (entering && seat !== entering) return;
+      if (current !== entry || (entering && seat !== entering)) return;
       error.value = reasonOf(cause);
       standUp();
       if (error.value !== "password") void refresh();
@@ -283,8 +286,9 @@ export function useOnlinePlay(input: OnlinePlayInput) {
         for (const id of ids) names.set(id, players[id]!.player_name);
         for (const id of ids) if (id !== self) mesh.add(id);
         for (const id of mesh.links.keys()) {
-          // A seated player may only have lost the server, and is still on the line.
-          if (!ids.includes(id) && !match.seats.includes(id)) mesh.remove(id);
+          // Without a goodbye they may only have lost the server, and come back
+          // with this line's message count.
+          if (!ids.includes(id) && match.saidGoodbye(id)) mesh.remove(id);
         }
         match.setPlayers(ids);
       },
@@ -333,7 +337,10 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       onChange: () => {
         if (seat?.match === match) update();
       },
-      onFrame: (machine) => audio?.push(machine.sound()),
+      onFrame: (machine) => {
+        takeBaseline(machine);
+        audio?.push(machine.sound());
+      },
       onLinkSave: (bytes) => void store(battery, bytes),
       onResync: () => snackbar.warning(t("netplay.drifted")),
     });
@@ -392,6 +399,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   }
 
   const fetchingTheirs = new Set<string>();
+  const theirBackoff = createRetryBackoff();
   /** In a link room, reads the other player's game from RomM as well. */
   async function loadTheirGame(at: Seat) {
     const peer =
@@ -400,15 +408,20 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     if (!tag) return;
     const key = cartridgeKey(tag);
     if (at.cartridges.has(key) || fetchingTheirs.has(key)) return;
+    if (!theirBackoff.ready()) return;
     fetchingTheirs.add(key);
     try {
       const { data } = await romApi.getRom({ romId: tag.romId });
       const cartridge = await downloadGame(data, tag.files);
       if (cartridge.hash !== tag.hash) throw new Error("Another version");
       at.cartridges.set(key, cartridge);
-      if (seat === at) update();
+      theirBackoff.reset();
+      if (seat !== at) return;
+      if (error.value === "theirGame") error.value = null;
+      update();
     } catch (cause) {
       console.error("Reading the other player's game failed", cause);
+      theirBackoff.failed();
       if (seat === at) error.value = "theirGame";
     } finally {
       fetchingTheirs.delete(key);
@@ -450,7 +463,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     updateGame(seat);
   }
 
-  function updateGame({ match, mesh }: Seat) {
+  function updateGame({ match, mesh, room }: Seat) {
     const before = game.phase;
     game.phase = match.phase;
     game.ended = match.ended;
@@ -462,7 +475,9 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     game.pausedBy =
       match.pausedBy === null ? null : (names.get(match.pausedBy) ?? "");
     game.savePending = match.savePending;
-    const lines = [...mesh.links.values()];
+    const lines = [...mesh.links]
+      .filter(([id]) => id in room.players || match.seats.includes(id))
+      .map(([, line]) => line);
     game.path = lines.some(({ path }) => path === "silent")
       ? "silent"
       : lines.some(({ path }) => path === "relay")
@@ -535,6 +550,10 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       audio = new FrameAudio(context, machine.sampleRate);
       audio.setVolume(volume);
     }
+  }
+
+  /** Takes the starting save once a frame ran, as some cores only then report its real size. */
+  function takeBaseline(machine: Machine) {
     if (baselined || !seat) return;
     baselined = true;
     const saves = machine.saves();
@@ -545,14 +564,14 @@ export function useOnlinePlay(input: OnlinePlayInput) {
 
   /** The host's save as of the newest frame no later input can change. */
   function settledSave({ match }: Seat): Uint8Array<ArrayBuffer> | null {
-    if (!match.ownsSave) return null;
+    if (!match.ownsSave || !baselined) return null;
     let bytes: Uint8Array<ArrayBuffer> | null = null;
     match.atSettled((machine) => (bytes = machine.saves()[0] ?? null));
     return bytes;
   }
 
   async function store(battery: BatterySave, bytes: Uint8Array<ArrayBuffer>) {
-    const outcome = await battery.write(bytes, await screenshot());
+    const outcome = await battery.write(bytes, screenshot());
     if (outcome === "synced") {
       backoff.reset();
       tracker.markUploaded(bytes);
@@ -621,7 +640,10 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   async function leave() {
     const at = seat;
     if (!at || leaving.value) {
-      if (!at) step.value = "browse";
+      if (!at) {
+        entry++;
+        step.value = "browse";
+      }
       return;
     }
     leaving.value = true;
@@ -652,11 +674,15 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   function standUp() {
     const at = seat;
     seat = null;
+    theirBackoff.reset();
     stopTicker?.();
     stopTicker = null;
     audio?.close();
     audio = null;
     controls = null;
+    // The next stage opens at full volume with its menu closed.
+    volume = 1;
+    handsOff = false;
     canvas = null;
     drawn = -1;
     baselined = false;
@@ -737,6 +763,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
       canvas = element?.getContext("2d") ?? null;
       drawn = -1;
     },
+    usesKey: (code: number) => controls?.uses(code) ?? false,
     pressKey: (code: number) => {
       wakeAudio();
       return controls?.press(code) ?? false;

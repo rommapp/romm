@@ -413,6 +413,17 @@ class TestWebRtcSignalRelay:
         assert await_args is not None
         assert await_args.kwargs["to"] == "sid-peer"
 
+    async def test_relays_a_request_for_a_new_offer(self, server, rooms):
+        rooms.store["room-1"] = _room()
+        rooms.store["room-1"]["players"]["guest"] = _player("sid-peer", "Guest", 2)
+        server.sessions["sid"] = {"session_id": "room-1"}
+
+        await webrtc_signal("sid", {"target": "sid-peer", "requestRenegotiate": True})
+
+        await_args = server.emit.await_args
+        assert await_args is not None
+        assert await_args.args[1]["requestRenegotiate"] is True
+
     async def test_drops_a_signal_from_a_socket_with_no_room(
         self, mocker, server, rooms
     ):

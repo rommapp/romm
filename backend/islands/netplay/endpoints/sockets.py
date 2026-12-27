@@ -91,6 +91,7 @@ class WebRTCSignalData(TypedDict, total=False):
     candidate: Any
     offer: Any
     answer: Any
+    requestRenegotiate: bool
 
 
 async def _save_session(sid: str, values: dict[str, Any]) -> None:
@@ -620,6 +621,7 @@ async def webrtc_signal(sid: str, data: WebRTCSignalData) -> None:
         "candidate": data.get("candidate"),
         "offer": data.get("offer"),
         "answer": data.get("answer"),
+        "requestRenegotiate": data.get("requestRenegotiate") is True,
     }
     await netplay_socket_handler.socket_server.emit("webrtc-signal", payload, to=target)
 

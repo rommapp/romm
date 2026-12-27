@@ -299,6 +299,22 @@ describe("Match", () => {
     expect(late.stats!.desyncs).toBe(0);
   });
 
+  it("adds a seat for a player who comes in while every seat is taken", async () => {
+    const room = new Room(["a", "b"]);
+    await room.play("a");
+    await room.run(100, mash);
+    const late = room.enter("c");
+    await room.run(10);
+    late.setReady(true);
+    await room.run(400, mash);
+    for (const match of room.matches.values()) {
+      expect(match.seats).toEqual(["a", "b", "c"]);
+      expect(match.phase).toBe("playing");
+      expect(match.stats!.checked).toBeGreaterThan(3);
+      expect(match.stats!.desyncs).toBe(0);
+    }
+  });
+
   it("refuses a state larger than the machine's", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const room = new Room(["a", "b"]);

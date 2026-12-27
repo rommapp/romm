@@ -101,8 +101,17 @@ watch(
   },
 );
 
+const CTRL = 17;
+const ALT = 18;
+
+/** Whether a key is the menu's or a shortcut's; a mapped modifier makes no shortcut. */
 function isTyping(event: KeyboardEvent) {
-  return menuOpen.value || event.ctrlKey || event.metaKey || event.altKey;
+  return (
+    menuOpen.value ||
+    event.metaKey ||
+    (event.ctrlKey && !props.play.usesKey(CTRL)) ||
+    (event.altKey && !props.play.usesKey(ALT))
+  );
 }
 
 useEventListener(window, "keydown", (event: KeyboardEvent) => {

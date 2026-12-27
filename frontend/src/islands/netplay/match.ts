@@ -179,6 +179,11 @@ export class Match {
     );
   }
 
+  /** Whether a peer left for good, rather than losing the server. */
+  saidGoodbye(peer: string): boolean {
+    return this.left.has(peer);
+  }
+
   hasLeft(peer: string): boolean {
     return this.left.has(peer) || !this.players.includes(peer);
   }
@@ -403,7 +408,7 @@ export class Match {
     );
   }
 
-  /** Gives an empty seat to a player who came into the room mid-game. */
+  /** Gives an empty seat, or a new one, to a player who came into the room mid-game. */
   private seatNewcomer(): void {
     if (this.phase !== "playing" || this.options.link) return;
     if (this.authority() !== this.options.self) return;
@@ -418,8 +423,14 @@ export class Match {
     const at = this.seats.findIndex(
       (id) => id === null || missing.includes(id),
     );
-    if (!newcomer || at < 0) return;
-    this.relaunch(this.seats.map((id, seat) => (seat === at ? newcomer : id)));
+    if (!newcomer) return;
+    if (at >= 0) {
+      this.relaunch(
+        this.seats.map((id, seat) => (seat === at ? newcomer : id)),
+      );
+    } else if (this.seats.length < Math.min(SEATS, this.players.length)) {
+      this.relaunch([...this.seats, newcomer]);
+    }
   }
 
   /** Puts everyone back on one machine after a drift. */

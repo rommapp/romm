@@ -56,6 +56,14 @@ describe("ControlReader", () => {
     expect(reader.read()).toEqual({ buttons: 0, sticks: 0 });
   });
 
+  it("tells which keys the game uses, modifiers included", () => {
+    const reader = new ControlReader({ 8: { value: "ctrl" } }, false, NO_PADS);
+    expect(reader.uses(17)).toBe(true);
+    expect(reader.uses(18)).toBe(false);
+    expect(reader.press(17)).toBe(true);
+    expect(reader.read().buttons).toBe(1 << 8);
+  });
+
   it("reads a pad, its stick steering a console that has none", () => {
     const pads = [gamepad([0, 9], [-1, 0, 0, 0])];
     const flat = new ControlReader(controlsFor(7, null), false, () => pads);

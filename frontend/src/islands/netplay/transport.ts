@@ -377,7 +377,8 @@ export class Mesh {
     let relayed = false;
     for (const link of this.links.values()) {
       link.sendDirect(bytes);
-      relayed ||= !link.isDirect();
+      // A silent peer is pinged, and gets the inputs again once it answers.
+      relayed ||= link.path !== "silent" && !link.isDirect();
     }
     if (relayed && this.options.relay.ready) this.options.relay.datagram(bytes);
   }

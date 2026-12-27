@@ -175,6 +175,19 @@ describe("RoomClient", () => {
     expect(socket.sent.at(-1)![1]).toMatchObject({ password: "hush" });
   });
 
+  it("does not join twice when a drop swallowed the first answer", async () => {
+    socket.answers = [[null, PLAYERS]];
+    await room.join("r1", TICKET);
+    socket.drop();
+    socket.connect();
+    socket.drop();
+    socket.answers = [[null, PLAYERS]];
+    socket.connect();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(events.onReturn).toHaveBeenCalledOnce();
+    expect(socket.names()).toEqual(["join-room", "join-room", "join-room"]);
+  });
+
   it("opens its room again when the server forgot it", async () => {
     socket.answers = [[null], ["Room not found"], [null]];
     await room.open("r1", TICKET, { roomName: "x", maxPlayers: 2 });

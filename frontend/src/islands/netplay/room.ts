@@ -68,6 +68,8 @@ export class RoomClient implements Relay {
     password?: string | undefined;
   } | null = null;
   private inRoom = false;
+  /** Counts the tries to come back, so one that a later drop overtook changes nothing. */
+  private rejoins = 0;
   private rejoinTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly handlers: [string, Listener][];
 
@@ -217,7 +219,9 @@ export class RoomClient implements Relay {
   private async rejoin(): Promise<void> {
     clearTimeout(this.rejoinTimer);
     const { place } = this;
-    if (!place || !this.socket.connected) return;
+    if (!place || this.inRoom || !this.socket.connected) return;
+    const attempt = ++this.rejoins;
+    const isStale = () => this.place !== place || this.rejoins !== attempt;
     try {
       await this.request(
         "join-room",
@@ -227,7 +231,7 @@ export class RoomClient implements Relay {
         place.password,
       );
     } catch (error) {
-      if (this.place !== place) return;
+      if (isStale()) return;
       const reason = error instanceof RoomRefused ? error.reason : null;
       // Everyone dropped at once, so the server forgot the room: its opener makes it again.
       if (reason === "missing" && place.open) {
@@ -240,7 +244,7 @@ export class RoomClient implements Relay {
             place.password,
           );
         } catch {
-          this.retryRejoin();
+          if (!isStale()) this.retryRejoin();
           return;
         }
       } else {
@@ -249,7 +253,7 @@ export class RoomClient implements Relay {
         return;
       }
     }
-    if (this.place !== place) return;
+    if (isStale()) return;
     this.inRoom = true;
     this.events.onReturn();
   }

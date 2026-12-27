@@ -194,9 +194,13 @@ export class ControlReader {
     }
   }
 
+  uses(code: number): boolean {
+    return this.keys.has(code);
+  }
+
   /** Whether the game uses this key, so the page should not. */
   press(code: number): boolean {
-    if (!this.keys.has(code)) return false;
+    if (!this.uses(code)) return false;
     this.held.add(code);
     return true;
   }

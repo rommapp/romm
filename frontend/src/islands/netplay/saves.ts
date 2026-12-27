@@ -72,14 +72,17 @@ export class BatterySave {
     return !bytesEqual(bytes, this.synced);
   }
 
-  /** Stores `bytes` as the newest save, unless the server has them already. */
+  /**
+   * Stores `bytes` as the newest save, unless the server has them already. Queued
+   * at once, so `settled` waits for a screenshot still being taken.
+   */
   write(
     bytes: Uint8Array<ArrayBuffer>,
-    screenshot?: ArrayBuffer,
+    screenshot?: Promise<ArrayBuffer | undefined>,
   ): Promise<WriteOutcome | null> {
     const job = this.queue.then(async () => {
       if (!this.session || !this.hasChanges(bytes)) return null;
-      const content = this.content(bytes, screenshot);
+      const content = this.content(bytes, await screenshot);
       // Kept before the attempt, so a dropped connection cannot lose it.
       const kept = await pendingAssetStore.write({
         id: this.pendingId,
