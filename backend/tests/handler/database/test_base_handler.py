@@ -1,7 +1,10 @@
+import ast
+
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.dialects.mysql import mysqldb
 from sqlalchemy.exc import DBAPIError
+from tests.app_sources import BACKEND_ROOT
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT
 
 from exceptions.database_exceptions import UnstorableValueError
@@ -230,3 +233,30 @@ def test_a_value_inside_a_list_or_json_is_refused() -> None:
             conn.execute(sa.select(1).where(column.in_(["ok", "\ud800"])))
         with pytest.raises(UnstorableValueError):
             conn.execute(sa.select(json_value))
+
+
+def test_a_database_error_leaves_the_values_out():
+    with pytest.raises(DBAPIError) as failed, sync_engine.connect() as connection:
+        connection.execute(sa.text("SELECT :value FROM no_such_table"), {"value": "pw"})
+
+    assert "no_such_table" in str(failed.value)
+    assert "'pw'" not in str(failed.value)
+
+
+def test_every_engine_leaves_the_values_out_of_its_errors():
+    sources = [
+        path
+        for path in BACKEND_ROOT.rglob("*.py")
+        if path.relative_to(BACKEND_ROOT).parts[0] != "tests"
+    ]
+    engines = [
+        (path.name, {keyword.arg for keyword in node.keywords})
+        for path in sources
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "create_engine"
+    ]
+
+    assert engines
+    assert [name for name, options in engines if "hide_parameters" not in options] == []

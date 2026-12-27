@@ -43,11 +43,13 @@ def migrate_to_supported_engine() -> None:
     if not os.path.exists(f"{SQLITE_DB_BASE_PATH}/romm.db"):
         return None
 
-    engine = create_engine(get_db_url(), pool_pre_ping=True)
+    engine = create_engine(get_db_url(), pool_pre_ping=True, hide_parameters=True)
     session = sessionmaker(bind=engine, expire_on_commit=False)
 
     sqlite_engine = create_engine(
-        f"sqlite:////{SQLITE_DB_BASE_PATH}/romm.db", pool_pre_ping=True
+        f"sqlite:////{SQLITE_DB_BASE_PATH}/romm.db",
+        pool_pre_ping=True,
+        hide_parameters=True,
     )
     sqlite_session = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
 

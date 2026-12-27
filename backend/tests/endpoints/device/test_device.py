@@ -36,6 +36,34 @@ class TestDeviceEndpoints:
         assert "device_id" in data
         assert "created_at" in data
 
+    @pytest.mark.parametrize(
+        ("field", "limit"),
+        [
+            ("name", 255),
+            ("hostname", 255),
+            ("platform", 50),
+            ("client", 50),
+            ("client_version", 50),
+            ("ip_address", 45),
+            ("mac_address", 17),
+        ],
+    )
+    def test_a_field_longer_than_its_column_is_refused(
+        self, client, access_token: str, field: str, limit: int
+    ):
+        headers = {"Authorization": f"Bearer {access_token}"}
+        fits = client.post("/api/devices", json={field: "x" * limit}, headers=headers)
+        too_long = {field: "x" * (limit + 1)}
+
+        assert fits.status_code == status.HTTP_201_CREATED
+        device_url = f"/api/devices/{fits.json()['device_id']}"
+        for response in (
+            client.post("/api/devices", json=too_long, headers=headers),
+            client.put(device_url, json=too_long, headers=headers),
+        ):
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+            assert response.json()["detail"][0]["loc"] == ["body", field]
+
     def test_register_device_minimal(self, client, access_token: str):
         response = client.post(
             "/api/devices",

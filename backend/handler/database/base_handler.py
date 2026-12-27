@@ -32,6 +32,8 @@ sync_engine = create_engine(
     pool_pre_ping=True,
     pool_recycle=DB_POOL_RECYCLE_SECONDS,
     echo=False,
+    # Its errors are logged, and the values can hold credentials.
+    hide_parameters=True,
 )
 sync_session = sessionmaker(bind=sync_engine, expire_on_commit=False)
 
