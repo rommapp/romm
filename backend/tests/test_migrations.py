@@ -1307,7 +1307,10 @@ def test_the_genre_source_revision_downgrades_to_the_fixed_genre_order(
             assert not has_column(connection, "roms", GENRE_SOURCE_COLUMN)
             assert genres(connection) == [["Shooter"], ["Shooter"]]
 
+            # A run that died after its ALTER left no view for the replay to find.
+            connection.execute(sa.text("DROP VIEW roms_metadata"))
             migration.downgrade()
+            assert sa.inspect(connection).has_table("roms_metadata")
             migration.upgrade()
 
         # A ROM no scan has ranked yet keeps the fixed order.

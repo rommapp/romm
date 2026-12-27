@@ -24,6 +24,7 @@ from models.limits import TITLE_ID_MAX_LENGTH
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     FULL_PATH_HASH_LENGTH,
+    GENRE_SOURCE_MAX_LENGTH,
     IFDB_ID_MAX_LENGTH,
     RomFacets,
     RomSearch,
@@ -74,7 +75,6 @@ IFDB_METADATA_COLUMN = "ifdb_metadata"
 
 GENRES_COLUMN = "generated_genres"
 GENRE_SOURCE_COLUMN = "genre_source"
-GENRE_SOURCE_LENGTH = 32
 
 # Provider precedence per array column, as 0098 and 0112 left it; 0123
 # appended Steam at the lowest precedence, and 0169 GOG after it.
@@ -855,7 +855,7 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
     sa.Column("arcadedb_metadata", CustomJSON()),
     sa.Column("ifdb_id", sa.String(length=IFDB_ID_MAX_LENGTH)),
     sa.Column(IFDB_METADATA_COLUMN, CustomJSON()),
-    sa.Column(GENRE_SOURCE_COLUMN, sa.String(length=GENRE_SOURCE_LENGTH)),
+    sa.Column(GENRE_SOURCE_COLUMN, sa.String(length=GENRE_SOURCE_MAX_LENGTH)),
 ]
 
 

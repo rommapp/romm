@@ -124,7 +124,7 @@ from utils.fulltext import (
     fulltext_settings,
     split_fulltext_words,
 )
-from utils.genre_sources import GENRE_SOURCE_COLUMNS, compute_genre_source
+from utils.genre_sources import GENRE_INPUT_COLUMNS, compute_genre_source
 from utils.media_types import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
@@ -354,7 +354,7 @@ _DERIVED_ROM_COLUMNS: tuple[
 ] = (
     ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
     ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
-    ("genre_source", GENRE_SOURCE_COLUMNS, compute_genre_source),
+    ("genre_source", GENRE_INPUT_COLUMNS, compute_genre_source),
 )
 
 # Filter dropdowns read the narrow `roms_facets` mirror instead of `roms`,

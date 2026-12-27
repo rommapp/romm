@@ -59,7 +59,7 @@ from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, ExactText, is_non_blank
-from utils.genre_sources import GENRE_SOURCE_COLUMNS, compute_genre_source
+from utils.genre_sources import GENRE_INPUT_COLUMNS, compute_genre_source
 from utils.release_types import RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types
 from utils.title_folding import SEARCH_TITLE_SEPARATOR, alias_key, fold_search_title
 
@@ -82,6 +82,7 @@ AUDIO_TAG_MAX_LENGTH = 512
 ARCADEDB_ID_MAX_LENGTH = 32
 # Max length of an IFDB id; the ones issued so far have at most 16 characters.
 IFDB_ID_MAX_LENGTH = 32
+GENRE_SOURCE_MAX_LENGTH = 32
 
 # Every provider's metadata column; `manual_metadata` holds the user's own overrides.
 PROVIDER_METADATA_COLUMNS: Final = (
@@ -1312,7 +1313,9 @@ class Rom(BaseModel):
     min_age: Mapped[int | None] = mapped_column(Integer(), nullable=True)
     # The provider column whose genres `generated_genres` tries first after the
     # manual ones, kept by `compute_genre_source` on every write and scan.
-    genre_source: Mapped[str | None] = mapped_column(String(length=32), default=None)
+    genre_source: Mapped[str | None] = mapped_column(
+        String(length=GENRE_SOURCE_MAX_LENGTH), default=None
+    )
 
     crc_hash: Mapped[str | None] = mapped_column(String(length=100))
     md5_hash: Mapped[str | None] = mapped_column(String(length=100))
@@ -1798,7 +1801,7 @@ DERIVED_SOURCE_COLUMNS = (
     *SEARCH_TITLE_COLUMNS,
     *MIN_AGE_SOURCE_COLUMNS,
     *RELEASE_TYPE_SOURCE_COLUMNS,
-    *GENRE_SOURCE_COLUMNS,
+    *GENRE_INPUT_COLUMNS,
 )
 
 
@@ -1870,11 +1873,9 @@ def _refresh_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
 @event.listens_for(Rom, "before_update")
 def _refresh_genre_source(_mapper: Any, _connection: Any, rom: Rom) -> None:
     state = inspect(rom)
-    if any(
-        state.attrs[column].history.has_changes() for column in GENRE_SOURCE_COLUMNS
-    ):
+    if any(state.attrs[column].history.has_changes() for column in GENRE_INPUT_COLUMNS):
         rom.genre_source = compute_genre_source(
-            {column: getattr(rom, column) for column in GENRE_SOURCE_COLUMNS}
+            {column: getattr(rom, column) for column in GENRE_INPUT_COLUMNS}
         )
 
 
