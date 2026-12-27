@@ -185,6 +185,8 @@ from models.rom import (
     PINNED_MEDIA_KEY_PATTERN,
     PINNED_MEDIA_MAX_ITEMS,
     PROVIDER_METADATA_COLUMNS,
+    ROM_NAME_MAX_LENGTH,
+    UPC_MAX_LENGTH,
     LockableField,
     Rom,
     RomFile,
@@ -2074,9 +2076,9 @@ async def get_rom_content(
 class PhysicalRomCreateForm(BaseModel):
     platform_id: int = Field(..., ge=1)
     """Platform the game belongs to."""
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=ROM_NAME_MAX_LENGTH)
     """Game name to match metadata against."""
-    upc: str | None = None
+    upc: str | None = Field(default=None, max_length=UPC_MAX_LENGTH)
     """UPC/EAN/barcode of the physical copy."""
     metadata_sources: ValueList[str] | None = None
     """Metadata providers to match against; defaults to all enabled."""

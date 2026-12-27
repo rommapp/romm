@@ -39,6 +39,7 @@ from exceptions.fs_exceptions import (
 from handler.redis_handler import redis_lock
 from logger.logger import log
 from models.base import (
+    FILE_NAME_MAX_LENGTH,
     PICO8_CARTRIDGE_EXTENSION,
     compute_file_extension,
     compute_file_name_no_ext,
@@ -551,6 +552,8 @@ class FSRomsHandler(FSHandler):
         )
 
     def parse_tags(self, fs_name: str) -> ParsedTags:
+        # Each unclosed bracket rereads the rest of the name.
+        fs_name = fs_name[:FILE_NAME_MAX_LENGTH]
         tags = [
             chunk.strip()
             for tag in (m[0] or m[1] for m in GENERIC_TAG_REGEX.findall(fs_name))

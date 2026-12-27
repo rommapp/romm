@@ -43,6 +43,7 @@ from handler.filesystem.roms_handler import (
     rename_lock_key,
 )
 from handler.redis_handler import redis_lock
+from models.base import FILE_NAME_MAX_LENGTH
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
 from utils.archives import (
@@ -156,6 +157,13 @@ class TestFSRomsHandler:
             m.setattr("handler.filesystem.roms_handler.cm.get_config", lambda: cnfg)
 
             assert handler.get_roms_fs_structure("n64") == expected
+
+    def test_parse_tags_reads_no_further_than_a_name_can_go(
+        self, handler: FSRomsHandler
+    ):
+        name = "x" * (FILE_NAME_MAX_LENGTH - len("(USA)")) + "(USA)"
+
+        assert handler.parse_tags(f"{name}(Europe)").regions == ["USA"]
 
     def test_parse_tags_regions_and_languages(self, handler: FSRomsHandler):
         """Test parse_tags method with regions and languages"""

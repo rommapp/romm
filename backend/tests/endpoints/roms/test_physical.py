@@ -8,7 +8,7 @@ from tests.scan_rom_stubs import MOCK_IGDB_ID, fake_scan_rom
 
 from handler.database import db_rom_handler
 from models.platform import Platform
-from models.rom import Rom
+from models.rom import ROM_NAME_MAX_LENGTH, UPC_MAX_LENGTH, Rom
 
 
 @patch("endpoints.roms.download_rom_resources", new_callable=AsyncMock)
@@ -250,3 +250,26 @@ def test_physical_rom_intermingles_in_listing(
     assert listing.status_code == status.HTTP_200_OK
     ids = {item["id"] for item in listing.json()["items"]}
     assert {rom.id, physical_id}.issubset(ids)
+
+
+@pytest.mark.parametrize(
+    ("field", "limit"), [("name", ROM_NAME_MAX_LENGTH), ("upc", UPC_MAX_LENGTH)]
+)
+@patch("endpoints.roms.scan_rom", side_effect=fake_scan_rom)
+def test_a_physical_rom_field_fits_its_column(
+    scan_rom_mock: AsyncMock,
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    field: str,
+    limit: int,
+):
+    response = client.post(
+        "/api/roms/physical",
+        headers=bearer(access_token),
+        json={"platform_id": platform.id, field: "(" * (limit + 1)},
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.json()["detail"][0]["type"] == "string_too_long"
+    scan_rom_mock.assert_not_called()
