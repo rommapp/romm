@@ -1,8 +1,4 @@
-"""Bounds every zip read by the bytes in the file rather than by what it declares.
-
-Importing this module patches `zipfile`, so each `ZipFile` in the process gets
-Deflate64 support, a member limit and bounded reads.
-"""
+"""Bounds zip reads by the bytes in the file; importing it patches `zipfile`."""
 
 import lzma
 import os

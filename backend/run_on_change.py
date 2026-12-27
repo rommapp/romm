@@ -1,11 +1,4 @@
-"""Runs a command for each batch of file changes under a folder.
-
-Usage: python3 run_on_change.py FOLDER COMMAND [ARG ...]
-
-Like the watchfiles CLI, except that the command gets its changes on standard input,
-as a batch can outgrow an environment variable, and runs to its end unless this
-process group is stopped. Changes made meanwhile are its next batch.
-"""
+"""Runs `run_on_change.py FOLDER COMMAND [ARG ...]`: the command, per batch of file changes."""
 
 import json
 import subprocess  # trunk-ignore(bandit/B404)
