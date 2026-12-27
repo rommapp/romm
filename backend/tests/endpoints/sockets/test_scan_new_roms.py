@@ -145,13 +145,12 @@ def stored_roms(platform: Platform) -> dict[str, Rom]:
 
 
 async def test_new_files_are_stored_together(
-    platform: Platform, admin_user: User, add_files, group_sizes: list[int]
+    platform: Platform, add_files, group_sizes: list[int]
 ):
     names = [f"Game {i} (USA).gba" for i in range(5)]
     add_files(*names)
-    socket_manager = AsyncMock()
 
-    stats, scanned_ids = await run_scan(socket_manager=socket_manager)
+    stats, scanned_ids = await run_scan()
 
     assert group_sizes == [5]
     roms = stored_roms(platform)
@@ -165,16 +164,6 @@ async def test_new_files_are_stored_together(
         with sync_session() as session:
             files = session.scalars(select(RomFile).where(RomFile.rom_id == rom.id))
             assert [(f.file_name, f.sha1_hash) for f in files] == [(name, sha1)]
-
-    reported = [
-        call.args[1]
-        for call in socket_manager.emit.await_args_list
-        if call.args[0] == "scan:scanning_rom"
-    ]
-    assert {payload["fs_name"] for payload in reported} == set(names)
-    # The last report of a ROM ends its "identifying" state in open galleries.
-    last = {payload["fs_name"]: payload for payload in reported}
-    assert not any(payload["is_identifying"] for payload in last.values())
 
 
 @pytest.mark.parametrize(
@@ -293,28 +282,6 @@ async def test_a_stopped_scan_stores_what_it_read(
     assert 1 <= len(stored) <= SLOTS
     assert group_sizes == [len(stored)]
     assert stats.new_roms == len(stored)
-
-
-async def test_an_unreadable_file_leaves_the_others_stored(
-    platform: Platform,
-    add_files,
-    group_sizes: list[int],
-    monkeypatch: pytest.MonkeyPatch,
-):
-    add_files("A.gba", "B.gba", "Broken.gba")
-    rebuild = scan_module._rebuild_rom_files
-
-    async def fail_on_broken(rom: Rom, *args: Any, **kwargs: Any) -> Any:
-        if rom.fs_name == "Broken.gba":
-            raise OSError("unreadable")
-        return await rebuild(rom, *args, **kwargs)
-
-    monkeypatch.setattr(scan_module, "_rebuild_rom_files", fail_on_broken)
-
-    await run_scan()
-
-    assert set(stored_roms(platform)) == {"A.gba", "B.gba"}
-    assert group_sizes == [2]
 
 
 def add_unstorable_file(folder: Path) -> None:

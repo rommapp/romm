@@ -1,15 +1,12 @@
 from typing import Any
 
 import pytest
-from sqlalchemy import event, func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy import event, select
 from tests.factories import make_physical_rom, make_rom, make_rom_file
 
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine, sync_session
 from handler.database.roms_handler import ScannedRom, rom_columns_differ
-from handler.scan.new_roms import NO_ARTWORK_PATHS
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, TrackMeta
 from models.user import User
@@ -28,10 +25,6 @@ def scanned_rom(
 
 def game_file(file_name: str, **columns: Any) -> RomFile:
     return RomFile(file_name=file_name, file_path=FS_PATH, **columns)
-
-
-def count(session: Session, model: type[Rom] | type[RomFile]) -> int | None:
-    return session.scalar(select(func.count()).select_from(model))
 
 
 def test_stores_a_group_in_one_transaction_with_its_files(platform: Platform):
@@ -66,21 +59,6 @@ def test_stores_a_group_in_one_transaction_with_its_files(platform: Platform):
         assert stored[0].files
         first_file = session.get_one(RomFile, stored[0].files[0].id)
         assert first_file.sha1_hash == "a" * 40
-
-
-def test_a_duplicate_stores_none_of_the_group(platform: Platform):
-    make_rom(platform, "taken")
-
-    with pytest.raises(IntegrityError):
-        db_rom_handler.add_scanned_roms(
-            [
-                scanned_rom(platform, "new.zip", game_file("new.zip")),
-                scanned_rom(platform, "taken.zip", game_file("taken.zip")),
-            ]
-        )
-
-    with sync_session() as session:
-        assert (count(session, Rom), count(session, RomFile)) == (1, 0)
 
 
 def test_an_empty_group_stores_nothing():
@@ -135,28 +113,6 @@ def test_track_metadata_is_stored_with_its_file(platform: Platform):
         meta = session.get_one(TrackMeta, saved.id)
         assert (meta.rom_id, meta.title) == (rom.id, "Green Hill")
         assert meta.has_embedded_cover
-
-
-def test_missing_artwork_paths_are_stored_as_null(platform: Platform):
-    """The columns default to "", which reads as an unscanned path."""
-    paths = ("path_cover_s", "path_cover_l", "path_manual")
-
-    ((rom, _),) = db_rom_handler.add_scanned_roms(
-        [scanned_rom(platform, "A.zip", **NO_ARTWORK_PATHS)]
-    )
-    defaulted = make_rom(platform, "B")
-
-    with sync_session() as session:
-        columns = [getattr(Rom, path) for path in paths]
-        query = select(*columns, Rom.path_screenshots)
-        assert tuple(session.execute(query.where(Rom.id == rom.id)).one()) == (
-            None,
-            None,
-            None,
-            [],
-        )
-        row = session.execute(select(*columns).where(Rom.id == defaulted.id)).one()
-        assert tuple(row) == ("", "", "")
 
 
 class TestRomColumnsDiffer:

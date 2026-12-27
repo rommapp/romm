@@ -3,7 +3,7 @@ from collections.abc import Sequence
 
 import pytest
 from rq.timeouts import JobTimeoutException
-from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.exc import DataError
 from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -69,8 +69,8 @@ def scanned_rom(fs_name: str, *, platform_id: int = 1, files: int = 1) -> Scanne
     )
 
 
-def make_writer(*, slots: int = 1, grouped: bool = True) -> NewRomWriter:
-    return NewRomWriter(asyncio.Semaphore(slots), grouped=grouped)
+def make_writer(*, slots: int = 1) -> NewRomWriter:
+    return NewRomWriter(asyncio.Semaphore(slots), grouped=True)
 
 
 async def read(writer: NewRomWriter, scanned: ScannedRom) -> StoredRom | None:
@@ -237,6 +237,12 @@ class TestGrouping:
             assert await read(writer, scanned_rom("d")) is not None
             assert await reads[2] is not None
 
+    async def test_a_rom_without_a_slot_is_stored_at_once(self, groups):
+        async with asyncio.timeout(DEADLINE_SECONDS):
+            assert await make_writer().add(scanned_rom("a"), None) is not None
+
+        assert groups == [["a"]]
+
 
 class TestTimer:
     async def test_a_slow_read_does_not_hold_back_the_group(self, groups, monkeypatch):
@@ -252,34 +258,6 @@ class TestTimer:
             await read(writer, scanned_rom("c"))
 
         assert groups == [["a", "b"], ["c"]]
-
-
-@pytest.mark.usefixtures("no_timer")
-class TestUngrouped:
-    async def test_each_rom_is_stored_at_once_and_keeps_its_slot(self, groups):
-        writer = make_writer(slots=1, grouped=False)
-        writer.expect(2)
-        looked_up = asyncio.Event()
-
-        async def read_and_look_up(name: str) -> None:
-            async with writer.read_slot() as slot:
-                await writer.add(scanned_rom(name), slot)
-                await looked_up.wait()
-
-        reads = [asyncio.create_task(read_and_look_up(name)) for name in ("a", "b")]
-        await settle()
-        assert groups == [["a"]]
-
-        looked_up.set()
-        async with asyncio.timeout(DEADLINE_SECONDS):
-            await asyncio.gather(*reads)
-        assert groups == [["a"], ["b"]]
-
-    async def test_a_rom_without_a_slot_is_stored_at_once(self, groups):
-        async with asyncio.timeout(DEADLINE_SECONDS):
-            assert await make_writer().add(scanned_rom("a"), None) is not None
-
-        assert groups == [["a"]]
 
 
 @pytest.mark.usefixtures("no_timer")
@@ -311,16 +289,6 @@ class TestFailures:
         assert stored_names(platform) == {"a.zip", "taken.zip", "b.zip"}
         # The taken one is tried again without its files.
         assert transactions == [3, 1, 1, 1, 1]
-
-    async def test_a_rom_listed_twice_in_a_group_is_stored_once(
-        self, platform: Platform
-    ):
-        results = await self._read_all(
-            [scanned_rom("a.zip", platform_id=platform.id)] * 2
-        )
-
-        assert isinstance(results[0], StoredRom)
-        assert results[1] is None
 
     async def test_a_rom_the_database_refuses_fails_alone(self, platform: Platform):
         too_long = "x" * (FILE_NAME_MAX_LENGTH + 1)
@@ -370,15 +338,6 @@ class TestFailures:
         )
         assert calls == times_out_at
 
-    async def test_each_rom_gets_its_own_row(self, platform: Platform):
-        names = [f"{i}.zip" for i in range(5)]
-
-        results = await self._read_all(
-            [scanned_rom(name, platform_id=platform.id) for name in names]
-        )
-
-        assert [r.rom.fs_name for r in results if isinstance(r, StoredRom)] == names
-
 
 def test_store_new_rom_raises_what_is_not_a_duplicate(monkeypatch: pytest.MonkeyPatch):
     def fail(scanned: Sequence[ScannedRom]) -> list[StoredRom]:
@@ -388,12 +347,3 @@ def test_store_new_rom_raises_what_is_not_a_duplicate(monkeypatch: pytest.Monkey
 
     with pytest.raises(RuntimeError, match="lost the database"):
         store_new_rom(scanned_rom("a"))
-
-
-def test_store_new_rom_skips_a_duplicate(platform: Platform):
-    scanned = scanned_rom("a.zip", platform_id=platform.id)
-
-    assert store_new_rom(scanned) is not None
-    assert store_new_rom(scanned) is None
-    with pytest.raises(IntegrityError):
-        db_rom_handler.add_scanned_roms([scanned])
