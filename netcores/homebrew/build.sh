@@ -22,12 +22,12 @@ trap 'rm -rf "${tmp}"' EXIT
 sdasz80 -o "${tmp}/driver.rel" genesis/driver.s
 sdldz80 -i "${tmp}/driver.ihx" "${tmp}/driver.rel" >"${tmp}/log"
 m68k-linux-gnu-objcopy -I ihex -O binary "${tmp}/driver.ihx" "${tmp}/driver.bin"
-for mode in "" -interlaced; do
+for mode in "" interlaced; do
 	m68k-linux-gnu-gcc -m68000 -Os -ffreestanding -fno-pic -fno-builtin -nostdlib \
 		-Wl,--build-id=none,--no-warn-execstack -Wa,-I"${tmp}" \
-		-D"MODE$(echo "${mode}" | tr - _)" -T genesis/rom.ld \
+		-D"MODE${mode:+_${mode}}" -T genesis/rom.ld \
 		-o "${tmp}/genesis.elf" genesis/header.s genesis/sofa-pong.c
-	m68k-linux-gnu-objcopy -O binary "${tmp}/genesis.elf" "${out}/sofa-pong${mode}.md"
+	m68k-linux-gnu-objcopy -O binary "${tmp}/genesis.elf" "${out}/sofa-pong${mode:+-${mode}}.md"
 done
 
 # Master System and Game Gear
