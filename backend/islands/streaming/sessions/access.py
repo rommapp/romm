@@ -127,17 +127,20 @@ def visible_rom_name(request: Request, session: StreamingSession) -> str | None:
 
 
 def platform_is_visible(request: Request, platform_slug: str) -> bool:
-    """Can the caller see this platform?
+    """Can the caller see a platform with this slug? Several folders can share one.
 
     A container may name a slug the library has never scanned, which has no
     platform row and so nothing to hide.
     """
     if not platform_slug or not request.user.is_authenticated:
         return True
-    platform = db_platform_handler.get_platform_by_slug(platform_slug)
-    if platform is None:
-        return True
-    return get_permissions(request).can_see_platform(platform.id)
+    visible = db_platform_handler.get_platform_by_slug(
+        platform_slug, visibility=get_rom_visibility_filter(request)
+    )
+    return (
+        visible is not None
+        or db_platform_handler.get_platform_by_slug(platform_slug) is None
+    )
 
 
 def session_in_scope(

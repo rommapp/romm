@@ -1390,6 +1390,19 @@ def test_get_config_hides_a_hidden_platform(
     assert response.json()["containers"] == []
 
 
+def test_get_config_keeps_a_slug_the_caller_can_see_in_another_folder(
+    client, viewer_access_token, viewer_user: User, rom: Rom, platform
+):
+    make_platform(f"{platform.fs_slug}-more", slug=platform.slug)
+    hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
+    with _streaming(_container_for(rom)):
+        response = client.get(
+            "/api/streaming/config", headers=bearer(viewer_access_token)
+        )
+    assert response.status_code == 200
+    assert len(response.json()["containers"]) == 1
+
+
 def test_get_config_keeps_a_platform_the_caller_can_see(
     client, viewer_access_token, rom: Rom
 ):
