@@ -50,11 +50,7 @@ from handler.filesystem import (
     fs_resource_handler,
     fs_rom_handler,
 )
-from handler.filesystem.roms_handler import (
-    FSRom,
-    ParsedRomFiles,
-    fs_rom_full_path,
-)
+from handler.filesystem.roms_handler import FSRom, ParsedRomFiles, fs_rom_full_path
 from handler.jobs.scan import (
     get_blocking_library_scans,
     get_queued_scan_jobs,
@@ -1213,8 +1209,7 @@ async def _identify_platform(
 
     async def scan_rom_with_semaphore(fs_rom: FSRom, rom: Rom | None) -> None:
         """Scan a single ROM with semaphore limiting"""
-        is_new = rom is None
-        async with writer.read_slot() if is_new else scan_semaphore as slot:
+        async with writer.read_slot() if rom is None else scan_semaphore as slot:
             await _identify_rom(
                 platform=platform,
                 fs_rom=fs_rom,

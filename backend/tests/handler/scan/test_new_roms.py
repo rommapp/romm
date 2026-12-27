@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 
 import pytest
 from rq.timeouts import JobTimeoutException
@@ -43,7 +43,7 @@ def groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 
 @pytest.fixture
-def transactions(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[int]]:
+def transactions(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """The size of each group handed to the real database."""
     sizes: list[int] = []
     store = db_rom_handler.add_scanned_roms
@@ -53,7 +53,7 @@ def transactions(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[int]]:
         return store(scanned)
 
     monkeypatch.setattr(db_rom_handler, "add_scanned_roms", record)
-    yield sizes
+    return sizes
 
 
 def scanned_rom(fs_name: str, *, platform_id: int = 1, files: int = 1) -> ScannedRom:

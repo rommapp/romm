@@ -170,6 +170,15 @@ def link_channels_to_keys(
     reattach_archival_snapshots(session, rom_id, [key.sha1 for key in keys if key.sha1])
 
 
+def _is_archival_of(hashes: Collection[str]) -> ColumnElement[bool]:
+    """Matches the snapshots of removed ROMs written with one of `hashes`."""
+    return and_(
+        Snapshot.channel_id.is_(None),
+        Snapshot.rom_id.is_(None),
+        Snapshot.rom_sha1.in_(hashes),
+    )
+
+
 def link_channels_to_new_roms(
     session: Session, platform_id: int, keys_by_rom: Mapping[int, Sequence[FileKey]]
 ) -> None:
@@ -181,11 +190,7 @@ def link_channels_to_new_roms(
                 exists().where(
                     Channel.rom_id.is_(None), Channel.platform_id == platform_id
                 ),
-                exists().where(
-                    Snapshot.channel_id.is_(None),
-                    Snapshot.rom_id.is_(None),
-                    Snapshot.rom_sha1.in_(hashes),
-                ),
+                exists().where(_is_archival_of(hashes)),
             )
         )
     )
@@ -201,13 +206,7 @@ def reattach_archival_snapshots(
     finds a file with the hash they were written with, content included."""
     if not hashes:
         return
-    ids = session.scalars(
-        select(Snapshot.id).where(
-            Snapshot.channel_id.is_(None),
-            Snapshot.rom_id.is_(None),
-            Snapshot.rom_sha1.in_(hashes),
-        )
-    ).all()
+    ids = session.scalars(select(Snapshot.id).where(_is_archival_of(hashes))).all()
     if ids:
         reattach(session, Snapshot.id.in_(ids), rom_id)
 

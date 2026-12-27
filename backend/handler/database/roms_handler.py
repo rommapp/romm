@@ -736,6 +736,15 @@ def _rom_user_not_hidden() -> ColumnElement[bool]:
     return or_(RomUser.hidden.is_(False), RomUser.hidden.is_(None))
 
 
+def _is_missing_with_file(platform_id: int) -> ColumnElement[bool]:
+    """Matches a platform's ROMs that had a file and lost it."""
+    return and_(
+        Rom.platform_id == platform_id,
+        Rom.missing_from_fs.is_(True),
+        not_(rom_without_file()),
+    )
+
+
 def _zero_unset_folded(column: Any) -> Any:
     """NULLIF folds the marked zero-as-unset metrics into the NULL bucket."""
     if getattr(column, "info", {}).get("zero_is_unset"):
@@ -1031,11 +1040,7 @@ class DBRomsHandler(DBBaseHandler):
             file_keys[rom.id] = [FileKey.of_file(row) for row in rows]
         session.flush()
 
-        link_channels_to_new_roms(
-            session,
-            roms[0].platform_id,
-            file_keys,
-        )
+        link_channels_to_new_roms(session, roms[0].platform_id, file_keys)
         # Fills the relationships of the rows above, which the session already holds.
         session.scalars(
             select(Rom)
@@ -3389,13 +3394,7 @@ class DBRomsHandler(DBBaseHandler):
                 # front for callers reading `rom.full_path`.
                 select(Rom)
                 .options(load_only(Rom.id, Rom.fs_name, Rom.fs_path))
-                .where(
-                    and_(
-                        Rom.platform_id == platform_id,
-                        Rom.missing_from_fs.is_(True),
-                        not_(rom_without_file()),
-                    )
-                )
+                .where(_is_missing_with_file(platform_id))
                 .order_by(Rom.fs_name.asc())
             )
             .unique()
@@ -4358,13 +4357,9 @@ class DBRomsHandler(DBBaseHandler):
             matches = session.scalars(
                 select(Rom)
                 .where(
-                    and_(
-                        Rom.platform_id == platform_id,
-                        Rom.missing_from_fs.is_(True),
-                        # A physical or metadata-only game has no file to reassociate.
-                        not_(rom_without_file()),
-                        *identity,
-                    )
+                    # A physical or metadata-only game has no file to reassociate.
+                    _is_missing_with_file(platform_id),
+                    *identity,
                 )
                 .limit(2)
             ).all()
@@ -4402,11 +4397,7 @@ class DBRomsHandler(DBBaseHandler):
         session: Session = INJECTED_SESSION,
     ) -> MissingRomIdentities:
         """Collect every value `get_matching_missing_rom` could match on a platform."""
-        is_missing = and_(
-            Rom.platform_id == platform_id,
-            Rom.missing_from_fs.is_(True),
-            not_(rom_without_file()),
-        )
+        is_missing = _is_missing_with_file(platform_id)
         found = MissingRomIdentities(set(), set(), set(), set())
         for crc, md5, sha1, title_id, fs_name in session.execute(
             select(
@@ -4449,9 +4440,7 @@ class DBRomsHandler(DBBaseHandler):
             select(Rom, RomFile)
             .join(RomFile, RomFile.rom_id == Rom.id)
             .where(
-                Rom.platform_id == platform_id,
-                Rom.missing_from_fs.is_(True),
-                not_(rom_without_file()),
+                _is_missing_with_file(platform_id),
                 RomFile.file_name.in_(files_by_name),
                 *criteria,
             )
