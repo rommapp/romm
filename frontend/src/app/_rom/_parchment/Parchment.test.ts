@@ -1,9 +1,9 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ParchmentStory } from "@/app/_rom/_parchment/parchmentStory";
+import type { PlayerSaveFile } from "@/app/_rom/saveSync";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
-import type { ParchmentStory } from "@/app/utils/parchmentStory";
 import { detailedRomFixture, romFileFixture } from "@/app/utils/rom.fixtures";
-import type { PlayerSaveFile } from "@/app/utils/saveSync";
 import Parchment from "./Parchment.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -96,21 +96,18 @@ vi.mock("@/app/composables/useThemeMode", () => ({
   useThemeMode: () => ({ isDark: { value: true } }),
 }));
 
-vi.mock("@/app/utils/parchmentPlayer", () => ({
+vi.mock("@/app/_rom/_parchment/parchmentPlayer", () => ({
   openParchment: mocks.openParchment,
   parchmentDocument: (id: string, dark: boolean) => `${id} dark=${dark}`,
   parchmentStorageId: (romId: number, userId: number) => `${romId}-${userId}`,
 }));
 
-vi.mock("@/app/utils/parchmentStory", () => ({
+vi.mock("@/app/_rom/_parchment/parchmentStory", () => ({
   findStoryFile: () => rom.files[0],
   readStory: mocks.readStory,
 }));
 
-vi.mock(
-  "@/app/utils/saveSync",
-  () => import("@/app/test-utils/deviceSaveSync"),
-);
+vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
 
 const rom = detailedRomFixture({
   id: 1,

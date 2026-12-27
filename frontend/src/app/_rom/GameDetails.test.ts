@@ -7,7 +7,7 @@ import type {
   RelatedGame,
   SteamAchievement,
 } from "@/__generated__";
-import type { InfoGridSection } from "@/app/components/GameDetails/InfoGrid.vue";
+import type { InfoGridSection } from "@/app/_rom/InfoGrid.vue";
 import { channelFixture } from "@/app/islands/snapshots/fixtures";
 import storeAuth from "@/app/stores/auth";
 import type { DetailedRom } from "@/app/stores/roms";
@@ -71,10 +71,10 @@ vi.mock("@/app/composables/useBackgroundArt", () => ({
 vi.mock("@/lib/composables/useBreakpoint", () => ({
   useBreakpoint: () => ({ smAndDown: ref(false) }),
 }));
-vi.mock("@/app/composables/useRightStickScroll", () => ({
+vi.mock("@/app/_rom/useRightStickScroll", () => ({
   useRightStickScroll: vi.fn(),
 }));
-vi.mock("@/app/composables/useRomScanRefresh", () => ({
+vi.mock("@/app/_rom/useRomScanRefresh", () => ({
   useRomScanRefresh: vi.fn(),
 }));
 vi.mock("@/app/composables/useSnackbar", () => ({
@@ -94,30 +94,18 @@ vi.mock("@/lib", () => ({
   }),
 }));
 
-vi.mock("@/app/components/GameDetails/AchievementsTab.vue", () =>
-  panel("achievements"),
-);
-vi.mock("@/app/components/GameDetails/ArcadeTab.vue", () => panel("arcade"));
-vi.mock("@/app/components/GameDetails/CoverColumn.vue", () => panel("cover"));
-vi.mock("@/app/components/GameDetails/FilesTab/FilesTab.vue", () =>
-  panel("files"),
-);
-vi.mock("@/app/components/GameDetails/GameHeader.vue", () => panel("header"));
-vi.mock("@/app/components/GameDetails/MediaTab.vue", () => panel("media"));
-vi.mock("@/app/components/GameDetails/MetadataTab.vue", () =>
-  panel("metadata"),
-);
-vi.mock("@/app/components/GameDetails/NotesTab.vue", () => panel("notes"));
-vi.mock("@/app/components/GameDetails/OverviewTab.vue", () =>
-  panel("overview"),
-);
-vi.mock("@/app/components/GameDetails/PatcherTab.vue", () => panel("patcher"));
-vi.mock("@/app/components/GameDetails/PrevNextNav.vue", () =>
-  panel("prev-next"),
-);
-vi.mock("@/app/components/GameDetails/SaveDataTab.vue", () =>
-  panel("save-data"),
-);
+vi.mock("@/app/_rom/AchievementsTab.vue", () => panel("achievements"));
+vi.mock("@/app/_rom/ArcadeTab.vue", () => panel("arcade"));
+vi.mock("@/app/_rom/CoverColumn.vue", () => panel("cover"));
+vi.mock("@/app/_rom/FilesTab/FilesTab.vue", () => panel("files"));
+vi.mock("@/app/_rom/GameHeader.vue", () => panel("header"));
+vi.mock("@/app/_rom/MediaTab.vue", () => panel("media"));
+vi.mock("@/app/_rom/MetadataTab.vue", () => panel("metadata"));
+vi.mock("@/app/_rom/NotesTab.vue", () => panel("notes"));
+vi.mock("@/app/_rom/OverviewTab.vue", () => panel("overview"));
+vi.mock("@/app/_rom/PatcherTab.vue", () => panel("patcher"));
+vi.mock("@/app/_rom/PrevNextNav.vue", () => panel("prev-next"));
+vi.mock("@/app/_rom/SaveDataTab.vue", () => panel("save-data"));
 
 const achievement: RAGameRomAchievement = {
   ra_id: 1,

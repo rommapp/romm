@@ -6,22 +6,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
-import PlayerShell from "@/app/components/Player/PlayerShell.vue";
-import { useDeviceSaveSync } from "@/app/composables/useDeviceSaveSync";
-import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
-import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
-import { useIsAlive } from "@/app/composables/useIsAlive";
-import { usePlaySession } from "@/app/composables/usePlaySession";
-import { usePlayerExit } from "@/app/composables/usePlayerExit";
-import { usePlayerHero } from "@/app/composables/usePlayerHero";
-import { usePlayingWhile } from "@/app/composables/useStageActive";
-import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
-import romApi from "@/app/services/api/rom";
-import { AUTOSAVE_SLOT } from "@/app/services/api/save";
-import type { DetailedRom } from "@/app/stores/roms";
-import { colorCanvas } from "@/app/tokens";
-import type { RuffleSourceAPI } from "@/app/types/ruffle";
-import { getDownloadPath } from "@/app/utils";
+import PlayerShell from "@/app/_rom/PlayerShell.vue";
 import {
   readRuffleSaves,
   decodeRuffleStorage,
@@ -34,8 +19,23 @@ import {
   zipRuffleSaves,
   type RuffleSaves,
   type RuffleStorage,
-} from "@/app/utils/ruffleSaves";
-import type { PlayerSaveFile } from "@/app/utils/saveSync";
+} from "@/app/_rom/ruffleSaves";
+import type { PlayerSaveFile } from "@/app/_rom/saveSync";
+import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
+import { usePlayerExit } from "@/app/_rom/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/usePlayerHero";
+import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
+import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
+import { useIsAlive } from "@/app/composables/useIsAlive";
+import { usePlaySession } from "@/app/composables/usePlaySession";
+import { usePlayingWhile } from "@/app/composables/useStageActive";
+import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
+import romApi from "@/app/services/api/rom";
+import { AUTOSAVE_SLOT } from "@/app/services/api/save";
+import type { DetailedRom } from "@/app/stores/roms";
+import { colorCanvas } from "@/app/tokens";
+import type { RuffleSourceAPI } from "@/app/types/ruffle";
+import { getDownloadPath } from "@/app/utils";
 import { RIcon, RSwitch } from "@/lib";
 import { userStorage } from "@/lib/composables/useUserLocalStorage";
 

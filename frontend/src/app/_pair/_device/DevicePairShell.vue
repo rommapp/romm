@@ -5,8 +5,8 @@
  * nested `<router-view>`, so the shell inlines {@link DevicePair} instead of
  * reusing AuthLayout directly.
  */
+import DevicePair from "@/app/_pair/_device/views/DevicePair.vue";
 import AuthFooter from "@/app/components/shared/AuthFooter.vue";
-import DevicePair from "@/app/views/DevicePair.vue";
 </script>
 
 <template>

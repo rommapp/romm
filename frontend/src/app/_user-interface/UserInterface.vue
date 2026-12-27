@@ -12,12 +12,12 @@
 //   7. Virtual collections (RSelect prefix-label)
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import CrtWarmup from "@/app/components/AppShell/CrtWarmup.vue";
-import WidgetReorderList from "@/app/components/Home/Widgets/WidgetReorderList.vue";
+import CrtWarmup from "@/app/_user-interface/CrtWarmup.vue";
+import ThemeAccentPicker from "@/app/_user-interface/ThemeAccentPicker.vue";
+import WidgetReorderList from "@/app/_user-interface/Widgets/WidgetReorderList.vue";
 import SettingsSection from "@/app/components/Settings/SettingsSection.vue";
 import SettingsSubsection from "@/app/components/Settings/SettingsSubsection.vue";
 import SettingsToggleRow from "@/app/components/Settings/SettingsToggleRow.vue";
-import ThemeAccentPicker from "@/app/components/Settings/ThemeAccentPicker.vue";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import LanguageSelector from "@/app/components/shared/LanguageSelector.vue";
 import { useAppLaunch } from "@/app/composables/useAppLaunch";

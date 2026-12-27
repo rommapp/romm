@@ -29,10 +29,10 @@
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import ScanInfoDialog from "@/app/_scan/ScanInfoDialog.vue";
+import ScanLiveCounters from "@/app/_scan/ScanLiveCounters.vue";
+import ScanPlatform from "@/app/_scan/ScanPlatform.vue";
 import ScanHashMatcherSwitches from "@/app/components/Scan/ScanHashMatcherSwitches.vue";
-import ScanInfoDialog from "@/app/components/Scan/ScanInfoDialog.vue";
-import ScanLiveCounters from "@/app/components/Scan/ScanLiveCounters.vue";
-import ScanPlatform from "@/app/components/Scan/ScanPlatform.vue";
 import ScanProviderSelect from "@/app/components/Scan/ScanProviderSelect.vue";
 import ScanTypeSelect from "@/app/components/Scan/ScanTypeSelect.vue";
 import DocsLink from "@/app/components/shared/DocsLink.vue";

@@ -4,8 +4,8 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import NotificationInbox from "@/app/components/Notifications/NotificationInbox.vue";
-import SendNotificationSection from "@/app/components/Notifications/SendNotificationSection.vue";
+import NotificationInbox from "@/app/_notifications/NotificationInbox.vue";
+import SendNotificationSection from "@/app/_notifications/SendNotificationSection.vue";
 import { useCan } from "@/app/composables/useCan";
 import NotificationChannelsSection from "@/app/islands/notification_channels/components/NotificationChannelsSection.vue";
 import storePermissions from "@/app/stores/permissions";

@@ -11,23 +11,16 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
-import PlayerShell from "@/app/components/Player/PlayerShell.vue";
-import { useDeviceSaveSync } from "@/app/composables/useDeviceSaveSync";
-import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
-import { useIsAlive } from "@/app/composables/useIsAlive";
-import { usePlaySession } from "@/app/composables/usePlaySession";
-import { usePlayerExit } from "@/app/composables/usePlayerExit";
-import { usePlayerFullscreen } from "@/app/composables/usePlayerFullscreen";
-import { usePlayerHero } from "@/app/composables/usePlayerHero";
-import { useSnackbar } from "@/app/composables/useSnackbar";
-import { usePlayingWhile } from "@/app/composables/useStageActive";
-import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
-import romApi from "@/app/services/api/rom";
-import type { DetailedRom } from "@/app/stores/roms";
-import { getDownloadPath } from "@/app/utils";
-import { createPico8Audio, type Pico8Audio } from "@/app/utils/pico8Audio";
-import { createPico8Input } from "@/app/utils/pico8Input";
-import { createPico8Pacer, type Pico8Pacer } from "@/app/utils/pico8Pacer";
+import PlayerShell from "@/app/_rom/PlayerShell.vue";
+import {
+  createPico8Audio,
+  type Pico8Audio,
+} from "@/app/_rom/_pico8/pico8Audio";
+import { createPico8Input } from "@/app/_rom/_pico8/pico8Input";
+import {
+  createPico8Pacer,
+  type Pico8Pacer,
+} from "@/app/_rom/_pico8/pico8Pacer";
 import {
   cartDataFileName,
   createPico8Runtime,
@@ -37,8 +30,21 @@ import {
   PICO8_WIDTH,
   type Pico8CartData,
   type Pico8Runtime,
-} from "@/app/utils/pico8Runtime";
-import type { PlayerSaveFile } from "@/app/utils/saveSync";
+} from "@/app/_rom/_pico8/pico8Runtime";
+import type { PlayerSaveFile } from "@/app/_rom/saveSync";
+import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
+import { usePlayerExit } from "@/app/_rom/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/usePlayerHero";
+import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
+import { useIsAlive } from "@/app/composables/useIsAlive";
+import { usePlaySession } from "@/app/composables/usePlaySession";
+import { usePlayerFullscreen } from "@/app/composables/usePlayerFullscreen";
+import { useSnackbar } from "@/app/composables/useSnackbar";
+import { usePlayingWhile } from "@/app/composables/useStageActive";
+import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
+import romApi from "@/app/services/api/rom";
+import type { DetailedRom } from "@/app/stores/roms";
+import { getDownloadPath } from "@/app/utils";
 import { RButton, RSpinner, RSwitch } from "@/lib";
 
 const { t } = useI18n();

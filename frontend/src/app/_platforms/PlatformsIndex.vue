@@ -20,16 +20,27 @@
 import { storeToRefs } from "pinia";
 import { computed, onMounted, type Ref, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import PlatformFilterDrawer, {
+  type PlatformFacet,
+} from "@/app/_platforms/PlatformFilterDrawer.vue";
+import PlatformListHeader from "@/app/_platforms/PlatformListHeader.vue";
+import PlatformListRow from "@/app/_platforms/PlatformListRow.vue";
+import {
+  type FacetOption,
+  type FacetSelection,
+  facetOptions,
+  filterByFacets,
+  formatFacetParam,
+  parseFacetParam,
+  PLATFORM_FACET_KEYS,
+  type PlatformFacetKey,
+  sameFacetOptions,
+} from "@/app/_platforms/platformFacets";
 import GalleryToolbar, {
   type GroupByItem,
   type SegmentFilter,
 } from "@/app/components/Gallery/GalleryToolbar.vue";
 import { sharedGroupByItems } from "@/app/components/Gallery/groupByItems";
-import PlatformFilterDrawer, {
-  type PlatformFacet,
-} from "@/app/components/Platforms/PlatformFilterDrawer.vue";
-import PlatformListHeader from "@/app/components/Platforms/PlatformListHeader.vue";
-import PlatformListRow from "@/app/components/Platforms/PlatformListRow.vue";
 import PlatformTile from "@/app/components/Platforms/PlatformTile.vue";
 import {
   type PlatformSortKey,
@@ -44,17 +55,6 @@ import { usePlatformPlayableChecker } from "@/app/composables/usePlatformPlayabl
 import { useRouteQueryParam } from "@/app/composables/useRouteQueryParam";
 import { useTileSearchUrl } from "@/app/composables/useTileSearchUrl";
 import storePlatforms, { type Platform } from "@/app/stores/platforms";
-import {
-  type FacetOption,
-  type FacetSelection,
-  facetOptions,
-  filterByFacets,
-  formatFacetParam,
-  parseFacetParam,
-  PLATFORM_FACET_KEYS,
-  type PlatformFacetKey,
-  sameFacetOptions,
-} from "@/app/utils/platformFacets";
 import { platformMatchesSearch } from "@/app/utils/platformSearch";
 import { REmptyState, RLetterHeading, RSkeletonBlock } from "@/lib";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";

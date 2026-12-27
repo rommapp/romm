@@ -37,21 +37,18 @@ vi.mock("@/app/stores/auth", () => ({ default: () => ({ user: { id: 7 } }) }));
 vi.mock("@/app/composables/useConfirm", () => ({
   useConfirm: () => mocks.confirm,
 }));
-vi.mock("@/app/composables/usePlayerExit", () => ({
+vi.mock("@/app/_rom/usePlayerExit", () => ({
   usePlayerExit: () => ({
     leave: mocks.exitLeave,
     guard: () => Promise.resolve(true),
   }),
 }));
-vi.mock(
-  "@/app/utils/saveSync",
-  () => import("@/app/test-utils/deviceSaveSync"),
-);
+vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
 vi.mock("@/app/services/api/rom", () => ({
   default: { getRom: mocks.getRom },
 }));
 vi.mock("@/app/utils", () => ({ getDownloadPath: () => "/cart.p8.png" }));
-vi.mock("@/app/utils/pico8Runtime", () => ({
+vi.mock("@/app/_rom/_pico8/pico8Runtime", () => ({
   PICO8_FRAME_RATE: 30,
   PICO8_WIDTH: 128,
   PICO8_HEIGHT: 128,
@@ -67,10 +64,10 @@ vi.mock("@/app/utils/pico8Runtime", () => ({
   cartDataFileName: (key: string) => `${key}.p8d.txt`,
   createPico8Runtime: () => Promise.resolve(mocks.runtime),
 }));
-vi.mock("@/app/utils/pico8Audio", () => ({
+vi.mock("@/app/_rom/_pico8/pico8Audio", () => ({
   createPico8Audio: () => Promise.reject(new Error("no audio")),
 }));
-vi.mock("@/app/composables/usePlayerHero", async () => {
+vi.mock("@/app/_rom/usePlayerHero", async () => {
   const { computed } = await import("vue");
   return {
     usePlayerHero: () => ({

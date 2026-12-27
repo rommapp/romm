@@ -4,11 +4,11 @@
 // and keeps the `?tab=` query param so deep links still work.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import ExcludedSection from "@/app/_library-management/ExcludedSection.vue";
+import FolderMappingsSection from "@/app/_library-management/FolderMappingsSection.vue";
+import MissingFirmwareSection from "@/app/_library-management/MissingFirmwareSection.vue";
+import MissingGamesSection from "@/app/_library-management/MissingGamesSection.vue";
 import ConfigFileAlerts from "@/app/components/Settings/ConfigFileAlerts.vue";
-import ExcludedSection from "@/app/components/Settings/ExcludedSection.vue";
-import FolderMappingsSection from "@/app/components/Settings/FolderMappingsSection.vue";
-import MissingFirmwareSection from "@/app/components/Settings/MissingFirmwareSection.vue";
-import MissingGamesSection from "@/app/components/Settings/MissingGamesSection.vue";
 import { useRouteQueryParam } from "@/app/composables/useRouteQueryParam";
 import { RTabNav, type RTabNavItem } from "@/lib";
 

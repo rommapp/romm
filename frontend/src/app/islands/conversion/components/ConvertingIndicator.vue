@@ -4,9 +4,9 @@
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import NavStatusPill from "@/app/components/AppShell/NavStatusPill.vue";
-import NavStatusTransition from "@/app/components/AppShell/NavStatusTransition.vue";
 import storeFormatConversions from "@/app/islands/conversion/store";
+import NavStatusPill from "@/app/layouts/NavStatusPill.vue";
+import NavStatusTransition from "@/app/layouts/NavStatusTransition.vue";
 import { ROUTES } from "@/app/plugins/router";
 import { RDivider, RMenu, RMenuItem, RTag } from "@/lib";
 

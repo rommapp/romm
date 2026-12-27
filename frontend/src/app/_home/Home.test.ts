@@ -81,7 +81,7 @@ vi.mock("@/app/islands/streaming/components/LiveSessionCard.vue", () => ({
   default: defineComponent({ template: "<div data-test='live' />" }),
 }));
 
-vi.mock("@/app/components/Home/Widgets/WidgetBar.vue", () => ({
+vi.mock("@/app/_home/Widgets/WidgetBar.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 

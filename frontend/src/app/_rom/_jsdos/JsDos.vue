@@ -3,20 +3,22 @@ import { useEventListener } from "@vueuse/core";
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
-import PlayerShell from "@/app/components/Player/PlayerShell.vue";
-import { useConfirm } from "@/app/composables/useConfirm";
-import { useDeviceSaveSync } from "@/app/composables/useDeviceSaveSync";
-import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
-import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
-import { useIsAlive } from "@/app/composables/useIsAlive";
+import PlayerShell from "@/app/_rom/PlayerShell.vue";
+import { loadJsDosRuntime } from "@/app/_rom/_jsdos/views/Player/jsDosRuntime";
+import type { PlayerSaveFile } from "@/app/_rom/saveSync";
+import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
 import {
   hasSharedArrayBuffer,
   isRelaunchMarker,
   useIsolatedLaunch,
-} from "@/app/composables/useIsolatedLaunch";
+} from "@/app/_rom/useIsolatedLaunch";
+import { usePlayerExit } from "@/app/_rom/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/usePlayerHero";
+import { useConfirm } from "@/app/composables/useConfirm";
+import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
+import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
+import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePlaySession } from "@/app/composables/usePlaySession";
-import { usePlayerExit } from "@/app/composables/usePlayerExit";
-import { usePlayerHero } from "@/app/composables/usePlayerHero";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { usePlayingWhile } from "@/app/composables/useStageActive";
 import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
@@ -26,8 +28,6 @@ import storeAuth from "@/app/stores/auth";
 import type { DetailedRom } from "@/app/stores/roms";
 import type { JsDosProps } from "@/app/types/js-dos";
 import { getDownloadPath, jsDosBundleFileIds } from "@/app/utils";
-import type { PlayerSaveFile } from "@/app/utils/saveSync";
-import { loadJsDosRuntime } from "@/app/views/Player/jsDosRuntime";
 import { RSwitch } from "@/lib";
 
 const { t } = useI18n();

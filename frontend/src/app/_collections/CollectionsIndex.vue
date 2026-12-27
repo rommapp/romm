@@ -19,10 +19,10 @@
 import { storeToRefs } from "pinia";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import CollectionListHeader from "@/app/components/Collections/CollectionListHeader.vue";
-import CollectionListRow from "@/app/components/Collections/CollectionListRow.vue";
+import CollectionListHeader from "@/app/_collections/CollectionListHeader.vue";
+import CollectionListRow from "@/app/_collections/CollectionListRow.vue";
+import type { CollectionListSortKey } from "@/app/_collections/collectionListColumns";
 import CollectionTile from "@/app/components/Collections/CollectionTile.vue";
-import type { CollectionListSortKey } from "@/app/components/Collections/collectionListColumns";
 import GalleryToolbar, {
   type SegmentFilter,
 } from "@/app/components/Gallery/GalleryToolbar.vue";

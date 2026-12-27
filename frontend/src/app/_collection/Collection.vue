@@ -18,9 +18,9 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
+import CollectionHead from "@/app/_collection/CollectionHead.vue";
+import CollectionSettingsTab from "@/app/_collection/CollectionSettingsTab.vue";
 import type { Kind as CollectionKind } from "@/app/components/Collections/CollectionTile.vue";
-import CollectionHead from "@/app/components/Gallery/CollectionHead.vue";
-import CollectionSettingsTab from "@/app/components/Gallery/CollectionSettingsTab.vue";
 import GalleryShell from "@/app/components/Gallery/GalleryShell.vue";
 import GalleryTabShell from "@/app/components/Gallery/GalleryTabShell.vue";
 import { useCan } from "@/app/composables/useCan";

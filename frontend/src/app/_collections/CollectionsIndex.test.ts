@@ -62,11 +62,11 @@ vi.mock("@/app/components/Gallery/GalleryToolbar.vue", () => ({
   }),
 }));
 
-vi.mock("@/app/components/Collections/CollectionListHeader.vue", () => ({
+vi.mock("@/app/_collections/CollectionListHeader.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 
-vi.mock("@/app/components/Collections/CollectionListRow.vue", () => ({
+vi.mock("@/app/_collections/CollectionListRow.vue", () => ({
   default: defineComponent({
     props: { name: { type: String, default: "" } },
     template: '<div class="coll-row">{{ name }}</div>',

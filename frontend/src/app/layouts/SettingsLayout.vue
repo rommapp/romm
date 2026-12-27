@@ -18,8 +18,8 @@
 // the embedded cards breathe instead of double-nesting.
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import SettingsSidebar from "@/app/components/Settings/SettingsSidebar.vue";
 import { useBackgroundArt } from "@/app/composables/useBackgroundArt";
+import SettingsSidebar from "@/app/layouts/SettingsSidebar.vue";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 
 defineOptions({ inheritAttrs: false });

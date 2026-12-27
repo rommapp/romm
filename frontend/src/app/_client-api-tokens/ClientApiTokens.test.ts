@@ -1,7 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import mitt from "mitt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClientTokenSchema } from "@/app/services/api/client-token";
+import type { ClientTokenSchema } from "@/app/_client-api-tokens/api/client-token";
 import type { Events } from "@/app/types/emitter";
 import { RSwitch } from "@/lib";
 import ClientApiTokens from "./ClientApiTokens.vue";
@@ -14,7 +14,7 @@ const { fetchTokens, updateToken, error } = vi.hoisted(() => ({
 
 vi.mock("vue-i18n");
 
-vi.mock("@/app/services/api/client-token", () => ({
+vi.mock("@/app/_client-api-tokens/api/client-token", () => ({
   default: { fetchTokens, updateToken },
 }));
 

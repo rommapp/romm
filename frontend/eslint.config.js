@@ -179,7 +179,7 @@ export default withVueTs(
   {
     files: [
       "src/app/islands/music/utils/gmeAudioWorklet.js",
-      "src/app/utils/pico8AudioWorklet.js",
+      "src/app/_rom/_pico8/pico8AudioWorklet.js",
     ],
     languageOptions: { globals: globals.audioWorklet },
   },
@@ -239,7 +239,7 @@ export default withVueTs(
       // view that reaches md-editor only through an async chunk.
       "src/app/plugins/mdeditor*.ts",
       "src/app/components/shared/markdown*.ts",
-      "src/app/components/GameDetails/MarkdownViewer.vue",
+      "src/app/_rom/MarkdownViewer.vue",
     ],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
@@ -419,9 +419,9 @@ export default withVueTs(
   // These files read raw `localStorage` keys that hold users' saved settings.
   {
     files: [
-      "src/app/components/Player/EmulatorJSPlayer.vue",
-      "src/app/views/Player/emulatorJSRuntime.ts",
-      "src/app/views/Player/emulatorJSRuntime.test.ts",
+      "src/app/_rom/_ejs/EmulatorJSPlayer.vue",
+      "src/app/_rom/_ejs/views/Player/emulatorJSRuntime.ts",
+      "src/app/_rom/_ejs/views/Player/emulatorJSRuntime.test.ts",
     ],
     rules: {
       "@typescript-eslint/no-base-to-string": "off",

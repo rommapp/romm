@@ -6,8 +6,8 @@
 import { onBeforeMount, ref } from "vue";
 import type { MetadataCoverageItem } from "@/__generated__/models/MetadataCoverageItem";
 import type { RegionBreakdownItem } from "@/__generated__/models/RegionBreakdownItem";
-import PlatformsStatsSection from "@/app/components/Settings/PlatformsStatsSection.vue";
-import SummaryStatsSection from "@/app/components/Settings/SummaryStatsSection.vue";
+import PlatformsStatsSection from "@/app/_server-stats/PlatformsStatsSection.vue";
+import SummaryStatsSection from "@/app/_server-stats/SummaryStatsSection.vue";
 import api from "@/app/services/api";
 
 const stats = ref({

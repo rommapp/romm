@@ -88,17 +88,14 @@ vi.mock("@/app/stores/galleryRoms", () => ({
   default: () => ({ getRomById: () => null }),
 }));
 
-vi.mock("@/app/utils/easyRpgStorage", () => ({
+vi.mock("@/app/_rom/_easyrpg/easyRpgStorage", () => ({
   deleteEasyRpgSaves: mocks.deleteSaves,
   easyRpgGameName: (romId: number, userId: number) => `${romId}-${userId}`,
   readEasyRpgSaves: mocks.readSaves,
   writeEasyRpgSaves: mocks.writeSaves,
 }));
 
-vi.mock(
-  "@/app/utils/saveSync",
-  () => import("@/app/test-utils/deviceSaveSync"),
-);
+vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
 
 const rom = {
   id: 1,

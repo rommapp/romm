@@ -11,29 +11,31 @@ import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
 import AchievementsTab, {
   type AchievementSource,
-} from "@/app/components/GameDetails/AchievementsTab.vue";
-import ArcadeTab from "@/app/components/GameDetails/ArcadeTab.vue";
-import CoverColumn from "@/app/components/GameDetails/CoverColumn.vue";
-import FilesTab from "@/app/components/GameDetails/FilesTab/FilesTab.vue";
-import GameHeader from "@/app/components/GameDetails/GameHeader.vue";
-import type { InfoGridSection } from "@/app/components/GameDetails/InfoGrid.vue";
-import MediaTab from "@/app/components/GameDetails/MediaTab.vue";
-import MetadataTab from "@/app/components/GameDetails/MetadataTab.vue";
-import NotesTab from "@/app/components/GameDetails/NotesTab.vue";
-import OverviewTab from "@/app/components/GameDetails/OverviewTab.vue";
-import PatcherTab from "@/app/components/GameDetails/PatcherTab.vue";
-import PrevNextNav from "@/app/components/GameDetails/PrevNextNav.vue";
-import type { RelatedGameSource } from "@/app/components/GameDetails/RelatedGameCard.vue";
-import SaveDataTab from "@/app/components/GameDetails/SaveDataTab.vue";
+} from "@/app/_rom/AchievementsTab.vue";
+import ArcadeTab from "@/app/_rom/ArcadeTab.vue";
+import CoverColumn from "@/app/_rom/CoverColumn.vue";
+import FilesTab from "@/app/_rom/FilesTab/FilesTab.vue";
+import GameHeader from "@/app/_rom/GameHeader.vue";
+import type { InfoGridSection } from "@/app/_rom/InfoGrid.vue";
+import MediaTab from "@/app/_rom/MediaTab.vue";
+import MetadataTab from "@/app/_rom/MetadataTab.vue";
+import NotesTab from "@/app/_rom/NotesTab.vue";
+import OverviewTab from "@/app/_rom/OverviewTab.vue";
+import PatcherTab from "@/app/_rom/PatcherTab.vue";
+import PrevNextNav from "@/app/_rom/PrevNextNav.vue";
+import type { RelatedGameSource } from "@/app/_rom/RelatedGameCard.vue";
+import SaveDataTab from "@/app/_rom/SaveDataTab.vue";
 import {
-  type Provider,
-  PROVIDERS,
-} from "@/app/components/GameDetails/providers";
+  raAchievementRows,
+  steamAchievementRows,
+} from "@/app/_rom/achievements";
+import { type Provider, PROVIDERS } from "@/app/_rom/providers";
+import { isRomVerified } from "@/app/_rom/romVerification";
+import { useRightStickScroll } from "@/app/_rom/useRightStickScroll";
+import { useRomScanRefresh } from "@/app/_rom/useRomScanRefresh";
 import { useBackgroundArt } from "@/app/composables/useBackgroundArt";
 import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePageTitle } from "@/app/composables/usePageTitle";
-import { useRightStickScroll } from "@/app/composables/useRightStickScroll";
-import { useRomScanRefresh } from "@/app/composables/useRomScanRefresh";
 import { romIdFromRoute, useRouteRom } from "@/app/composables/useRouteRom";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { useUISettings } from "@/app/composables/useUISettings";
@@ -44,12 +46,7 @@ import { pendingAssetKinds } from "@/app/services/pending-asset";
 import storeAuth from "@/app/stores/auth";
 import storeRoms from "@/app/stores/roms";
 import { toBrowserLocale } from "@/app/utils";
-import {
-  raAchievementRows,
-  steamAchievementRows,
-} from "@/app/utils/achievements";
 import { releaseTypeLabel } from "@/app/utils/releaseTypes";
-import { isRomVerified } from "@/app/utils/romVerification";
 import { patchQuery } from "@/app/utils/routeQuery";
 import { formatReleaseDate } from "@/app/utils/time";
 import { RTabNav, type RTabNavItem } from "@/lib";

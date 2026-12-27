@@ -85,22 +85,22 @@ vi.mock("@/app/components/Gallery/GalleryShell.vue", () => ({
   }),
 }));
 
-vi.mock("@/app/components/Gallery/PlatformHead.vue", () => ({
+vi.mock("@/app/_platform/PlatformHead.vue", () => ({
   default: defineComponent({
     emits: ["random"],
     template: `<header><button class="random" @click="$emit('random')" /></header>`,
   }),
 }));
 
-vi.mock("@/app/components/Gallery/FirmwareTab.vue", () => ({
+vi.mock("@/app/_platform/FirmwareTab.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 
-vi.mock("@/app/components/Gallery/ScanPlatformDialog.vue", () => ({
+vi.mock("@/app/_platform/ScanPlatformDialog.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 
-vi.mock("@/app/components/Gallery/SettingsTab.vue", () => ({
+vi.mock("@/app/_platform/SettingsTab.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 

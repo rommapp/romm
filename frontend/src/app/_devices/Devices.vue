@@ -5,8 +5,9 @@ import { useI18n } from "vue-i18n";
 import type { DeviceSchema } from "@/__generated__";
 import ConsoleDialog, {
   type ConsoleDraft,
-} from "@/app/components/Settings/ConsoleDialog.vue";
-import RenameDeviceDialog from "@/app/components/Settings/RenameDeviceDialog.vue";
+} from "@/app/_devices/ConsoleDialog.vue";
+import RenameDeviceDialog from "@/app/_devices/RenameDeviceDialog.vue";
+import { CONSOLES, consoleKindOf } from "@/app/_devices/consoles";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useFetchState } from "@/app/composables/useFetchState";
@@ -16,7 +17,6 @@ import deviceApi from "@/app/services/api/device";
 import syncApi from "@/app/services/api/sync";
 import storeAuth from "@/app/stores/auth";
 import { formatRelativeDate } from "@/app/utils";
-import { CONSOLES, consoleKindOf } from "@/app/utils/consoles";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { cachedBrowserDeviceId } from "@/app/utils/saveSync/browserDevice";
 import { RButton, RChip, RSwitch, RTable, type RTableColumn } from "@/lib";

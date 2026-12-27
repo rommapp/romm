@@ -10,13 +10,13 @@
 // reach this route (route-level guard already checks `app.admin`).
 import { computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import CreateUserDialog from "@/app/components/Settings/CreateUserDialog.vue";
-import EditUserDialog from "@/app/components/Settings/EditUserDialog.vue";
-import GroupFormDialog from "@/app/components/Settings/GroupFormDialog.vue";
-import InviteLinkDialog from "@/app/components/Settings/InviteLinkDialog.vue";
-import PermissionGroupsSection from "@/app/components/Settings/PermissionGroupsSection.vue";
-import TasksSection from "@/app/components/Settings/TasksSection.vue";
-import UsersSection from "@/app/components/Settings/UsersSection.vue";
+import CreateUserDialog from "@/app/_administration/CreateUserDialog.vue";
+import EditUserDialog from "@/app/_administration/EditUserDialog.vue";
+import GroupFormDialog from "@/app/_administration/GroupFormDialog.vue";
+import InviteLinkDialog from "@/app/_administration/InviteLinkDialog.vue";
+import PermissionGroupsSection from "@/app/_administration/PermissionGroupsSection.vue";
+import TasksSection from "@/app/_administration/TasksSection.vue";
+import UsersSection from "@/app/_administration/UsersSection.vue";
 import { useCan } from "@/app/composables/useCan";
 import { useRouteQueryParam } from "@/app/composables/useRouteQueryParam";
 import StreamingSection from "@/app/islands/streaming/components/StreamingSection.vue";

@@ -2,8 +2,8 @@
 // PairShell: minimal AuthLayout-equivalent for /pair under v2. We can't
 // reuse AuthLayout directly because /pair is a top-level route with no
 // nested <router-view>; the shell inlines Pair.vue instead.
+import Pair from "@/app/_pair/views/Pair.vue";
 import AuthFooter from "@/app/components/shared/AuthFooter.vue";
-import Pair from "@/app/views/Pair.vue";
 </script>
 
 <template>

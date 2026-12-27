@@ -10,27 +10,27 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
-import PlayerShell from "@/app/components/Player/PlayerShell.vue";
-import { useDeviceSaveSync } from "@/app/composables/useDeviceSaveSync";
+import PlayerShell from "@/app/_rom/PlayerShell.vue";
+import {
+  deleteEasyRpgSaves,
+  easyRpgGameName,
+  readEasyRpgSaves,
+  writeEasyRpgSaves,
+} from "@/app/_rom/_easyrpg/easyRpgStorage";
+import type { LocalSave } from "@/app/_rom/saveSync";
+import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
+import { usePlayerExit } from "@/app/_rom/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/usePlayerHero";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
 import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePlaySession } from "@/app/composables/usePlaySession";
-import { usePlayerExit } from "@/app/composables/usePlayerExit";
 import { usePlayerFullscreen } from "@/app/composables/usePlayerFullscreen";
-import { usePlayerHero } from "@/app/composables/usePlayerHero";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { usePlayingWhile } from "@/app/composables/useStageActive";
 import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import romApi from "@/app/services/api/rom";
 import storeAuth from "@/app/stores/auth";
 import type { DetailedRom } from "@/app/stores/roms";
-import {
-  deleteEasyRpgSaves,
-  easyRpgGameName,
-  readEasyRpgSaves,
-  writeEasyRpgSaves,
-} from "@/app/utils/easyRpgStorage";
-import type { LocalSave } from "@/app/utils/saveSync";
 import { bytesEqual } from "@/app/utils/saveSync/hash";
 import { RSwitch } from "@/lib";
 import { focusFromInput } from "@/lib/utils/autofocus";

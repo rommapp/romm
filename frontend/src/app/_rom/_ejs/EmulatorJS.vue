@@ -24,6 +24,39 @@ import type {
   SnapshotSchema,
   StateSchema,
 } from "@/__generated__";
+import {
+  resolveBezelHost,
+  resolveStoredBezelVisible,
+} from "@/app/_rom/_ejs/playerBezel";
+import { resolveInitialFirmware } from "@/app/_rom/_ejs/playerFirmware";
+import { loadEmulatorJSShaders } from "@/app/_rom/_ejs/playerShaders";
+import { suppressVirtualGamepadZoneTouch } from "@/app/_rom/_ejs/playerTouchGuard";
+import { useSaveStateTabs } from "@/app/_rom/_ejs/useSaveStateTabs";
+import {
+  rememberCore,
+  resolveRememberedCore,
+} from "@/app/_rom/_ejs/views/Player/coreStorage";
+import { exitEmulatorOnce } from "@/app/_rom/_ejs/views/Player/emulatorJSRuntime";
+import {
+  isLaunchIntent,
+  launchIntentFor,
+  resolveLaunchIntent,
+  type LaunchIntent,
+} from "@/app/_rom/_ejs/views/Player/launchIntent";
+import {
+  defaultResumeSelection,
+  newerThanPick,
+  pickSave,
+  pickState,
+  type ResumeSelection,
+} from "@/app/_rom/_ejs/views/Player/resumeSelection";
+import { isJsResource, loadScript } from "@/app/_rom/scriptLoader";
+import {
+  hasSharedArrayBuffer,
+  useIsolatedLaunch,
+} from "@/app/_rom/useIsolatedLaunch";
+import { usePlayerExit } from "@/app/_rom/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/usePlayerHero";
 import AssetPreview from "@/app/components/Player/AssetPreview.vue";
 import AssetList from "@/app/components/shared/AssetList.vue";
 import AssetStrip from "@/app/components/shared/AssetStrip.vue";
@@ -34,16 +67,9 @@ import { useCoverArt } from "@/app/composables/useCoverArt";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
-import {
-  hasSharedArrayBuffer,
-  useIsolatedLaunch,
-} from "@/app/composables/useIsolatedLaunch";
 import { usePlayFocus } from "@/app/composables/usePlayFocus";
 import { usePlaySession } from "@/app/composables/usePlaySession";
-import { usePlayerExit } from "@/app/composables/usePlayerExit";
-import { usePlayerHero } from "@/app/composables/usePlayerHero";
 import { usePlayerNav } from "@/app/composables/usePlayerNav";
-import { useSaveStateTabs } from "@/app/composables/useSaveStateTabs";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import {
   usePlayingWhile,
@@ -75,10 +101,6 @@ import {
   type AssetType,
 } from "@/app/utils/assets";
 import {
-  resolveBezelHost,
-  resolveStoredBezelVisible,
-} from "@/app/utils/playerBezel";
-import {
   ALL_DISCS,
   bootFileIds,
   bootableFiles,
@@ -88,9 +110,6 @@ import {
   selectableDiscFiles,
   type DiscSelection,
 } from "@/app/utils/playerDisc";
-import { resolveInitialFirmware } from "@/app/utils/playerFirmware";
-import { loadEmulatorJSShaders } from "@/app/utils/playerShaders";
-import { suppressVirtualGamepadZoneTouch } from "@/app/utils/playerTouchGuard";
 import {
   chosenSlot,
   existingSlot,
@@ -105,25 +124,6 @@ import {
   type SlotChoice,
 } from "@/app/utils/saveSlots";
 import { cachedBrowserDeviceId } from "@/app/utils/saveSync/browserDevice";
-import { isJsResource, loadScript } from "@/app/utils/scriptLoader";
-import {
-  rememberCore,
-  resolveRememberedCore,
-} from "@/app/views/Player/coreStorage";
-import { exitEmulatorOnce } from "@/app/views/Player/emulatorJSRuntime";
-import {
-  isLaunchIntent,
-  launchIntentFor,
-  resolveLaunchIntent,
-  type LaunchIntent,
-} from "@/app/views/Player/launchIntent";
-import {
-  defaultResumeSelection,
-  newerThanPick,
-  pickSave,
-  pickState,
-  type ResumeSelection,
-} from "@/app/views/Player/resumeSelection";
 import {
   RAlert,
   RButton,
@@ -140,7 +140,7 @@ import {
   useUserLocalStorage,
 } from "@/lib/composables/useUserLocalStorage";
 
-const loadPlayer = () => import("@/app/components/Player/EmulatorJSPlayer.vue");
+const loadPlayer = () => import("@/app/_rom/_ejs/EmulatorJSPlayer.vue");
 const Player = defineAsyncComponent(loadPlayer);
 
 const { t } = useI18n();

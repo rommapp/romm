@@ -5,9 +5,9 @@
 // "forgot password".
 import { onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
-import LoginForm from "@/app/components/Auth/LoginForm.vue";
-import OIDCButton from "@/app/components/Auth/OIDCButton.vue";
-import ResetForm from "@/app/components/Auth/ResetForm.vue";
+import LoginForm from "@/app/_login/LoginForm.vue";
+import OIDCButton from "@/app/_login/OIDCButton.vue";
+import ResetForm from "@/app/_login/ResetForm.vue";
 import AuthCard from "@/app/components/shared/AuthCard.vue";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import { RDivider, RExpandTransition } from "@/lib";

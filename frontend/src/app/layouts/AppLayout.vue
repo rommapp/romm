@@ -11,28 +11,28 @@
 // the browser so "Open in new tab" etc. keep working.
 import { defineAsyncComponent, onBeforeUnmount, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
-import AppNav from "@/app/components/AppShell/AppNav.vue";
-import BackgroundArt from "@/app/components/AppShell/BackgroundArt.vue";
-import BottomNav from "@/app/components/AppShell/BottomNav.vue";
-import CrtOverlay from "@/app/components/AppShell/CrtOverlay.vue";
-import GlobalDialogs from "@/app/components/Dialogs/GlobalDialogs.vue";
 import { provideBackgroundArt } from "@/app/composables/useBackgroundArt";
 import { installPermissionsHydration } from "@/app/composables/useCan";
 import { useDebugMode } from "@/app/composables/useDebugMode";
 import { installGalleryProvenance } from "@/app/composables/useGalleryProvenance";
 import { useGamepad } from "@/app/composables/useGamepad";
-import { useGlobalHotkeys } from "@/app/composables/useGlobalHotkeys";
-import { installNotificationInbox } from "@/app/composables/useNotificationInbox";
-import { installOverlayRouteDismiss } from "@/app/composables/useOverlayRouteDismiss";
-import { installPendingAssetSync } from "@/app/composables/usePendingAssetSync";
 import { prefetchPlatformIcons } from "@/app/composables/usePlatformIconCache";
-import { installScanLifecycle } from "@/app/composables/useScanLifecycle";
 import { useSpatialNav } from "@/app/composables/useSpatialNav";
 import { installStageActiveClass } from "@/app/composables/useStageActive";
-import { installSyncConflictToast } from "@/app/composables/useSyncConflictToast";
 import { installBackMorph } from "@/app/composables/useViewTransition";
 import SoundtrackMiniPlayer from "@/app/islands/music/components/MiniPlayer.vue";
 import { useStreamingStore } from "@/app/islands/streaming/store";
+import AppNav from "@/app/layouts/AppNav.vue";
+import BackgroundArt from "@/app/layouts/BackgroundArt.vue";
+import BottomNav from "@/app/layouts/BottomNav.vue";
+import CrtOverlay from "@/app/layouts/CrtOverlay.vue";
+import GlobalDialogs from "@/app/layouts/GlobalDialogs.vue";
+import { useGlobalHotkeys } from "@/app/layouts/useGlobalHotkeys";
+import { installNotificationInbox } from "@/app/layouts/useNotificationInbox";
+import { installOverlayRouteDismiss } from "@/app/layouts/useOverlayRouteDismiss";
+import { installPendingAssetSync } from "@/app/layouts/usePendingAssetSync";
+import { installScanLifecycle } from "@/app/layouts/useScanLifecycle";
+import { installSyncConflictToast } from "@/app/layouts/useSyncConflictToast";
 import socket from "@/app/services/socket";
 import storeCollections from "@/app/stores/collections";
 import storePlatforms from "@/app/stores/platforms";
@@ -89,7 +89,7 @@ const playingStore = storePlaying();
 // fetched once the toggle is on, keeping it out of the default bundle.
 const { enabled: debugEnabled } = useDebugMode();
 const DebugOverlay = defineAsyncComponent(
-  () => import("@/app/components/AppShell/DebugOverlay.vue"),
+  () => import("@/app/layouts/DebugOverlay.vue"),
 );
 
 const { layerA, layerB, activeLayer } = provideBackgroundArt();

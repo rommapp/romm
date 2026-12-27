@@ -95,7 +95,7 @@ vi.mock("@/app/components/Gallery/GalleryShell.vue", () => ({
   }),
 }));
 
-vi.mock("@/app/components/Gallery/CollectionHead.vue", () => ({
+vi.mock("@/app/_collection/CollectionHead.vue", () => ({
   default: defineComponent({
     props: { collection: { type: Object, default: null } },
     emits: ["random"],
@@ -103,7 +103,7 @@ vi.mock("@/app/components/Gallery/CollectionHead.vue", () => ({
   }),
 }));
 
-vi.mock("@/app/components/Gallery/CollectionSettingsTab.vue", () => ({
+vi.mock("@/app/_collection/CollectionSettingsTab.vue", () => ({
   default: defineComponent({ template: "<div class='settings-tab' />" }),
 }));
 

@@ -10,7 +10,7 @@
 import { storeToRefs } from "pinia";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import ActivityCard from "@/app/components/Activity/ActivityCard.vue";
+import ActivityCard from "@/app/_activity/ActivityCard.vue";
 import { useActivityImages } from "@/app/composables/useActivityImages";
 import { useCan } from "@/app/composables/useCan";
 import { useGridNav } from "@/app/composables/useGridNav";

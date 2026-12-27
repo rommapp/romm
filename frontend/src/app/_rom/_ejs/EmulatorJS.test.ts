@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   loadScript: vi.fn(),
 }));
 
-vi.mock("@/app/components/Player/EmulatorJSPlayer.vue", async () => {
+vi.mock("@/app/_rom/_ejs/EmulatorJSPlayer.vue", async () => {
   await mocks.loadPlayerChunk();
   return {
     // Vue unwraps an async component's default export only from an ES module.
@@ -42,12 +42,12 @@ vi.mock("@/app/components/Player/EmulatorJSPlayer.vue", async () => {
   };
 });
 
-vi.mock("@/app/utils/scriptLoader", () => ({
+vi.mock("@/app/_rom/scriptLoader", () => ({
   isJsResource: () => Promise.resolve(true),
   loadScript: mocks.loadScript,
 }));
 
-vi.mock("@/app/utils/playerShaders", () => ({
+vi.mock("@/app/_rom/_ejs/playerShaders", () => ({
   loadEmulatorJSShaders: () => Promise.resolve(),
 }));
 
@@ -143,7 +143,7 @@ vi.mock("@/app/composables/usePlaySession", () => ({
   usePlaySession: () => ({ start: vi.fn(), flush: vi.fn() }),
 }));
 
-vi.mock("@/app/composables/usePlayerHero", async () => {
+vi.mock("@/app/_rom/usePlayerHero", async () => {
   const { computed, ref } = await import("vue");
   return {
     usePlayerHero: (rom: { value: DetailedRom | null }) => ({

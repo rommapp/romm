@@ -2,10 +2,10 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, ref } from "vue";
-import GalleryToolbar from "@/app/components/Gallery/GalleryToolbar.vue";
 import PlatformFilterDrawer, {
   type PlatformFacet,
-} from "@/app/components/Platforms/PlatformFilterDrawer.vue";
+} from "@/app/_platforms/PlatformFilterDrawer.vue";
+import GalleryToolbar from "@/app/components/Gallery/GalleryToolbar.vue";
 import storePlatforms, { type Platform } from "@/app/stores/platforms";
 import { platformFixture } from "@/app/utils/platform.fixtures";
 import PlatformsIndex from "./PlatformsIndex.vue";
@@ -48,18 +48,18 @@ vi.mock("@/app/components/Gallery/GalleryToolbar.vue", () => ({
   }),
 }));
 
-vi.mock("@/app/components/Platforms/PlatformFilterDrawer.vue", () => ({
+vi.mock("@/app/_platforms/PlatformFilterDrawer.vue", () => ({
   default: defineComponent({
     props: { facets: { type: Array, default: () => [] } },
     template: "<div />",
   }),
 }));
 
-vi.mock("@/app/components/Platforms/PlatformListHeader.vue", () => ({
+vi.mock("@/app/_platforms/PlatformListHeader.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
 
-vi.mock("@/app/components/Platforms/PlatformListRow.vue", () => ({
+vi.mock("@/app/_platforms/PlatformListRow.vue", () => ({
   default: defineComponent({
     props: {
       displayName: { type: String, default: "" },

@@ -14,9 +14,9 @@ import type {
   RecommendedRomSchema,
   SetupLibraryResponse,
 } from "@/__generated__";
+import WidgetBar from "@/app/_home/Widgets/WidgetBar.vue";
 import CollectionTile from "@/app/components/Collections/CollectionTile.vue";
 import { GameCard, GameCardSkeleton } from "@/app/components/GameCard";
-import WidgetBar from "@/app/components/Home/Widgets/WidgetBar.vue";
 import PlatformTile from "@/app/components/Platforms/PlatformTile.vue";
 import CardRow from "@/app/components/shared/CardRow.vue";
 import RecommendationReason from "@/app/components/shared/RecommendationReason.vue";
