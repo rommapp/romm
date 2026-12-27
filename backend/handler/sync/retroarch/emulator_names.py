@@ -120,8 +120,6 @@ def _web_player_platforms(core: str) -> frozenset[str]:
 
 
 _SNES = frozenset({UPS.SNES, UPS.SFAM, UPS.SATELLAVIEW, UPS.SUFAMI_TURBO})
-_SNES_MODELS = _web_player_platforms("snes9x")
-_GENESIS_MODELS = _web_player_platforms("genesis_plus_gx")
 _NES = frozenset({UPS.NES, UPS.FAMICOM, UPS.FDS})
 _GB = frozenset({UPS.GB, UPS.GBC})
 _FINALBURN = ARCADE_SET_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}
@@ -129,7 +127,7 @@ _FINALBURN = ARCADE_SET_PLATFORMS | {UPS.NEOGEOAES, UPS.NEOGEOMVS}
 # What RetroArch runs a core on beyond the platforms the web player offers it for.
 RETROARCH_PLATFORMS_BY_ROMM_EMULATOR: dict[str, frozenset[str]] = {
     "snes9x": _SNES,
-    "bsnes": _SNES | _SNES_MODELS,
+    "bsnes": _SNES | _web_player_platforms("snes9x"),
     "mesen-s": _SNES,
     "mesen": _NES,
     "mednafen_psx": frozenset({UPS.PSX}),
@@ -139,7 +137,7 @@ RETROARCH_PLATFORMS_BY_ROMM_EMULATOR: dict[str, frozenset[str]] = {
     "vba_next": frozenset({UPS.GBA}),
     "vbam": _GB | {UPS.GBA},
     "genesis_plus_gx": frozenset({UPS.SG1000}),
-    "genesis_plus_gx_wide": _GENESIS_MODELS,
+    "genesis_plus_gx_wide": _web_player_platforms("genesis_plus_gx"),
     "blastem": frozenset({UPS.GENESIS}),
     "picodrive": frozenset(
         {UPS.GENESIS, UPS.SMS, UPS.SEGACD32, UPS.PICO, UPS.SEGA_PICO}

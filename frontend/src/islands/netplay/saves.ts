@@ -68,7 +68,7 @@ export class BatterySave {
     this.synced = bytes;
   }
 
-  hasChanges(bytes: Uint8Array): boolean {
+  private hasChanges(bytes: Uint8Array): boolean {
     return !bytesEqual(bytes, this.synced);
   }
 

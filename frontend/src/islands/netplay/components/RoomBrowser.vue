@@ -37,12 +37,12 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const MAX_NAME = 64;
-const PLAYER_COUNTS = [2, 3, 4];
+const MAX_NAME_LENGTH = 64;
+const MIN_PLAYERS = 2;
 
 const name = ref(props.defaultName);
 const password = ref("");
-const players = ref(2);
+const players = ref(MIN_PLAYERS);
 const mode = ref<"together" | "link">(props.solo ? "together" : "link");
 const joining = ref<string | null>(null);
 const joinPassword = ref("");
@@ -61,9 +61,9 @@ const modes = computed(() => [
   },
 ]);
 const playerCounts = computed(() =>
-  PLAYER_COUNTS.filter((count) => count <= props.maxPlayers).map((count) => ({
-    id: count,
-    label: String(count),
+  Array.from({ length: props.maxPlayers - MIN_PLAYERS + 1 }, (_, i) => ({
+    id: MIN_PLAYERS + i,
+    label: String(MIN_PLAYERS + i),
   })),
 );
 
@@ -189,7 +189,7 @@ function onCreate() {
           variant="outlined"
           density="comfortable"
           hide-details
-          :maxlength="MAX_NAME"
+          :maxlength="MAX_NAME_LENGTH"
           :label="t('netplay.room-name')"
         />
         <RTextField

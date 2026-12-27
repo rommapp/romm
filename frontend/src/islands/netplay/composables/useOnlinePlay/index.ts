@@ -1,6 +1,5 @@
-// useOnlinePlay: one player's way through online play, from the list of rooms
-// to the running game. It joins the room on the server, the lines to the other
-// players, the match they run in step, and this player's saves.
+// useOnlinePlay: one player's way from the list of rooms to the running game,
+// joining the room, the lines to the others, the match and this player's saves.
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import {
   computed,

@@ -19,12 +19,17 @@ from islands.netplay.endpoints.sockets import (
     LINK_MAX_PLAYERS,
     MAX_RELAY_BYTES,
     REJOIN_GRACE_SECONDS,
+    RoomData,
     data_message,
     disconnect,
 )
 from islands.netplay.endpoints.sockets import input as relay_input
 from islands.netplay.endpoints.sockets import join_room, leave_room, open_room
-from islands.netplay.room_store import NetplayRoom, netplay_handler
+from islands.netplay.room_store import (
+    NetplayPlayerInfo,
+    NetplayRoom,
+    netplay_handler,
+)
 from islands.netplay.tasks import CleanupNetplayTask
 from models.permission import PermAction, PermEntity, UserPermissionOverride
 from models.rom import Rom
@@ -90,7 +95,7 @@ def _sign_in(server: Mock, sid: str, user: User) -> None:
     server.sessions[sid] = {AUTH_USER_SESSION_KEY: user.id}
 
 
-def _data(player_id: str, rom_id: int, /, **changes: Any) -> Any:
+def _data(player_id: str, rom_id: int, /, **changes: Any) -> RoomData:
     """An open-room or join-room payload; `password` and `maxPlayers` sit beside `extra`."""
     data: dict[str, Any] = {
         key: changes.pop(key) for key in ("password", "maxPlayers") if key in changes
@@ -102,10 +107,10 @@ def _data(player_id: str, rom_id: int, /, **changes: Any) -> Any:
         "core": "fceumm",
         "build": BUILD,
     } | changes
-    return data
+    return cast(RoomData, data)
 
 
-def _link(player_id: str, rom_id: int, /, **changes: Any) -> Any:
+def _link(player_id: str, rom_id: int, /, **changes: Any) -> RoomData:
     return _data(player_id, rom_id, core="gambatte_link", link=True, **changes)
 
 
@@ -115,11 +120,11 @@ async def _stored() -> NetplayRoom:
     return room
 
 
-def _joined(result: Any) -> dict[str, Any]:
+def _joined(
+    result: str | tuple[None, dict[str, NetplayPlayerInfo]],
+) -> dict[str, NetplayPlayerInfo]:
     assert isinstance(result, tuple), result
-    error, players = cast(tuple[None, dict[str, Any]], result)
-    assert error is None
-    return players
+    return result[1]
 
 
 @pytest.fixture

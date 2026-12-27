@@ -6,6 +6,7 @@ import {
   type GameImage,
   type NetcoreFactory,
   type NetcoreModule,
+  type Saves,
 } from "./core";
 
 /** What a link core exports beside the single machine's functions. */
@@ -62,7 +63,7 @@ export class LinkNetcore extends Netcore {
     return new LinkNetcore(module);
   }
 
-  override saves(): (Uint8Array<ArrayBuffer> | null)[] {
+  override saves(): Saves {
     return [0, 1].map((machine) => {
       const size = this.pair._nc_link_sram_size(machine);
       if (!size) return null;

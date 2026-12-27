@@ -180,9 +180,8 @@ RUN /romm-gme/build.sh /libgme /gme
 
 
 # NETPLAY CORES
-# Built apart from libgme, since players stay in step only on the exact emsdk
-# netcores/cores.json pins. Keep the pins in sync with the dev image's copies in
-# ../Dockerfile.
+# Players stay in step only on the exact emsdk netcores/cores.json pins. Keep the
+# pins in sync with the dev image's copies in ../Dockerfile.
 # trunk-ignore(hadolint/DL3029)
 FROM --platform=linux/amd64 emscripten/emsdk:${NETCORES_EMSDK_VERSION}@sha256:${NETCORES_EMSDK_AMD64_SHA256} AS netcores-emsdk-amd64
 # trunk-ignore(hadolint/DL3029)

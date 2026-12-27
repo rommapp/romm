@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// OnlinePlay: the dialog that leads from the open rooms through the lobby, and
-// the stage once the game runs. The host view opens it and hides its own
-// contents while `running`.
+// OnlinePlay: the dialog from the open rooms through the lobby, then the stage.
+// The host view opens it and hides its own contents while `running`.
 import { useIntervalFn } from "@vueuse/core";
 import { computed, toRef, watch } from "vue";
 import { useI18n } from "vue-i18n";

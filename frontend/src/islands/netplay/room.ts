@@ -3,7 +3,7 @@ import type { Relay, Signal } from "./transport";
 
 // Socket.IO types its listeners this way, and each event has its own payload.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Listener = (...args: any[]) => void;
+export type Listener = (...args: any[]) => void;
 
 /** The slice of a Socket.IO client a room uses. */
 export interface NetplaySocket {

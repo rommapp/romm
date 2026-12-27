@@ -1,7 +1,7 @@
 import type { TouchState } from "./controls";
 
 /** A libretro joypad bit, as the cores read it. */
-const PAD = {
+export const PAD = {
   b: 0,
   y: 1,
   select: 2,

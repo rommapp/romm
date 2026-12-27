@@ -1,4 +1,5 @@
 import type { EjsControlsButton } from "@/__generated__";
+import { PAD } from "./pads";
 import type { PadInput } from "./rollback/protocol";
 
 export type ControlMap = Record<
@@ -248,10 +249,10 @@ export class ControlReader {
   /** Turns the left stick into the d-pad. */
   private steer(pad: Gamepad, tilt: number[]): void {
     const [x = 0, y = 0] = pad.axes;
-    if (y < -AXIS_THRESHOLD) tilt[4] = 1;
-    if (y > AXIS_THRESHOLD) tilt[5] = 1;
-    if (x < -AXIS_THRESHOLD) tilt[6] = 1;
-    if (x > AXIS_THRESHOLD) tilt[7] = 1;
+    if (y < -AXIS_THRESHOLD) tilt[PAD.up] = 1;
+    if (y > AXIS_THRESHOLD) tilt[PAD.down] = 1;
+    if (x < -AXIS_THRESHOLD) tilt[PAD.left] = 1;
+    if (x > AXIS_THRESHOLD) tilt[PAD.right] = 1;
   }
 }
 

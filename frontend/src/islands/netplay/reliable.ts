@@ -27,10 +27,8 @@ function frame(kind: number, sequence: number, last: boolean, size = 0) {
 }
 
 /**
- * Whole messages in order over any path, even one that changes halfway.
- *
- * A data channel and the server's relay each lose what they held when they
- * drop, so this counts chunks itself and repeats what was never acknowledged.
+ * Whole messages in order over any path, even one that changes halfway. A path
+ * that drops loses what it held, so unacknowledged chunks are repeated.
  */
 export class ReliableStream {
   private readonly options: ReliableOptions;

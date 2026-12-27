@@ -94,9 +94,8 @@ EJS_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "zxs": ["fuse"],
 }
 
-# The netplay cores (netcores/) that stay in step when each player runs the game.
-# Left out: platforms that need a BIOS (netplay cores load none) and handhelds with
-# one pad, where a second player could not act.
+# The netplay cores (netcores/) per platform. Platforms that need a BIOS, which
+# these cores do not load, and handhelds with a single pad are left out.
 ROLLBACK_CORES_BY_PLATFORM: Final[dict[str, list[str]]] = {
     "nes": ["fceumm"],
     "famicom": ["fceumm"],

@@ -65,6 +65,10 @@ MAX_FIELD_LENGTH: Final = 255
 CORE_PATTERN: Final = re.compile(r"[a-z0-9_]{1,64}")
 BUILD_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 
+MISSING_IDS: Final = "Invalid data: sessionId and playerId required"
+MALFORMED_ROOM: Final = "Invalid data: malformed room"
+ROOM_NOT_FOUND: Final = "Room not found"
+CANNOT_LINK: Final = "This game cannot use a link cable"
 DIFFERENT_BUILD: Final = "Different emulator build"
 NOT_AUTHORIZED_TO_OPEN: Final = "Not authorized to open a room for this game"
 NOT_AUTHORIZED_TO_JOIN: Final = "Not authorized to join this room"
@@ -330,7 +334,7 @@ async def open_room(sid: str, data: RoomData) -> str | None:
     player_id = extra_data.get("playerId")
 
     if not session_id or not player_id:
-        return "Invalid data: sessionId and playerId required"
+        return MISSING_IDS
 
     authenticated = await _authenticated_identity(sid)
     rom_id = _playable_rom_id(
@@ -399,9 +403,9 @@ def _open_refusal(
     if not _fields_are_valid(data, session_id, player_id) or not _is_build(
         core, extra_data.get("build")
     ):
-        return "Invalid data: malformed room"
+        return MALFORMED_ROOM
     if extra_data.get("link") and not can_link(rom_id, str(core)):
-        return "This game cannot use a link cable"
+        return CANNOT_LINK
     return None
 
 
@@ -415,9 +419,9 @@ async def join_room(
     player_id = extra_data.get("playerId")
 
     if not session_id or not player_id:
-        return "Invalid data: sessionId and playerId required"
+        return MISSING_IDS
     if not _fields_are_valid(data, session_id, player_id):
-        return "Invalid data: malformed room"
+        return MALFORMED_ROOM
 
     authenticated = await _authenticated_identity(sid)
     if authenticated is None:
@@ -431,7 +435,7 @@ async def join_room(
         async with netplay_handler.lock(session_id):
             current_room = await netplay_handler.get(session_id)
             if not current_room:
-                return "Room not found"
+                return ROOM_NOT_FOUND
 
             refusal, replaced_sid = await _take_seat(
                 sid, data, session_id, player_id, current_room, authenticated
@@ -493,7 +497,7 @@ async def _take_seat(
     drop_expired_seats(room, time.time())
     if not room["players"]:
         await netplay_handler.delete([session_id])
-        return "Room not found", None
+        return ROOM_NOT_FOUND, None
 
     resumed_id = _seat_to_resume(room, player_id, user.id)
     resumed = room["players"][resumed_id] if resumed_id is not None else None
@@ -517,7 +521,7 @@ async def _take_seat(
         return DIFFERENT_BUILD, None
 
     if room["link"] and not can_link(own_rom_id, room["core"]):
-        return "This game cannot use a link cable", None
+        return CANNOT_LINK, None
 
     replaced_sid = None
     if resumed is not None and resumed_id is not None:

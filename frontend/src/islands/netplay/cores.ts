@@ -10,7 +10,7 @@ export const EXPERIMENTAL_CORES: ReadonlySet<string> = new Set([
   "snes9x",
 ]);
 
-const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 4;
 /** Cores that read only the two ports of the console, not a multitap. */
 const TWO_PLAYER_CORES: ReadonlySet<string> = new Set([
   "genesis_plus_gx",

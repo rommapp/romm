@@ -1,3 +1,4 @@
+import { MAX_PLAYERS } from "./cores";
 import {
   PEER_PROTOCOL,
   decodeMessage,
@@ -9,10 +10,10 @@ import {
 } from "./messages";
 import { joined, pack, unpack } from "./pack";
 import { FrameClock } from "./rollback/clock";
-import type { Machine } from "./rollback/core";
+import type { Machine, Saves } from "./rollback/core";
 import type { PadInput } from "./rollback/protocol";
 import { RollbackSession, type SessionStats } from "./rollback/session";
-import { SavePact, type Saves } from "./savePact";
+import { SavePact } from "./savePact";
 import type { Path } from "./transport";
 
 /** The lines to the other players, as a match uses them. */
@@ -68,8 +69,6 @@ const MAX_STATE_BYTES = 256 * 1024 * 1024;
 const MAX_SAVE_BYTES = 1024 * 1024;
 const RESYNC_WINDOW_MS = 60_000;
 const MAX_RESYNCS = 5;
-/** Launch numbers carry the seat that made them, so two at once never tie. */
-const SEATS = 4;
 /** Launches whose answers are kept, as a peer's answer can come before the launch. */
 const MAX_LAUNCHES = 16;
 
@@ -83,13 +82,13 @@ function isSound(launch: Launch): boolean {
   return (
     isWithin(generation, 1, 0x7fffffff) &&
     Array.isArray(seats) &&
-    isWithin(seats.length, 1, SEATS) &&
+    isWithin(seats.length, 1, MAX_PLAYERS) &&
     seats.every((id) => id === null || typeof id === "string") &&
     Number.isSafeInteger(clock) &&
     isWithin(maxRollback, 1, MAX_ROLLBACK) &&
     (stateSize === null || isWithin(stateSize, 0, MAX_STATE_BYTES)) &&
     Array.isArray(saveSizes) &&
-    saveSizes.length <= SEATS &&
+    saveSizes.length <= MAX_PLAYERS &&
     saveSizes.every(
       (size) => size === null || isWithin(size, 0, MAX_SAVE_BYTES),
     )
@@ -478,7 +477,7 @@ export class Match {
       this.relaunch(
         this.seats.map((id, seat) => (seat === at ? newcomer : id)),
       );
-    } else if (this.seats.length < Math.min(SEATS, this.players.length)) {
+    } else if (this.seats.length < Math.min(MAX_PLAYERS, this.players.length)) {
       this.relaunch([...this.seats, newcomer]);
     }
   }
@@ -534,7 +533,9 @@ export class Match {
     saves: Saves;
   }): void {
     const seat = from.seats.indexOf(this.options.self);
-    const generation = (Math.floor(this.generation / SEATS) + 1) * SEATS + seat;
+    // Launch numbers carry the seat that made them, so two at once never tie.
+    const generation =
+      (Math.floor(this.generation / MAX_PLAYERS) + 1) * MAX_PLAYERS + seat;
     const launch: Launch = {
       type: "launch",
       generation,

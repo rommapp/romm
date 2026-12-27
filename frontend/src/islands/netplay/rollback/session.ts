@@ -57,10 +57,8 @@ const HISTORY = 256;
 const SKEW_SMOOTHING = 0.05;
 
 /**
- * Keeps two or more copies of a game in step by exchanging only inputs.
- *
- * A frame runs at once on a guess of what the others hold. When the real input
- * differs, the session rewinds to that frame and replays up to the present.
+ * Keeps copies of a game in step by exchanging only inputs: a frame runs on a
+ * guess of what the others hold, and is replayed when the real input differs.
  */
 export class RollbackSession {
   readonly stats: SessionStats = {

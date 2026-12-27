@@ -2,10 +2,8 @@
 const HIDDEN_TICK_MS = 8;
 
 /**
- * Calls `tick` at every display refresh, and from a worker while the tab is hidden.
- *
- * A hidden tab gets no refreshes and slow timers, which would stop the game for
- * everyone else in the room. A worker's timer keeps its pace.
+ * Calls `tick` at every display refresh, and from a worker while the tab is
+ * hidden, where refreshes stop and only a worker's timer keeps its pace.
  *
  * Returns:
  *   A function that stops it.

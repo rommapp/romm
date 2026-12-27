@@ -41,7 +41,7 @@ async function readBody(
 }
 
 /** The game inside a zip: its largest file, past any readme beside it. */
-function unpack(name: string, bytes: Uint8Array) {
+function extractGame(name: string, bytes: Uint8Array) {
   if (SEALED.some((magic) => magic.every((byte, i) => bytes[i] === byte))) {
     throw new UnreadableGame(name);
   }
@@ -68,7 +68,7 @@ export async function downloadGame(
     files.length === 1
       ? rom.files?.find(({ id }) => id === files[0])?.file_name
       : undefined;
-  const game = unpack(
+  const game = extractGame(
     fileName ?? rom.fs_name,
     await readBody(response, onProgress),
   );

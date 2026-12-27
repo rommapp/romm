@@ -1,4 +1,5 @@
 import { bytesEqual, saveContentHash } from "@/utils/saveSync/hash";
+import type { Saves } from "./rollback/core";
 
 /** One side's word on what both saves held at a settled frame. */
 export interface SavePactMessage {
@@ -8,20 +9,14 @@ export interface SavePactMessage {
   hash: string;
 }
 
-/** The battery save of each seat, null for a cartridge without one. */
-export type Saves = (Uint8Array<ArrayBuffer> | null)[];
-
 /** Checks a save must sit unchanged through, so one still being written is not kept. */
 const STILL_CHECKS = 2;
 /** Offers kept for an answer; at one a second, far more than a line can owe. */
 const MAX_OFFERS = 30;
 
 /**
- * Keeps two linked games' saves from the same moment on both sides.
- *
- * Both sides run both machines, so each reads both saves at the same settled
- * frames. A pair is stored only once the other side read exactly the same one,
- * which is what keeps a trade from being saved by one player alone.
+ * Stores two linked games' saves only once both sides read the same pair at the
+ * same settled frame, so a trade is never saved by one player alone.
  */
 export class SavePact {
   private readonly send: (message: SavePactMessage) => void;

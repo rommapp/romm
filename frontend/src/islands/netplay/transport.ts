@@ -62,8 +62,8 @@ export class PeerLink {
   private inputs: RTCDataChannel | null = null;
   private messages: RTCDataChannel | null = null;
   private attempt = 0;
-  /** Attempts since the direct path last worked, which space out the next. */
-  private attempts = 0;
+  /** Spaces out the next attempt. */
+  private attemptsSinceDirect = 0;
   private retryAt = 0;
   /** Candidates that arrived ahead of the description they belong to. */
   private early: { init: RTCIceCandidateInit; attempt: number }[] = [];
@@ -179,7 +179,7 @@ export class PeerLink {
     }
     this.stream.tick();
     if (this.isDirect()) {
-      this.attempts = 0;
+      this.attemptsSinceDirect = 0;
       this.retryAt = now + RETRY_MS;
     } else if (this.offers && now >= this.retryAt && this.options.relay.ready) {
       this.offer().catch((error: unknown) => {
@@ -193,7 +193,7 @@ export class PeerLink {
   /** Repeats unanswered messages and looks for a direct path again. */
   refresh(): void {
     this.stream.resend();
-    this.attempts = 0;
+    this.attemptsSinceDirect = 0;
     this.retryAt = 0;
   }
 
@@ -225,9 +225,10 @@ export class PeerLink {
 
   private async offer(): Promise<void> {
     this.dropConnection();
-    this.attempts++;
+    this.attemptsSinceDirect++;
     this.retryAt =
-      this.now() + Math.min(ATTEMPT_MS * this.attempts, MAX_ATTEMPT_MS);
+      this.now() +
+      Math.min(ATTEMPT_MS * this.attemptsSinceDirect, MAX_ATTEMPT_MS);
     const connection = this.connect(++this.attempt);
     if (!connection) return;
     const { attempt } = this;

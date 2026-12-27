@@ -8,10 +8,13 @@ import {
   type Mock,
 } from "vitest";
 import type { RoomPlayers } from "./contract";
-import { RoomClient, type NetplaySocket, type RoomEvents } from "./room";
+import {
+  RoomClient,
+  type Listener,
+  type NetplaySocket,
+  type RoomEvents,
+} from "./room";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Handler = (...args: any[]) => void;
 type Answer = (refusal?: string | null, players?: RoomPlayers) => void;
 
 class FakeSocket implements NetplaySocket {
@@ -20,7 +23,7 @@ class FakeSocket implements NetplaySocket {
   readonly sent: [string, ...unknown[]][] = [];
   /** What the server answers to each request, in turn. */
   answers: [string | null, RoomPlayers?][] = [];
-  private readonly handlers = new Map<string, Handler>();
+  private readonly handlers = new Map<string, Listener>();
 
   connect() {
     this.connected = true;
@@ -33,7 +36,7 @@ class FakeSocket implements NetplaySocket {
     this.connected = false;
     this.fire("disconnect", reason);
   }
-  on(event: string, handler: Handler) {
+  on(event: string, handler: Listener) {
     this.handlers.set(event, handler);
   }
   off(event: string) {

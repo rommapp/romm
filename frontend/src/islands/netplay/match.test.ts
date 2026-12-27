@@ -3,7 +3,7 @@ import { Match } from "./match";
 import { encodeMessage } from "./messages";
 import { pack } from "./pack";
 import type { Machine } from "./rollback/core";
-import type { PadInput } from "./rollback/protocol";
+import { NEUTRAL, type PadInput } from "./rollback/protocol";
 import type { Path } from "./transport";
 
 /** A machine whose whole past shows in one number, with a battery save the A button bumps. */
@@ -82,7 +82,6 @@ class FakeMachine implements Machine {
   close() {}
 }
 
-const NEUTRAL = { buttons: 0, sticks: 0 };
 const DELAY = 3;
 
 /** Players of one room in one process, their lines three frames long. */

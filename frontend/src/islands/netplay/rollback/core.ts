@@ -54,6 +54,9 @@ function axes(pair: number): number {
   return (wide(pair & 0xff) | (wide((pair >>> 8) & 0xff) << 16)) >>> 0;
 }
 
+/** The battery save of each cartridge, null for one without. */
+export type Saves = (Uint8Array<ArrayBuffer> | null)[];
+
 /** What a game needs from an emulator beyond the frames a session steps. */
 export interface Machine extends RollbackCore {
   readonly fps: number;
@@ -67,8 +70,7 @@ export interface Machine extends RollbackCore {
   state(slot: number): Uint8Array<ArrayBuffer>;
   /** Puts the machine in `bytes`, a state from the same build and game, through `slot`. */
   setState(slot: number, bytes: Uint8Array): void;
-  /** The battery save of each cartridge, null for one without. */
-  saves(): (Uint8Array<ArrayBuffer> | null)[];
+  saves(): Saves;
   setSaves(saves: readonly (Uint8Array | null)[]): void;
   picture(): Picture | null;
   sound(): Int16Array;
@@ -178,7 +180,7 @@ export class Netcore implements Machine {
     this.load(slot);
   }
 
-  saves(): (Uint8Array<ArrayBuffer> | null)[] {
+  saves(): Saves {
     return [this.sram()];
   }
 
