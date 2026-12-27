@@ -128,12 +128,17 @@ def run() -> int:
 def migrate() -> None:
     from alembic.config import main
 
+    from upgrade import charset, files
+
     global phase
     phase = "migrate"
     mode = os.environ.get("FAULT_MODE", "good")
     if mode == "fail now":
         raise RuntimeError("This build always fails")
     count_events()
+    charset.widen_text = _in_phase(charset.widen_text, "convert")
+    for name in ("move_all", "copy_all"):
+        setattr(files, name, _in_phase(getattr(files, name), "files"))
     event()
     main(["upgrade", "head"])
     if mode == "fail late":

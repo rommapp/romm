@@ -53,11 +53,21 @@ TRIAL = "_alembic_tmp_romm_trial"
 _CONSTRAINT = re.compile(r"(?<=\n  CONSTRAINT )`(?:[^`]|``)+`")
 _VIEW = re.compile(r"CREATE [^`]*VIEW (`(?:[^`]|``)+`)")
 _DEFINER = re.compile(r"\sDEFINER=(?:`(?:[^`]|``)*`|\S+?)@(?:`(?:[^`]|``)*`|\S+)")
+_ESCAPED = re.compile(r"\\(.)", re.DOTALL)
 _AUTO_INCREMENT = re.compile(r" AUTO_INCREMENT=\d+")
 
 
 def quote(name: str) -> str:
     return "`" + name.replace("`", "``") + "`"
+
+
+def _literal_for_any_driver(literal: str) -> str:
+    """One line, with quotes doubled.
+
+    MariaDB's driver looks for placeholders itself, and takes `\\'` for a string's end.
+    """
+    doubled = _ESCAPED.sub(lambda m: "''" if m[1] == "'" else m[0], literal)
+    return doubled.replace("\n", "\\n")
 
 
 class MySQLEngine(Engine):
@@ -173,7 +183,7 @@ class MySQLEngine(Engine):
                         "max_allowed_packet, so it cannot be backed up. Raise "
                         "max_allowed_packet on the database server and start again."
                     )
-                values.append(self._text(value).replace("\n", "\\n"))
+                values.append(_literal_for_any_driver(self._text(value)))
             yield ",".join(values)
 
     def _create_sql(self, conn: sa.Connection, name: str, kind: str) -> str:
@@ -215,6 +225,16 @@ class MySQLEngine(Engine):
             triggers.append((self._text(name), self._text(row[1]), body))
         return triggers
 
+    def _default_charset(self, conn: sa.Connection) -> str:
+        """What sets the charset of new tables, which a migration may change."""
+        [(charset, collation)] = self._rows(
+            conn, "SELECT @@character_set_database, @@collation_database"
+        )
+        return (
+            f"ALTER DATABASE CHARACTER SET {self._text(charset)} "
+            f"COLLATE {self._text(collation)}"
+        )
+
     def _start_snapshot(self, conn: sa.Connection) -> None:
         self._session(conn)
         self._run(conn, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -231,6 +251,8 @@ class MySQLEngine(Engine):
             for sql in SESSION:
                 out.statement(sql)
 
+            default = result.ddl["database default"] = self._default_charset(conn)
+            out.statement(default)
             objects = self._objects(conn)
             tables = [n for n, kind in objects if kind == "BASE TABLE"]
             views = [n for n, kind in objects if kind == "VIEW"]
@@ -296,6 +318,7 @@ class MySQLEngine(Engine):
         result = Snapshot()
         with self.engine.connect() as conn:
             self._start_snapshot(conn)
+            result.ddl["database default"] = self._default_charset(conn)
             for name, kind in self._objects(conn):
                 if kind != "BASE TABLE" or (tables is not None and name not in tables):
                     continue

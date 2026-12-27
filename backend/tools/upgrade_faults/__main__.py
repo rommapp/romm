@@ -80,8 +80,10 @@ class Trial:
     def points(self, phase: str, count: int) -> Iterator[dict[str, Any]]:
         """Moments in a phase: half spread over its events, half over its duration."""
         events = [e for e in (*self.good, *self.bad) if e.phase == phase]
-        if phase in ("backup", "migrate", "check"):
+        if phase in ("backup", "migrate", "convert", "files", "check"):
             events = [e for e in self.good if e.phase == phase]
+        if not events:
+            return
         span = events[-1].at - events[0].at
         for index in range(count):
             part = (index + self.rng.random()) / count
@@ -146,6 +148,7 @@ def main() -> int:
     parser.add_argument("--engine", choices=ENGINES, required=True)
     parser.add_argument("--releases", type=lambda text: text.split(","))
     parser.add_argument("--faults", type=lambda text: text.split(","))
+    parser.add_argument("--phases", type=lambda text: text.split(","))
     parser.add_argument("--scale", type=float, default=1.0, help="more or fewer points")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
@@ -164,6 +167,8 @@ def main() -> int:
         for labels, case in cases.every(trial, args.scale):
             if args.faults and labels["fault"] not in args.faults:
                 continue
+            if args.phases and labels.get("phase") not in args.phases:
+                continue
             result = attempt(trial, labels, case)
             line = json.dumps(result, ensure_ascii=False)
             print(line[:600], flush=True)
@@ -174,7 +179,7 @@ def main() -> int:
                 name = "-".join(
                     str(v) for v in (args.engine, release, *labels.values())
                 )
-                (logs / f"{name[:150]}.log").write_text(lab.log)
+                (logs / f"{name[:150].replace('/', '-')}.log").write_text(lab.log)
     return 1 if failed else 0
 
 
