@@ -6,7 +6,12 @@ not the other goes unnoticed until autogenerate proposes dropping it.
 
 import importlib.util
 import json
+import os
 import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -51,6 +56,7 @@ from utils.database import (
     column_collation,
     exact_collation,
     full_path_digest_sql,
+    get_db_url,
     has_column,
     is_mariadb,
     is_postgresql,
@@ -2325,3 +2331,293 @@ def test_the_users_delete_revision_keeps_what_write_allowed(
     assert [
         resolve_permissions(user).allows(*delete) for user in (editor_user, viewer_user)
     ] == [True, False]
+
+
+BACKEND = Path(__file__).parents[1]
+
+type Migrate = Callable[[str], None]
+
+
+@pytest.fixture
+def scratch_database() -> Iterator[sa.Engine]:
+    """An empty database for running old migrations against old data."""
+    url = get_db_url()
+    name = f"{url.database}_s"
+    server = sa.create_engine(url, isolation_level="AUTOCOMMIT", poolclass=sa.NullPool)
+    quoted = server.dialect.identifier_preparer.quote(name)
+    force = " WITH (FORCE)" if server.dialect.name == "postgresql" else ""
+    drop = sa.text(f"DROP DATABASE IF EXISTS {quoted}{force}")
+    with server.connect() as conn:
+        conn.execute(drop)
+        conn.execute(sa.text(f"CREATE DATABASE {quoted}"))
+    engine = sa.create_engine(url.set(database=name), poolclass=sa.NullPool)
+    yield engine
+    with server.connect() as conn:
+        conn.execute(drop)
+
+
+@pytest.fixture
+def migrate(scratch_database: sa.Engine, tmp_path: Path) -> Migrate:
+    environment = os.environ | {
+        "DB_NAME": str(scratch_database.url.database),
+        "ROMM_BASE_PATH": str(tmp_path),
+    }
+
+    def to(revision: str) -> None:
+        run = subprocess.run(  # nosec B603
+            [sys.executable, "-m", "alembic", "upgrade", revision],
+            cwd=BACKEND,
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        assert run.returncode == 0, run.stderr[-3000:]
+
+    return to
+
+
+def _required_value(column: sa.Column[Any]) -> Any:
+    match column.type:
+        case sa.Enum(enums=[first, *_]):
+            return first
+        case sa.Boolean():
+            return False
+        case sa.Integer() | sa.Numeric():
+            return 0
+        case sa.JSON():
+            return []
+        case _:
+            return ""
+
+
+def _insert(database: sa.Engine, table_name: str, /, **values: Any) -> None:
+    table = sa.Table(table_name, sa.MetaData(), autoload_with=database)
+    for column in table.columns:
+        required = not column.nullable and column.server_default is None
+        if required and not column.primary_key and column.name not in values:
+            values[column.name] = _required_value(column)
+        # MariaDB reports a JSON column as text, so the value is encoded here.
+        value = values.get(column.name)
+        if isinstance(value, list | dict) and not isinstance(column.type, sa.JSON):
+            values[column.name] = json.dumps(value)
+    with database.begin() as conn:
+        conn.execute(sa.insert(table).values(values))
+
+
+def _rows(database: sa.Engine, query: str) -> list[tuple[Any, ...]]:
+    with database.connect() as conn:
+        return [tuple(row) for row in conn.execute(sa.text(query))]
+
+
+@pytest.fixture
+def duplicates(scratch_database: sa.Engine, migrate: Migrate) -> sa.Engine:
+    """A database at 0090 with one user, and one file listed as ROMs 1 and 2."""
+    migrate("0090_roms_sibling_cover_index")
+    _insert(scratch_database, "users", username="ada")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    for _ in range(2):
+        _insert(
+            scratch_database, "roms", platform_id=1, fs_path="roms/p", fs_name="x.zip"
+        )
+    return scratch_database
+
+
+@pytest.mark.parametrize(
+    ("kept", "other"),
+    [("Boss", "Boss"), ("Boss", "boss "), ("Café", "Cafe"), ("Boss", "Boss (2)")],
+)
+def test_merging_duplicate_roms_keeps_both_notes(
+    duplicates: sa.Engine, migrate: Migrate, kept: str, other: str
+) -> None:
+    for rom_id, title in ((1, kept), (2, other)):
+        note = {"rom_id": rom_id, "user_id": 1, "title": title}
+        _insert(duplicates, "rom_notes", content=f"note {rom_id}", **note)
+
+    migrate("0091_unique_platform_fs_name")
+
+    notes = _rows(duplicates, "SELECT rom_id, content FROM rom_notes ORDER BY content")
+    assert notes == [(1, "note 1"), (1, "note 2")]
+
+
+def test_merging_duplicate_roms_hides_only_what_was_hidden_twice(
+    duplicates: sa.Engine, migrate: Migrate
+) -> None:
+    for name in ("bob", "cyd", "dee"):
+        _insert(duplicates, "users", username=name, email=name)
+    hidden = [(1, 2, True), (2, 1, True), (2, 2, False), (3, 1, False), (3, 2, True)]
+    hidden += [(4, 1, True), (4, 2, True)]
+    for user_id, rom_id, flag in hidden:
+        row = {"user_id": user_id, "rom_id": rom_id, "hidden": flag}
+        _insert(duplicates, "rom_user", **row)
+
+    migrate("0091_unique_platform_fs_name")
+
+    merged = _rows(duplicates, "SELECT user_id, rom_id, hidden FROM rom_user")
+    assert sorted((user, rom, bool(flag)) for user, rom, flag in merged) == [
+        (1, 1, False),
+        (2, 1, False),
+        (3, 1, False),
+        (4, 1, True),
+    ]
+
+
+def test_merging_duplicate_roms_keeps_private_tags_private(
+    duplicates: sa.Engine, migrate: Migrate
+) -> None:
+    private = {"is_public": False, "tags": ["secret"]}
+    public = {"is_public": True, "tags": None}
+    for rom_id, row in ((1, private), (2, public)):
+        day = datetime(2024, rom_id, 1)
+        note = {"rom_id": rom_id, "user_id": 1, "title": "Boss", "content": "same"}
+        _insert(duplicates, "rom_notes", updated_at=day, **note, **row)
+
+    migrate("0091_unique_platform_fs_name")
+
+    [(is_public, tags)] = _rows(duplicates, "SELECT is_public, tags FROM rom_notes")
+    assert is_public and "secret" not in str(tags)
+
+
+def test_merging_duplicate_roms_combines_what_a_user_set(
+    duplicates: sa.Engine, migrate: Migrate
+) -> None:
+    older = {"rating": 7, "backlogged": True, "note_raw_markdown": "secret"}
+    newer = {"note_is_public": True, "note_raw_markdown": ""}
+    for rom_id, row in ((1, older), (2, newer)):
+        day = datetime(2024, rom_id, 1)
+        _insert(duplicates, "rom_user", rom_id=rom_id, user_id=1, updated_at=day, **row)
+    _insert(duplicates, "saves", rom_id=2, user_id=1, file_name="x.sav")
+
+    migrate("0091_unique_platform_fs_name")
+
+    merged = _rows(
+        duplicates,
+        "SELECT rom_id, rating, backlogged, note_raw_markdown FROM rom_user",
+    )
+    assert [(rom, rating, bool(b), note) for rom, rating, b, note in merged] == [
+        (1, 7, True, "")
+    ], "a private note must not turn public"
+    assert _rows(duplicates, "SELECT rom_id FROM saves") == [(1,)]
+
+
+def test_file_lists_with_missing_details_are_carried_over(
+    scratch_database: sa.Engine, migrate: Migrate
+) -> None:
+    migrate("0032_longer_fs_fields")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    files = [
+        {"filename": "a.bin", "size": 5, "last_modified": None},
+        {"filename": "b.bin", "size": None},
+        {"filename": None, "size": 1},
+    ]
+    _insert(scratch_database, "roms", platform_id=1, files=files)
+    migrate("0033_rom_file_and_hashes")
+
+    query = "SELECT file_name, file_size_bytes, last_modified FROM rom_files ORDER BY 1"
+    assert _rows(scratch_database, query) == [("a.bin", 5, None), ("b.bin", 0, None)]
+
+
+def test_saves_sharing_a_folder_each_follow_their_rom(
+    scratch_database: sa.Engine, migrate: Migrate, tmp_path: Path
+) -> None:
+    migrate("0039_add_retro_achievements")
+    _insert(scratch_database, "users", username="ada")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    for number in (1, 2):
+        name = f"{number}.zip"
+        _insert(scratch_database, "roms", platform_id=1, fs_path="roms/p", fs_name=name)
+    shared = "users/u/saves/p/emu"
+    folder = tmp_path / "assets" / shared
+    folder.mkdir(parents=True)
+    owners = [
+        (1, "one"),
+        (2, "two"),
+        (1, "both"),
+        (2, "both"),
+        (2, "both"),
+        (2, "gone"),
+    ]
+    for rom_id, name in owners:
+        save = {"rom_id": rom_id, "user_id": 1, "file_name": name, "emulator": "emu"}
+        _insert(scratch_database, "saves", file_path=shared, **save)
+        if name != "gone":
+            (folder / name).write_text(name)
+
+    migrate("0040_migrate_assets_paths")
+
+    query = "SELECT rom_id, file_name, file_path FROM saves ORDER BY id"
+    stored = _rows(scratch_database, query)
+    assert stored == [
+        (rom_id, name, f"users/u/saves/p/{rom_id}/emu") for rom_id, name in owners
+    ]
+    for _, name, path in stored:
+        found = tmp_path / "assets" / path / name
+        assert name == "gone" or found.read_text() == name
+
+
+def test_a_shared_save_stays_while_one_of_its_roms_still_uses_it(
+    scratch_database: sa.Engine, migrate: Migrate, tmp_path: Path
+) -> None:
+    migrate("0039_add_retro_achievements")
+    _insert(scratch_database, "users", username="ada")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    shared = "users/u/saves/p"
+    assets = tmp_path / "assets"
+    names = ("taken", "blocked")
+    for rom_id in (1, 2):
+        _insert(
+            scratch_database,
+            "roms",
+            platform_id=1,
+            fs_path="roms/p",
+            fs_name=f"{rom_id}.zip",
+        )
+        for name in names:
+            save = {"rom_id": rom_id, "user_id": 1, "file_name": name}
+            _insert(scratch_database, "saves", file_path=shared, emulator=name, **save)
+    (assets / shared / "1/taken").mkdir(parents=True)
+    (assets / shared / "1/taken/taken").write_text("another save")
+    # A file where a folder has to go fails the second ROM's copy.
+    (assets / shared / "2").mkdir()
+    (assets / shared / "2/blocked").write_text("")
+    for name in names:
+        (assets / shared / name).write_text(name)
+
+    migrate("0040_migrate_assets_paths")
+
+    query = "SELECT file_name, file_path FROM saves"
+    for name, path in _rows(scratch_database, query):
+        assert (assets / path / name).read_text() == name
+    assert (assets / shared / "1/taken/taken").read_text() == "another save"
+
+
+def test_a_save_name_cannot_reach_another_users_files(
+    scratch_database: sa.Engine, migrate: Migrate, tmp_path: Path
+) -> None:
+    migrate("0039_add_retro_achievements")
+    _insert(scratch_database, "users", username="ada")
+    _insert(scratch_database, "platforms", slug="p", fs_slug="p", name="p")
+    _insert(scratch_database, "roms", platform_id=1, fs_path="roms/p", fs_name="x.zip")
+    folder = "users/ada/saves/p"
+    (tmp_path / "assets" / folder).mkdir(parents=True)
+    victim = tmp_path / "assets/users/bob/saves/p/x.sav"
+    victim.parent.mkdir(parents=True)
+    victim.write_text("bob")
+    # The new folder is one level deeper, so there the name resolves under ada's.
+    (tmp_path / "assets/users/ada/bob/saves/p").mkdir(parents=True)
+    save = {"rom_id": 1, "user_id": 1, "file_name": "../../../bob/saves/p/x.sav"}
+    _insert(scratch_database, "saves", file_path=folder, **save)
+
+    migrate("0040_migrate_assets_paths")
+
+    assert victim.read_text() == "bob"
+    assert _rows(scratch_database, "SELECT file_path FROM saves") == [(folder,)]
+
+
+def test_a_file_name_used_in_two_folders_is_no_duplicate(
+    duplicates: sa.Engine, migrate: Migrate
+) -> None:
+    _insert(duplicates, "roms", platform_id=1, fs_path="roms/p/hacks", fs_name="x.zip")
+
+    migrate("0126_unique_rom_full_path")
+
+    assert _rows(duplicates, "SELECT id FROM roms ORDER BY id") == [(1,), (3,)]

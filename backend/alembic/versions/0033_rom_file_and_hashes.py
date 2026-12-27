@@ -98,17 +98,20 @@ def upgrade() -> None:
                 r.id AS rom_id,
                 file_data->>'filename' AS file_name,
                 CASE WHEN not r.multi THEN r.file_path ELSE CONCAT(TRIM(TRAILING '/' FROM r.file_path), '/', r.file_name) END AS file_path,
-                (file_data->>'size')::bigint AS file_size_bytes,
+                COALESCE((file_data->>'size')::numeric::bigint, 0) AS file_size_bytes,
                 (file_data->>'last_modified')::float AS last_modified,
                 CASE WHEN NOT r.multi THEN r.crc_hash ELSE NULL END AS crc_hash,
                 CASE WHEN NOT r.multi THEN r.md5_hash ELSE NULL END AS md5_hash,
                 CASE WHEN NOT r.multi THEN r.sha1_hash ELSE NULL END AS sha1_hash
             FROM roms r
-            CROSS JOIN jsonb_array_elements(r.files) AS file_data
+            CROSS JOIN jsonb_array_elements(
+                CASE WHEN jsonb_typeof(r.files) = 'array' THEN r.files ELSE '[]' END
+            ) AS file_data
             WHERE file_data->>'filename' IS NOT NULL
             AND file_data->>'filename' <> '';
             """)
     else:
+        # JSON_UNQUOTE turns a JSON null into the string 'null', not a SQL NULL.
         op.execute("""
             INSERT INTO rom_files (
                 rom_id,
@@ -127,8 +130,8 @@ def upgrade() -> None:
                     WHEN r.multi = 0 THEN r.file_path
                     ELSE CONCAT(TRIM(TRAILING '/' FROM r.file_path), '/', r.file_name)
                 END AS file_path,
-                JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.size')) AS file_size_bytes,
-                JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.last_modified')) AS last_modified,
+                COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.size')), 'null'), 0) AS file_size_bytes,
+                NULLIF(JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.last_modified')), 'null') AS last_modified,
                 CASE WHEN r.multi = 0 THEN r.crc_hash ELSE NULL END AS crc_hash,
                 CASE WHEN r.multi = 0 THEN r.md5_hash ELSE NULL END AS md5_hash,
                 CASE WHEN r.multi = 0 THEN r.sha1_hash ELSE NULL END AS sha1_hash
@@ -138,7 +141,7 @@ def upgrade() -> None:
                     file_data JSON PATH '$'
                 )
             ) AS extracted_files
-            WHERE JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.filename')) IS NOT NULL
+            WHERE JSON_TYPE(JSON_EXTRACT(file_data, '$.filename')) = 'STRING'
             AND JSON_UNQUOTE(JSON_EXTRACT(file_data, '$.filename')) <> '';
             """)
 
