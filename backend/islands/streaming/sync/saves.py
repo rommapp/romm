@@ -48,6 +48,7 @@ from models.assets import AUTOSAVE_SLOT, Save, SaveFormat, SaveLineage, State
 from models.rom import Rom
 from models.user import User
 from utils.filesystem import check_filename_length, fit_filename, sanitize_filename
+from utils.zip_bounds import ZIP_MEMBER_ERRORS
 
 # An exit files its archive in the background, so a claim landing behind it would
 # hydrate from the archive before last. The exit leaves a marker a claim waits out.
@@ -356,7 +357,7 @@ def unpack_raw_exit(emulator: str, content: bytes) -> RawExit | None:
     with zf:
         try:
             manifest = archive.read_manifest(zf)
-        except ValueError:
+        except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS):
             return None
         session = manifest.get("session")
         if not isinstance(session, dict):

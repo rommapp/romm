@@ -432,6 +432,7 @@ async def _add_bundle(
     await fs_asset_handler.write_file(
         file=zip_bytes, path=bundle_path, filename=bundle_name
     )
+    content_hash = await asyncio.to_thread(content_hash_of_bytes, zip_bytes)
     bundle = await asyncio.to_thread(
         db_save_handler.add_save,
         Save(
@@ -440,7 +441,7 @@ async def _add_bundle(
             file_name=bundle_name,
             file_path=bundle_path,
             file_size_bytes=len(zip_bytes),
-            content_hash=content_hash_of_bytes(zip_bytes),
+            content_hash=content_hash,
             emulator=info.emulator,
             slot=None,
         ),
@@ -505,12 +506,13 @@ async def _rewrite_bundle(bundle: Save, entries: dict[str, bytes]) -> None:
     await fs_asset_handler.write_file(
         file=zip_bytes, path=bundle.file_path, filename=bundle.file_name
     )
+    content_hash = await asyncio.to_thread(content_hash_of_bytes, zip_bytes)
     updated = await asyncio.to_thread(
         db_save_handler.update_save,
         bundle.id,
         {
             "file_size_bytes": len(zip_bytes),
-            "content_hash": content_hash_of_bytes(zip_bytes),
+            "content_hash": content_hash,
             "missing_from_fs": False,
         },
     )

@@ -67,9 +67,9 @@ async def own_saves_only(write: SnapshotWrite) -> SnapshotWrite:
         return write
 
     assert found.unit is not None
-    if content_hash_of_bytes(card) != entry.hash:
+    if await asyncio.to_thread(content_hash_of_bytes, card) != entry.hash:
         raise ContentMismatch(SAVE_PART)
-    unit_hash = content_hash_of_bytes(found.unit)
+    unit_hash = await asyncio.to_thread(content_hash_of_bytes, found.unit)
     if unit_hash is None:
         log.warning(
             f"Stored the card pushed for ROM {write.rom.id} as sent: its unit didn't hash"

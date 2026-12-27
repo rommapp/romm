@@ -443,7 +443,7 @@ async def add_save(
     """Upload a save file for a ROM."""
     check_asset_upload_size(saveFile, "Save file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(saveFile, "Save file")
+    await check_upload_archive(saveFile, "Save file")
 
     # Keep at least the save just uploaded, and cap what a client can retain
     autocleanup_limit = max(1, min(autocleanup_limit, MAX_AUTOCLEANUP_LIMIT))
@@ -1296,7 +1296,7 @@ async def update_save(
 
     check_asset_upload_size(saveFile, "Save file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(saveFile, "Save file")
+    await check_upload_archive(saveFile, "Save file")
 
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 

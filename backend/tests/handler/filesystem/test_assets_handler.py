@@ -20,6 +20,7 @@ from handler.filesystem.assets_handler import (
 )
 from models.assets import SaveShape
 from models.user import User
+from utils.zip_bounds import ArchiveTooLarge
 
 
 class TestFSAssetsHandler:
@@ -637,7 +638,7 @@ class TestHashSaveFile:
         assert hash_save_file(path) is not None
 
         monkeypatch.setattr(assets_handler, "MAX_DECOMPRESSED_ARCHIVE_BYTES", 3999)
-        with zipfile.ZipFile(path) as zf, pytest.raises(assets_handler.ArchiveTooLarge):
+        with zipfile.ZipFile(path) as zf, pytest.raises(ArchiveTooLarge):
             assets_handler.hash_zip_contents(zf)
         assert hash_save_file(path) is None
         assert await handler.compute_content_hash("save.zip") is None

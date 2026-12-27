@@ -148,7 +148,7 @@ async def add_state(
     """Upload a state file for a ROM."""
     check_asset_upload_size(stateFile, "State file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(stateFile, "State file")
+    await check_upload_archive(stateFile, "State file")
 
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 
@@ -342,7 +342,7 @@ async def update_state(
     """Update a state file."""
     check_asset_upload_size(stateFile, "State file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(stateFile, "State file")
+    await check_upload_archive(stateFile, "State file")
 
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 

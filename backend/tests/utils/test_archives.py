@@ -18,6 +18,7 @@ import pytest
 from logger.logger import log
 from utils import archives
 from utils.archives import list_archive_members, read_archive_member
+from utils.tar_bounds import open_tar
 
 
 def _fake_7z_listing(names: list[str]) -> str:
@@ -46,6 +47,19 @@ def _fake_mtree_listing(lines: list[str]) -> bytes:
     """Build a `bsdtar --format=mtree` style listing (always bytes, ASCII-only:
     libarchive octal-escapes every other byte)."""
     return ("#mtree\n" + "\n".join(lines) + "\n").encode()
+
+
+def _patch_listings(*listings: MagicMock):
+    """Have consecutive archive listings print the given mocks' `stdout`."""
+    lines = [
+        (
+            out.splitlines()
+            if isinstance(out := x.stdout, bytes)
+            else out.encode().splitlines()
+        )
+        for x in listings
+    ]
+    return patch.object(archives, "_iter_listing", side_effect=lines)
 
 
 def _mock_popen_streaming(
@@ -175,7 +189,7 @@ def test_external_archive_listing_is_unfiltered(suffix):
             ["./folder type=dir", *(f"./{name} type=file size=10" for name in names)]
         )
 
-    with patch.object(subprocess, "run", return_value=MagicMock(stdout=stdout)):
+    with _patch_listings(MagicMock(stdout=stdout)):
         assert sorted(list_archive_members(Path(f"/fake/Game{suffix}"))) == sorted(
             names
         )
@@ -254,7 +268,9 @@ def test_external_archive_member_nonzero_exit_raises(suffix):
 def test_external_archive_listing_failure_raises(suffix):
     with (
         patch.object(
-            subprocess, "run", side_effect=subprocess.CalledProcessError(2, "extractor")
+            archives,
+            "_iter_listing",
+            side_effect=archives.ArchiveReadError("extractor"),
         ),
         pytest.raises(archives.ArchiveReadError),
     ):
@@ -302,7 +318,7 @@ def test_read_7z_archive_files_timeout_raises_without_spawning_per_member(monkey
     monkeypatch.setattr(archives, "SEVEN_ZIP_TIMEOUT", -1)
 
     with (
-        patch.object(subprocess, "run", return_value=listing),
+        _patch_listings(listing),
         patch.object(subprocess, "Popen") as popen_patch,
         pytest.raises(archives.ArchiveReadError),
     ):
@@ -319,7 +335,7 @@ def test_read_7z_archive_files_raises_when_a_member_fails_midway():
     popen = _mock_popen_streaming([[b"aaa"], [b"bbb"]], [0, 2])
 
     with (
-        patch.object(subprocess, "run", return_value=listing),
+        _patch_listings(listing),
         patch.object(subprocess, "Popen", popen),
         pytest.raises(archives.ArchiveReadError),
     ):
@@ -337,7 +353,7 @@ def test_largest_member_hashing_terminates_switches_before_the_member():
     popen = _mock_popen_streaming([[b"data"]], [0])
 
     with (
-        patch.object(subprocess, "run", return_value=listing),
+        _patch_listings(listing),
         patch.object(subprocess, "Popen", popen),
     ):
         assert _last_candidate(archives.read_7z_or_rar_file(Path("/fake/game.7z"))) == (
@@ -360,7 +376,7 @@ class TestStalledExtractorIsKilled:
         monkeypatch.setattr(archives, "SEVEN_ZIP_PATH", str(script))
         monkeypatch.setattr(archives, "SEVEN_ZIP_TIMEOUT", 1)
         listing = MagicMock(stdout=_fake_7z_listing_sized([("game.iso", 10)]))
-        with patch.object(subprocess, "run", return_value=listing):
+        with _patch_listings(listing):
             yield
 
     @pytest.mark.usefixtures("stalling_7zz")
@@ -411,7 +427,7 @@ class TestExtractLargestArchiveMember:
         popen = _mock_popen_streaming([[b"abc", b"def"]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -434,7 +450,7 @@ class TestExtractLargestArchiveMember:
         popen = _mock_popen_streaming([[b"abc"]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -452,7 +468,7 @@ class TestExtractLargestArchiveMember:
         popen = _mock_popen_streaming([[b"abc"]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -471,7 +487,7 @@ class TestExtractLargestArchiveMember:
         popen = _mock_popen_streaming([[b"abc"]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -490,7 +506,7 @@ class TestExtractLargestArchiveMember:
         popen = _mock_popen_streaming([[b"tarbytes"], [b"rombytes"]], [0, 0])
 
         with (
-            patch.object(subprocess, "run", side_effect=listings),
+            _patch_listings(*listings),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -513,7 +529,7 @@ class TestExtractLargestArchiveMember:
         popen = _mock_popen_streaming([[b"tarbytes"], [b"7zbytes"]], [0, 0])
 
         with (
-            patch.object(subprocess, "run", side_effect=listings),
+            _patch_listings(*listings),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -525,9 +541,7 @@ class TestExtractLargestArchiveMember:
 
     def test_returns_none_when_listing_fails(self, tmp_path):
         with patch.object(
-            subprocess,
-            "run",
-            side_effect=subprocess.CalledProcessError(2, "7zz"),
+            archives, "_iter_listing", side_effect=archives.ArchiveReadError("7zz")
         ):
             result = archives.extract_largest_archive_member(
                 Path("/fake/game.7z"), tmp_path
@@ -538,7 +552,7 @@ class TestExtractLargestArchiveMember:
     def test_returns_none_when_archive_has_no_members(self, tmp_path):
         listing = MagicMock(stdout="")
 
-        with patch.object(subprocess, "run", return_value=listing):
+        with _patch_listings(listing):
             result = archives.extract_largest_archive_member(
                 Path("/fake/game.7z"), tmp_path
             )
@@ -555,7 +569,7 @@ class TestExtractLargestArchiveMember:
         )
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
             patch.object(log, "error") as log_error,
         ):
@@ -567,13 +581,75 @@ class TestExtractLargestArchiveMember:
         assert list(tmp_path.iterdir()) == []
         assert "Unsupported Method" in log_error.call_args[0][0]
 
+    @pytest.mark.parametrize(
+        ("member", "extracted"),
+        [
+            ("folder/..", "rom"),
+            ("n" * 300 + ".gba", "rom.gba"),
+            ("ü" * 128 + ".gba", "rom.gba"),
+            ("a." + "e" * 300, "rom"),
+            ("caf\udce9.gba", "caf\udce9.gba"),
+        ],
+        ids=["parent", "long", "long-multibyte", "long-suffix", "not-utf8"],
+    )
+    def test_a_member_is_extracted_under_a_name_the_disk_can_hold(
+        self, tmp_path, member, extracted
+    ):
+        popen = _mock_popen_streaming([[b"abc"]], [0])
+
+        with (
+            patch.object(
+                archives, "_list_archive_file_members", return_value=[(member, 3)]
+            ),
+            patch.object(subprocess, "Popen", popen),
+        ):
+            result = archives.extract_largest_archive_member(
+                Path("/fake/game.7z"), tmp_path
+            )
+
+        assert result == tmp_path / extracted
+        assert (tmp_path / extracted).read_bytes() == b"abc"
+
+    def test_an_extraction_stops_before_the_disk_is_full(self, tmp_path, monkeypatch):
+        usage = shutil.disk_usage(tmp_path)
+        monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=10))
+        listing = MagicMock(stdout=_fake_7z_listing_sized([("game.gba", 3)]))
+        popen = _mock_popen_streaming([[b"a" * 5, b"b" * 5]], [0])
+
+        with (
+            _patch_listings(listing),
+            patch.object(subprocess, "Popen", popen),
+            patch.object(log, "error") as log_error,
+        ):
+            result = archives.extract_largest_archive_member(
+                Path("/fake/game.7z"), tmp_path
+            )
+
+        assert result is None
+        assert list(tmp_path.iterdir()) == []
+        assert "free disk space" in log_error.call_args[0][0]
+
+    @pytest.mark.parametrize("suffix", [".7z", ".rar"])
+    def test_an_archive_past_the_member_limit_lists_nothing(self, monkeypatch, suffix):
+        names = ["a.gba", "b.gba", "c.gba"]
+        lines = (
+            _fake_7z_listing_sized([(name, 3) for name in names]).encode().splitlines()
+            if suffix == ".7z"
+            else [f"./{name} type=file size=3".encode() for name in names]
+        )
+        monkeypatch.setattr(archives, "_iter_listing", lambda _: iter(lines))
+        assert len(archives._list_archive_file_members(Path(f"/x{suffix}"))) == 3
+
+        monkeypatch.setattr(archives, "MAX_ARCHIVE_MEMBERS", 2)
+        assert archives._list_archive_file_members(Path(f"/x{suffix}")) == []
+
     def test_returns_none_and_cleans_up_on_timeout(self, tmp_path, monkeypatch):
         monkeypatch.setattr(archives, "SEVEN_ZIP_TIMEOUT", -1)
         listing = MagicMock(stdout=_fake_7z_listing_sized([("game.gba", 500)]))
         popen = _mock_popen_streaming([[b"abc", b"def"]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -599,7 +675,7 @@ class TestRarArchives:
             )
         )
 
-        with patch.object(subprocess, "run", return_value=listing) as run:
+        with _patch_listings(listing) as run:
             members = archives._list_rar_file_members(Path("/fake/game.rar"))
 
         # The archive-root "./" prefix is not part of the stored member name.
@@ -618,7 +694,7 @@ class TestRarArchives:
             )
         )
 
-        with patch.object(subprocess, "run", return_value=listing):
+        with _patch_listings(listing):
             members = archives._list_rar_file_members(Path("/fake/game.rar"))
 
         assert members == [("subdir/game.gba", 500)]
@@ -632,7 +708,7 @@ class TestRarArchives:
             )
         )
 
-        with patch.object(subprocess, "run", return_value=listing):
+        with _patch_listings(listing):
             members = archives._list_rar_file_members(Path("/fake/game.rar"))
 
         assert members == [("café #1\\x.gba", 500)]
@@ -700,7 +776,7 @@ class TestRarArchives:
         popen = _mock_popen_streaming([[b"aaa"], [b"bbb"]], [0, 0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             results = [
@@ -731,7 +807,7 @@ class TestRarArchives:
         popen = _mock_popen_streaming([[b"abc", b"def"]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = archives.extract_largest_archive_member(
@@ -860,7 +936,7 @@ class TestReadTarFile:
             )
         )
 
-        with patch.object(tarfile, "open", wraps=tarfile.open) as tar_open:
+        with patch.object(archives, "open_tar", wraps=open_tar) as tar_open:
             candidates = [b"".join(chunks) for chunks in archives.read_tar_file(path)]
 
         assert candidates == [b"A" * 16, b"B" * 64]
@@ -1056,7 +1132,7 @@ class TestHashLargestMember:
         popen = _mock_popen_streaming([[b"G" * 500]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             assert _hash_content(path) == b"G" * 500
@@ -1110,7 +1186,7 @@ class TestZipUndecodableCompression:
         popen = _mock_popen_streaming([[b"G" * 32, b"G" * 32]], [0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = [
@@ -1148,7 +1224,7 @@ class TestZipUndecodableCompression:
         popen = _mock_popen_streaming([[b"B" * 64], [b"C" * 16]], [0, 0])
 
         with (
-            patch.object(subprocess, "run", return_value=listing),
+            _patch_listings(listing),
             patch.object(subprocess, "Popen", popen),
         ):
             result = [
@@ -1168,7 +1244,7 @@ class TestZipUndecodableCompression:
         )
 
         with (
-            patch.object(subprocess, "run", side_effect=AssertionError),
+            patch.object(archives, "_iter_listing", side_effect=AssertionError),
             patch.object(subprocess, "Popen", side_effect=AssertionError),
         ):
             result = [
@@ -1185,7 +1261,7 @@ class TestZipUndecodableCompression:
         self._write_zip(path, {"game.bin": b"B" * 64}, frozenset())
 
         with (
-            patch.object(subprocess, "run", side_effect=AssertionError),
+            patch.object(archives, "_iter_listing", side_effect=AssertionError),
             patch.object(subprocess, "Popen", side_effect=AssertionError),
         ):
             result = [
