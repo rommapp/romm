@@ -27,6 +27,7 @@ from handler.database import (
     db_rom_handler,
     db_user_handler,
 )
+from handler.smart_collections import queue_smart_collections_refresh
 from handler.socket_handler import close_client_token_sockets, socket_handler
 from islands.netplay.endpoints.sockets import close_unplayable_rooms
 from islands.streaming.sessions.lifecycle import end_hidden_sessions
@@ -78,6 +79,8 @@ async def emit_permissions_changed(*user_ids: int) -> None:
     db_rom_handler.invalidate_filter_values_cache()
     if not user_ids:
         return
+    # Cached smart collection membership leaves out what the owner can't see.
+    queue_smart_collections_refresh(user_ids)
     await asyncio.gather(*(_broadcast_permissions_changed(u) for u in user_ids))
     await close_unplayable_rooms(user_ids)
     # In the background, since stopping a container collects its saves first.

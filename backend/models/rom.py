@@ -975,17 +975,6 @@ def steam_achievement_icon_path(
     )
 
 
-_ROM_RESOURCE_URL_ID = re.compile(
-    rf"^{re.escape(FRONTEND_RESOURCES_PATH)}/roms/\d+/(\d+)/"
-)
-
-
-def rom_id_from_resource_url(url: str) -> int | None:
-    """The rom id in a URL under `rom_fs_resources_path`, or None for any other URL."""
-    match = _ROM_RESOURCE_URL_ID.match(url)
-    return int(match[1]) if match else None
-
-
 class Rom(BaseModel):
     __tablename__ = "roms"
 

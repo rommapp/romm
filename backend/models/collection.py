@@ -25,7 +25,7 @@ COLLECTION_NAME_MAX_LENGTH = 400
 MAX_COLLECTION_COVERS = 5
 
 
-def _cover_urls(covers: Iterable[str | None], updated_at: datetime) -> list[str]:
+def cover_urls(covers: Iterable[str | None], updated_at: datetime) -> list[str]:
     return [
         f"{FRONTEND_RESOURCES_PATH}/{cover}?ts={updated_at}"
         for cover in covers
@@ -117,11 +117,11 @@ class Collection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
-        return _cover_urls(_loaded(self.loaded_covers_small), self.updated_at)
+        return cover_urls(_loaded(self.loaded_covers_small), self.updated_at)
 
     @property
     def path_covers_large(self) -> list[str]:
-        return _cover_urls(_loaded(self.loaded_covers_large), self.updated_at)
+        return cover_urls(_loaded(self.loaded_covers_large), self.updated_at)
 
     def __repr__(self) -> str:
         return self.name
@@ -216,11 +216,11 @@ class VirtualCollection(BaseModel):
 
     @property
     def path_covers_small(self) -> list[str]:
-        return _cover_urls(self.path_covers_s, self.updated_at)
+        return cover_urls(self.path_covers_s, self.updated_at)
 
     @property
     def path_covers_large(self) -> list[str]:
-        return _cover_urls(self.path_covers_l, self.updated_at)
+        return cover_urls(self.path_covers_l, self.updated_at)
 
     __table_args__ = (
         UniqueConstraint(

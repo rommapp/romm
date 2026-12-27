@@ -111,25 +111,25 @@ class DBPermissionsHandler(DBBaseHandler):
         user_ids: Collection[int] | None = None,
         *,
         rom: VisibilityColumns | None = None,
+        include_disabled: bool = False,
         session: Session = INJECTED_SESSION,
     ) -> dict[int, RomVisibilityFilter]:
-        """Each enabled user's ROM visibility, in four queries.
+        """Each user's ROM visibility, in four queries.
 
         Args:
             user_ids: Only these users, when given.
             rom: Read only the hides bearing on this ROM, for a caller checking no other.
+            include_disabled: Also answer for disabled users.
         """
-        users_query = (
-            select(
-                User.id,
-                User.role,
-                User.permission_group_id,
-                User.age_limit,
-                User.hide_unrated_roms,
-            )
-            .where(User.enabled.is_(True))
-            .order_by(User.id)
-        )
+        users_query = select(
+            User.id,
+            User.role,
+            User.permission_group_id,
+            User.age_limit,
+            User.hide_unrated_roms,
+        ).order_by(User.id)
+        if not include_disabled:
+            users_query = users_query.where(User.enabled.is_(True))
         if user_ids is not None:
             users_query = users_query.where(User.id.in_(user_ids))
         users = session.execute(users_query).all()

@@ -25,6 +25,7 @@ A rom or platform hidden from a user, directly or by age limit, must be unreacha
 
 - A single fetch goes through `visible_rom_or_404`, `visible_platform_or_404` or `visible_firmware_or_404`. Each raises the same 404 whether the entity is missing or hidden, and never a 403.
 - A list query filters by the caller's `RomVisibilityFilter` in SQL, before any limit. Handler queries take the filter as a required argument, and a system caller passes `UNRESTRICTED` explicitly.
+- An answer derived from several roms (a count, a sibling check, a picked representative, a collage) applies the filter before it groups, counts or picks one. A smart collection's cached membership uses its owner's visibility, and `emit_permissions_changed` queues its refresh.
 - A save, state or screenshot reached only by its owner goes through `owned_rom_asset_or_404`. A save or state another user may read because it is public goes through `readable_rom_asset_or_404`, so sharing never overrides rom visibility.
 - A socket broadcast goes to the rom's audience only.
 

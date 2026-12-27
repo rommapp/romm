@@ -1416,6 +1416,7 @@ class DBRomsHandler(DBBaseHandler):
         session: Session,
         smart_collection_id: int,
         user_id: int | None,
+        visibility: RomVisibilityFilter,
     ) -> S:
         from . import db_collection_handler
 
@@ -1438,6 +1439,7 @@ class DBRomsHandler(DBBaseHandler):
                     query=member_ids,
                     smart_collection=smart_collection,
                     user_id=user_id,
+                    visibility=visibility,
                     session=session,
                 )
             )
@@ -1460,6 +1462,7 @@ class DBRomsHandler(DBBaseHandler):
         smart_collection: SmartCollection,
         rom_ids: Iterable[int],
         user_id: int | None,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> set[int]:
         """Which of `rom_ids` currently match the collection's criteria.
@@ -1476,6 +1479,7 @@ class DBRomsHandler(DBBaseHandler):
                     query=query,
                     smart_collection=smart_collection,
                     user_id=user_id,
+                    visibility=visibility,
                     session=session,
                 )
             ).all()
@@ -1904,7 +1908,7 @@ class DBRomsHandler(DBBaseHandler):
 
         if filters.smart_collection_id:
             query = self._filter_by_smart_collection_id(
-                query, session, filters.smart_collection_id, user_id
+                query, session, filters.smart_collection_id, user_id, visibility
             )
 
         if filters.search_term:
