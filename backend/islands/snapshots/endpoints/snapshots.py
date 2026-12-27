@@ -278,8 +278,12 @@ def rom_hidden(request: Request, rom_id: int | None) -> bool:
 
 
 def readable_channel(request: Request, channel: Channel) -> bool:
-    return (channel.user_id == request.user.id or channel.is_public) and not rom_hidden(
-        request, channel.rom_id
+    # A detached channel has no ROM left to check, but keeps its platform.
+    hidden_platform_ids = get_rom_visibility_filter(request).hidden_platform_ids
+    return (
+        channel.readable_by(request.user.id)
+        and channel.platform_id not in hidden_platform_ids
+        and not rom_hidden(request, channel.rom_id)
     )
 
 
@@ -341,8 +345,10 @@ def _readable_snapshot_or_404(
         if snapshot.channel_id
         else None
     )
-    if not snapshot.readable_by(request.user.id, channel) or rom_hidden(
-        request, snapshot.rom_id
+    if (
+        not snapshot.readable_by(request.user.id, channel)
+        or (channel is not None and not readable_channel(request, channel))
+        or rom_hidden(request, snapshot.rom_id)
     ):
         raise _not_found()
     return snapshot, channel

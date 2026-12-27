@@ -14,6 +14,7 @@ from islands.snapshots.endpoints.snapshots import (
     ChannelKeyPayload,
     channel_key_target,
     channels_on_keys,
+    readable_channel,
     readable_channel_or_404,
     request_device,
     required_device,
@@ -121,7 +122,8 @@ def get_channels(
         for channel in db_snapshot_handler.get_detached_channels(
             viewer.id, detached_platform_id
         ):
-            channels[channel.id] = channel
+            if readable_channel(request, channel):
+                channels[channel.id] = channel
     channels.update(fed)
     if device is not None:
         db_snapshot_handler.record_device_seen(

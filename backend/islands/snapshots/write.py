@@ -306,8 +306,7 @@ def _rom_hidden(write: SnapshotWrite, rom_id: int | None) -> bool:
 
 
 def _check_visible(channel: Channel, write: SnapshotWrite) -> None:
-    owned = channel.user_id == write.author.id
-    if not (owned or channel.is_public) or _rom_hidden(write, channel.rom_id):
+    if not channel.readable_by(write.author.id) or _rom_hidden(write, channel.rom_id):
         raise NotVisible("channel")
 
 

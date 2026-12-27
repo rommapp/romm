@@ -2481,3 +2481,62 @@ def test_clearing_on_another_users_private_channel_is_not_found(
     )
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_a_shared_channel_whose_game_was_removed_is_only_its_owners(
+    client: TestClient,
+    headers: dict[str, str],
+    editor_headers: dict[str, str],
+    game_file: RomFile,
+):
+    body = first_push(client, headers, game_file)
+    _share(client, headers, body)
+    paths = [
+        f"/api/snapshots/{body['id']}",
+        f"/api/snapshots?channel_id={body['channel_id']}",
+        f"/api/channels?channel_id={body['channel_id']}",
+    ]
+    shared = [client.get(path, headers=editor_headers).status_code for path in paths]
+
+    db_rom_handler.delete_rom(game_file.rom_id)
+
+    others = [client.get(path, headers=editor_headers).status_code for path in paths]
+    own = [client.get(path, headers=headers).status_code for path in paths]
+    assert shared == [status.HTTP_200_OK] * 3
+    assert others == [status.HTTP_404_NOT_FOUND] * 3
+    assert own == [status.HTTP_200_OK] * 3
+
+
+def test_a_shared_archival_snapshot_whose_game_was_removed_is_only_its_owners(
+    client: TestClient,
+    headers: dict[str, str],
+    editor_headers: dict[str, str],
+    game_file: RomFile,
+):
+    body = first_push(client, headers, game_file)
+    _share(client, headers, body)
+    client.delete(f"/api/channels/{body['channel_id']}", headers=headers)
+    path = f"/api/snapshots/{body['id']}"
+    shared = client.get(path, headers=editor_headers)
+
+    db_rom_handler.delete_rom(game_file.rom_id)
+
+    assert shared.status_code == status.HTTP_200_OK
+    assert (
+        client.get(path, headers=editor_headers).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert client.get(path, headers=headers).status_code == status.HTTP_200_OK
+
+
+def test_a_push_refuses_a_bank_past_the_maximum(
+    client: TestClient, headers: dict[str, str], game_file: RomFile
+):
+    bank = {
+        core: {str(slot): md5(STATE) for slot in range(MAX_LIST_VALUES // 2 + 1)}
+        for core in ("snes9x", "bsnes")
+    }
+
+    response = post(client, headers, manifest(game_file, label="default", states=bank))
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
