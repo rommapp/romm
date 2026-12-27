@@ -368,9 +368,8 @@ def _set_genre_source(rom_attrs: dict[str, Any], rom: Rom) -> None:
 
 
 def _set_pico8_cover(rom_attrs: dict[str, Any], platform: Platform) -> None:
-    # Use PICO-8 cartridge PNG as cover art if no cover is set.
-    # PICO-8 .p8.png files are valid PNG images whose visual content is the
-    # cartridge label, so the ROM file itself serves as the cover art.
+    """Use a PICO-8 cartridge as its own cover when no cover is set."""
+    # A .p8.png file is a valid PNG image that shows the cartridge label.
     if not rom_attrs.get("url_cover") and not rom_attrs.get("path_cover_s"):
         pico8_url = fs_rom_handler.get_pico8_cover_url(
             platform.slug, rom_attrs["fs_name"], rom_attrs["fs_path"]

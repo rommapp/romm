@@ -327,7 +327,7 @@ class TestMatchedIdentity:
         assert matched_identity(Rom(), self.PARSED) == "filename"
 
 
-HASH_VALUES = ("aabbccdd", "md5val", "sha1val")
+HASH_VALUES = tuple(HASHES.values())
 
 
 class TestMissingRomsMayHold:
@@ -368,7 +368,7 @@ class TestMissingRomsMayHold:
         [HASH_VALUES, tuple(value.upper() for value in HASH_VALUES)],
         ids=["same", "other-case"],
     )
-    def test_hashes(self, platform: Platform, scanned: tuple[str, str, str]):
+    def test_hashes(self, platform: Platform, scanned: tuple[str, ...]):
         make_rom(platform, "Old", missing_from_fs=True, **HASHES)
         crc_hash, md5_hash, sha1_hash = scanned
         parsed = make_parsed(crc_hash=crc_hash, md5_hash=md5_hash, sha1_hash=sha1_hash)

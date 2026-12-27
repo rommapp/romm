@@ -39,6 +39,7 @@ from models.platform import Platform
 from models.rom import Rom, RomFile, TrackMeta
 from models.user import User
 from utils.context import initialize_context
+from utils.hashing import crc32_to_hex
 
 SLUG = "gba"
 SLOTS = 2
@@ -108,10 +109,6 @@ async def scan_platform_offline(fs_slug: str, _: list[str]) -> Platform:
 
 def content(name: str) -> bytes:
     return f"content of {name}".encode()
-
-
-def crc32_hex(data: bytes) -> str:
-    return f"{zlib.crc32(data):08x}"
 
 
 async def run_scan(
@@ -229,7 +226,7 @@ async def test_a_renamed_file_ends_its_read_and_keeps_its_entry(
         platform,
         "Old Name",
         fs_extension="gba",
-        crc_hash=crc32_hex(content("Renamed.gba")),
+        crc_hash=crc32_to_hex(zlib.crc32(content("Renamed.gba"))),
         **hashes,
     )
     add_files("A.gba", "B.gba", "Renamed.gba")

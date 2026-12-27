@@ -48,9 +48,9 @@ class MissingRoms:
         )
         if self._identities:
             self._hashes = {
-                tuple(map(_loose, hashes)) for hashes in self._identities.hashes
+                tuple(map(_collation_key, hashes)) for hashes in self._identities.hashes
             }
-            self._title_ids = set(map(_loose, self._identities.title_ids))
+            self._title_ids = set(map(_collation_key, self._identities.title_ids))
 
     def may_hold(self, parsed: ParsedRomFiles, fs_name: str) -> bool:
         """Whether `find_missing_rom` could find an entry for these files, or fail."""
@@ -62,14 +62,14 @@ class MissingRoms:
         hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
         title_id = parsed.identity.title_id
         return (
-            tuple(map(_loose, hashes)) in self._hashes
+            tuple(map(_collation_key, hashes)) in self._hashes
             or bool(title_id and self._may_hold_title_id(title_id))
             or fs_name in self._identities.fs_names
             or any(f.file_name in self._identities.file_names for f in parsed.rom_files)
         )
 
     def _may_hold_title_id(self, title_id: str) -> bool:
-        key = _loose(title_id)
+        key = _collation_key(title_id)
         return key is None or key in self._title_ids or None in self._title_ids
 
 
@@ -81,7 +81,7 @@ def _is_utf8(name: str) -> bool:
     return True
 
 
-def _loose(value: str) -> str | None:
+def _collation_key(value: str) -> str | None:
     """`value` as a collation ignoring case and trailing spaces compares it.
 
     Returns:

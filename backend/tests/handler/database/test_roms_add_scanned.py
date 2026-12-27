@@ -17,7 +17,9 @@ from models.user import User
 FS_PATH = "test_platform_slug/roms"
 
 
-def scanned_rom(platform: Platform, fs_name: str, *files: RomFile, **attrs: Any):
+def scanned_rom(
+    platform: Platform, fs_name: str, *files: RomFile, **attrs: Any
+) -> ScannedRom:
     return ScannedRom(
         {"platform_id": platform.id, "fs_name": fs_name, "fs_path": FS_PATH, **attrs},
         files,
