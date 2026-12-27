@@ -9,8 +9,8 @@
 // `components/EditRom/` next to its siblings.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { parseSceneId } from "@/app/components/EditRom/sceneIds";
 import type { UpdateRom } from "@/app/services/api/rom";
-import { parseSceneId } from "@/app/utils/sceneIds";
 import { RTextField } from "@/lib";
 
 const props = defineProps<{ rom: UpdateRom }>();

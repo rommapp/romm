@@ -42,7 +42,7 @@ import {
   LIST_ROW_HEIGHT_PX,
   listRowHeight,
 } from "@/app/components/Gallery/listColumns";
-import type { GroupByMode, LayoutMode } from "../useGalleryMode";
+import type { GroupByMode, LayoutMode } from "@/app/composables/useGalleryMode";
 import type { GalleryItem } from "./types";
 
 export type { GalleryItem, GalleryItemKind } from "./types";

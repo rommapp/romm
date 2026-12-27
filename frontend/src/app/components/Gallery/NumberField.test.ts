@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import { parseYear } from "@/app/utils/releaseYears";
+import { parseYear } from "@/app/components/Gallery/releaseYears";
 import NumberField from "./NumberField.vue";
 
 function mountField(modelValue: number | null = null) {

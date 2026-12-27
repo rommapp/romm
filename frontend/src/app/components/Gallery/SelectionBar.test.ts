@@ -35,7 +35,7 @@ const {
 
 // The whole-result behavior is covered by the composable's own tests;
 // here we only assert the bar's wiring to it.
-vi.mock("@/app/composables/useGallerySelectAll", () => ({
+vi.mock("@/app/components/Gallery/useGallerySelectAll", () => ({
   useGallerySelectAll: () => ({
     selectingAll: ref(false),
     allSelected: ref(false),

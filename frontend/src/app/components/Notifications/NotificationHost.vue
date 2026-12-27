@@ -8,9 +8,9 @@
 import { useEventListener } from "@vueuse/core";
 import { onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import storeNotifications from "@/app/components/Notifications/notifications";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { TONE_ICONS, type SnackbarTone } from "@/app/composables/useSnackbar";
-import storeNotifications from "@/app/stores/notifications";
 import type { SnackbarStatus } from "@/app/types/emitter";
 import { RIcon } from "@/lib";
 

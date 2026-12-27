@@ -18,9 +18,9 @@ import MemoryCardDialog, {
   type MemoryCardFields,
 } from "@/app/components/Player/MemoryCardDialog.vue";
 import MemoryCardManager from "@/app/components/Player/MemoryCardManager.vue";
+import memoryCardApi from "@/app/components/Player/api/memory-card";
 import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
-import memoryCardApi from "@/app/services/api/memory-card";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RDialog, RSelect } from "@/lib";
 

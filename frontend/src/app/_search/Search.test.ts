@@ -1,6 +1,6 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GalleryItem } from "@/app/composables/useGalleryVirtualItems";
+import type { GalleryItem } from "@/app/components/Gallery/useGalleryVirtualItems";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import storePlatforms from "@/app/stores/platforms";
 import { createTestRouter } from "@/app/test-utils/router";

@@ -1,6 +1,6 @@
 import { flushPromises } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { useGallerySelectAll } from "@/app/composables/useGallerySelectAll";
+import { useGallerySelectAll } from "@/app/components/Gallery/useGallerySelectAll";
 import storeGalleryFilter from "@/app/stores/galleryFilter";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import storeGallerySelection from "@/app/stores/gallerySelection";

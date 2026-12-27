@@ -1,11 +1,11 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryCardSchema } from "@/__generated__";
-import memoryCardApi from "@/app/services/api/memory-card";
+import memoryCardApi from "@/app/components/Player/api/memory-card";
 import MemoryCardManager from "./MemoryCardManager.vue";
 
 vi.mock("vue-i18n");
-vi.mock("@/app/services/api/memory-card", () => ({
+vi.mock("@/app/components/Player/api/memory-card", () => ({
   default: {
     getMemoryCards: vi.fn(),
     renameMemoryCard: vi.fn(),

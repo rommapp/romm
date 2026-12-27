@@ -30,6 +30,12 @@ import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
 import { computed, inject } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  decadeEnd,
+  decadeOfRange,
+  listDecades,
+  parseYear,
+} from "@/app/components/Gallery/releaseYears";
 import PlatformSelect from "@/app/components/shared/PlatformSelect.vue";
 import storeAuth from "@/app/stores/auth";
 import storeGalleryFilter, {
@@ -43,12 +49,6 @@ import type { Events } from "@/app/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/app/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/app/utils/metadataProviders";
 import { releaseTypeLabel } from "@/app/utils/releaseTypes";
-import {
-  decadeEnd,
-  decadeOfRange,
-  listDecades,
-  parseYear,
-} from "@/app/utils/releaseYears";
 import { NO_STATUS_FILTER } from "@/app/utils/romStatus";
 import {
   RButton,

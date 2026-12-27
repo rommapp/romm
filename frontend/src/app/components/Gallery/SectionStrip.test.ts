@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import type { LetterRange } from "@/app/composables/useGalleryVirtualItems";
+import type { LetterRange } from "@/app/components/Gallery/useGalleryVirtualItems";
 import SectionStrip from "./SectionStrip.vue";
 
 vi.mock("vue-i18n");

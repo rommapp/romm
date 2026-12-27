@@ -3,7 +3,7 @@
 // into the grid.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ALPHABET } from "@/app/composables/useGalleryVirtualItems";
+import { ALPHABET } from "@/app/components/Gallery/useGalleryVirtualItems";
 import { useGridNav } from "@/app/composables/useGridNav";
 import { RButton, RMenu } from "@/lib";
 

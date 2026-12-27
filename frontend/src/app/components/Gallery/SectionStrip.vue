@@ -2,7 +2,7 @@
 // SectionStrip: the desktop jump bar. Each section's tick sits where it starts
 // in the result, so the strip reads like a scrollbar that knows its sections.
 import { computed, ref } from "vue";
-import type { LetterRange } from "@/app/composables/useGalleryVirtualItems";
+import type { LetterRange } from "@/app/components/Gallery/useGalleryVirtualItems";
 import { moveFocus } from "@/app/composables/useSpatialNav";
 
 defineOptions({ inheritAttrs: false });

@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
-import type { GalleryItem } from "@/app/composables/useGalleryVirtualItems";
+import type { GalleryItem } from "@/app/components/Gallery/useGalleryVirtualItems";
 import storeGalleryFilter from "@/app/stores/galleryFilter";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import { romFixture } from "@/app/utils/rom.fixtures";

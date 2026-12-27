@@ -60,19 +60,11 @@ import {
   LIST_ROW_PAD_X_PX,
   type ListSortKey,
 } from "@/app/components/Gallery/listColumns";
-import { GameCard, GameCardSkeleton } from "@/app/components/GameCard";
-import PageHeadBand from "@/app/components/shared/PageHeadBand.vue";
-import { coverRatio, isBoxartStyle } from "@/app/composables/useCoverArt";
-import { useCssLength } from "@/app/composables/useCssLength";
-import { useDebouncedSearch } from "@/app/composables/useDebouncedSearch";
-import { useDebugMode } from "@/app/composables/useDebugMode";
-import { useGalleryCoverRatios } from "@/app/composables/useGalleryCoverRatios";
-import { useGalleryFilterUrl } from "@/app/composables/useGalleryFilterUrl";
-import { useGalleryMode } from "@/app/composables/useGalleryMode";
-import { useGalleryOrderUrl } from "@/app/composables/useGalleryOrderUrl";
-import { useGallerySelectAll } from "@/app/composables/useGallerySelectAll";
-import { useGallerySelectionInput } from "@/app/composables/useGallerySelectionInput";
-import { useGalleryViewModeUrl } from "@/app/composables/useGalleryViewModeUrl";
+import storeScrollRestoration from "@/app/components/Gallery/scrollRestoration";
+import { useCssLength } from "@/app/components/Gallery/useCssLength";
+import { useGalleryFilterUrl } from "@/app/components/Gallery/useGalleryFilterUrl";
+import { useGalleryOrderUrl } from "@/app/components/Gallery/useGalleryOrderUrl";
+import { useGallerySelectAll } from "@/app/components/Gallery/useGallerySelectAll";
 import {
   currentLetterIn,
   lettersInRange,
@@ -80,15 +72,24 @@ import {
   useGalleryVirtualItems,
   type GalleryItem,
   type LetterPick,
-} from "@/app/composables/useGalleryVirtualItems";
-import { useGridNav } from "@/app/composables/useGridNav";
-import { useListExpansion } from "@/app/composables/useListExpansion";
-import { usePinnedToolbar } from "@/app/composables/usePinnedToolbar";
-import { useResponsiveColumns } from "@/app/composables/useResponsiveColumns";
+} from "@/app/components/Gallery/useGalleryVirtualItems";
+import { useResponsiveColumns } from "@/app/components/Gallery/useResponsiveColumns";
 import {
   RESULT_ID_ATTR,
   useResultsTransition,
-} from "@/app/composables/useResultsTransition";
+} from "@/app/components/Gallery/useResultsTransition";
+import { GameCard, GameCardSkeleton } from "@/app/components/GameCard";
+import PageHeadBand from "@/app/components/shared/PageHeadBand.vue";
+import { coverRatio, isBoxartStyle } from "@/app/composables/useCoverArt";
+import { useDebouncedSearch } from "@/app/composables/useDebouncedSearch";
+import { useDebugMode } from "@/app/composables/useDebugMode";
+import { useGalleryCoverRatios } from "@/app/composables/useGalleryCoverRatios";
+import { useGalleryMode } from "@/app/composables/useGalleryMode";
+import { useGallerySelectionInput } from "@/app/composables/useGallerySelectionInput";
+import { useGalleryViewModeUrl } from "@/app/composables/useGalleryViewModeUrl";
+import { useGridNav } from "@/app/composables/useGridNav";
+import { useListExpansion } from "@/app/composables/useListExpansion";
+import { usePinnedToolbar } from "@/app/composables/usePinnedToolbar";
 import { useUISettings } from "@/app/composables/useUISettings";
 import { useVirtualScrollDebug } from "@/app/composables/useVirtualScrollDebug";
 import storeGalleryFilter from "@/app/stores/galleryFilter";
@@ -99,7 +100,6 @@ import storeGalleryRoms, {
   UNKNOWN_SECTION,
 } from "@/app/stores/galleryRoms";
 import storeGallerySelection from "@/app/stores/gallerySelection";
-import storeScrollRestoration from "@/app/stores/scrollRestoration";
 import {
   type Bounds,
   EMPTY_BOUNDS,

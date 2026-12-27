@@ -214,7 +214,7 @@ export const RULES: Record<Rule, (code: Code) => Misplaced[]> = {
   "lowest-folder": aboveTheirUsers,
 };
 
-export const CHECKED: Rule[] = ["page-folder", "one-route"];
+export const CHECKED: Rule[] = ["page-folder", "one-route", "lowest-folder"];
 
 export function renamed(code: Code, moves: Map<string, string>): Code {
   const now = (file: string) => moves.get(file) ?? file;

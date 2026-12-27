@@ -54,13 +54,13 @@ import { useDebounceFn } from "@vueuse/core";
 import { storeToRefs } from "pinia";
 import { onMounted, onScopeDispose, watch } from "vue";
 import { type LocationQueryValue, useRoute, useRouter } from "vue-router";
+import { parseYear } from "@/app/components/Gallery/releaseYears";
 import storeGalleryFilter, {
   MAX_RATING,
   type FilterLogicOperator,
   type PlatformFilterLogic,
 } from "@/app/stores/galleryFilter";
 import storePlatforms from "@/app/stores/platforms";
-import { parseYear } from "@/app/utils/releaseYears";
 import { syncQueryParam } from "@/app/utils/routeQuery";
 
 // Pure helpers: no Vue context. Easier to reason about and test if we

@@ -12,8 +12,8 @@
 // itself only paints: it doesn't manage scroll.
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { useGallerySelectAll } from "@/app/components/Gallery/useGallerySelectAll";
 import ListSortMenu from "@/app/components/shared/ListSortMenu.vue";
-import { useGallerySelectAll } from "@/app/composables/useGallerySelectAll";
 import storeGallerySelection from "@/app/stores/gallerySelection";
 import { RCheckbox, RSortHeader, type RSortDir } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";

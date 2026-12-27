@@ -15,7 +15,7 @@ vi.mock("@/app/composables/useServerConnection", () => ({
   useServerConnection: () => ({ isOffline, retryNow }),
 }));
 
-vi.mock("@/app/composables/useSocketTransportHealth", () => ({
+vi.mock("@/app/components/AppShell/useSocketTransportHealth", () => ({
   useSocketTransportHealth: () => ({ isWebSocketDegraded, retryWebSocket }),
 }));
 

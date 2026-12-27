@@ -18,12 +18,12 @@ import type {
 import MemoryCardDialog, {
   type MemoryCardFields,
 } from "@/app/components/Player/MemoryCardDialog.vue";
+import memoryCardApi from "@/app/components/Player/api/memory-card";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import PublicBadge from "@/app/components/shared/PublicBadge.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
-import memoryCardApi from "@/app/services/api/memory-card";
 import { formatBytes, formatRelativeDate } from "@/app/utils";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RChip, REmptyState, RIcon, RSpinner, RTooltip } from "@/lib";
