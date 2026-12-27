@@ -96,6 +96,9 @@ FILE_READ_CHUNK_SIZE: Final = 1024 * 256
 
 # Free space an extraction leaves on its disk, at most.
 _DISK_RESERVE_BYTES: Final = 1024 * 1024 * 1024
+# The reserves of the extractions under way, by device.
+_DISK_RESERVES: Final[dict[int, list[int]]] = {}
+_DISK_RESERVES_LOCK: Final = threading.Lock()
 _MIME_DETECTOR = magic.Magic(mime=True)
 _MIME_DETECTOR_LOCK = threading.Lock()
 
@@ -1019,10 +1022,28 @@ def _extracted_name(member: str) -> str:
     return name
 
 
-def _extraction_budget(dest_dir: Path) -> int:
-    """Bytes an extraction may write before it would leave its disk nearly full."""
-    free = shutil.disk_usage(dest_dir).free
-    return free - min(free // 10, _DISK_RESERVE_BYTES)
+@contextmanager
+def _shared_disk_reserve(dest_dir: Path) -> Iterator[Callable[[int], bool]]:
+    """Reserve free space on a disk for as long as an extraction writes to it.
+
+    Yields:
+        Whether writing that many bytes now leaves the reserve free, even when
+        the other extractions on the disk each write as much.
+    """
+    device = dest_dir.stat().st_dev
+    with _DISK_RESERVES_LOCK:
+        reserves = _DISK_RESERVES.setdefault(device, [])
+        own = min(shutil.disk_usage(dest_dir).free // 10, _DISK_RESERVE_BYTES)
+        # One that starts on a disk others are filling keeps to their reserve.
+        reserve = max([own, *reserves])
+        reserves.append(reserve)
+    try:
+        yield lambda size: (
+            shutil.disk_usage(dest_dir).free - size * len(reserves) >= reserve
+        )
+    finally:
+        with _DISK_RESERVES_LOCK:
+            reserves.remove(reserve)
 
 
 def _extract_member_to_dir(
@@ -1035,12 +1056,13 @@ def _extract_member_to_dir(
     """
     dest_path = dest_dir / _extracted_name(member)
     try:
-        budget = _extraction_budget(dest_dir)
+        disk_full = False
         # stderr goes to an unlinked temp file rather than a pipe: a pipe can
         # fill and block the extractor while this thread waits on stdout,
         # stalling past the deadline.
         with tempfile.TemporaryFile() as stderr_file:
             with (
+                _shared_disk_reserve(dest_dir) as leaves_reserve,
                 open(dest_path, "wb") as dest_file,
                 subprocess.Popen(
                     _archive_member_command(file_path, member),
@@ -1056,13 +1078,13 @@ def _extract_member_to_dir(
                         process.terminate()
                         expired.set()
                         break
-                    budget -= len(chunk)
-                    if budget < 0:
+                    if not leaves_reserve(len(chunk)):
+                        disk_full = True
                         process.kill()
                         break
                     dest_file.write(chunk)
 
-            if budget < 0:
+            if disk_full:
                 log.error(
                     f"Not enough free disk space to extract {member} from {file_path}"
                 )

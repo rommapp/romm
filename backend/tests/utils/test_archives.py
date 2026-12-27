@@ -7,10 +7,12 @@ import shutil
 import struct
 import subprocess
 import tarfile
+import threading
 import time
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -20,6 +22,8 @@ from logger.logger import log
 from utils import archives
 from utils.archives import list_archive_members, read_archive_member
 from utils.tar_bounds import open_tar
+
+CHUNK = archives.FILE_READ_CHUNK_SIZE
 
 
 def _fake_7z_listing(names: list[str]) -> str:
@@ -611,11 +615,25 @@ class TestExtractLargestArchiveMember:
         assert result == tmp_path / extracted
         assert (tmp_path / extracted).read_bytes() == b"abc"
 
-    def test_an_extraction_stops_before_the_disk_is_full(self, tmp_path, monkeypatch):
+    @pytest.fixture
+    def small_disk(self, tmp_path, monkeypatch) -> Callable[[], int]:
+        """`tmp_path` as a disk of 40 chunks, returning its free bytes."""
         usage = shutil.disk_usage(tmp_path)
-        monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=10))
+
+        def free(_: Path = tmp_path) -> int:
+            written: int = sum(
+                path.stat().st_size for path in tmp_path.rglob("*") if path.is_file()
+            )
+            return 40 * CHUNK - written
+
+        monkeypatch.setattr(
+            shutil, "disk_usage", lambda path: usage._replace(free=free(path))
+        )
+        return free
+
+    def test_an_extraction_stops_before_the_disk_is_full(self, tmp_path, small_disk):
         listing = MagicMock(stdout=_fake_7z_listing_sized([("game.gba", 3)]))
-        popen = _mock_popen_streaming([[b"a" * 5, b"b" * 5]], [0])
+        popen = _mock_popen_streaming([[b"a" * CHUNK] * 50], [0])
 
         with (
             _patch_listings(listing),
@@ -629,6 +647,49 @@ class TestExtractLargestArchiveMember:
         assert result is None
         assert list(tmp_path.iterdir()) == []
         assert "free disk space" in log_error.call_args[0][0]
+
+    def test_extractions_at_once_leave_the_reserve_together(self, tmp_path, small_disk):
+        workers = 4
+        lowest = small_disk()
+        measured = threading.Lock()
+        started = threading.Barrier(workers)
+
+        def popen(*_args, **_kwargs):
+            process = MagicMock()
+            process.returncode = 0
+            chunks = iter([b"a" * CHUNK] * 50)
+
+            def read(_size: int) -> bytes:
+                nonlocal lowest
+                with measured:
+                    lowest = min(lowest, small_disk())
+                time.sleep(0.001)
+                return next(chunks, b"")
+
+            process.stdout.read.side_effect = read
+            context = MagicMock()
+            context.__enter__.return_value = process
+            started.wait(5)
+            return context
+
+        def extract(index: int) -> Path | None:
+            dest = tmp_path / str(index)
+            dest.mkdir()
+            return archives.extract_largest_archive_member(Path("/fake/game.7z"), dest)
+
+        with (
+            patch.object(
+                archives, "_list_archive_file_members", return_value=[("game.gba", 3)]
+            ),
+            patch.object(subprocess, "Popen", popen),
+            ThreadPoolExecutor(workers) as pool,
+        ):
+            results = list(pool.map(extract, range(workers)))
+
+        assert results == [None] * workers
+        assert lowest >= 40 * CHUNK // 10
+        assert small_disk() == 40 * CHUNK
+        assert not any(archives._DISK_RESERVES.values())
 
     @pytest.mark.parametrize("suffix", [".7z", ".rar"])
     def test_an_archive_past_the_member_limit_lists_nothing(self, monkeypatch, suffix):
