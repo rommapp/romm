@@ -1,7 +1,7 @@
 // RomM v2 Component Library: barrel export.
 //
 // Only design-system *primitives* live here. Specializations (BackButton,
-// PlatformTile, InfoPanel, …) belong under src/components/<feature>/
+// PlatformTile, InfoPanel, …) belong under src/app/components/<feature>/
 // and are imported directly, not through this barrel.
 //
 // Rule: every export below must be general enough that two or more

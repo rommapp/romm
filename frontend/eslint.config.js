@@ -146,7 +146,7 @@ export default withVueTs(
       ".DS_Store",
       "*.local",
       "*.config.js",
-      "src/plugins/*.d.ts",
+      "src/app/plugins/*.d.ts",
     ],
     languageOptions: {
       globals: {
@@ -178,8 +178,8 @@ export default withVueTs(
   },
   {
     files: [
-      "src/islands/music/utils/gmeAudioWorklet.js",
-      "src/utils/pico8AudioWorklet.js",
+      "src/app/islands/music/utils/gmeAudioWorklet.js",
+      "src/app/utils/pico8AudioWorklet.js",
     ],
     languageOptions: { globals: globals.audioWorklet },
   },
@@ -212,7 +212,10 @@ export default withVueTs(
   // `md-editor-v3` alias points at; a deep import would skip it.
   {
     files: ["src/**/*.ts", "src/**/*.vue"],
-    ignores: ["src/plugins/mdeditor.ts", "src/plugins/mdeditor-dist.d.ts"],
+    ignores: [
+      "src/app/plugins/mdeditor.ts",
+      "src/app/plugins/mdeditor-dist.d.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -222,7 +225,7 @@ export default withVueTs(
               // Any subpath except a stylesheet.
               regex: "^md-editor-v3/(?!.*\\.css$)",
               message:
-                "Import from md-editor-v3 so the config in src/plugins/mdeditor.ts applies.",
+                "Import from md-editor-v3 so the config in src/app/plugins/mdeditor.ts applies.",
             },
           ],
         },
@@ -234,9 +237,9 @@ export default withVueTs(
     ignores: [
       // The lazy-loaded md-editor modules, the editor's global config, and the
       // view that reaches md-editor only through an async chunk.
-      "src/plugins/mdeditor*.ts",
-      "src/components/shared/markdown*.ts",
-      "src/components/GameDetails/MarkdownViewer.vue",
+      "src/app/plugins/mdeditor*.ts",
+      "src/app/components/shared/markdown*.ts",
+      "src/app/components/GameDetails/MarkdownViewer.vue",
     ],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
@@ -283,7 +286,7 @@ export default withVueTs(
         {
           zones: [
             {
-              from: ["./src/services", "./src/stores"],
+              from: ["./src/app/services", "./src/app/stores"],
               message:
                 "Primitives do not use services or stores; move this to a shared or feature composite.",
             },
@@ -293,7 +296,7 @@ export default withVueTs(
                 "Backend types are product domain; primitives take generic props.",
             },
             {
-              from: "./src/types/emitter",
+              from: "./src/app/types/emitter.d.ts",
               message: "Primitives do not use the emitter.",
             },
             {
@@ -302,7 +305,7 @@ export default withVueTs(
                 "Primitives take text via props, slots, or useChromeLabels().",
             },
             {
-              from: "./src/plugins/router",
+              from: "./src/app/plugins/router.ts",
               message: "Primitives accept a RouterLink `to`, not the router.",
             },
             libZone,
@@ -416,9 +419,9 @@ export default withVueTs(
   // These files read raw `localStorage` keys that hold users' saved settings.
   {
     files: [
-      "src/components/Player/EmulatorJSPlayer.vue",
-      "src/views/Player/emulatorJSRuntime.ts",
-      "src/views/Player/emulatorJSRuntime.test.ts",
+      "src/app/components/Player/EmulatorJSPlayer.vue",
+      "src/app/views/Player/emulatorJSRuntime.ts",
+      "src/app/views/Player/emulatorJSRuntime.test.ts",
     ],
     rules: {
       "@typescript-eslint/no-base-to-string": "off",

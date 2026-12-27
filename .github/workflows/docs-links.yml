@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - "frontend/src/utils/docsLinks.ts"
+      - "frontend/src/app/utils/docsLinks.ts"
       - "frontend/scripts/checkDocsLinks.ts"
       - ".github/workflows/docs-links.yml"
   schedule:

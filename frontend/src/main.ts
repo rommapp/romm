@@ -2,20 +2,20 @@ import "@mdi/font/css/materialdesignicons.css";
 import { polyfillCountryFlagEmojis } from "country-flag-emoji-polyfill";
 import flagFontUrl from "country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url";
 import { createApp, watch } from "vue";
-import App from "@/RomM.vue";
+import App from "@/app/RomM.vue";
+import { registerPlugins } from "@/app/plugins";
+import router from "@/app/plugins/router";
+import storeAuth from "@/app/stores/auth";
+import storeConfig from "@/app/stores/config";
+import storeHeartbeat from "@/app/stores/heartbeat";
+import "@/app/styles/fonts.css";
+import "@/app/styles/global.css";
+import "@/app/styles/reset.css";
+import "@/app/styles/scrollbar.css";
+import { createChromeLabels } from "@/app/utils/chromeLabels";
 import { ChromeLabelsKey } from "@/lib/a11y/chromeLabels";
 import { setStorageUser } from "@/lib/composables/useUserLocalStorage";
 import { localesReady } from "@/locales";
-import { registerPlugins } from "@/plugins";
-import router from "@/plugins/router";
-import storeAuth from "@/stores/auth";
-import storeConfig from "@/stores/config";
-import storeHeartbeat from "@/stores/heartbeat";
-import "@/styles/fonts.css";
-import "@/styles/global.css";
-import "@/styles/reset.css";
-import "@/styles/scrollbar.css";
-import { createChromeLabels } from "@/utils/chromeLabels";
 
 // Recover from stale chunks after a redeploy: hashed asset names change, so
 // a tab opened before the deploy 404s (or gets HTML) on its next lazy import

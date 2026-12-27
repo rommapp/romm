@@ -10,7 +10,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DOCKERFILES = ("docker/Dockerfile", "Dockerfile")
-JSDOS_RUNTIME = "frontend/src/views/Player/jsDosRuntime.ts"
+JSDOS_RUNTIME = "frontend/src/app/views/Player/jsDosRuntime.ts"
 
 ARG_PATTERN = re.compile(r"^ARG ([A-Z0-9_]+)=(\S+)", re.M)
 

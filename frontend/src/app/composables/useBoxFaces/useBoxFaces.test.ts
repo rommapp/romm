@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import type { SimpleRom } from "@/app/stores/roms";
+import { computeBoxFaces, type BoxFacesRom } from "./index";
+
+const RES = "/assets/romm/resources";
+
+// Minimal rom factory: computeBoxFaces only reads the cover chain and the
+// three box-face slots of `media_urls`. Single cast scoped to the test.
+function rom(over: Partial<SimpleRom>): BoxFacesRom {
+  const base: Partial<SimpleRom> = {
+    path_cover_large: null,
+    path_cover_small: null,
+    media_urls: {},
+  };
+  return { ...base, ...over } as BoxFacesRom;
+}
+
+describe("computeBoxFaces", () => {
+  it("is incomplete when the rom only has a cover", () => {
+    const faces = computeBoxFaces(
+      rom({ path_cover_large: "roms/1/1/cover/l.png" }),
+    );
+    expect(faces.front).toBe("roms/1/1/cover/l.png");
+    expect(faces.back).toBeNull();
+    expect(faces.spine).toBeNull();
+    expect(faces.complete).toBe(false);
+  });
+
+  it("resolves all three faces and reports complete", () => {
+    const faces = computeBoxFaces(
+      rom({
+        path_cover_large: "roms/1/1/cover/l.png",
+        media_urls: {
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
+        },
+      }),
+    );
+    expect(faces.front).toBe("roms/1/1/cover/l.png");
+    expect(faces.back).toBe(`${RES}/roms/1/1/box2d_back/box2d_back.png`);
+    expect(faces.spine).toBe(`${RES}/roms/1/1/box2d_side/box2d_side.png`);
+    expect(faces.complete).toBe(true);
+  });
+
+  it("is incomplete when the spine is missing", () => {
+    const faces = computeBoxFaces(
+      rom({
+        path_cover_large: "roms/1/1/cover/l.png",
+        media_urls: {
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+        },
+      }),
+    );
+    expect(faces.spine).toBeNull();
+    expect(faces.complete).toBe(false);
+  });
+
+  it("prefers the box front slot over the rom cover", () => {
+    const faces = computeBoxFaces(
+      rom({
+        path_cover_large: "roms/1/1/cover/l.png",
+        media_urls: {
+          box2d: `${RES}/roms/1/1/box2d/box2d.png`,
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
+        },
+      }),
+    );
+    expect(faces.front).toBe(`${RES}/roms/1/1/box2d/box2d.png`);
+    expect(faces.complete).toBe(true);
+  });
+
+  it("resolves the front from the box front alone, without a cover", () => {
+    const faces = computeBoxFaces(
+      rom({
+        media_urls: {
+          box2d: `${RES}/roms/1/1/box2d/box2d.png`,
+          box2d_back: `${RES}/roms/1/1/box2d_back/box2d_back.png`,
+          box2d_side: `${RES}/roms/1/1/box2d_side/box2d_side.png`,
+        },
+      }),
+    );
+    expect(faces.front).toBe(`${RES}/roms/1/1/box2d/box2d.png`);
+    expect(faces.complete).toBe(true);
+  });
+
+  it("falls back to the small cover when the large one is absent", () => {
+    const faces = computeBoxFaces(
+      rom({ path_cover_small: "roms/1/1/cover/s.png" }),
+    );
+    expect(faces.front).toBe("roms/1/1/cover/s.png");
+  });
+});

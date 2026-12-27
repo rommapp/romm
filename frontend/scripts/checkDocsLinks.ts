@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOCS_PATHS } from "../src/utils/docsLinks";
+import { DOCS_PATHS } from "../src/app/utils/docsLinks";
 
 /** The heading ids MkDocs generates, following Python-Markdown's `toc`. */
 export function headingIds(markdown: string): Set<string> {

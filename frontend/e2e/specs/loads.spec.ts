@@ -1,5 +1,5 @@
 import type { Locator, Page, Request } from "@playwright/test";
-import type { RouteName } from "../../src/plugins/routeNames";
+import type { RouteName } from "../../src/app/plugins/routeNames";
 import { ROLES, STORAGE_STATE } from "../support/auth";
 import { gotoHydrated } from "../support/navigation";
 import {

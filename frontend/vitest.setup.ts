@@ -2,10 +2,10 @@ import { config, enableAutoUnmount } from "@vue/test-utils";
 import mitt from "mitt";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, vi } from "vitest";
+import { stopScopes } from "@/app/test-utils/effectScope";
 // Loaded here, before any test file mocks vue-i18n (see __mocks__/vue-i18n.ts),
 // so the shared i18n instance is built from the real library.
 import "@/locales";
-import { stopScopes } from "@/test-utils/effectScope";
 
 // The Cache API is missing from the test DOM, so the cache service falls back to memory
 // and says so on import. That is the path every test wants.
