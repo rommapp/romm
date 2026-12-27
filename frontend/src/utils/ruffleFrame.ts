@@ -2,6 +2,7 @@
 // Flash game can load. The frame shares RomM's localStorage, where Ruffle keeps
 // a game's saves.
 import type { RuffleSourceAPI } from "@/types/ruffle";
+import { framePolicy, policySource } from "@/utils/framePolicy";
 
 const ASSETS = "/assets/ruffle/";
 const RUFFLE_VERSION = "0.2.0-nightly.2025.8.14";
@@ -26,33 +27,18 @@ export interface RuffleWindow {
   RufflePlayer?: { newest?: () => RuffleSourceAPI | null };
 }
 
-// A path may hold characters that would end a policy source or the attribute.
-function sourceOf(url: string): string {
-  const { origin, pathname } = new URL(url, document.baseURI);
-  return (
-    origin +
-    pathname.replace(
-      /[;,&'"<>]/g,
-      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-    )
-  );
-}
-
 // Requests from the frame carry the player's session, so a game reaches its own
 // file and Ruffle's, and no other address.
 function contentPolicy(swfUrl: string): string {
   const assets = `${location.origin}${ASSETS} ${CDN_ASSETS}`;
-  return [
-    "default-src 'none'",
-    `script-src ${assets} 'wasm-unsafe-eval'`,
-    `connect-src ${assets} ${sourceOf(swfUrl)}`,
-    "style-src 'unsafe-inline'",
-    `img-src ${assets} data: blob:`,
-    `font-src ${assets} data:`,
-    "media-src data: blob:",
-    "form-action 'none'",
-    "base-uri 'none'",
-  ].join("; ");
+  return framePolicy({
+    "script-src": `${assets} 'wasm-unsafe-eval'`,
+    "connect-src": `${assets} ${policySource(swfUrl)}`,
+    "style-src": "'unsafe-inline'",
+    "img-src": `${assets} data: blob:`,
+    "font-src": `${assets} data:`,
+    "media-src": "data: blob:",
+  });
 }
 
 /** The page the frame shows, for the game at `swfUrl`. */
@@ -61,7 +47,7 @@ export function ruffleDocument(swfUrl: string): string {
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${contentPolicy(swfUrl)}">
+${contentPolicy(swfUrl)}
 <style>
 html, body { height: 100%; margin: 0; overflow: hidden; background: transparent }
 body { --splash-screen-background: none }

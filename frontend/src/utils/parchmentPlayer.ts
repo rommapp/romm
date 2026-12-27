@@ -1,5 +1,6 @@
 // Drives Parchment, the interactive fiction player, inside a same-origin frame.
 // Parchment keeps its files in localStorage, under keys prefixed with an ID we choose.
+import { framePolicy, policyNonce } from "@/utils/framePolicy";
 import type { ParchmentStory } from "@/utils/parchmentStory";
 import type { PlayerSaveFile } from "@/utils/saveSync";
 import { bytesEqual } from "@/utils/saveSync/hash";
@@ -53,17 +54,14 @@ export function parchmentStorageId(romId: number, userId: number): string {
 // reach another address. Images and sounds inside a story are shown as blobs.
 function contentPolicy(nonce: string): string {
   const assets = `${location.origin}${ASSETS}/`;
-  return [
-    "default-src 'none'",
-    `script-src 'nonce-${nonce}' ${assets} 'wasm-unsafe-eval'`,
-    `connect-src ${assets}`,
-    `style-src ${assets} 'unsafe-inline'`,
-    `font-src ${location.origin}${FONTS}/`,
-    `img-src ${assets} blob:`,
-    "media-src blob:",
-    "form-action 'none'",
-    "base-uri 'none'",
-  ].join("; ");
+  return framePolicy({
+    "script-src": `'nonce-${nonce}' ${assets} 'wasm-unsafe-eval'`,
+    "connect-src": assets,
+    "style-src": `${assets} 'unsafe-inline'`,
+    "font-src": `${location.origin}${FONTS}/`,
+    "img-src": `${assets} blob:`,
+    "media-src": "blob:",
+  });
 }
 
 /** The page the frame shows. Parchment waits in it until `play` is called. */
@@ -74,14 +72,14 @@ export function parchmentDocument(storageId: string, dark: boolean): string {
     play_in_iframe: 1,
     use_proxy: 0,
   });
-  const nonce = crypto.getRandomValues(new Uint32Array(4)).join("");
+  const nonce = policyNonce();
   // Parchment fills the empty panes. Its light theme sets no page color, and its
   // warning that saves live only in this browser is wrong here, since they sync.
   return `<!doctype html>
 <html data-theme="${dark ? "dark" : "light"}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${contentPolicy(nonce)}">
+${contentPolicy(nonce)}
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${ASSETS}/web.css">
 <style>

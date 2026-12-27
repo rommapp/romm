@@ -1,40 +1,51 @@
-// The js-dos runtime is a document-level singleton, held as the in-flight
-// promise so a second mount waits for that load rather than injecting another
-// copy of a runtime that declares its own globals.
-import { isJsResource, loadScript } from "@/utils/scriptLoader";
+// The js-dos runtime. The frame the player runs in has an origin of its own, so
+// the app loads these files and hands them over.
+import { isJsResource } from "@/utils/scriptLoader";
 
 export const LOCAL_BASE = "/assets/jsdos";
 // Fallback for slim images and the dev server, pinned to the image's
-// JSDOS_VERSION. jsDelivr sends the CORP the player's COEP needs.
+// JSDOS_VERSION. jsDelivr sends the CORS headers the app needs to read it.
 export const CDN_BASE = "https://cdn.jsdelivr.net/npm/js-dos@8.5.4/dist";
 
-let pending: Promise<string> | null = null;
-// A retry after a failed script load would otherwise stack a second stylesheet.
-let styledBase: string | null = null;
+/** What the DOSBox-X backend loads, by its path under the base. */
+export const RUNTIME_FILES = [
+  "js-dos.css",
+  "js-dos.js",
+  "emulators/emulators.js",
+  "emulators/wlibzip.js",
+  "emulators/wlibzip.wasm",
+  "emulators/wdosbox-x.js",
+  "emulators/wdosbox-x.wasm",
+] as const;
 
-/** Load the runtime, resolving with the base the emulator payloads follow. */
-export function loadJsDosRuntime(): Promise<string> {
-  pending ??= inject().catch((error: unknown) => {
-    // A failed load is not the document's verdict, so let the next mount retry.
+export type JsDosRuntime = Record<(typeof RUNTIME_FILES)[number], Blob>;
+
+let pending: Promise<JsDosRuntime> | null = null;
+
+/** Load the runtime once; a failed load is retried by the next call. */
+export function loadJsDosRuntime(): Promise<JsDosRuntime> {
+  pending ??= fetchRuntime().catch((error: unknown) => {
     pending = null;
     throw error;
   });
   return pending;
 }
 
-async function inject(): Promise<string> {
+async function fetchFile(url: string): Promise<Blob> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Failed loading ${url}`);
+  return response.blob();
+}
+
+async function fetchRuntime(): Promise<JsDosRuntime> {
   const base = (await isJsResource(`${LOCAL_BASE}/js-dos.js`))
     ? LOCAL_BASE
     : CDN_BASE;
-
-  if (styledBase !== base) {
-    const css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = `${base}/js-dos.css`;
-    document.head.appendChild(css);
-    styledBase = base;
-  }
-
-  await loadScript(`${base}/js-dos.js`);
-  return base;
+  const files = await Promise.all(
+    RUNTIME_FILES.map(async (path) => [
+      path,
+      await fetchFile(`${base}/${path}`),
+    ]),
+  );
+  return Object.fromEntries(files);
 }
