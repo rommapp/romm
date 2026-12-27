@@ -337,6 +337,8 @@
   "open-in-app": "Megnyitás alkalmazásban",
   "open-in-flashpoint": "Megnyitás Flashpointban",
   "open-in-steam": "Megnyitás Steamben",
+  "pdf-password-needed": "Ezt a dokumentumot jelszó védi",
+  "pdf-password-wrong": "Hibás jelszó. Próbáld újra.",
   "pdf-toggle-sidebar": "Oldalsáv ki/be",
   "physical-game-add-failed": "Nem sikerült hozzáadni a fizikai játékot",
   "physical-game-added": "Fizikai játék hozzáadva",

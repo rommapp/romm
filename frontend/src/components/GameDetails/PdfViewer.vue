@@ -13,9 +13,17 @@ import {
 } from "vue";
 import { useI18n } from "vue-i18n";
 import PdfPageStrip from "@/components/GameDetails/PdfPageStrip.vue";
+import PdfPasswordDialog from "@/components/GameDetails/PdfPasswordDialog.vue";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useReadingProgress } from "@/composables/useReadingProgress";
-import { REmptyState, RIcon, RProgressLinear, RSpinner, RTooltip } from "@/lib";
+import {
+  RButton,
+  REmptyState,
+  RIcon,
+  RProgressLinear,
+  RSpinner,
+  RTooltip,
+} from "@/lib";
 import "@/styles/pdfjs.css";
 import { focusFromInput } from "@/utils/autofocus";
 import {
@@ -121,7 +129,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   bus.on("updatefindmatchescount", onMatchesCount);
   bus.on("updatefindcontrolstate", onFindState);
 
-  opened = openPdf(props.pdfUrl);
+  opened = openPdf(props.pdfUrl, askPassword);
   try {
     const document = await opened.document;
     if (!alive.value) return;
@@ -130,6 +138,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
       return;
     }
     pdfDocument.value = document;
+    unlock.value = null;
     pagesCount.value = document.numPages;
     pdfViewer.setDocument(document);
     linkService.setDocument(document);
@@ -139,6 +148,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
     failure.value = t("rom.manual-load-failed");
   } finally {
     loading.value = false;
+    askingPassword.value = false;
   }
 }
 
@@ -168,6 +178,24 @@ onBeforeUnmount(() => {
   viewer?.setDocument(null);
   opened?.close();
 });
+
+// ---------- Password ----------
+// Set while the document waits for its password.
+const unlock = shallowRef<((password: string) => void) | null>(null);
+const askingPassword = ref(false);
+const wrongPassword = ref(false);
+
+function askPassword(tryPassword: (password: string) => void, wrong: boolean) {
+  unlock.value = tryPassword;
+  wrongPassword.value = wrong;
+  askingPassword.value = true;
+  loading.value = false;
+}
+
+function onPassword(password: string) {
+  loading.value = true;
+  unlock.value?.(password);
+}
 
 // ---------- Paging & zoom ----------
 function goTo(pageNumber: number) {
@@ -608,8 +636,27 @@ async function restorePage(pdfViewer: PDFViewer) {
         <div v-else-if="failure" class="r-pdfv__overlay">
           <REmptyState icon="mdi-file-alert-outline" :title="failure" />
         </div>
+        <div v-else-if="unlock" class="r-pdfv__overlay">
+          <REmptyState
+            icon="mdi-lock-outline"
+            :title="t('rom.pdf-password-needed')"
+          >
+            <template #actions>
+              <RButton @click="askingPassword = true">
+                {{ t("rom.unlock") }}
+              </RButton>
+            </template>
+          </REmptyState>
+        </div>
       </div>
     </div>
+
+    <PdfPasswordDialog
+      v-model="askingPassword"
+      :wrong="wrongPassword"
+      :busy="loading"
+      @submit="onPassword"
+    />
   </div>
 </template>
 

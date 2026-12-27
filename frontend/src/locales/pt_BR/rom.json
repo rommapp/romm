@@ -337,6 +337,8 @@
   "open-in-app": "Abrir no aplicativo",
   "open-in-flashpoint": "Abrir no Flashpoint",
   "open-in-steam": "Abrir no Steam",
+  "pdf-password-needed": "Este documento é protegido por senha",
+  "pdf-password-wrong": "Senha incorreta. Tente novamente.",
   "pdf-toggle-sidebar": "Alternar barra lateral",
   "physical-game-add-failed": "Falha ao adicionar jogo físico",
   "physical-game-added": "Jogo físico adicionado",

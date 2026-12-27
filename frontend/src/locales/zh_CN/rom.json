@@ -337,6 +337,8 @@
   "open-in-app": "在应用中打开",
   "open-in-flashpoint": "在 Flashpoint 中打开",
   "open-in-steam": "在 Steam 中打开",
+  "pdf-password-needed": "此文档受密码保护",
+  "pdf-password-wrong": "密码错误，请重试。",
   "pdf-toggle-sidebar": "切换侧边栏",
   "physical-game-add-failed": "添加实体游戏失败",
   "physical-game-added": "已添加实体游戏",

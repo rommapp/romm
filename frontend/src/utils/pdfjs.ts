@@ -3,6 +3,7 @@
 import {
   AnnotationMode,
   getDocument,
+  PasswordResponses,
   PDFWorker,
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -33,7 +34,13 @@ export interface OpenPdf {
   close: () => void;
 }
 
-export function openPdf(url: string): OpenPdf {
+/** Asked again, with `wrong` set, until a password passed to `unlock` works. */
+export type AskPdfPassword = (
+  unlock: (password: string) => void,
+  wrong: boolean,
+) => void;
+
+export function openPdf(url: string, askPassword: AskPdfPassword): OpenPdf {
   const port = new PdfjsWorker();
   const worker = PDFWorker.create({ port });
   const task = getDocument({
@@ -44,6 +51,9 @@ export function openPdf(url: string): OpenPdf {
     standardFontDataUrl: `${ASSETS}/standard_fonts/`,
     wasmUrl: `${ASSETS}/wasm/`,
   });
+
+  task.onPassword = (unlock: (password: string) => void, reason: number) =>
+    askPassword(unlock, reason === PasswordResponses.INCORRECT_PASSWORD);
 
   function stop() {
     worker.destroy();

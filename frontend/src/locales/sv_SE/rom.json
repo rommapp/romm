@@ -337,6 +337,8 @@
   "open-in-app": "Öppna i appen",
   "open-in-flashpoint": "Öppna i Flashpoint",
   "open-in-steam": "Öppna i Steam",
+  "pdf-password-needed": "Det här dokumentet är lösenordsskyddat",
+  "pdf-password-wrong": "Fel lösenord. Försök igen.",
   "pdf-toggle-sidebar": "Visa eller dölj sidofält",
   "physical-game-add-failed": "Kunde inte lägga till fysiskt spel",
   "physical-game-added": "Fysiskt spel har lagts till",

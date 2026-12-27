@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { LOCKED_PDF } from "./PdfViewer.fixtures";
 import PdfViewer from "./PdfViewer.vue";
 
 /** A document of plain pages, each with its number as text. */
@@ -115,5 +116,31 @@ export const PhoneToolbar: Story = {
       return tool.getBoundingClientRect().top;
     });
     await expect(new Set(rows).size).toBe(1);
+  },
+};
+
+export const Password: Story = {
+  args: { pdfUrl: `data:application/pdf;base64,${LOCKED_PDF}` },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(document.body);
+
+    // Cancelling leaves a way back to the question.
+    await userEvent.click(
+      await page.findByRole("button", { name: "Cancel" }, SLOW),
+    );
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Unlock" }),
+    );
+
+    const password = await page.findByLabelText("Password");
+    await userEvent.type(password, "open says me{Enter}");
+    await page.findByText("Wrong password. Try again.");
+    await userEvent.clear(password);
+    await userEvent.type(password, "open sesame{Enter}");
+    await canvas.findByText("/ 1", {}, SLOW);
+    await waitFor(() =>
+      expect(page.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   },
 };

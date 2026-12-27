@@ -337,6 +337,8 @@
   "open-in-app": "Uygulamada aç",
   "open-in-flashpoint": "Flashpoint'te aç",
   "open-in-steam": "Steam'de aç",
+  "pdf-password-needed": "Bu belge parola ile korunuyor",
+  "pdf-password-wrong": "Yanlış parola. Tekrar deneyin.",
   "pdf-toggle-sidebar": "Kenar çubuğunu aç/kapat",
   "physical-game-add-failed": "Fiziksel oyun eklenemedi",
   "physical-game-added": "Fiziksel oyun eklendi",

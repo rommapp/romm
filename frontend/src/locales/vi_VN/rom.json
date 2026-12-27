@@ -337,6 +337,8 @@
   "open-in-app": "Mở trong ứng dụng",
   "open-in-flashpoint": "Mở trong Flashpoint",
   "open-in-steam": "Mở trong Steam",
+  "pdf-password-needed": "Tài liệu này được bảo vệ bằng mật khẩu",
+  "pdf-password-wrong": "Sai mật khẩu. Hãy thử lại.",
   "pdf-toggle-sidebar": "Bật/tắt thanh bên",
   "physical-game-add-failed": "Không thêm được bản vật lý",
   "physical-game-added": "Đã thêm bản vật lý",

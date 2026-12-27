@@ -337,6 +337,8 @@
   "open-in-app": "Відкрити в застосунку",
   "open-in-flashpoint": "Відкрити у Flashpoint",
   "open-in-steam": "Відкрити у Steam",
+  "pdf-password-needed": "Цей документ захищено паролем",
+  "pdf-password-wrong": "Неправильний пароль. Спробуйте ще раз.",
   "pdf-toggle-sidebar": "Перемкнути бічну панель",
   "physical-game-add-failed": "Не вдалося додати фізичну гру",
   "physical-game-added": "Додано фізичну гру",

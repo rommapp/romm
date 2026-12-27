@@ -337,6 +337,8 @@
   "open-in-app": "Otevřít v aplikaci",
   "open-in-flashpoint": "Otevřít ve Flashpointu",
   "open-in-steam": "Otevřít ve Steamu",
+  "pdf-password-needed": "Tento dokument je chráněn heslem",
+  "pdf-password-wrong": "Nesprávné heslo. Zkuste to znovu.",
   "pdf-toggle-sidebar": "Přepnout postranní panel",
   "physical-game-add-failed": "Fyzickou hru se nepodařilo přidat",
   "physical-game-added": "Fyzická hra byla přidána",
