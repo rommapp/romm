@@ -1504,6 +1504,7 @@ def get_rom_by_hash(
         md5_hash=md5_hash,
         sha1_hash=sha1_hash,
         ra_hash=ra_hash,
+        visibility=get_rom_visibility_filter(request),
     )
     rom = visible_rom_or_404(
         request, rom, "No ROM or file found with given hash values"

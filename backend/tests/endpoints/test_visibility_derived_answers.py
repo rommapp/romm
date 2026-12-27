@@ -3,6 +3,7 @@ collection or its covers."""
 
 import json
 
+import pytest
 from tests.auth_helpers import hide, user_headers
 from tests.factories import make_platform, make_rom
 
@@ -16,6 +17,7 @@ from handler.smart_collections import refresh_smart_collections_of
 from models.collection import MAX_COLLECTION_COVERS, SmartCollection
 from models.permission import PermEntity
 from models.platform import Platform
+from models.rom import Rom
 from models.user import User
 
 
@@ -191,6 +193,43 @@ class TestSmartCollectionMembership:
 
         assert covers() == without_hidden_member
 
+
+class TestDuplicateFilter:
+    @pytest.fixture
+    def twins(self, viewer_user: User, platform: Platform) -> tuple[Rom, Rom]:
+        shown = make_rom(platform, "shown", igdb_id=777)
+        hidden = make_rom(platform, "hidden", igdb_id=777)
+        hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
+        return shown, hidden
+
+    def test_a_hidden_version_is_no_duplicate(
+        self, client, admin_user: User, viewer_user: User, twins: tuple[Rom, Rom]
+    ):
+        shown, hidden = twins
+
+        assert _listed_ids(client, viewer_user, duplicate=True) == set()
+        assert _listed_ids(client, viewer_user, duplicate=False) == {shown.id}
+        assert _listed_ids(client, admin_user, duplicate=True) == {shown.id, hidden.id}
+
+    def test_a_visible_version_among_hidden_ones_is_a_duplicate(
+        self, client, viewer_user: User, platform: Platform, twins: tuple[Rom, Rom]
+    ):
+        third = make_rom(platform, "third", igdb_id=777)
+
+        assert _listed_ids(client, viewer_user, duplicate=True) == {
+            twins[0].id,
+            third.id,
+        }
+
+    def test_smart_collection_criteria_ignore_a_hidden_version(
+        self, client, admin_user: User, viewer_user: User, twins: tuple[Rom, Rom]
+    ):
+        collection = _smart_collection(admin_user, {"duplicate": True}, is_public=True)
+
+        assert (
+            _listed_ids(client, viewer_user, smart_collection_id=collection.id) == set()
+        )
+
     def test_grouped_smart_collection_criteria_fall_back_to_a_visible_version(
         self, client, admin_user: User, viewer_user: User, platform: Platform
     ):
@@ -205,3 +244,27 @@ class TestSmartCollectionMembership:
         assert _listed_ids(client, viewer_user, smart_collection_id=collection.id) == {
             other.id
         }
+
+
+def test_by_hash_finds_the_visible_copy_beside_a_hidden_one(
+    client, viewer_user: User, platform: Platform
+):
+    sha1 = "b" * 40
+    copies = [make_rom(platform, name, sha1_hash=sha1) for name in ("one", "two")]
+    hide(PermEntity.ROMS, copies[0].id, user_id=viewer_user.id)
+
+    response = client.get(
+        "/api/roms/by-hash",
+        headers=user_headers(viewer_user),
+        params={"sha1_hash": sha1},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == copies[1].id
+    hide(PermEntity.ROMS, copies[1].id, user_id=viewer_user.id)
+    response = client.get(
+        "/api/roms/by-hash",
+        headers=user_headers(viewer_user),
+        params={"sha1_hash": sha1},
+    )
+    assert response.status_code == 404

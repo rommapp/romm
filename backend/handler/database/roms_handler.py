@@ -1621,10 +1621,10 @@ class DBRomsHandler(DBBaseHandler):
         return query.filter(predicate)
 
     def _filter_by_duplicate[S: Select[*tuple[Any, ...]]](
-        self, query: S, value: bool
+        self, query: S, value: bool, visibility: RomVisibilityFilter
     ) -> S:
-        """Filter based on whether the rom has duplicates."""
-        predicate = Rom.sibling_roms.any()
+        """Filter based on whether the rom has duplicates the caller can see."""
+        predicate = Rom.sibling_roms.any(and_(true(), *visibility.clauses()))
         if not value:
             predicate = not_(predicate)
         return query.filter(predicate)
@@ -1923,7 +1923,9 @@ class DBRomsHandler(DBBaseHandler):
             )
 
         if filters.duplicate is not None:
-            query = self._filter_by_duplicate(query, value=filters.duplicate)
+            query = self._filter_by_duplicate(
+                query, value=filters.duplicate, visibility=visibility
+            )
 
         if filters.last_played is not None:
             query = self._filter_by_last_played(
@@ -4134,13 +4136,14 @@ class DBRomsHandler(DBBaseHandler):
         sha1_hash: str | None = None,
         ra_hash: str | None = None,
         *,
+        visibility: RomVisibilityFilter,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """
         Get a ROM by calculated hash value.
 
-        Returns the first ROM that matches any of the provided hash values.
+        Returns the first visible ROM that matches any of the provided hash values.
         """
         # Build filters for non-nil IDs
         filters = [
@@ -4162,7 +4165,11 @@ class DBRomsHandler(DBBaseHandler):
             return None
 
         # Return the first ROM matching any of the provided hash values
-        return session.scalar(query.outerjoin(Rom.files).filter(or_(*filters)).limit(1))
+        return session.scalar(
+            query.outerjoin(Rom.files)
+            .filter(or_(*filters), *visibility.clauses())
+            .limit(1)
+        )
 
     @begin_session
     def get_matching_missing_rom(
