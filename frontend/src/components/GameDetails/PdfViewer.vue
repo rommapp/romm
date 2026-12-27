@@ -114,7 +114,10 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   eventBus = bus;
   viewer = pdfViewer;
 
+  // PDF.js ignores a page change before this, so the controls wait for it.
   bus.on("pagesinit", () => {
+    pdfDocument.value = pdfViewer.pdfDocument ?? null;
+    pagesCount.value = pdfViewer.pagesCount;
     pdfViewer.currentScaleValue = "auto";
     void restorePage(pdfViewer);
   });
@@ -137,9 +140,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
       failure.value = t("rom.manual-too-long");
       return;
     }
-    pdfDocument.value = document;
     unlock.value = null;
-    pagesCount.value = document.numPages;
     pdfViewer.setDocument(document);
     linkService.setDocument(document);
   } catch (error) {
@@ -155,6 +156,8 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
 /** Fit the pages again, unless the reader has picked a zoom of their own. */
 function fitPages() {
   if (!alive.value || !viewer) return;
+  // Fitting scrolls to the last position it knows, so a page just turned to counts.
+  viewer.update();
   if (viewer.currentScaleValue === "auto") viewer.currentScaleValue = "auto";
   viewer.update();
 }

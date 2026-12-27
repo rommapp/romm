@@ -12,8 +12,12 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
   setPage: vi.fn(),
   setDocument: vi.fn(),
+  update: vi.fn(),
   listeners: new Map<string, (payload: unknown) => void>(),
-  viewer: null as { currentPageNumber: number } | null,
+  viewer: null as {
+    currentPageNumber: number;
+    currentScaleValue: string;
+  } | null,
 }));
 
 vi.mock("vue-i18n");
@@ -48,8 +52,12 @@ vi.mock("@/utils/pdfjs", () => ({
     constructor() {
       mocks.viewer = this;
     }
-    setDocument = mocks.setDocument;
-    update() {}
+    pdfDocument: unknown = null;
+    setDocument(document: unknown) {
+      this.pdfDocument = document;
+      mocks.setDocument(document);
+    }
+    update = mocks.update;
   },
   openPdf: mocks.openPdf,
 }));
@@ -113,6 +121,34 @@ async function openViewer() {
 }
 
 describe("PdfViewer", () => {
+  it("shows the page count once PDF.js can turn pages", async () => {
+    const wrapper = mountViewer();
+    await nextTick();
+    resize?.([{ contentRect: { width: 640 } }]);
+    await flushPromises();
+    expect(mocks.setDocument).toHaveBeenCalled();
+    expect(wrapper.find(".r-pdfv__page-total").text()).toBe("/ 0");
+
+    mocks.listeners.get("pagesinit")?.({});
+    await nextTick();
+    expect(wrapper.find(".r-pdfv__page-total").text()).toBe("/ 12");
+  });
+
+  it("records the current position before it fits the pages again", async () => {
+    await openViewer();
+    const calls: string[] = [];
+    mocks.update.mockImplementation(() => calls.push("update"));
+    Object.defineProperty(mocks.viewer, "currentScaleValue", {
+      get: () => "auto",
+      set: () => calls.push("fit"),
+    });
+
+    resize?.([{ contentRect: { width: 400 } }]);
+    await new Promise(requestAnimationFrame);
+
+    expect(calls).toEqual(["update", "fit", "update"]);
+  });
+
   it("waits for a laid-out container before loading the document", async () => {
     mountViewer();
     await nextTick();
