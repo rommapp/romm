@@ -417,7 +417,9 @@ async def scan_rom(
         )
 
     if not has_lookup:
-        # No source to ask, and nothing stored that an answer could change.
+        # No source to ask, and nothing stored that an answer could change. Embedding
+        # a title id can have renamed the file since its tags were read.
+        merge_tags(rom_attrs, {}, [], [])
         _set_pico8_cover(rom_attrs, platform)
         return _unidentified_rom(rom_attrs, rom, set())
 

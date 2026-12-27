@@ -133,6 +133,18 @@ async def test_returns_what_the_whole_pipeline_returns_without_hashes():
     assert written_columns(shortcut) == written_columns(whole)
 
 
+async def test_a_title_id_embedded_in_the_file_name_becomes_a_tag():
+    platform = make_platform("switch")
+    fs_rom = listed_rom(platform, "Game.nsp")
+    rom = store(platform, fs_rom)
+    fs_rom["fs_name"] = rom.fs_name = "Game [0100ABCD12340000][v0].nsp"
+
+    shortcut = await scan_new(platform, rom, fs_rom, ScanType.QUICK, [])
+    whole = await scan_new(platform, rom, fs_rom, ScanType.QUICK, [UNKNOWN_SOURCE])
+
+    assert shortcut.tags == whole.tags == ["0100ABCD12340000"]
+
+
 async def test_a_plain_file_changes_nothing_and_a_cartridge_gets_its_cover():
     platform = make_platform("pico")
     plain, cartridge = (
