@@ -16,6 +16,7 @@
 //     an AND/OR/NONE logic toggle.
 //   • Release year: a decade shortcut over an open-ended year range.
 //   • Game length: an open-ended HowLongToBeat main-story range in hours.
+//   • Rating: an open-ended range.
 //   • Reset button at the bottom.
 //
 // Apply is implicit: the URL composable + galleryRoms watcher refresh
@@ -41,6 +42,7 @@ import {
 } from "@/lib";
 import storeAuth from "@/stores/auth";
 import storeGalleryFilter, {
+  MAX_RATING,
   type FilterLogicOperator,
   type PlatformFilterLogic,
 } from "@/stores/galleryFilter";
@@ -50,9 +52,14 @@ import type { Events } from "@/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/utils/metadataProviders";
 import { releaseTypeLabel } from "@/utils/releaseTypes";
-import { decadeEnd, decadeOfRange, listDecades } from "@/utils/releaseYears";
+import {
+  decadeEnd,
+  decadeOfRange,
+  listDecades,
+  parseYear,
+} from "@/utils/releaseYears";
 import { NO_STATUS_FILTER } from "@/utils/romStatus";
-import YearField from "./YearField.vue";
+import NumberField from "./NumberField.vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -136,6 +143,8 @@ const {
   selectedLengthMaxHours,
   selectedReleaseYearMin,
   selectedReleaseYearMax,
+  selectedRatingMin,
+  selectedRatingMax,
 } = storeToRefs(filter);
 const { allPlatforms } = storeToRefs(platformsStore);
 
@@ -562,6 +571,10 @@ const hasLengthFilter = computed(
     selectedLengthMaxHours.value !== null,
 );
 
+const hasRatingFilter = computed(
+  () => selectedRatingMin.value !== null || selectedRatingMax.value !== null,
+);
+
 // ── Active-filter count (footer badge) ────────────────────────
 const activeCount = computed(() => {
   let n = 0;
@@ -570,6 +583,7 @@ const activeCount = computed(() => {
   for (const s of multiSections.value) if (s.selected.value.length > 0) n += 1;
   if (hasReleaseYearFilter.value) n += 1;
   if (hasLengthFilter.value) n += 1;
+  if (hasRatingFilter.value) n += 1;
   return n;
 });
 
@@ -587,6 +601,7 @@ function resetAll() {
   }
   filter.setSelectedFilterReleaseYears(null, null);
   filter.setSelectedFilterLengthHours(null, null);
+  filter.setSelectedFilterRating(null, null);
 }
 
 // Hand off to CreateSmartCollectionDialog: closing the drawer first
@@ -738,14 +753,22 @@ function saveAsSmartCollection() {
         </template>
       </RSelect>
       <div class="r-fd__range-row">
-        <YearField
+        <NumberField
           v-model="selectedReleaseYearMin"
           :label="t('platform.release-year-from')"
+          icon="mdi-calendar-outline"
+          :parse="parseYear"
+          inputmode="numeric"
+          :maxlength="4"
           :placeholder="t('platform.release-year-any')"
         />
-        <YearField
+        <NumberField
           v-model="selectedReleaseYearMax"
           :label="t('platform.release-year-to')"
+          icon="mdi-calendar-outline"
+          :parse="parseYear"
+          inputmode="numeric"
+          :maxlength="4"
           :placeholder="t('platform.release-year-any')"
         />
       </div>
@@ -789,6 +812,32 @@ function saveAsSmartCollection() {
       </div>
       <p v-if="hasLengthFilter" class="r-fd__range-note">
         {{ t("platform.length-hides-unknown") }}
+      </p>
+    </section>
+
+    <!-- ── Rating ──────────────────────────────────────────── -->
+    <section class="r-fd__section">
+      <h3 class="r-fd__heading">
+        {{ t("rom.rating") }}
+      </h3>
+      <div class="r-fd__range-row">
+        <NumberField
+          v-model="selectedRatingMin"
+          :label="t('platform.range-min')"
+          icon="mdi-star-outline"
+          :max="MAX_RATING"
+          placeholder="0"
+        />
+        <NumberField
+          v-model="selectedRatingMax"
+          :label="t('platform.range-max')"
+          icon="mdi-star-outline"
+          :max="MAX_RATING"
+          :placeholder="String(MAX_RATING)"
+        />
+      </div>
+      <p v-if="hasRatingFilter" class="r-fd__range-note">
+        {{ t("platform.rating-hides-unknown") }}
       </p>
     </section>
 

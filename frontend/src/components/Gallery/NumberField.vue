@@ -1,20 +1,29 @@
 <script setup lang="ts">
-// YearField: one end of a year range. Emits only a complete year or null, so
-// the gallery does not refetch for every digit typed.
+// NumberField: one end of a numeric range. Emptying it emits null. Text that
+// doesn't parse to a number in range is ignored, and the applied number comes back on blur.
 import { ref, watch } from "vue";
 import { RIcon, RTextField } from "@/lib";
-import { parseYear } from "@/utils/releaseYears";
 
 defineOptions({ inheritAttrs: false });
 
 interface Props {
   modelValue: number | null;
   label: string;
+  icon: string;
+  max?: number;
   placeholder?: string | undefined;
+  /** Reads the typed text; null or NaN while it isn't a usable number. */
+  parse?: (raw: string) => number | null;
+  inputmode?: "decimal" | "numeric";
+  maxlength?: number | undefined;
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  max: Number.MAX_SAFE_INTEGER,
   placeholder: undefined,
+  parse: (raw: string) => Number(raw.replace(",", ".")),
+  inputmode: "decimal",
+  maxlength: undefined,
 });
 
 const emit = defineEmits<{
@@ -30,8 +39,14 @@ watch(() => props.modelValue, resetDraft, { immediate: true });
 
 function onInput(raw: string) {
   draft.value = raw.trim();
-  const year = parseYear(draft.value);
-  if (year !== null || draft.value === "") emit("update:modelValue", year);
+  if (draft.value === "") {
+    emit("update:modelValue", null);
+    return;
+  }
+  const value = props.parse(draft.value);
+  if (value !== null && value >= 0 && value <= props.max) {
+    emit("update:modelValue", value);
+  }
 }
 </script>
 
@@ -39,8 +54,8 @@ function onInput(raw: string) {
   <RTextField
     v-bind="$attrs"
     :model-value="draft"
-    inputmode="numeric"
-    :maxlength="4"
+    :inputmode="inputmode"
+    :maxlength="maxlength"
     hide-details
     prefix-label="stacked"
     :placeholder="placeholder"
@@ -48,7 +63,7 @@ function onInput(raw: string) {
     @blur="resetDraft"
   >
     <template #prefix-label>
-      <RIcon icon="mdi-calendar-outline" size="14" />
+      <RIcon :icon="icon" size="14" />
       {{ label }}
     </template>
   </RTextField>
