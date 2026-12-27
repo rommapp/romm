@@ -1,7 +1,7 @@
 """Backup and restore for PostgreSQL, where a whole restore is one transaction."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -302,9 +302,16 @@ class PostgresEngine(Engine):
         return [(name, kind, body.rstrip().rstrip(";")) for name, kind, body in rows]
 
     def _copy_out(
-        self, conn: sa.Connection, table: str, columns: list[str]
-    ) -> Iterator[bytes]:
-        """The table's rows, one COPY line each."""
+        self,
+        conn: sa.Connection,
+        table: str,
+        columns: list[str],
+        take: Callable[[bytes], object],
+    ) -> None:
+        """Hand over the table's rows, one COPY line each.
+
+        Not a generator: one that is left halfway keeps the connection locked.
+        """
         # COPY from a SELECT, since a table with generated columns refuses otherwise.
         select = f"SELECT {', '.join(columns)} FROM {quote(table)}"  # nosec B608
         cursor: Any = conn.connection.cursor()
@@ -314,7 +321,7 @@ class PostgresEngine(Engine):
                 lines = (rest + bytes(block)).split(b"\n")
                 rest = lines.pop()
                 for line in lines:
-                    yield line + b"\n"
+                    take(line + b"\n")
 
     def _start_snapshot(self, conn: sa.Connection) -> None:
         self._session(conn)
@@ -389,22 +396,21 @@ class PostgresEngine(Engine):
             emit(create)
             digest = result.tables[table] = TableDigest()
 
-            def rows(
-                table: str = table,
-                columns: list[str] = columns,
-                d: TableDigest = digest,
-            ) -> Iterator[bytes]:
-                for line in self._copy_out(conn, table, columns):
-                    d.add(line)
-                    yield line
+            if out is None:
+                self._copy_out(conn, table, columns, digest.add)
+                continue
+            into = f"COPY {quote(table)} ({', '.join(columns)}) FROM stdin"
+            with out.copy(into) as write:
 
-            if out:
-                out.copy(
-                    f"COPY {quote(table)} ({', '.join(columns)}) FROM stdin", rows()
-                )
-            else:
-                for _ in rows():
-                    pass
+                def take(
+                    line: bytes,
+                    write: Callable[[bytes], object] = write,
+                    d: TableDigest = digest,
+                ) -> None:
+                    d.add(line)
+                    write(line)
+
+                self._copy_out(conn, table, columns, take)
         # Keys and indexes go on once every table is filled, foreign keys last.
         for foreign_pass in (False, True):
             for table in tables:

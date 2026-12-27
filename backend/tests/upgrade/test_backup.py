@@ -1,8 +1,10 @@
+import errno
 import hashlib
 import os
 import re
 import shutil
 import subprocess
+import threading
 from collections.abc import Iterator
 from compression import zstd
 from pathlib import Path
@@ -298,6 +300,41 @@ def test_what_romm_may_not_make_again_is_named(
 
     mocker.patch.object(PostgresEngine, "_reader", as_somebody_else)
     assert engine.cannot_put_back() == ["view stats.names"]
+
+
+def test_a_backup_disk_that_fills_up_halfway_a_table_is_an_error(
+    engine: Engine, mocker, tmp_path: Path
+):
+    """And not a wait for a connection that is still busy with that table."""
+    with engine.engine.begin() as conn:
+        for number in range(10, 2_000):
+            conn.execute(
+                sa.text("INSERT INTO users (name) VALUES (:name)"),
+                {"name": f"{number}" * 40},
+            )
+    real, written = zstd.ZstdFile.write, 0
+
+    def write(self: zstd.ZstdFile, data: bytes) -> int:
+        nonlocal written
+        written += len(data)
+        if written > 20_000:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(self, data)
+
+    mocker.patch.object(zstd.ZstdFile, "write", write)
+    failed: list[BaseException] = []
+
+    def dump() -> None:
+        try:
+            engine.dump(tmp_path / "database.sql.zst")
+        except OSError as exc:
+            failed.append(exc)
+
+    thread = threading.Thread(target=dump, daemon=True)
+    thread.start()
+    thread.join(30)
+    assert not thread.is_alive()
+    assert failed
 
 
 def test_a_backup_the_server_cannot_take_back_drops_nothing(

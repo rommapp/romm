@@ -120,10 +120,13 @@ class Store:
         self.root = root.absolute()
 
     def prepare(self) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        make_private(self.root, 0o700)
+        self._make_root()
         for leftover in self.root.glob(f"*{PARTIAL_SUFFIX}"):
             shutil.rmtree(leftover, ignore_errors=True)
+
+    def _make_root(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        make_private(self.root, 0o700)
 
     def read_state(self) -> State:
         """The saved state, or a blank one."""
@@ -143,6 +146,7 @@ class Store:
     def write_state(self, state: State) -> None:
         """Save the notes, which are not worth stopping an upgrade or an undo for."""
         try:
+            self._make_root()
             write_json(self.root / STATE_FILE, asdict(state))
         except OSError as exc:
             log.warning(f"Could not write {self.root / STATE_FILE}: {exc}")
