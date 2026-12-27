@@ -54,8 +54,10 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
 Registered in `main.py`. Starlette runs the last-registered middleware outermost, so a request passes through them in this order:
 
 ```text
-Request → Context Vars → Session (Redis) → Authentication → CSRF → Upload size limits → CORS → Endpoint
+Request → Context Vars → Session (Redis) → Authentication → CSRF → Body size limits → CORS → Endpoint
 ```
+
+`BodySizeLimitMiddleware` bounds every API body. A route that takes files goes in `OWN_LIMIT_PATHS` beside it, with a limit of its own in `main.py`.
 
 ## Job queues
 

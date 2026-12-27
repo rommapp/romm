@@ -28,6 +28,7 @@ from config import (
     MAX_ASSET_UPLOAD_SIZE_BYTES,
     MAX_SOCKET_MESSAGE_BYTES,
     OIDC_ENABLED,
+    ROM_PATCHER_MAX_FILE_SIZE_BYTES,
     ROMM_AUTH_SECRET_KEY,
     ROMM_CORS_ALLOWED_ORIGINS,
     ROMM_SESSION_SECURE_COOKIE,
@@ -69,7 +70,11 @@ from handler.auth.hybrid_auth import HybridAuthBackend
 from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.filesystem.app_data_handler import APP_DATA_MAX_VALUE_BYTES
-from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
+from handler.middleware.upload_size_middleware import (
+    MAX_SYNC_MANIFEST_BYTES,
+    BodySizeLimitMiddleware,
+    UploadSizeLimitMiddleware,
+)
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints.playlists import router as music_playlists_router
 from islands.music.endpoints.tracks import router as music_router
@@ -136,6 +141,8 @@ before any route, so the routes don't list them:
   `/api/users/me/appdata` has a
   `Content-Length` header that is not a number (400), or a body larger than the
   server allows (413).
+- **401** or **413**: a body over 64 KiB without valid credentials (401), or one over
+  1 MiB (8 MiB on `/api/sync/negotiate`) on a route that takes no files (413).
 """
 
 app = FastAPI(
@@ -167,7 +174,9 @@ app.add_middleware(
         re.compile(r"^/api/screenshots"),
         re.compile(r"^/api/snapshots"),
         re.compile(r"^/api/sync/retroarch"),
-        re.compile(r"^/api/roms/\d+$"),
+        re.compile(r"^/api/roms/\d+/?$"),
+        re.compile(r"^/api/collections"),
+        re.compile(r"^/api/users/\d+/?$"),
     ],
 )
 
@@ -185,6 +194,21 @@ app.add_middleware(
     max_size=APP_DATA_MAX_VALUE_BYTES,
     paths=[re.compile(r"^/api/users/me/appdata/")],
 )
+
+app.add_middleware(
+    UploadSizeLimitMiddleware,
+    max_size=ROM_PATCHER_MAX_FILE_SIZE_BYTES,
+    paths=[re.compile(r"^/api/roms/\d+/patch/?$")],
+)
+
+app.add_middleware(
+    UploadSizeLimitMiddleware,
+    max_size=MAX_SYNC_MANIFEST_BYTES,
+    paths=[re.compile(r"^/api/sync/negotiate/?$")],
+)
+
+# Last, so it runs before the limits above and turns away a signed-out caller.
+app.add_middleware(BodySizeLimitMiddleware)
 
 if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
     # CSRF protection (except endpoints listed in exempt_urls)
