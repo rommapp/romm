@@ -65,6 +65,7 @@ from handler.steam_library.account import (
 )
 from handler.steam_library.client import STEAM_API_KEY_REQUIRED, SteamLibraryError
 from islands.streaming.containers import ra_login
+from islands.streaming.sessions.revocation import enforce_access
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
@@ -75,6 +76,7 @@ from tasks.registry import (
     SYNC_STEAM_LIBRARIES_TASK,
     enqueue_task,
 )
+from utils.background_tasks import fire_and_forget
 from utils.json_module import loads_strict
 from utils.rate_limit import enforce_rate_limit
 from utils.router import APIRouter
@@ -713,6 +715,7 @@ async def update_user(
             await close_client_token_sockets(
                 db_client_token_handler.get_token_ids_by_users([id])
             )
+            fire_and_forget(enforce_access([id]))
 
     before = db_user
     db_user = db_user_handler.get_user(id)
@@ -768,6 +771,7 @@ async def delete_user(
     await close_client_token_sockets(token_ids)
     # Keyed by username, so they would otherwise pass for whoever takes it next.
     await auth_handler.revoke_committed_credentials(user.username)
+    fire_and_forget(enforce_access([id]))
     for device_id in device_ids:
         await device_install_handler.discard_for_device(device_id)
     record(

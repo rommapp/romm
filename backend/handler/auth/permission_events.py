@@ -11,7 +11,7 @@ from handler.socket_handler import (
     socket_handler,
 )
 from islands.netplay.endpoints.sockets import close_unplayable_rooms
-from islands.streaming.sessions.lifecycle import end_hidden_sessions
+from islands.streaming.sessions.revocation import enforce_access
 from logger.logger import log
 from models.user import Role, User
 from utils.background_tasks import fire_and_forget
@@ -36,14 +36,15 @@ async def emit_permissions_changed(*user_ids: int) -> None:
     # The gallery's cached id index, letter index and filter values are computed
     # per user with visibility applied, so they go stale with it.
     db_rom_handler.invalidate_filter_values_cache()
+    # In the background, since stopping a container collects its saves first, and
+    # even with no user named, since a kiosk visitor follows the default group.
+    fire_and_forget(enforce_access(user_ids))
     if not user_ids:
         return
     # Cached smart collection membership leaves out what the owner can't see.
     queue_smart_collections_refresh(user_ids)
     await asyncio.gather(*(_broadcast_permissions_changed(u) for u in user_ids))
     await close_unplayable_rooms(user_ids)
-    # In the background, since stopping a container collects its saves first.
-    fire_and_forget(end_hidden_sessions(user_ids))
     try:
         token_ids = db_client_token_handler.get_token_ids_by_users(user_ids)
     except Exception:  # noqa: BLE001

@@ -8,13 +8,12 @@ a session.
 
 import asyncio
 import secrets
-from collections.abc import Collection, Coroutine
+from collections.abc import Coroutine
 from datetime import datetime, timezone
 from typing import Any
 
 from handler.activity_handler import activity_handler
-from handler.auth.permissions import resolve_permissions
-from handler.database import db_rom_handler, db_user_handler
+from handler.database import db_user_handler
 from handler.play_session_handler import ingest_play_sessions
 from handler.redis_handler import streaming_queue
 from islands.streaming import background
@@ -36,7 +35,6 @@ from islands.streaming.session_store import (
     drop_drain_marker,
     hold_drain_marker,
     hold_session_claim,
-    iter_live_sessions,
     release_own_session,
     replace_session_if,
     restore_drained_session,
@@ -392,9 +390,11 @@ async def record_play_session(session: StreamingSession) -> None:
 
     try:
         user = db_user_handler.get_user(user_id)
+        if user is None:
+            return
         ingest_play_sessions(
             user_id=user_id,
-            username=user.username if user else str(user_id),
+            username=user.username,
             entries=[
                 {
                     "rom_id": rom_id,
@@ -524,51 +524,6 @@ async def teardown_released_session(
         if pull_mark is not None:
             # No pull is coming, so a claim has nothing to wait for.
             await saves.clear_save_pull_pending(pull_mark)
-
-
-async def end_hidden_sessions(user_ids: Collection[int]) -> None:
-    """End the users' live sessions whose game their permissions now hide."""
-    grouped = containers_by_key()
-    ended = []
-    try:
-        async for session_key, session in iter_live_sessions():
-            if session.get("user_id") not in user_ids or not _is_hidden(session):
-                continue
-            container = container_for_session(
-                grouped, session_key, session.get("platform")
-            )
-            if container is not None:
-                ended.append(_end_hidden_session(container, session_key, session))
-    except Exception:
-        log.exception("failed to look for streaming sessions to end")
-    await asyncio.gather(*ended)
-
-
-def _is_hidden(session: StreamingSession) -> bool:
-    """Whether the session's owner can no longer see the game it runs."""
-    rom_id, user_id = session.get("rom_id"), session.get("user_id")
-    rom = db_rom_handler.get_rom_visibility(rom_id) if rom_id is not None else None
-    user = db_user_handler.get_user(user_id) if user_id is not None else None
-    if rom is None or user is None:
-        return False
-    return not resolve_permissions(user).can_see_rom(rom)
-
-
-async def _end_hidden_session(
-    container: ResolvedContainer, session_key: str, session: StreamingSession
-) -> None:
-    proceed, token = await drain_for_teardown(session_key, session)
-    if proceed:
-        await teardown_released_session(
-            container,
-            session,
-            session_key,
-            container.platform,
-            token=token,
-            acting_user_id=None,
-            acting_username=None,
-            reason=None,
-        )
 
 
 async def teardown_abandoned_session(

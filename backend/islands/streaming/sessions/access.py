@@ -12,6 +12,7 @@ from handler.auth.dependencies import (
     get_rom_visibility_filter,
     is_scoped_admin,
 )
+from handler.auth.permissions import ResolvedPermissions
 from handler.database import db_platform_handler, db_rom_handler
 from islands.streaming.config import (
     ResolvedContainer,
@@ -51,20 +52,29 @@ def assert_session_owner(session: StreamingSession, request: Request) -> None:
     raise HTTPException(status_code=403, detail="Session is claimed by another user")
 
 
-def _allows_streaming(request: Request, *actions: PermAction) -> bool:
-    # A session is always the caller's own, so an "own items only" grant counts.
-    perms = get_permissions(request)
+def _allows_own_session(perms: ResolvedPermissions, *actions: PermAction) -> bool:
+    # A session is always the player's own, so an "own items only" grant counts.
     return all(perms.allows(PermEntity.STREAMING, a, owned=True) for a in actions)
+
+
+def allows_starting(perms: ResolvedPermissions) -> bool:
+    """Whether these permissions let a user start a session, and keep it."""
+    return _allows_own_session(perms, PermAction.READ, PermAction.WRITE)
+
+
+def allows_joining(perms: ResolvedPermissions) -> bool:
+    """Whether these permissions let a user join someone else's session, and stay in it."""
+    return can_access(perms, PermEntity.STREAMING, PermAction.READ)
 
 
 def can_see_streaming(request: Request) -> bool:
     """Whether the caller may see streaming and play their own sessions."""
-    return _allows_streaming(request, PermAction.READ)
+    return _allows_own_session(get_permissions(request), PermAction.READ)
 
 
 def can_join_streaming(request: Request) -> bool:
     """Whether the caller may join someone else's session."""
-    return can_access(get_permissions(request), PermEntity.STREAMING, PermAction.READ)
+    return allows_joining(get_permissions(request))
 
 
 def assert_can_join_streaming(request: Request) -> None:
@@ -74,7 +84,7 @@ def assert_can_join_streaming(request: Request) -> None:
 
 def assert_can_start_streaming(request: Request) -> None:
     """Raise 403 unless the caller may start a session, which takes a container."""
-    if not _allows_streaming(request, PermAction.READ, PermAction.WRITE):
+    if not allows_starting(get_permissions(request)):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
 

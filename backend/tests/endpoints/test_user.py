@@ -2,6 +2,7 @@ import base64
 import io
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
@@ -828,3 +829,21 @@ def test_ui_settings_as_deep_as_accepted_are_stored(
     )
 
     assert response.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_disabling_or_deleting_an_account_ends_its_streams(
+    mocker, client, access_token: str, viewer_user: User, deleted: bool
+):
+    end_streams = mocker.patch("endpoints.user.enforce_access", AsyncMock())
+    url = f"/api/users/{viewer_user.id}"
+
+    if deleted:
+        response = client.delete(url, headers=bearer(access_token))
+    else:
+        response = client.put(
+            url, data={"enabled": "false"}, headers=bearer(access_token)
+        )
+
+    assert response.is_success
+    end_streams.assert_called_once_with([viewer_user.id])

@@ -16269,6 +16269,35 @@ def test_joining_without_streaming_read_is_forbidden(
     join_broker.assert_not_called()
 
 
+def test_a_grant_lost_while_claiming_gives_the_container_back(
+    client, viewer_access_token, viewer_user: User, rom: Rom
+):
+    """A change of access finds no stream to end until the claim is stored."""
+    _override_streaming(viewer_user, PermAction.WRITE)
+    with (
+        _streaming(_container_for(rom)),
+        patch.object(access, "assert_can_start_streaming"),
+        patch("islands.streaming.containers.commands.launch") as call_broker,
+    ):
+        response = _claim(client, viewer_access_token, rom.id)
+        held = list(sync_cache.scan_iter("romm:streaming:session:*"))
+    assert response.status_code == 403
+    assert held == []
+    call_broker.assert_not_called()
+
+
+def test_a_grant_lost_while_joining_gets_no_seat(
+    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
+):
+    _override_streaming(viewer_user, PermAction.READ)
+    with _streaming(_ws_for(rom)), patch.object(access, "assert_can_join_streaming"):
+        _claim_multiplayer(client, access_token, rom.id)
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
+            response = _join(client, viewer_access_token, rom.platform_slug)
+    assert response.status_code == 404
+    join_broker.assert_not_called()
+
+
 def test_joining_needs_only_streaming_read(
     client, access_token, viewer_access_token, viewer_user: User, rom: Rom
 ):

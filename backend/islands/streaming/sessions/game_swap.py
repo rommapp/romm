@@ -85,6 +85,17 @@ class RoomGuests(NamedTuple):
         return not self.unchecked and all(v.allows(rom) for v in self.visibilities)
 
 
+def seated_users(status: Mapping[str, Any]) -> dict[Any, str]:
+    """The name of each viewer in the broker's status by RomM user id, None for
+    those who came by an invite link."""
+    viewers = status.get("viewers")
+    return {
+        viewer.get("user_id"): str(viewer.get("username") or "")
+        for viewer in (viewers if isinstance(viewers, list) else [])
+        if isinstance(viewer, dict)
+    }
+
+
 def room_guests(status: Mapping[str, Any] | None, host_id: int) -> RoomGuests:
     """The guests seated in the room, read from the broker's status `viewers`.
 
@@ -92,12 +103,7 @@ def room_guests(status: Mapping[str, Any] | None, host_id: int) -> RoomGuests:
     """
     if status is None:
         return RoomGuests((), unchecked=True)
-    viewers = status.get("viewers")
-    guest_ids = {
-        viewer.get("user_id")
-        for viewer in (viewers if isinstance(viewers, list) else [])
-        if isinstance(viewer, dict)
-    } - {host_id}
+    guest_ids = seated_users(status).keys() - {host_id}
     known_ids = {guest_id for guest_id in guest_ids if isinstance(guest_id, int)}
     visibilities = (
         db_permission_handler.get_user_visibilities(known_ids) if known_ids else {}
