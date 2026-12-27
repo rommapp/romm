@@ -43,7 +43,7 @@ def resolve_client_token_id(token_id: int) -> ClientTokenIdentity | None:
 
 
 def _live_identity(client_token: ClientToken | None) -> ClientTokenIdentity | None:
-    if client_token is None:
+    if client_token is None or not client_token.enabled:
         return None
 
     if client_token.expires_at and to_utc(client_token.expires_at) < datetime.now(

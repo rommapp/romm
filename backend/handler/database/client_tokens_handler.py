@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, joinedload
@@ -136,6 +137,29 @@ class DBClientTokensHandler(DBBaseHandler):
             return None
 
         return session.get(ClientToken, token_id)
+
+    @begin_session
+    def update_token(
+        self,
+        current: ClientToken,
+        data: dict[str, Any],
+        session: Session = INJECTED_SESSION,
+    ) -> ClientToken | None:
+        """Write the changed fields, or return None if the token's access changed since `current` was read."""
+        result = session.execute(
+            update(ClientToken)
+            .where(
+                ClientToken.id == current.id,
+                ClientToken.hashed_token == current.hashed_token,
+                ClientToken.scopes == current.scopes,
+                ClientToken.enabled == current.enabled,
+            )
+            .values(**data)
+            .execution_options(synchronize_session=False)
+        )
+        if affected_rows(result) == 0:
+            return None
+        return session.get(ClientToken, current.id)
 
     @begin_session
     def count_tokens_by_user(

@@ -216,7 +216,7 @@ watch(
             role="row"
             :tabindex="clickableRows ? 0 : -1"
             @click="clickableRows && emit('row:click', row)"
-            @keydown.enter.space.prevent="
+            @keydown.enter.space.self.prevent="
               clickableRows && emit('row:click', row)
             "
           >

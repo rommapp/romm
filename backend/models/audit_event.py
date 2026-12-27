@@ -68,6 +68,7 @@ class AuditAction(enum.StrEnum):
     VISIBILITY_HIDE = "visibility.hide"
     VISIBILITY_UNHIDE = "visibility.unhide"
     CLIENT_TOKEN_CREATE = "client_token.create"  # nosec B105
+    CLIENT_TOKEN_EDIT = "client_token.edit"  # nosec B105
     CLIENT_TOKEN_REGENERATE = "client_token.regenerate"  # nosec B105
     CLIENT_TOKEN_REVOKE = "client_token.revoke"  # nosec B105
     DEVICE_APPROVE = "device.approve"

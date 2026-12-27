@@ -109,6 +109,7 @@ export type Events = {
   openEmulatorJSCacheDialog: null;
   stateSelected: StateSchema;
   showCreateClientTokenDialog: null;
+  showEditClientTokenDialog: ClientTokenSchema;
   showRegenerateClientTokenDialog: ClientTokenSchema;
   showDeleteClientTokenDialog: ClientTokenSchema;
   showAboutDialog: null;

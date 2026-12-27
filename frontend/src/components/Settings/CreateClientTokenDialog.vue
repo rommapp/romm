@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // CreateClientTokenDialog: v2-native rebuild of v1's
 // `Settings/ClientApiTokens/Dialog/CreateClientToken.vue`. Single dialog
-// driving the create + regenerate flows through four steps:
-//   1. config: name + expiry + scope picker
+// driving the create, edit and regenerate flows through four steps:
+//   1. config: name + expiry + scope picker (editing has no expiry, and ends here)
 //   2. delivery: choose copy or pair
 //   3. copy: shows the raw token with a copy button
 //   4. pair: QR + 4-digit code + countdown; polls until claimed
@@ -14,6 +14,7 @@ import { useCountdown } from "@vueuse/core";
 import { useQRCode } from "@vueuse/integrations/useQRCode";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type { ClientTokenUpdatePayload } from "@/__generated__";
 import { useClipboard } from "@/composables/useClipboard";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -27,15 +28,18 @@ import {
 } from "@/lib";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 import clientTokenApi, {
+  CLIENT_TOKEN_NAME_MAX_LENGTH,
+  DEVICE_EXCLUDED_SCOPES,
   type ClientTokenSchema,
 } from "@/services/api/client-token";
 import storeAuth from "@/stores/auth";
 import { colorOverlay } from "@/tokens";
+import { errorMessage } from "@/utils/errorMessage";
 import { themedArt } from "@/utils/themedArt";
 
 defineOptions({ inheritAttrs: false });
 
-const emit = defineEmits<{ created: [] }>();
+const emit = defineEmits<{ saved: [] }>();
 
 const { t } = useI18n();
 const auth = storeAuth();
@@ -70,6 +74,12 @@ const {
 
 const regenerateToken = ref<ClientTokenSchema | null>(null);
 const isRegenerate = computed(() => regenerateToken.value !== null);
+const editedToken = ref<ClientTokenSchema | null>(null);
+
+const dialogIcon = computed(() => {
+  if (editedToken.value) return "mdi-pencil";
+  return isRegenerate.value ? "mdi-refresh" : "mdi-key-plus";
+});
 
 const expiryOptions = computed(() => [
   { title: t("settings.client-token-expiry-30d"), value: "30d" },
@@ -78,7 +88,14 @@ const expiryOptions = computed(() => [
   { title: t("settings.client-token-expiry-never"), value: "never" },
 ]);
 
-const userScopes = computed(() => auth.scopes);
+// A token can hold a scope its owner has since lost, which stays removable here.
+const selectableScopes = computed(() => {
+  const token = editedToken.value;
+  const grantable = token?.device_id
+    ? auth.scopes.filter((s) => !DEVICE_EXCLUDED_SCOPES.includes(s))
+    : auth.scopes;
+  return [...new Set([...grantable, ...(token?.scopes ?? [])])];
+});
 
 interface ScopeGroup {
   label: string;
@@ -103,22 +120,22 @@ const scopeColumns = computed<{ left: ScopeGroup[]; right: ScopeGroup[] }>(
     };
 
     const personal = sortScopes(
-      userScopes.value.filter((s) =>
+      selectableScopes.value.filter((s) =>
         /^(me|assets|devices|roms\.user)\./.test(s),
       ),
     );
     const admin = sortScopes(
-      userScopes.value.filter((s) => /^(users|tasks)\./.test(s)),
+      selectableScopes.value.filter((s) => /^(users|tasks)\./.test(s)),
     );
     const library = sortScopes(
-      userScopes.value.filter(
+      selectableScopes.value.filter(
         (s) =>
           /^(platforms|firmware|collections)\./.test(s) ||
           (/^roms\./.test(s) && !/^roms\.user\./.test(s)),
       ),
     );
     const grouped = new Set([...personal, ...admin, ...library]);
-    const other = userScopes.value.filter((s) => !grouped.has(s));
+    const other = selectableScopes.value.filter((s) => !grouped.has(s));
 
     const left: ScopeGroup[] = [];
     if (personal.length > 0)
@@ -173,7 +190,10 @@ const pairQRCode = useQRCode(pairUrl, {
 watch(pairUrl, () => (pairQRCode.value = ""));
 
 const dialogTitle = computed(() => {
-  if (step.value === "config") return t("settings.create-new-api-token");
+  if (step.value === "config")
+    return editedToken.value
+      ? t("settings.edit-api-token")
+      : t("settings.create-new-api-token");
   if (step.value === "delivery")
     return isRegenerate.value
       ? t("settings.regenerate-token-title")
@@ -184,8 +204,15 @@ const dialogTitle = computed(() => {
 
 useEmitterEvent("showCreateClientTokenDialog", () => {
   resetDialog();
-  regenerateToken.value = null;
-  selectedScopes.value = [...userScopes.value];
+  selectedScopes.value = [...auth.scopes];
+  show.value = true;
+});
+
+useEmitterEvent("showEditClientTokenDialog", (token) => {
+  resetDialog();
+  editedToken.value = token;
+  tokenName.value = token.name;
+  selectedScopes.value = [...token.scopes];
   show.value = true;
 });
 
@@ -201,6 +228,8 @@ useEmitterEvent("showRegenerateClientTokenDialog", (token) => {
 
 function resetDialog() {
   step.value = "config";
+  regenerateToken.value = null;
+  editedToken.value = null;
   tokenName.value = "";
   selectedScopes.value = [];
   selectedExpiry.value = "never";
@@ -225,7 +254,7 @@ async function createToken() {
     rawToken.value = data.raw_token;
     tokenId.value = data.id;
     step.value = "delivery";
-    emit("created");
+    emit("saved");
     snackbar.success(t("settings.client-token-created"), {
       icon: "mdi-check-bold",
     });
@@ -240,6 +269,36 @@ async function createToken() {
   }
 }
 
+async function saveToken() {
+  const token = editedToken.value;
+  if (!token) return;
+  // The dialog can be dismissed and reopened for something else during the save.
+  const isCurrent = () => editedToken.value === token;
+  // An untouched field may be stale here, so sending it could undo another edit.
+  const payload: ClientTokenUpdatePayload = {};
+  const name = tokenName.value.trim();
+  if (name !== token.name) payload.name = name;
+  const before = new Set(token.scopes);
+  const after = new Set(selectedScopes.value);
+  if (after.size !== before.size || [...after].some((s) => !before.has(s)))
+    payload.scopes = [...after];
+  loading.value = true;
+  try {
+    await clientTokenApi.updateToken(token.id, payload);
+    emit("saved");
+    snackbar.success(t("settings.client-token-updated"), {
+      icon: "mdi-check-bold",
+    });
+    if (isCurrent()) show.value = false;
+  } catch (err) {
+    snackbar.error(errorMessage(err, t("settings.failed-to-update-token")), {
+      icon: "mdi-close-circle",
+    });
+  } finally {
+    if (isCurrent()) loading.value = false;
+  }
+}
+
 async function doRegenerate() {
   if (!regenerateToken.value) return;
   loading.value = true;
@@ -249,7 +308,7 @@ async function doRegenerate() {
     );
     rawToken.value = data.raw_token;
     tokenId.value = data.id;
-    emit("created");
+    emit("saved");
     snackbar.success(t("settings.client-token-regenerated"), {
       icon: "mdi-check-bold",
     });
@@ -344,7 +403,7 @@ watch(show, (val) => {
 <template>
   <RDialog
     v-model="show"
-    :icon="isRegenerate ? 'mdi-refresh' : 'mdi-key-plus'"
+    :icon="dialogIcon"
     :width="720"
     scroll-content
     :cancelable="step === 'config' || step === 'delivery'"
@@ -359,6 +418,7 @@ watch(show, (val) => {
       <div v-if="step === 'config'" class="r-tok-dialog__body">
         <RTextField
           v-model="tokenName"
+          :maxlength="CLIENT_TOKEN_NAME_MAX_LENGTH"
           prefix-label="stacked"
           density="comfortable"
           hide-details
@@ -369,6 +429,7 @@ watch(show, (val) => {
           </template>
         </RTextField>
         <RSelect
+          v-if="!editedToken"
           v-model="selectedExpiry"
           :items="expiryOptions"
           :label="t('settings.client-token-select-expiry')"
@@ -553,9 +614,9 @@ watch(show, (val) => {
         color="primary"
         :loading="loading"
         :disabled="!configValid"
-        @click="createToken"
+        @click="editedToken ? saveToken() : createToken()"
       >
-        {{ t("common.create") }}
+        {{ editedToken ? t("common.save") : t("common.create") }}
       </RButton>
       <RButton
         v-else-if="step !== 'delivery'"

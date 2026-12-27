@@ -770,6 +770,22 @@ def test_the_sigil_save_keys_revision_reverses_and_replays():
         assert _schema_of(connection, "rom_files") == before
 
 
+def test_the_client_token_enabled_revision_reverses_and_replays():
+    migration = _load_migration("0177_client_tokens_enabled.py")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "client_tokens")
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert not has_column(connection, "client_tokens", "enabled")
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "client_tokens") == before
+
+
 def test_the_save_channels_revision_links_under_another_default_collation():
     """Channel tables created under another server default still link to devices and channels."""
     migration = _load_migration("0161_save_channels.py")
