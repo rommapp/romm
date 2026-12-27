@@ -978,7 +978,7 @@ def get_roms(
             return CustomLimitOffsetPage(
                 items=_hydrate(session, rom_ids),
                 total=None,
-                limit=len(rom_ids),
+                limit=max(len(rom_ids), 1),
                 offset=0,
                 char_index={},
                 rom_id_index=[],
@@ -1658,6 +1658,9 @@ CONTENT_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     status.HTTP_202_ACCEPTED: {
         "description": "The requested format is converting; retry after Retry-After."
     },
+    status.HTTP_400_BAD_REQUEST: {
+        "description": "`file_ids` is not a comma-separated list of integers."
+    },
     status.HTTP_404_NOT_FOUND: {
         "description": "No rom the caller can see has this ID, or the rom has no file to serve."
     },
@@ -1733,6 +1736,17 @@ async def _negotiate_format(
     )
 
 
+def _files_with_ids(files: list[RomFile], file_ids: str) -> list[RomFile]:
+    """The files whose ids are in a comma-separated list, or a 400 if it isn't one."""
+    try:
+        wanted = parse_comma_separated_ids(file_ids, "file ID")
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+        ) from exc
+    return [file for file in files if file.id in wanted]
+
+
 @protected_route(
     router.head,
     "/{id}/content/{file_name}",
@@ -1757,8 +1771,7 @@ async def head_rom_content(
 
     files = rom.files
     if file_ids:
-        file_id_values = {int(f.strip()) for f in file_ids.split(",") if f.strip()}
-        files = [f for f in files if f.id in file_id_values]
+        files = _files_with_ids(files, file_ids)
     files.sort(key=lambda x: x.file_name)
 
     if not files:
@@ -1875,8 +1888,7 @@ async def get_rom_content(
 
     files = rom.files
     if file_ids:
-        file_id_values = {int(f.strip()) for f in file_ids.split(",") if f.strip()}
-        files = [f for f in files if f.id in file_id_values]
+        files = _files_with_ids(files, file_ids)
     files.sort(key=lambda x: x.file_name)
 
     if not files:

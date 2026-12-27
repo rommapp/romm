@@ -387,10 +387,11 @@ def get_virtual_collections(
     limit: Annotated[
         int | None,
         Query(
+            ge=0,
             description=(
                 "The maximum number of collections to return, sorted by name."
                 " Leave it out to return all of them."
-            )
+            ),
         ),
     ] = None,
 ) -> list[VirtualCollectionSchema]:

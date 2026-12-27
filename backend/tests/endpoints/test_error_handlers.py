@@ -1,8 +1,10 @@
 import json
 
+import httpx2
 import pytest
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
+from tests.config.test_config_loader import capture_romm_logs
 
 from endpoints.error_handlers import MAX_VALIDATION_ERRORS, validation_error_response
 from handler.database import db_user_handler
@@ -91,3 +93,36 @@ def test_a_nul_character_is_never_a_server_error(client, admin_user):
 
     assert forgotten.status_code < 500
     assert signed_in.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_a_value_too_long_for_its_column_is_a_client_error(
+    client, access_token, platform, caplog
+):
+    with capture_romm_logs(caplog):
+        response = client.post(
+            "/api/roms/physical",
+            json={"platform_id": platform.id, "name": "Game", "upc": "secret" * 20},
+            headers=_auth(access_token),
+        )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert "refused by the database" in caplog.text
+    assert "secret" not in response.text + caplog.text
+
+
+def test_a_clash_with_a_stored_row_is_a_conflict(client, access_token, rom, caplog):
+    def add_note() -> httpx2.Response:
+        response: httpx2.Response = client.post(
+            f"/api/roms/{rom.id}/notes",
+            json={"title": "secret"},
+            headers=_auth(access_token),
+        )
+        return response
+
+    assert add_note().status_code == status.HTTP_200_OK
+    with capture_romm_logs(caplog):
+        clash = add_note()
+
+    assert clash.status_code == status.HTTP_409_CONFLICT
+    assert "refused by the database" in caplog.text
+    assert "secret" not in clash.text + caplog.text

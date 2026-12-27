@@ -1209,6 +1209,19 @@ def test_get_rom_content_valid_file_id(
     assert "X-Accel-Redirect" in response.headers
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_get_rom_content_refuses_file_ids_that_are_not_integers(
+    client: TestClient, access_token: str, rom: Rom, rom_file, method: str
+):
+    response = client.request(
+        method,
+        f"/api/roms/{rom.id}/content/test_rom.zip",
+        headers=bearer(access_token),
+        params={"file_ids": f"{rom_file.id},x"},
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
 def test_get_rom_content_stale_file_id_returns_404(
     client: TestClient, access_token: str, rom: Rom, rom_file
 ):

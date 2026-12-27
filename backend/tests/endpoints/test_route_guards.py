@@ -144,11 +144,13 @@ def _request(
         return client.request(
             method, url, headers=headers, data={"patch_file_id": str(file_id)}
         )
+    # Only a note has a required field; the other bodies ignore this one.
+    body = {"title": "x"} if method in {"POST", "PUT"} else None
     return client.request(
         method,
         url,
         headers={**headers, "x-upload-filename": "x.bin"},
-        json={} if method in {"POST", "PUT"} else None,
+        json=body,
     )
 
 

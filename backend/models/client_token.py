@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from models.device import Device
     from models.user import User
 
+CLIENT_TOKEN_NAME_MAX_LENGTH = 255
+
 
 class ClientToken(BaseModel):
     __tablename__ = "client_tokens"
@@ -22,7 +24,7 @@ class ClientToken(BaseModel):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    name: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(CLIENT_TOKEN_NAME_MAX_LENGTH))
     hashed_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[str] = mapped_column(String(1000))
     expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))

@@ -1930,6 +1930,9 @@ class RomUserStatus(enum.StrEnum):
     NEVER_PLAYING = "never_playing"  # Will never play
 
 
+ROM_NOTE_TITLE_MAX_LENGTH = 400
+
+
 class RomNote(BaseModel):
     __tablename__ = "rom_notes"
     __table_args__ = (
@@ -1943,7 +1946,7 @@ class RomNote(BaseModel):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
 
     # Core note fields
-    title: Mapped[str] = mapped_column(String(400))
+    title: Mapped[str] = mapped_column(String(ROM_NOTE_TITLE_MAX_LENGTH))
     content: Mapped[str] = mapped_column(Text)
     is_public: Mapped[bool] = mapped_column(default=False)
 

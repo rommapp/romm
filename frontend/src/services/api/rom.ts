@@ -21,6 +21,8 @@ import type {
   SimilarRomSchema,
   SimpleRomSchema,
   SoundtrackTrackMetaSchema,
+  RomNoteCreatePayload,
+  RomNoteUpdatePayload,
   UploadTargetPayload,
   UserNoteSchema,
   RomFiltersDict,
@@ -1182,12 +1184,7 @@ async function createRomNote({
   noteData,
 }: {
   romId: number;
-  noteData: {
-    title: string;
-    content?: string;
-    is_public?: boolean;
-    tags?: string[];
-  };
+  noteData: RomNoteCreatePayload;
 }) {
   return api.post<UserNoteSchema>(`/roms/${romId}/notes`, noteData);
 }
@@ -1199,12 +1196,7 @@ async function updateRomNote({
 }: {
   romId: number;
   noteId: number;
-  noteData: {
-    title?: string;
-    content?: string;
-    is_public?: boolean;
-    tags?: string[];
-  };
+  noteData: RomNoteUpdatePayload;
 }) {
   return api.put<UserNoteSchema>(`/roms/${romId}/notes/${noteId}`, noteData);
 }

@@ -333,13 +333,15 @@ def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
     """2 when the name, an alias or the filename equals a term, 1 when the name starts with one, else 0."""
     sep = SEARCH_TITLE_SEPARATOR
     folded = [title for term in terms if (title := fold_search_title(term))]
+    # A term of only punctuation folds to nothing, and `or_` needs a condition.
     exact = or_(
+        false(),
         *(
             SEARCH_TITLES.contains(f"{sep} {title}{sep}", autoescape=True)
             for title in folded
-        )
+        ),
     )
-    prefix = or_(*(_name_starts_with(title) for title in folded))
+    prefix = or_(false(), *(_name_starts_with(title) for title in folded))
     return _of_this_rom(case((exact, 2), (prefix, 1), else_=0))
 
 

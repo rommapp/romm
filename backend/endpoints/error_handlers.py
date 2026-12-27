@@ -3,6 +3,7 @@ from typing import Any, Final
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import DataError, IntegrityError
 from starlette.responses import JSONResponse
 
 from exceptions.database_exceptions import UnstorableValueError
@@ -48,7 +49,35 @@ async def unstorable_value_response(
     )
 
 
+def _log_refusal(request: Request, exc: DataError | IntegrityError) -> None:
+    # The driver's message can quote the value, so only the statement is logged.
+    log.warning(
+        f"{request.method} {request.url.path} refused by the database"
+        f" ({type(exc.orig).__name__}): {exc.statement}"
+    )
+
+
+async def unfit_value_response(request: Request, exc: DataError) -> JSONResponse:
+    """A value too long or out of range for its column."""
+    _log_refusal(request, exc)
+    return JSONResponse(
+        {"detail": "A value is too long or out of range"},
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
+
+
+async def conflict_response(request: Request, exc: IntegrityError) -> JSONResponse:
+    """A write that clashes with a stored row, such as a second one of the same name."""
+    _log_refusal(request, exc)
+    return JSONResponse(
+        {"detail": "This conflicts with something already stored"},
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
 def add_error_handlers(app: FastAPI) -> None:
     """Answer the errors a request can cause without a route handling them."""
     app.exception_handler(RequestValidationError)(validation_error_response)
     app.exception_handler(UnstorableValueError)(unstorable_value_response)
+    app.exception_handler(DataError)(unfit_value_response)
+    app.exception_handler(IntegrityError)(conflict_response)

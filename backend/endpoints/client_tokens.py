@@ -20,7 +20,7 @@ from handler.database import db_client_token_handler
 from handler.redis_handler import sync_cache
 from handler.socket_handler import close_client_token_sockets
 from models.audit_event import AuditAction
-from models.client_token import ClientToken
+from models.client_token import CLIENT_TOKEN_NAME_MAX_LENGTH, ClientToken
 from utils.auth import (
     request_client_token_id,
     require_unbound_token,
@@ -52,7 +52,7 @@ MAX_TOKENS_PER_USER = 25
 
 
 class ClientTokenCreatePayload(BaseModel):
-    name: str
+    name: str = Field(max_length=CLIENT_TOKEN_NAME_MAX_LENGTH)
     scopes: ValueList[str] = Field(min_length=1)
     expires_in: str | None = None
 
