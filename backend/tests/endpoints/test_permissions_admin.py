@@ -257,10 +257,10 @@ def test_hiding_a_game_ends_the_users_play_of_it(
     mocker, client, access_token, viewer_user
 ):
     close_rooms = mocker.patch.object(
-        permissions_endpoints, "close_unplayable_rooms", AsyncMock()
+        permission_events, "close_unplayable_rooms", AsyncMock()
     )
     end_streams = mocker.patch.object(
-        permissions_endpoints, "end_hidden_sessions", AsyncMock()
+        permission_events, "end_hidden_sessions", AsyncMock()
     )
     try:
         client.post(

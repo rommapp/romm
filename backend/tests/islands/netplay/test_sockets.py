@@ -8,6 +8,7 @@ import pytest
 from tests.factories import make_device_token
 
 from handler.auth.constants import Scope
+from handler.auth.permission_events import emit_permissions_changed
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -539,13 +540,13 @@ class TestPayloads:
         data = cast(Any, _open())
         data["extra"][field] = value
 
-        assert await open_room("sid", data) == netplay_module.INVALID_ROOM_DATA
-        assert await join_room("sid", data) == netplay_module.INVALID_ROOM_DATA
+        assert await open_room("sid", data) == "Invalid data"
+        assert await join_room("sid", data) == "Invalid data"
         assert rooms.store == {}
 
     @pytest.mark.parametrize("data", [None, "room", {}, {"extra": None}])
     async def test_a_payload_without_extra_is_refused(self, server, rooms, data):
-        assert await open_room("sid", data) == netplay_module.INVALID_ROOM_DATA
+        assert await open_room("sid", data) == "Invalid data"
 
     async def test_a_numeric_player_id_is_the_same_player_as_its_text(
         self, server, rooms, authorized
@@ -559,7 +560,7 @@ class TestPayloads:
     async def test_the_player_count_is_capped(self, server, rooms, authorized):
         await open_room("sid", _open() | {"maxPlayers": 10**9})
 
-        assert rooms.store["room-1"]["max_players"] == netplay_module.MAX_PLAYERS
+        assert rooms.store["room-1"]["max_players"] == 16
 
 
 class TestPasswordAttempts:
@@ -567,13 +568,17 @@ class TestPasswordAttempts:
     def addresses(self, mocker) -> dict[str, str]:
         sync_cache.flushall()
         known = {"sid": "10.0.0.1", "sid-other": "10.0.0.2"}
-        mocker.patch.object(netplay_socket_handler, "client_ip", known.__getitem__)
+        mocker.patch.object(
+            netplay_socket_handler.socket_server,
+            "get_environ",
+            lambda sid, namespace=None: {"asgi.scope": {"client": (known[sid], 1)}},
+        )
         return known
 
     async def test_an_address_gets_a_limited_number_per_window(self, server, rooms):
         rooms.store["room-1"] = _room(password="hunter2")
-        for _ in range(netplay_module.PASSWORD_ATTEMPT_LIMIT):
-            assert await join_room("sid", _join(password="no")) == "Incorrect password"
+        answers = [await join_room("sid", _join(password="no")) for _ in range(30)]
+        assert answers[:5] == ["Incorrect password"] * 5
 
         # The right password is refused too, or the answer would still tell.
         refused = await join_room("sid", _join(password="hunter2"))
@@ -584,7 +589,7 @@ class TestPasswordAttempts:
 
     async def test_a_join_without_a_password_is_no_attempt(self, server, rooms):
         rooms.store["room-1"] = _room(password="hunter2")
-        for _ in range(netplay_module.PASSWORD_ATTEMPT_LIMIT + 1):
+        for _ in range(30):
             await join_room("sid", _join())
 
         assert isinstance(await join_room("sid", _join(password="hunter2")), tuple)
@@ -612,7 +617,7 @@ class TestPermissionChange:
         await self._join_two(rooms)
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
 
-        await netplay_module.close_unplayable_rooms([1])
+        await emit_permissions_changed(1)
 
         close.assert_awaited_once_with("sid")
 
@@ -621,9 +626,9 @@ class TestPermissionChange:
     ):
         await self._join_two(rooms)
 
-        await netplay_module.close_unplayable_rooms([1])
+        await emit_permissions_changed(1)
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
-        await netplay_module.close_unplayable_rooms([2])
+        await emit_permissions_changed(2)
 
         close.assert_not_awaited()
 
@@ -631,7 +636,7 @@ class TestPermissionChange:
         await self._join_two(rooms, password="hunter2")
         rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
 
-        await netplay_module.close_unplayable_rooms([1])
+        await emit_permissions_changed(1)
 
         close.assert_not_awaited()
 

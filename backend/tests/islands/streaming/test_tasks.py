@@ -7,9 +7,11 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from tests.auth_helpers import hide
+from tests.factories import make_rom
 from tests.islands.streaming.stubs import exit_pulls_spawned_inline
 
-from handler.database import db_rom_handler, db_user_handler
+from handler.auth.permission_events import emit_permissions_changed
 from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
 from islands.streaming import session_store
 from islands.streaming.config import (
@@ -25,8 +27,13 @@ from islands.streaming.tasks import (
     ReapStreamingSessionsTask,
     reap_streaming_sessions_task,
 )
+from models.permission import PermEntity
+from models.platform import Platform
+from models.rom import Rom
+from models.user import User
 from tasks.registry import REAP_STREAMING_SESSIONS_SPEC, SCHEDULED_TASKS
 from tasks.tasks import run_task_by_name
+from utils.background_tasks import wait_for_background_tasks
 
 N64 = {
     "platform": "n64",
@@ -339,32 +346,37 @@ class TestEndHiddenSessions:
 
     @pytest.fixture
     def stop(self, mocker):
-        mocker.patch.object(db_rom_handler, "get_rom_visibility")
-        mocker.patch.object(db_user_handler, "get_user")
-        self.permissions = mocker.patch.object(lifecycle, "resolve_permissions")
         return mocker.patch.object(lifecycle, "_stop_and_collect", AsyncMock())
 
-    async def test_ends_the_stream_and_leaves_a_notice(self, stop):
-        self.permissions.return_value.can_see_rom.return_value = False
-        with _streaming(N64, PSX):
-            await _hold(N64, idle_seconds=0, rom_id=5)
-            await _hold(PSX, idle_seconds=0, rom_id=5, user_id=2)
+    async def _change_permissions(self, user: User) -> None:
+        await emit_permissions_changed(user.id)
+        await wait_for_background_tasks()
 
-            await lifecycle.end_hidden_sessions([1])
+    async def test_ends_the_stream_and_leaves_a_notice(
+        self, stop, rom: Rom, viewer_user: User, editor_user: User
+    ):
+        with _streaming(N64, PSX):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+            await _hold(PSX, idle_seconds=0, rom_id=rom.id, user_id=editor_user.id)
+
+            hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+            await self._change_permissions(viewer_user)
 
             assert await _stored(N64) is None
             assert await _stored(PSX) is not None
-        stop.assert_awaited_once()
-        assert await session_store.get_termination(_resolved(N64).key, 1)
+            stop.assert_awaited_once()
+            assert await session_store.get_termination(
+                _resolved(N64).key, viewer_user.id
+            )
 
-    async def test_a_visible_game_and_a_desktop_keep_running(self, stop):
+    async def test_a_visible_game_and_a_desktop_keep_running(
+        self, stop, rom: Rom, viewer_user: User, platform: Platform
+    ):
+        hide(PermEntity.ROMS, make_rom(platform, "other").id, user_id=viewer_user.id)
         with _streaming(N64, PSX):
-            self.permissions.return_value.can_see_rom.return_value = True
-            await _hold(N64, idle_seconds=0, rom_id=5)
-            await lifecycle.end_hidden_sessions([1])
-            self.permissions.return_value.can_see_rom.return_value = False
-            await async_cache.flushall()
-            await _hold(PSX, idle_seconds=0)
-            await lifecycle.end_hidden_sessions([1])
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+            await _hold(PSX, idle_seconds=0, user_id=viewer_user.id)
+
+            await self._change_permissions(viewer_user)
 
         stop.assert_not_awaited()

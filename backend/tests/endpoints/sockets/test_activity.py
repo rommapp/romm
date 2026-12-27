@@ -2,11 +2,15 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from tests.auth_helpers import hide
 
 from endpoints.sockets import activity
 from handler.activity_handler import activity_handler
 from handler.database import db_device_handler, db_rom_handler, db_user_handler
 from handler.socket_handler import socket_handler
+from models.permission import PermEntity
+from models.rom import Rom
+from models.user import Role, User
 
 SID = "sid-1"
 
@@ -51,11 +55,13 @@ def publish_clear(mocker):
 
 
 @pytest.fixture
-async def signed_in(sessions, mocker) -> MagicMock:
-    """User 7, who owns the "deck" device and sees every ROM. Returns the permissions."""
+async def signed_in(sessions, mocker) -> None:
+    """User 7, an admin who owns the "deck" device."""
     await activity.store_authenticated_user(SID, 7)
     mocker.patch.object(
-        db_user_handler, "get_user", return_value=MagicMock(id=7, enabled=True)
+        db_user_handler,
+        "get_user",
+        return_value=User(id=7, username="player", role=Role.ADMIN, enabled=True),
     )
     mocker.patch.object(
         db_device_handler,
@@ -67,10 +73,6 @@ async def signed_in(sessions, mocker) -> MagicMock:
         "get_rom_visibility",
         side_effect=lambda rom_id: MagicMock(id=rom_id),
     )
-    permissions = MagicMock()
-    permissions.can_see_rom.return_value = True
-    mocker.patch.object(activity, "resolve_permissions", return_value=permissions)
-    return permissions
 
 
 class TestStart:
@@ -139,11 +141,18 @@ class TestStart:
         "handler", [activity.activity_start, activity.activity_heartbeat]
     )
     async def test_a_hidden_rom_answers_like_a_missing_one(
-        self, signed_in, build_entry, publish_active, handler
+        self,
+        sessions,
+        build_entry,
+        publish_active,
+        handler,
+        rom: Rom,
+        viewer_user: User,
     ):
-        signed_in.can_see_rom.return_value = False
+        hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+        await activity.store_authenticated_user(SID, viewer_user.id)
 
-        await handler(SID, {"rom_id": 42, "device_id": "deck"})
+        await handler(SID, {"rom_id": rom.id, "device_id": "web"})
 
         publish_active.assert_not_awaited()
 
