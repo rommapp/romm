@@ -99,6 +99,15 @@ describe("md-editor-v3", () => {
     expect(preview.querySelector('a[href^="data:"]')).toBeNull();
   });
 
+  it("shows the rest of a note beside a frame of an unknown one-word host", async () => {
+    const preview = await render(
+      'before\n\n<iframe src="https://constructor/"></iframe>',
+    );
+
+    expect(preview.textContent).toContain("before");
+    expect(preview.querySelector("a")?.href).toBe("https://constructor/");
+  });
+
   it("renders echarts fences as code without loading echarts", async () => {
     const preview = await render(
       '```echarts\n{ "series": [] }\n```',

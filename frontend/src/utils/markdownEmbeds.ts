@@ -3,19 +3,19 @@
 import { webUrl } from "@/utils/externalUrl";
 
 /** The player pages of the video sites a note may embed. */
-const VIDEO_PLAYERS: Record<string, RegExp> = {
-  "www.youtube.com": /^\/embed\//,
-  "youtube.com": /^\/embed\//,
-  "www.youtube-nocookie.com": /^\/embed\//,
-  "player.vimeo.com": /^\/video\//,
-  "www.dailymotion.com": /^\/embed\//,
-  "geo.dailymotion.com": /^\/player/,
-  "player.twitch.tv": /^\/$/,
-  "clips.twitch.tv": /^\/embed$/,
-  "player.bilibili.com": /^\/player\.html$/,
-  "v.qq.com": /^\/txp\/iframe\//,
-  "archive.org": /^\/embed\//,
-};
+const VIDEO_PLAYERS = new Map([
+  ["www.youtube.com", /^\/embed\//],
+  ["youtube.com", /^\/embed\//],
+  ["www.youtube-nocookie.com", /^\/embed\//],
+  ["player.vimeo.com", /^\/video\//],
+  ["www.dailymotion.com", /^\/embed\//],
+  ["geo.dailymotion.com", /^\/player/],
+  ["player.twitch.tv", /^\/$/],
+  ["clips.twitch.tv", /^\/embed$/],
+  ["player.bilibili.com", /^\/player\.html$/],
+  ["v.qq.com", /^\/txp\/iframe\//],
+  ["archive.org", /^\/embed\//],
+]);
 const SANDBOX =
   "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation";
 const KEPT_ATTRIBUTES = ["width", "height", "title"];
@@ -49,7 +49,7 @@ export function renderEmbed(tag: string): string {
   const url = embeddedUrl(source?.getAttribute("src") ?? "");
   if (!source || !url) return "";
 
-  if (!url.port && VIDEO_PLAYERS[url.hostname]?.test(url.pathname)) {
+  if (!url.port && VIDEO_PLAYERS.get(url.hostname)?.test(url.pathname)) {
     return videoFrame(url, source).outerHTML;
   }
   const link = document.createElement("a");
