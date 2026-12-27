@@ -26,6 +26,7 @@ import clientTokenApi, {
 import deviceApi from "@/services/api/device";
 import type { Events } from "@/types/emitter";
 import { formatTimestamp } from "@/utils";
+import { errorMessage } from "@/utils/errorMessage";
 
 const { xs } = useBreakpoint();
 const { t, locale } = useI18n();
@@ -168,11 +169,9 @@ async function toggleEnabled(token: ClientTokenSchema, enabled: boolean) {
     await clientTokenApi.updateToken(token.id, { enabled });
   } catch (err) {
     setEnabled(token.id, !enabled);
-    const e = err as { response?: { data?: { detail?: string } } };
-    snackbar.error(
-      e?.response?.data?.detail || t("settings.failed-to-update-token"),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(errorMessage(err, t("settings.failed-to-update-token")), {
+      icon: "mdi-close-circle",
+    });
   } finally {
     togglingIds.delete(token.id);
   }

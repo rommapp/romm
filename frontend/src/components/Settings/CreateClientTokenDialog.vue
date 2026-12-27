@@ -34,6 +34,7 @@ import clientTokenApi, {
 } from "@/services/api/client-token";
 import storeAuth from "@/stores/auth";
 import { colorOverlay } from "@/tokens";
+import { errorMessage } from "@/utils/errorMessage";
 import { themedArt } from "@/utils/themedArt";
 
 defineOptions({ inheritAttrs: false });
@@ -290,11 +291,9 @@ async function saveToken() {
     });
     if (isCurrent()) show.value = false;
   } catch (err) {
-    const e = err as { response?: { data?: { detail?: string } } };
-    snackbar.error(
-      e?.response?.data?.detail || t("settings.failed-to-update-token"),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(errorMessage(err, t("settings.failed-to-update-token")), {
+      icon: "mdi-close-circle",
+    });
   } finally {
     if (isCurrent()) loading.value = false;
   }
