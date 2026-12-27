@@ -6,8 +6,9 @@ import hashlib
 import json
 import os
 import re
+import stat
 import struct
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,7 +47,10 @@ from models.base import (
 from models.platform import Platform
 from models.rom import (
     DOCUMENT_CATEGORIES,
+    QuickScanFile,
+    QuickScanRom,
     Rom,
+    RomArchiveMember,
     RomFile,
     RomFileCategory,
     RomIdentity,
@@ -322,7 +326,7 @@ class FileStat(NamedTuple):
 DirEntry = tuple[Path, str, FileStat]
 
 
-def rom_file_key(rom_file: RomFile) -> RomFileKey:
+def rom_file_key(rom_file: RomFile | QuickScanFile) -> RomFileKey:
     return (rom_file.file_path, rom_file.file_name)
 
 
@@ -335,7 +339,7 @@ def mtime_matches(stored: float | None, actual: float) -> bool:
 
 
 def rom_file_unchanged(
-    row: RomFile, *, size: int, mtime: float, hashable: bool
+    row: RomFile | QuickScanFile, *, size: int, mtime: float, hashable: bool
 ) -> bool:
     """Whether a stored row still describes the file on disk, so its hashes can
     be reused instead of re-reading the bytes."""
@@ -431,12 +435,60 @@ def _may_hold_title_id(path: Path, category: RomFileCategory | None) -> bool:
     )
 
 
-def _converto_may_read(path: Path, rom_file: RomFile) -> bool:
+def _converto_may_read(
+    path: Path,
+    category: RomFileCategory | None,
+    archive_members: list[RomArchiveMember] | None,
+) -> bool:
     """Whether rom-converto can read a title id from this file."""
     return (
-        rom_file.category not in NON_BINARY_FILE_CATEGORIES
-        and rom_converto_service.can_inspect(path, rom_file.archive_members)
+        category not in NON_BINARY_FILE_CATEGORIES
+        and rom_converto_service.can_inspect(path, archive_members)
     )
+
+
+@dataclass(frozen=True)
+class FileReadRules:
+    """What a scan reads out of one platform's files."""
+
+    cnfg: Config
+    hashes: bool
+    title_ids: bool
+    sigil: bool
+    converto: bool
+    is_switch: bool
+
+    def is_sigil_source(
+        self,
+        row: RomFile | QuickScanFile,
+        category: RomFileCategory | None,
+        path: Path,
+        rom_dir: Path,
+    ) -> bool:
+        """Whether sigil can read a title id from the file `row` describes."""
+        return (
+            self.sigil
+            and _may_hold_title_id(path, category)
+            and not row.n64_sha256
+            and not (
+                self.is_switch
+                and switch.is_extracted_content(path.relative_to(rom_dir))
+            )
+        )
+
+    def keeps_identity(
+        self,
+        rom: Rom | QuickScanRom,
+        sigil_sources: Iterable[RomFile | QuickScanFile],
+    ) -> bool:
+        """Whether a ROM with unchanged files keeps its stored identity without a new parse."""
+        # Only sigil writes a save target layout, so one marks a completed read.
+        # A Switch file sigil left without an id has no category settled yet.
+        return (
+            bool(rom.title_id)
+            and (rom.save_target_layout is not None or not self.sigil)
+            and (not self.is_switch or all(row.title_id for row in sigil_sources))
+        )
 
 
 @dataclass(frozen=True)
@@ -693,7 +745,9 @@ class FSRomsHandler(FSHandler):
         return kept_roms
 
     @staticmethod
-    def _folder_category(rom: Rom, rom_path: Path) -> RomFileCategory | None:
+    def _folder_category(
+        rom: Rom | QuickScanRom, rom_path: Path
+    ) -> RomFileCategory | None:
         """The category a file's folder gives it, relative to the ROM's own root."""
         rom_root = Path(rom.full_path)
         rom_relative_parts = (
@@ -705,7 +759,7 @@ class FSRomsHandler(FSHandler):
 
     @classmethod
     def _file_category(
-        cls, rom: Rom, rom_path: Path, file_name: str
+        cls, rom: Rom | QuickScanRom, rom_path: Path, file_name: str
     ) -> RomFileCategory | None:
         """A patch format is a patch in any folder; anything else takes its folder's category."""
         if is_patch_file_name(file_name):
@@ -806,6 +860,104 @@ class FSRomsHandler(FSHandler):
             and await rom_converto_service.is_enabled()
         )
 
+    async def file_read_rules(
+        self,
+        platform_slug: str,
+        cnfg: Config,
+        *,
+        calculate_hashes: bool,
+        extract_title_ids: bool,
+    ) -> FileReadRules:
+        """What to read out of a platform's files under this config."""
+        return FileReadRules(
+            cnfg=cnfg,
+            # Some platforms have no hash database to match against.
+            hashes=calculate_hashes and platform_slug not in NON_HASHABLE_PLATFORMS,
+            title_ids=extract_title_ids,
+            # Title id extraction is independent of hashing support: it covers
+            # non-hashable platforms like Switch.
+            sigil=extract_title_ids and platform_slug in SIGIL_EXTRACT_PLATFORM_SLUGS,
+            # rom-converto reads new or changed files' title ids even when sigil
+            # extraction is skipped; sigil owns save targets.
+            converto=await self.converto_active(platform_slug, cnfg),
+            is_switch=platform_slug in SWITCH_PLATFORM_SLUGS,
+        )
+
+    def is_unchanged(
+        self,
+        rom: QuickScanRom,
+        files: Sequence[QuickScanFile],
+        rules: FileReadRules,
+        validate_path: Callable[[str], Path],
+    ) -> bool:
+        """Whether refreshing this ROM would write nothing, judged by names, sizes and mtimes.
+
+        Args:
+            files: Every row stored for the ROM.
+
+        Returns:
+            False when unsure, which leaves the decision to the refresh.
+        """
+        # Must stay at least as strict as `get_rom_files`.
+        rows = {rom_file_key(f): f for f in files}
+        if not rows or len(rows) != len(files):
+            return False
+
+        try:
+            rom_dir = validate_path(rom.full_path)
+            rom_stat = os.stat(rom_dir)
+            is_folder = stat.S_ISDIR(rom_stat.st_mode)
+            entries = (
+                self._list_rom_dir(rom_dir, rules.cnfg)
+                if is_folder
+                else [
+                    (
+                        rom_dir.parent,
+                        rom.fs_name,
+                        FileStat(rom_stat.st_size, rom_stat.st_mtime),
+                    )
+                ]
+            )
+        except OSError, ValueError:
+            return False
+        if (
+            len(entries) != len(rows)
+            or sum(st.st_size for _, _, st in entries) != rom.fs_size_bytes
+        ):
+            return False
+
+        sigil_sources: list[QuickScanFile] = []
+        for f_path, file_name, st in entries:
+            rel_dir = f_path.relative_to(self.base_path) if is_folder else rom.fs_path
+            row = rows.get((str(rel_dir), file_name))
+            if row is None or not rom_file_unchanged(
+                row, size=st.st_size, mtime=st.st_mtime, hashable=rules.hashes
+            ):
+                return False
+            category = row.category
+            if is_folder:
+                category = self._file_category(rom, Path(rel_dir), file_name)
+                # A Switch file keeps the category its content gave it.
+                if category != row.category and not rules.is_switch:
+                    return False
+            path = Path(f_path, file_name)
+            if (
+                rules.converto
+                and row.converto_read_at is None
+                and _converto_may_read(path, category, None)
+            ):
+                return False
+            if rules.is_sigil_source(row, category, path, rom_dir):
+                sigil_sources.append(row)
+
+        if rules.keeps_identity(rom, sigil_sources):
+            return True
+        # Sigil retries a file it read no id from, and rom-converto's stored ids
+        # can still identify the ROM.
+        return not (sigil_sources and SigilService.is_enabled()) and not (
+            rules.converto and rules.title_ids
+        )
+
     async def _read_converto_infos(
         self, sources: list[tuple[Path, RomFile]], firmware_dir: Path | None = None
     ) -> bool:
@@ -870,21 +1022,15 @@ class FSRomsHandler(FSHandler):
         abs_fs_path = self.validate_path(rel_roms_path)  # Absolute path to that dir
         rom_files: list[RomFile] = []
 
-        # Skip hashing games for platforms that don't have a hash database or when hashes are disabled
-        hashable_platform = (
-            rom.platform_slug not in NON_HASHABLE_PLATFORMS and calculate_hashes
-        )
-
-        # Title id extraction is independent of hashing support: it covers
-        # non-hashable platforms like Switch.
-        sigil_platform = (
-            extract_title_ids and rom.platform_slug in SIGIL_EXTRACT_PLATFORM_SLUGS
-        )
-        is_switch = rom.platform_slug in SWITCH_PLATFORM_SLUGS
-        # rom-converto reads new or changed files' title ids even when sigil
-        # extraction is skipped; sigil owns save targets.
         cnfg = cnfg or cm.get_config()
-        converto_active = await self.converto_active(rom.platform_slug, cnfg)
+        rules = await self.file_read_rules(
+            rom.platform_slug,
+            cnfg,
+            calculate_hashes=calculate_hashes,
+            extract_title_ids=extract_title_ids,
+        )
+        hashable_platform = rules.hashes
+        is_switch = rules.is_switch
         is_multi_part = await self.directory_exists(rom.full_path)
         sigil_extractions: list[SigilExtractionResult] = []
         settled_categories: set[int] = set()
@@ -894,14 +1040,7 @@ class FSRomsHandler(FSHandler):
 
         def _record_title_id_source(path: Path, rom_file: RomFile) -> None:
             """Queue a file for extraction when sigil can read a title id from it."""
-            if (
-                sigil_platform
-                and _may_hold_title_id(path, rom_file.category)
-                and not rom_file.n64_sha256
-                and not (
-                    is_switch and switch.is_extracted_content(path.relative_to(rom_dir))
-                )
-            ):
+            if rules.is_sigil_source(rom_file, rom_file.category, path, rom_dir):
                 title_id_sources.append(_TitleIdSource(path, rom_file))
 
         async def _extract_title_id(source: _TitleIdSource) -> bool:
@@ -1234,12 +1373,13 @@ class FSRomsHandler(FSHandler):
         converto_sources = [
             (path, rom_file)
             for rom_file in rom_files
-            if converto_active
+            if rules.converto
             and rom_file.converto_read_at is None
             and _converto_may_read(
                 path := abs_fs_path
                 / Path(rom_file.full_path).relative_to(rel_roms_path),
-                rom_file,
+                rom_file.category,
+                rom_file.archive_members,
             )
         ]
         converto_recognized = await self._read_converto_infos(
@@ -1254,18 +1394,11 @@ class FSRomsHandler(FSHandler):
             and len(rom_files) == len(existing_by_key)
             and (flat_reused or len(stored_categories) == len(rom_files))
         )
-        # Only sigil writes a save target layout, so one marks a completed read.
-        # A Switch file sigil left without an id has no category settled yet.
         reuse_title_ids = (
             reuse_title_ids
             and files_unchanged
             and not converto_recognized
-            and bool(rom.title_id)
-            and (rom.save_target_layout is not None or not sigil_platform)
-            and (
-                not is_switch
-                or all(source.rom_file.title_id for source in title_id_sources)
-            )
+            and rules.keeps_identity(rom, (s.rom_file for s in title_id_sources))
         )
         if not reuse_title_ids:
             # A ROM is identified by its first disc. Switch reads every file for
@@ -1321,7 +1454,7 @@ class FSRomsHandler(FSHandler):
                 else _rom_level_identity(
                     rom.platform_slug,
                     sigil_extractions,
-                    rom_files if converto_active and extract_title_ids else [],
+                    rom_files if rules.converto and rules.title_ids else [],
                     RomIdentity.from_rom(rom),
                 )
             ),

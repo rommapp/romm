@@ -215,6 +215,7 @@ class DBPlatformsHandler(DBBaseHandler):
         fs_platforms_to_keep: list[str],
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Platform]:
+        """Flag every platform without a folder, and its ROMs, as missing."""
         missing_platforms = (
             session.scalars(
                 select(Platform)
@@ -229,22 +230,22 @@ class DBPlatformsHandler(DBBaseHandler):
             .unique()
             .all()
         )
+        if not missing_platforms:
+            return missing_platforms
+
+        ids = [platform.id for platform in missing_platforms]
+        # Skipping flagged rows keeps `updated_at` usable as an incremental signal.
         session.execute(
             update(Platform)
-            .where(
-                or_(
-                    Platform.fs_slug.not_in(fs_platforms_to_keep),
-                    Platform.slug.is_(None),
-                )
-            )
-            .values(**{"missing_from_fs": True})
-            .execution_options(synchronize_session="fetch")
+            .where(Platform.id.in_(ids), Platform.missing_from_fs.is_(False))
+            .values(missing_from_fs=True)
+            # The returned platforms carry the new flag.
+            .execution_options(synchronize_session="evaluate")
         )
-
         session.execute(
             update(Rom)
-            .where(Rom.platform_id.in_([p.id for p in missing_platforms]))
-            .values(**{"missing_from_fs": True})
-            .execution_options(synchronize_session="fetch")
+            .where(Rom.platform_id.in_(ids), Rom.missing_from_fs.is_(False))
+            .values(missing_from_fs=True)
+            .execution_options(synchronize_session=False)
         )
         return missing_platforms

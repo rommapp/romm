@@ -8,6 +8,7 @@ from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import ParsedRomFiles, build_empty_fs_rom
 from handler.scan.reassociation import (
+    MissingRoms,
     find_missing_rom,
     find_shared_fs_names,
     list_new_folder_files,
@@ -324,3 +325,126 @@ class TestMatchedIdentity:
 
     def test_filename_only(self):
         assert matched_identity(Rom(), self.PARSED) == "filename"
+
+
+HASH_VALUES = tuple(HASHES.values())
+
+
+class TestMissingRomsMayHold:
+    """Whatever `find_missing_rom` finds, `may_hold` must not have ruled out."""
+
+    def _found(
+        self,
+        platform: Platform,
+        parsed: ParsedRomFiles,
+        fs_name: str,
+        shared: frozenset[str] = frozenset(),
+    ) -> tuple[bool, bool]:
+        """Whether a match exists, and whether `may_hold` lets the search run."""
+        missing_roms = MissingRoms(platform.id, any_missing=True)
+        match = find_missing_rom(platform.id, parsed, fs_name, FS_PATH, shared)
+        return match is not None, missing_roms.may_hold(parsed, fs_name)
+
+    def test_rules_out_a_file_no_entry_resembles(self, platform: Platform):
+        rom = make_rom(platform, "Old", missing_from_fs=True, title_id="ID-1", **HASHES)
+        make_rom_file(rom, "Old.zip", file_path=FS_PATH)
+        parsed = make_parsed(
+            RomFile(file_name="New.zip", file_path=FS_PATH, file_size_bytes=1),
+            crc_hash="other",
+            md5_hash="md5val",
+            sha1_hash="sha1val",
+            title_id="ID-2",
+        )
+
+        assert self._found(platform, parsed, "New.zip") == (False, False)
+
+    def test_rules_out_everything_without_missing_entries(self, platform: Platform):
+        missing_roms = MissingRoms(platform.id, any_missing=False)
+
+        assert not missing_roms.may_hold(make_parsed(**HASHES), "Game.zip")
+
+    @pytest.mark.parametrize(
+        "scanned",
+        [HASH_VALUES, tuple(value.upper() for value in HASH_VALUES)],
+        ids=["same", "other-case"],
+    )
+    def test_hashes(self, platform: Platform, scanned: tuple[str, ...]):
+        make_rom(platform, "Old", missing_from_fs=True, **HASHES)
+        crc_hash, md5_hash, sha1_hash = scanned
+        parsed = make_parsed(crc_hash=crc_hash, md5_hash=md5_hash, sha1_hash=sha1_hash)
+
+        found, may_hold = self._found(platform, parsed, "New.zip")
+
+        assert may_hold or not found
+        assert found or scanned != HASH_VALUES
+
+    @pytest.mark.parametrize(
+        ("stored", "scanned"),
+        [
+            ("SLUS-20312", "SLUS-20312"),
+            ("SLUS-20312", "slus-20312"),
+            ("SLUS-20312 ", "SLUS-20312"),
+            ("SLUS-20312", "SLUS-20312  "),
+            ("POKÉMON-1", "POKEMON-1"),
+            ("POKEMON-1", "pokémon-1"),
+            ("STRAẞE-1", "STRASE-1"),
+            ("STRASE-1", "straße-1"),
+            ("ØRE-1", "ORE-1"),
+        ],
+    )
+    def test_title_ids(self, platform: Platform, stored: str, scanned: str):
+        make_rom(platform, "Old", missing_from_fs=True, title_id=stored)
+
+        found, may_hold = self._found(
+            platform, make_parsed(title_id=scanned), "New.zip"
+        )
+
+        assert may_hold or not found
+        assert found or stored != scanned
+
+    @pytest.mark.parametrize(
+        ("stored", "scanned"),
+        [
+            ("Game", "Game"),
+            ("Game", "GAME"),
+            ("Game ", "Game"),
+            ("Pokémon", "Pokemon"),
+            ("Pokémon", "Pokémon"),
+        ],
+    )
+    def test_file_names(self, platform: Platform, stored: str, scanned: str):
+        make_rom(platform, stored, fs_extension="", missing_from_fs=True)
+
+        found, may_hold = self._found(platform, make_parsed(), scanned)
+
+        assert may_hold or not found
+        assert found == (stored == scanned)
+
+    @pytest.mark.parametrize("fs_stem", ["Game", "GAME", "Gamé"])
+    def test_a_file_moved_into_a_folder(self, platform: Platform, fs_stem: str):
+        """The entry's own name is compared by the collation, its file's name isn't."""
+        rom = make_rom(platform, "Game", fs_stem=fs_stem, missing_from_fs=True)
+        make_rom_file(rom, "Game.zip", file_path=FS_PATH, file_size_bytes=5)
+        parsed = make_parsed(
+            RomFile(
+                file_name="Game.zip", file_path=f"{FS_PATH}/Folder", file_size_bytes=5
+            ),
+            RomFile(
+                file_name="readme.txt", file_path=f"{FS_PATH}/Folder", file_size_bytes=1
+            ),
+        )
+
+        found, may_hold = self._found(platform, parsed, "Folder")
+
+        assert may_hold or not found
+        assert found or fs_stem != "Game"
+
+    @pytest.mark.parametrize("stored_name", ["Pokémon.zip", "Game.zip", "Game.zip "])
+    def test_a_file_moved_out_of_a_folder(self, platform: Platform, stored_name: str):
+        rom = make_rom(platform, "Folder", fs_extension="", missing_from_fs=True)
+        make_rom_file(rom, stored_name, file_size_bytes=5)
+        parsed = make_parsed(
+            RomFile(file_name=stored_name, file_path=FS_PATH, file_size_bytes=5)
+        )
+
+        assert self._found(platform, parsed, stored_name) == (True, True)

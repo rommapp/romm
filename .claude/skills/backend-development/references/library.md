@@ -2,7 +2,7 @@
 
 ## Scanning (`handler/scan_handler.py`, `handler/scan/`)
 
-The scan types, metadata sources and rescan rules live in `handler/scan/sources.py`, the per-source lookups in `handler/scan/lookups.py`, the merge of their answers into a rom's columns in `handler/scan/merge.py`, and the matching of a moved or renamed file to its missing entry in `handler/scan/reassociation.py`.
+The scan types, metadata sources and rescan rules live in `handler/scan/sources.py`, the per-source lookups in `handler/scan/lookups.py`, the merge of their answers into a rom's columns in `handler/scan/merge.py`, and the matching of a moved or renamed file to its missing entry in `handler/scan/reassociation.py`. `handler/scan/new_roms.py` stores new ROMs in groups, and `handler/scan/unchanged.py` finds the ROMs a quick scan can skip.
 
 | Type            | Behavior                                                                                  |
 | --------------- | ----------------------------------------------------------------------------------------- |
@@ -12,6 +12,8 @@ The scan types, metadata sources and rescan rules live in `handler/scan/sources.
 | `UNMATCHED`     | Rescan ROMs without metadata                                                              |
 | `COMPLETE`      | Full rescan of everything                                                                 |
 | `HASHES`        | Recalculate all file hashes                                                               |
+
+A quick scan first reads the stored files of a batch of ROMs with a few queries, and skips each ROM whose names, sizes and mtimes `fs_rom_handler.is_unchanged` finds unchanged. The others go through `refresh_rom_files`. When `get_rom_files` gains a new reason to change a stored row, `is_unchanged` must return False for it too.
 
 Search terms drop articles and punctuation and are NFKD-normalized; fuzzy results are ranked by Jaro-Winkler similarity.
 
