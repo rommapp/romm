@@ -9,7 +9,7 @@ Create Date: 2024-08-08 12:00:00.000000
 import sqlalchemy as sa
 from alembic import op
 
-from utils.database import CustomJSON, is_postgresql
+from utils.database import CustomJSON, has_column, is_postgresql
 
 # revision identifiers, used by Alembic.
 revision = "0034_virtual_collections_db_view"
@@ -134,13 +134,18 @@ def upgrade() -> None:
                 """),  # nosec B608
         )
     else:
-        connection.execute(sa.text("""
+        # A list can name a ROM twice.
+        if has_column(connection, "collections", "roms"):
+            connection.execute(sa.text("""
                 INSERT INTO collections_roms (collection_id, rom_id, created_at, updated_at)
-                SELECT c.id, jt.rom_id, NOW(), NOW()
+                SELECT DISTINCT c.id, jt.rom_id, NOW(), NOW()
                 FROM collections c
                 JOIN JSON_TABLE(c.roms, '$[*]' COLUMNS (rom_id INT PATH '$')) AS jt
-                LEFT JOIN roms r ON jt.rom_id = r.id
-                WHERE r.id IS NOT NULL;
+                JOIN roms r ON jt.rom_id = r.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM collections_roms copied
+                    WHERE copied.collection_id = c.id AND copied.rom_id = jt.rom_id
+                );
                 """))
         connection.execute(
             sa.text("""

@@ -44,11 +44,13 @@ def upgrade() -> None:
         if_not_exists=True,
     )
 
-    op.execute("""
-        INSERT INTO rom_user (id, updated_at, note_raw_markdown, note_is_public, is_main_sibling, rom_id, user_id)
-        SELECT id, updated_at, raw_markdown, is_public, FALSE, rom_id, user_id
-        FROM rom_notes
-    """)
+    if sa.inspect(op.get_bind()).has_table("rom_notes"):
+        op.execute("""
+            INSERT INTO rom_user (id, updated_at, note_raw_markdown, note_is_public, is_main_sibling, rom_id, user_id)
+            SELECT id, updated_at, raw_markdown, is_public, FALSE, rom_id, user_id
+            FROM rom_notes
+            WHERE id NOT IN (SELECT id FROM rom_user)
+        """)
 
     op.drop_table("rom_notes", if_exists=True)
 

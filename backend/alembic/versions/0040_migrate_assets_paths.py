@@ -22,6 +22,24 @@ branch_labels = None
 depends_on = None
 
 
+def _given_away(source: Path, folders: set[Path]) -> Path | None:
+    """Where an older version of this migration left a file it took along.
+
+    It moved a folder whole to one of the ROMs in it, and screenshots into a folder of
+    the next ROM each time, one inside the other.
+    """
+    names = {folder.name for folder in folders if folder.parent == source.parent}
+    nested = [
+        place
+        for name in names
+        for place in (source.parent / name).rglob("*")
+        if place.name == source.name
+        and names.issuperset(place.relative_to(source.parent).parts[:-1])
+    ]
+    places = [*(folder / source.name for folder in sorted(folders)), *sorted(nested)]
+    return next((place for place in places if place.is_file()), None)
+
+
 def upgrade() -> None:
     conn = op.get_bind()
 
@@ -55,6 +73,7 @@ def upgrade() -> None:
         moves: dict[Path, Path] = {}
         copies: list[tuple[Path, Path]] = []
         new_paths: list[tuple[int, str, Path]] = []
+        wanted: list[tuple[Path, Path]] = []
         for row in results:
             old_path = row.file_path
             if not old_path or not row.rom_id or ".." in old_path.split("/"):
@@ -79,8 +98,20 @@ def upgrade() -> None:
             source = Path(ASSETS_BASE_PATH, old_path, row.file_name)
             target = Path(ASSETS_BASE_PATH, new_path, row.file_name)
             new_paths.append((row.id, new_path, target))
+            wanted.append((source, target))
+
+        # An older version of this migration gave a shared folder to one of its ROMs.
+        given: dict[Path, set[Path]] = {}
+        for source, target in wanted:
+            given.setdefault(source.parent, set()).add(target.parent)
+        targets = {target for _, target in wanted}
+        for source, target in wanted:
+            if not source.exists() and not target.exists():
+                source = _given_away(source, given[source.parent]) or source
             if source in moves:
                 copies.append((moves[source], target))
+            elif source in targets and source != target:
+                copies.append((source, target))
             else:
                 moves[source] = target
 
