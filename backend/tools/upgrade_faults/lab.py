@@ -218,6 +218,10 @@ class Lab:
         source = self.fixtures / self.kind / release
         self.unlock_backups()
         self.empty_balloons()
+        if self.mysql:
+            # A hundred cases would fill the disk with binary logs.
+            is_mysql = self.kind == "mysql"
+            self.admin("RESET BINARY LOGS AND GTIDS" if is_mysql else "RESET MASTER")
         for folder in (self.romm, self.small):
             folder.mkdir(exist_ok=True)
             self.empty(folder)
@@ -340,7 +344,8 @@ class Lab:
         files = {}
         for name in ("assets", "resources", "config", "library"):
             for path in (self.romm / name).rglob("*"):
-                if path.is_file():
+                # Backups go there when their usual folder can't be written.
+                if path.is_file() and ".backups" not in path.parts:
                     digest = hashlib.sha256(path.read_bytes()).hexdigest()
                     files[str(path.relative_to(self.romm))] = digest
         return State(rows, schema, files)

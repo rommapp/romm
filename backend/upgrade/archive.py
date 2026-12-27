@@ -6,9 +6,9 @@ parse SQL. PostgreSQL's COPY is one line after `COPY_MARK`, then its rows up to 
 
 import hashlib
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterator
 from compression import zstd
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -91,10 +91,11 @@ class ArchiveWriter:
             raise BackupError("A database object contains the backup's own end marker")
         self._out.write(body + terminator.encode() + b"\n" + END_MARK + b"\n")
 
-    def copy(self, sql: str, lines: Iterable[bytes]) -> None:
+    @contextmanager
+    def copy(self, sql: str) -> Iterator[Callable[[bytes], object]]:
+        """Yields what writes one COPY line."""
         self._out.write(COPY_MARK + b"\n" + sql.encode() + b";\n")
-        for line in lines:
-            self._out.write(line)
+        yield self._out.write
         self._out.write(COPY_END + b"\n")
 
 

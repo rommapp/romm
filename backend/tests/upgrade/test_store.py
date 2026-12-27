@@ -79,3 +79,9 @@ def test_a_disk_without_rights_or_folder_sync_still_works(tmp_path: Path, mocker
     backups.prepare()
     backups.write_state(State(running_version="1"))
     assert backups.read_state().running_version == "1"
+
+
+def test_notes_are_kept_in_a_folder_that_was_not_there(tmp_path: Path):
+    backups = Store(tmp_path / "config" / ".backups")
+    backups.write_state(State(running_version="1"))
+    assert backups.read_state().running_version == "1"
