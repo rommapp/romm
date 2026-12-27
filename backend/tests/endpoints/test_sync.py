@@ -753,6 +753,27 @@ class TestSyncDeviceTokenBinding:
         assert by_id.status_code == status.HTTP_404_NOT_FOUND
         assert by_device.status_code == status.HTTP_404_NOT_FOUND
 
+    def test_lists_only_its_own_devices_sessions(
+        self,
+        client,
+        bound_headers,
+        access_token: str,
+        admin_user: User,
+        other_device: Device,
+    ):
+        for device_id in ("bound-sync-dev", other_device.id):
+            db_sync_session_handler.create_session(
+                device_id=device_id, user_id=admin_user.id
+            )
+
+        bound = client.get("/api/sync/sessions", headers=bound_headers)
+        unbound = client.get(
+            "/api/sync/sessions", headers={"Authorization": f"Bearer {access_token}"}
+        )
+
+        assert [s["device_id"] for s in bound.json()] == ["bound-sync-dev"]
+        assert len(unbound.json()) == 2
+
     def test_cannot_trigger_another_devices_push_pull(
         self, client, bound_headers, other_device: Device
     ):

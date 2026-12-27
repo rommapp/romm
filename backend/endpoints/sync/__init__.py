@@ -618,12 +618,12 @@ def get_sync_sessions(
     page: Annotated[PageParams, Depends(PAGE_QUERY)],
     device_id: str | None = None,
 ) -> list[SyncSessionSchema]:
-    """List sync sessions for the current user."""
+    """List sync sessions for the current user, or only its device's for a device-bound client token."""
     if device_id is not None:
         require_token_device(request, device_id)
     sessions = db_sync_session_handler.get_sessions(
         user_id=request.user.id,
-        device_id=device_id,
+        device_id=device_id or token_device_id(request),
         limit=page.limit,
         offset=page.offset,
     )
