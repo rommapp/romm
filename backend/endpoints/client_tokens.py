@@ -37,8 +37,10 @@ from utils.client_tokens import (
     generate_pair_code,
     parse_expiry,
     record_token_event,
+    validate_added_scopes,
     validate_scopes,
     validate_token_device,
+    validate_token_enabled,
     validate_token_reissue,
     validate_token_within_caller,
 )
@@ -141,7 +143,7 @@ def list_tokens(request: Request) -> list[ClientTokenSchema]:
         status.HTTP_403_FORBIDDEN: {
             "description": (
                 "The token has scopes the caller does not hold, or the request adds"
-                " one."
+                " one, or it adds a user management scope to a device-bound token."
             )
         },
         status.HTTP_404_NOT_FOUND: {
@@ -172,7 +174,7 @@ async def update_token(
     stored_scopes = set(token.scopes.split())
     if payload.scopes is not None and set(payload.scopes) != stored_scopes:
         # A stored scope the account has lost can stay, since it grants nothing new.
-        validate_scopes(set(payload.scopes) - stored_scopes, request.auth.scopes)
+        validate_added_scopes(request, token, set(payload.scopes) - stored_scopes)
         data["scopes"] = " ".join(dict.fromkeys(payload.scopes))
 
     changed = changed_fields(token, data, data)
@@ -297,7 +299,7 @@ async def regenerate_token(
     [Scope.ME_WRITE],
     responses={
         status.HTTP_403_FORBIDDEN: {
-            "description": "The token has scopes the caller no longer holds."
+            "description": "The token is disabled, or has scopes the caller no longer holds."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no token with this ID that it can see."
@@ -319,6 +321,7 @@ def pair_token(
         )
     validate_token_device(request, token)
     validate_token_reissue(request, token)
+    validate_token_enabled(token)
 
     code = generate_pair_code()
     redis_key = f"pair:{code}"
@@ -354,7 +357,9 @@ def pair_status(
 @router.post(
     "/exchange",
     responses={
-        status.HTTP_403_FORBIDDEN: {"description": "The token's owner is disabled."},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The token or its owner is disabled."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": (
                 "The code is unknown, expired or already used, or its token no"

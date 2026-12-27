@@ -4,6 +4,12 @@ import api from "@/services/api";
 // Mirrors CLIENT_TOKEN_NAME_MAX_LENGTH in backend/models/client_token.py.
 export const CLIENT_TOKEN_NAME_MAX_LENGTH = 255;
 
+// Mirrors DEVICE_EXCLUDED_SCOPES in backend/handler/auth/constants.py.
+export const DEVICE_EXCLUDED_SCOPES: readonly string[] = [
+  "users.read",
+  "users.write",
+];
+
 export interface ClientTokenSchema {
   id: number;
   name: string;

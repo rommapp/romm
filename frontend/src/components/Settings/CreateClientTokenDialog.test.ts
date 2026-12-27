@@ -38,6 +38,7 @@ vi.mock("qrcode", () => ({ default: { toDataURL } }));
 
 vi.mock("@/services/api/client-token", () => ({
   CLIENT_TOKEN_NAME_MAX_LENGTH: 255,
+  DEVICE_EXCLUDED_SCOPES: ["users.read", "users.write"],
   default: { regenerateToken, updateToken, pairToken, pollPairStatus },
 }));
 
@@ -196,7 +197,7 @@ describe("CreateClientTokenDialog pairing", () => {
 });
 
 describe("CreateClientTokenDialog editing", () => {
-  it("saves the name and scopes, offering a scope the owner has lost", async () => {
+  it("saves changed scopes, offering a scope the owner has lost", async () => {
     updateToken.mockResolvedValue({ data: token });
     const { wrapper, emitter } = mountDialog();
     emitter.emit("showEditClientTokenDialog", {
@@ -216,10 +217,54 @@ describe("CreateClientTokenDialog editing", () => {
     await flushPromises();
 
     expect(updateToken).toHaveBeenCalledExactlyOnceWith(5, {
-      name: "Deck",
       scopes: ["me.read"],
     });
     expect(wrapper.emitted("saved")).toHaveLength(1);
     expect(wrapper.text()).toBe("");
+  });
+
+  it("leaves the scopes out of a rename", async () => {
+    updateToken.mockResolvedValue({ data: token });
+    const { wrapper, emitter } = mountDialog();
+    emitter.emit("showEditClientTokenDialog", {
+      ...token,
+      name: " Deck ",
+      scopes: ["me.read"],
+    });
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "common.save")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(updateToken).toHaveBeenCalledExactlyOnceWith(5, { name: "Deck" });
+  });
+
+  it("stays open for another token when an earlier save finishes", async () => {
+    let finish!: () => void;
+    updateToken.mockReturnValue(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const { wrapper, emitter } = mountDialog();
+    emitter.emit("showEditClientTokenDialog", {
+      ...token,
+      scopes: ["me.read"],
+    });
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "common.save")!
+      .trigger("click");
+
+    emitter.emit("showEditClientTokenDialog", {
+      ...token,
+      id: 6,
+      scopes: ["roms.read"],
+    });
+    finish();
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("roms.read");
   });
 });

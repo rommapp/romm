@@ -14,6 +14,7 @@ import { useCountdown } from "@vueuse/core";
 import { useQRCode } from "@vueuse/integrations/useQRCode";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import type { ClientTokenUpdatePayload } from "@/__generated__";
 import { useClipboard } from "@/composables/useClipboard";
 import { useEmitterEvent } from "@/composables/useEmitterEvent";
 import { useSnackbar } from "@/composables/useSnackbar";
@@ -28,6 +29,7 @@ import {
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 import clientTokenApi, {
   CLIENT_TOKEN_NAME_MAX_LENGTH,
+  DEVICE_EXCLUDED_SCOPES,
   type ClientTokenSchema,
 } from "@/services/api/client-token";
 import storeAuth from "@/stores/auth";
@@ -86,9 +88,13 @@ const expiryOptions = computed(() => [
 ]);
 
 // A token can hold a scope its owner has since lost, which stays removable here.
-const selectableScopes = computed(() => [
-  ...new Set([...auth.scopes, ...(editedToken.value?.scopes ?? [])]),
-]);
+const selectableScopes = computed(() => {
+  const token = editedToken.value;
+  const grantable = token?.device_id
+    ? auth.scopes.filter((s) => !DEVICE_EXCLUDED_SCOPES.includes(s))
+    : auth.scopes;
+  return [...new Set([...grantable, ...(token?.scopes ?? [])])];
+});
 
 interface ScopeGroup {
   label: string;
@@ -263,18 +269,26 @@ async function createToken() {
 }
 
 async function saveToken() {
-  if (!editedToken.value) return;
+  const token = editedToken.value;
+  if (!token) return;
+  // The dialog can be dismissed and reopened for something else during the save.
+  const isCurrent = () => editedToken.value === token;
+  // An untouched field may be stale here, so sending it could undo another edit.
+  const payload: ClientTokenUpdatePayload = {};
+  const name = tokenName.value.trim();
+  if (name !== token.name) payload.name = name;
+  const before = new Set(token.scopes);
+  const after = new Set(selectedScopes.value);
+  if (after.size !== before.size || [...after].some((s) => !before.has(s)))
+    payload.scopes = [...after];
   loading.value = true;
   try {
-    await clientTokenApi.updateToken(editedToken.value.id, {
-      name: tokenName.value.trim(),
-      scopes: selectedScopes.value,
-    });
+    await clientTokenApi.updateToken(token.id, payload);
     emit("saved");
     snackbar.success(t("settings.client-token-updated"), {
       icon: "mdi-check-bold",
     });
-    show.value = false;
+    if (isCurrent()) show.value = false;
   } catch (err) {
     const e = err as { response?: { data?: { detail?: string } } };
     snackbar.error(
@@ -282,7 +296,7 @@ async function saveToken() {
       { icon: "mdi-close-circle" },
     );
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
 

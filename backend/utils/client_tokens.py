@@ -13,6 +13,7 @@ from endpoints.responses.client_token import (
 )
 from handler.audit_handler import AuditTarget, record
 from handler.auth.base_handler import auth_handler
+from handler.auth.constants import DEVICE_EXCLUDED_SCOPES
 from handler.database import db_client_token_handler, db_user_handler
 from handler.redis_handler import sync_cache
 from models.audit_event import AuditAction, AuditTargetType
@@ -77,6 +78,28 @@ def validate_token_device(request: Request, token: ClientToken) -> None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Token not found",
+        )
+
+
+def validate_token_enabled(token: ClientToken) -> None:
+    """Reject pairing a disabled token, whose new secret would be refused everywhere."""
+    if not token.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Token is disabled",
+        )
+
+
+def validate_added_scopes(
+    request: Request, token: ClientToken, added: set[str]
+) -> None:
+    """Reject scopes the caller doesn't hold, or that a device-bound token can't use."""
+    validate_scopes(added, request.auth.scopes)
+    excluded = added & DEVICE_EXCLUDED_SCOPES
+    if token.device_id is not None and excluded:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"A device can't hold these scopes: {', '.join(sorted(excluded))}",
         )
 
 
@@ -176,6 +199,12 @@ def exchange(request: Request, code: str) -> ClientTokenCreateSchema:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Token owner is disabled",
         )
+
+    existing = db_client_token_handler.get_token(
+        token_id=params["token_id"], user_id=params["user_id"]
+    )
+    if existing is not None:
+        validate_token_enabled(existing)
 
     raw_token = auth_handler.generate_client_token()
     new_hash = auth_handler.hash_client_token(raw_token)

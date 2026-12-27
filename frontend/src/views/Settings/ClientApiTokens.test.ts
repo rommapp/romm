@@ -64,6 +64,25 @@ describe("ClientApiTokens enabled switch", () => {
     expect(wrapper.findComponent(RSwitch).props("modelValue")).toBe(false);
   });
 
+  it("ignores a second toggle while the first is saving", async () => {
+    let finish!: () => void;
+    updateToken.mockReturnValue(
+      new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const wrapper = await mountView();
+
+    await wrapper.findComponent(RSwitch).trigger("click");
+    await wrapper.findComponent(RSwitch).trigger("click");
+
+    expect(updateToken).toHaveBeenCalledOnce();
+    expect(wrapper.findComponent(RSwitch).props("modelValue")).toBe(false);
+
+    finish();
+    await flushPromises();
+    await wrapper.findComponent(RSwitch).trigger("click");
+    expect(updateToken).toHaveBeenLastCalledWith(5, { enabled: true });
+  });
+
   it("switches back when the update fails", async () => {
     updateToken.mockRejectedValue(new Error("offline"));
     const wrapper = await mountView();

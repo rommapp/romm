@@ -524,6 +524,23 @@ class TestClientTokenUpdate:
         assert kept.status_code == status.HTTP_200_OK
         assert added.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_a_device_bound_token_cannot_gain_user_management(
+        self, client, headers, admin_user
+    ):
+        db_device_handler.add_device(Device(id="deck", user_id=admin_user.id))
+        token, _ = make_device_token(admin_user, "deck", scopes="me.read")
+
+        response = client.patch(
+            f"/api/client-tokens/{token.id}",
+            json={"scopes": ["me.read", "users.write"]},
+            headers=headers,
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.scopes == "me.read"
+
     def test_another_users_token_is_not_found(self, client, headers, viewer_user):
         token, _ = make_device_token(viewer_user, None)
 
@@ -818,6 +835,35 @@ class TestClientTokenPairing:
             json={"code": code.lower()},
         )
         assert exchange_resp.status_code == status.HTTP_200_OK
+
+    def test_a_disabled_token_cannot_be_paired(self, client, access_token, admin_user):
+        token, _ = make_device_token(admin_user, None, enabled=False)
+
+        response = client.post(
+            f"/api/client-tokens/{token.id}/pair",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_disabling_a_token_stops_its_pending_code(
+        self, client, access_token, admin_user
+    ):
+        headers = {"Authorization": f"Bearer {access_token}"}
+        token, _ = make_device_token(admin_user, None)
+        code = client.post(
+            f"/api/client-tokens/{token.id}/pair", headers=headers
+        ).json()["code"]
+        client.patch(
+            f"/api/client-tokens/{token.id}", json={"enabled": False}, headers=headers
+        )
+
+        response = client.post("/api/client-tokens/exchange", json={"code": code})
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        stored = db_client_token_handler.get_token(token.id)
+        assert stored is not None
+        assert stored.hashed_token == token.hashed_token
 
     def test_pair_status_pending(self, client, access_token, admin_user):
         create_resp = client.post(

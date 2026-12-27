@@ -157,7 +157,12 @@ function setEnabled(tokenId: number, enabled: boolean) {
   );
 }
 
+// Overlapping updates could land out of order and leave the switch wrong.
+const togglingIds = new Set<number>();
+
 async function toggleEnabled(token: ClientTokenSchema, enabled: boolean) {
+  if (togglingIds.has(token.id)) return;
+  togglingIds.add(token.id);
   setEnabled(token.id, enabled);
   try {
     await clientTokenApi.updateToken(token.id, { enabled });
@@ -168,6 +173,8 @@ async function toggleEnabled(token: ClientTokenSchema, enabled: boolean) {
       e?.response?.data?.detail || t("settings.failed-to-update-token"),
       { icon: "mdi-close-circle" },
     );
+  } finally {
+    togglingIds.delete(token.id);
   }
 }
 
