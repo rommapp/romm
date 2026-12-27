@@ -26,7 +26,10 @@ jobs:
         with:
           filters: |
             run:
-              - "backend/alembic/versions/**"
+              - "backend/alembic/**"
+              - "backend/upgrade/**"
+              - "backend/utils/alembic_mysql.py"
+              - "backend/tools/upgrade_matrix/**"
               - ".github/workflows/migrations.yml"
               - "pyproject.toml"
               - "uv.lock"
@@ -149,11 +152,57 @@ jobs:
           ROMM_BASE_PATH: romm_test
         run: uv run alembic upgrade head
 
+  # An empty database hides most upgrade bugs, so these start from filled ones that the
+  # published images of old releases made.
+  upgrade-old-releases:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    name: upgrade-old-releases (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: mariadb
+            releases: 3.0.0,3.5.0,4.0.0,4.9.2,5.5.2
+          - engine: mysql
+            releases: 3.7.0,4.0.0,4.4.1
+          - engine: postgresql
+            releases: 3.7.0,4.0.0,4.9.2,5.5.2
+    env:
+      ENGINE: ${{ matrix.engine }}
+      RELEASES: ${{ matrix.releases }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tool reads each old release's tag.
+          fetch-depth: 0
+
+      - name: Set up the backend
+        uses: ./.github/actions/setup-backend
+
+      - name: Fill a database with each old release
+        working-directory: backend
+        run: >-
+          uv run python -m tools.upgrade_matrix build --fixtures "$RUNNER_TEMP/fixtures"
+          --engines "$ENGINE" --releases "$RELEASES" --roms 100 --jobs 2
+
+      - name: Upgrade them and compare every row and file
+        working-directory: backend
+        run: >-
+          uv run python -m tools.upgrade_matrix run --fixtures "$RUNNER_TEMP/fixtures"
+          --engines "$ENGINE" --releases "$RELEASES" --jobs 2
+          --checkout "$GITHUB_WORKSPACE" --work "$RUNNER_TEMP/work"
+          --command "uv run python -m upgrade" --out "$RUNNER_TEMP/results.json"
+
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   migrations-ok:
     name: Migrations Pass
     if: always()
-    needs: [changes, migrate-postgres, migrate-mariadb]
+    needs: [changes, migrate-postgres, migrate-mariadb, upgrade-old-releases]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
