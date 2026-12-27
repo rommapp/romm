@@ -41,7 +41,7 @@ from handler.auth.constants import (
     TokenPurpose,
 )
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
-from handler.auth.password_attempts import PasswordAttempts
+from handler.auth.password_attempts import PasswordAttempts, fold_username
 from handler.email_handler import EmailError, send_email
 from handler.redis_handler import async_cache, redis_client, sync_cache
 from logger.formatter import CYAN, STDOUT_ONLY
@@ -188,8 +188,12 @@ class AuthHandler:
         from handler.database import db_user_handler
 
         user = db_user_handler.get_user_by_username(username)
+        # A database may equate more spellings than the attempts do. Those find
+        # nobody, or the limit would tell which names have an account.
+        if user and fold_username(user.username) != fold_username(username):
+            user = None
         matches = self.check_password_attempt(
-            user.username if user else username,
+            username,
             password,
             # Without a user it still hashes, so the response time can't tell
             # whether the user exists.

@@ -34,11 +34,13 @@ def password_digest(password: str) -> str:
     ).hexdigest()[:8]
 
 
-def _fold(username: str) -> str:
-    # MariaDB and MySQL find an account under accented spellings of its name, so
-    # a name that finds none folds the same way and gives the same answers.
+def fold_username(username: str) -> str:
+    """The form under which spellings of one name share their attempts."""
+    # MariaDB and MySQL also find an account under accented spellings of its
+    # name and with spaces after it.
     decomposed = unicodedata.normalize("NFKD", username)
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
+    bare = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return bare.casefold().rstrip(" ")
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +53,7 @@ class PasswordAttempts:
     @property
     def _key(self) -> str:
         # Hashed to a fixed size, since both parts can come from the caller.
-        name = hashlib.sha256(_fold(self.username).encode()).hexdigest()
+        name = hashlib.sha256(fold_username(self.username).encode()).hexdigest()
         return f"{_KEY_PREFIX}:{name}:{self.address}"
 
     def refuse_when_spent(self) -> None:

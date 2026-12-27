@@ -1,5 +1,5 @@
 import base64
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi import status
@@ -9,6 +9,7 @@ from tests.audit_events import recorded_events
 from tests.auth_helpers import user_headers
 
 from handler.auth import sign_in_failures
+from handler.auth.base_handler import auth_handler
 from handler.auth.password_attempts import (
     PASSWORD_ATTEMPT_LIMIT,
     PasswordAttempts,
@@ -111,6 +112,84 @@ def test_sign_in_refuses_even_the_right_password_once_spent(
 
     assert login.status_code == status.HTTP_429_TOO_MANY_REQUESTS
     assert grant.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.parametrize(
+    "respell",
+    [
+        str.upper,
+        lambda name: f"{name} ",
+        lambda name: f"{name}  ",
+        lambda name: f" {name}",
+        lambda name: name.replace("a", "\u00e1"),
+        lambda name: name.replace("s", "\u00df"),
+        lambda name: name.replace("s", "\u017f"),
+        lambda name: name.replace("n", "\uff4e"),
+        lambda name: name.replace("n", "n\u200b"),
+        lambda name: name.replace("n", "n\u00ad"),
+    ],
+    ids=[
+        "case",
+        "trailing space",
+        "trailing spaces",
+        "leading space",
+        "accent",
+        "sharp s",
+        "long s",
+        "full width",
+        "zero-width space",
+        "soft hyphen",
+    ],
+)
+def test_the_limit_answers_alike_whether_or_not_the_name_has_an_account(
+    client: TestClient, admin_user: User, respell: Callable[[str], str]
+):
+    answers = []
+    for username in (admin_user.username, "nobody_asks"):
+        _spend(username, "testclient")
+        spelling = respell(username)
+        login = client.post("/api/login", headers=_basic(spelling, "guess"))
+        grant = client.post(
+            "/api/token",
+            data={"grant_type": "password", "username": spelling, "password": "guess"},
+        )
+        basic = client.get("/api/users/me", headers=_basic(spelling, "guess"))
+        answers.append((login.status_code, grant.status_code, basic.status_code))
+
+    assert answers[0] == answers[1]
+
+
+@pytest.mark.parametrize(
+    "respell",
+    [
+        lambda name: f"{name} ",
+        lambda name: name.replace("s", "\u00df"),
+        lambda name: name.replace("a", "\u00e1"),
+    ],
+    ids=["trailing space", "sharp s", "accent"],
+)
+def test_another_spelling_gives_an_account_no_further_attempts(
+    admin_user: User, respell: Callable[[str], str]
+):
+    _spend(admin_user.username, "10.0.0.1")
+    spelling = respell(admin_user.username)
+
+    try:
+        user = auth_handler.authenticate_user(
+            spelling, "test_admin_password", "10.0.0.1"
+        )
+    except TooManyPasswordAttemptsException:
+        return
+    assert user is None
+
+
+@pytest.mark.parametrize("username", ["TEST_ADMIN", "Test_Admin"])
+def test_a_name_typed_in_another_case_signs_in(
+    client: TestClient, admin_user: User, username: str
+):
+    login = client.post("/api/login", headers=_basic(username, "test_admin_password"))
+
+    assert login.status_code == status.HTTP_200_OK
 
 
 def test_basic_auth_on_any_route_shares_the_limit(client: TestClient, admin_user: User):
