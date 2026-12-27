@@ -105,12 +105,16 @@ class DBUsersHandler(DBBaseHandler):
         *,
         session: Session = INJECTED_SESSION,
     ) -> None:
-        """Raise LastAdminError if writing `data` to `id`, or deleting it when None, would leave no admin, locking the admin rows until the transaction ends."""
-        if data is not None and data.get("role", Role.ADMIN) == Role.ADMIN:
+        """Raise LastAdminError if writing `data` to `id`, or deleting it when None, would leave no enabled admin, locking their rows until the transaction ends."""
+        if (
+            data is not None
+            and data.get("role", Role.ADMIN) == Role.ADMIN
+            and data.get("enabled", True)
+        ):
             return
         admin_ids = session.scalars(
             select(User.id)
-            .where(User.role == Role.ADMIN)
+            .where(User.role == Role.ADMIN, User.enabled.is_(True))
             .order_by(User.id)
             .with_for_update()
         ).all()

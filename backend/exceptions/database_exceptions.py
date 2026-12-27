@@ -14,7 +14,7 @@ class RomFileOwnerChangedError(Exception):
 
 class LastAdminError(Exception):
     def __init__(self, user_id: int) -> None:
-        self.message = f"User {user_id} is the last admin"
+        self.message = f"User {user_id} is the last enabled admin"
         super().__init__(self.message)
 
     def __repr__(self) -> str:

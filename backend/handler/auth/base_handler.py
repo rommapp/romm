@@ -398,25 +398,22 @@ class AuthHandler:
             data (dict[str, Any]): The fields to write.
             revoke_sessions_for (str | None): Username the sessions and tokens
                 are keyed by, or None to write without revoking.
-            keep_an_admin (bool): Refuse, with LastAdminError, a role change
-                that would leave no admin.
+            keep_an_admin (bool): Refuse, with LastAdminError, an update
+                that would leave no enabled admin.
         """
         from handler.database import db_user_handler
-        from handler.database.base_handler import sync_session
 
-        with sync_session.begin() as session:
-            # First, so a refused update hasn't already logged the account out.
-            if keep_an_admin:
-                db_user_handler.refuse_removing_the_last_admin(
-                    user_id, data, session=session
-                )
+        # First, so a refused update hasn't already logged the account out. The
+        # locks go before the await: a second request would block the event loop.
+        if keep_an_admin:
+            db_user_handler.refuse_removing_the_last_admin(user_id, data)
 
-            if revoke_sessions_for:
-                # Ahead of the write: an unreachable Redis then aborts the change
-                # rather than committing it with the account's sessions left live.
-                await self._revoke_user_credentials(revoke_sessions_for)
+        if revoke_sessions_for:
+            # Ahead of the write: an unreachable Redis then aborts the change
+            # rather than committing it with the account's sessions left live.
+            await self._revoke_user_credentials(revoke_sessions_for)
 
-            db_user_handler.update_user(user_id, data, session=session)
+        db_user_handler.update_user(user_id, data, keep_an_admin=keep_an_admin)
 
         if revoke_sessions_for:
             # After it, for a login the old password was still good for.

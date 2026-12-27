@@ -499,7 +499,7 @@ def get_user_avatar(
     [Scope.ME_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "A field is invalid or already taken, the current password is missing, or the change would demote the last admin."
+            "description": "A field is invalid or already taken, the current password is missing, or the change would demote or disable the last enabled admin."
         },
         status.HTTP_403_FORBIDDEN: {
             "description": "The caller cannot manage this user, the current password is wrong, or the email is managed by the identity provider."
@@ -682,7 +682,7 @@ async def update_user(
         except LastAdminError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="You cannot demote the last admin user",
+                detail="You cannot demote or disable the last enabled admin",
             ) from exc
 
         if "avatar_path" in cleaned_data:
@@ -734,7 +734,7 @@ async def update_user(
     [Scope.USERS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The user is the caller, or the last admin."
+            "description": "The user is the caller, or the last enabled admin."
         },
         status.HTTP_403_FORBIDDEN: {
             "description": "The caller may not delete users, or the user is an admin and the caller is not one."
@@ -766,7 +766,7 @@ async def delete_user(
         db_user_handler.delete_user(id, keep_an_admin=True)
     except LastAdminError as exc:
         raise HTTPException(
-            status_code=400, detail="You cannot delete the last admin user"
+            status_code=400, detail="You cannot delete the last enabled admin"
         ) from exc
     await close_client_token_sockets(token_ids)
     # Keyed by username, so they would otherwise pass for whoever takes it next.

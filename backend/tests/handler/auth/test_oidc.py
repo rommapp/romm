@@ -1197,6 +1197,18 @@ async def test_the_provider_cannot_demote_the_last_admin(signed_in_through_provi
     assert user.oidc_sub == "subject"
 
 
+async def test_the_provider_cannot_demote_the_last_enabled_admin(
+    signed_in_through_provider,
+):
+    _add_oidc_user("boss", "test@example.com")
+    other = _add_oidc_user("other_boss", "other@example.com")
+    db_user_handler.update_user(other.id, {"enabled": False})
+
+    user = await signed_in_through_provider(roles=["users"])
+
+    assert user.role == Role.ADMIN
+
+
 async def test_the_provider_demotes_an_admin_while_another_is_left(
     signed_in_through_provider, mocker
 ):
