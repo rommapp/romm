@@ -344,7 +344,8 @@ class Lab:
         files = {}
         for name in ("assets", "resources", "config", "library"):
             for path in (self.romm / name).rglob("*"):
-                if path.is_file():
+                # Backups go there when their usual folder can't be written.
+                if path.is_file() and ".backups" not in path.parts:
                     digest = hashlib.sha256(path.read_bytes()).hexdigest()
                     files[str(path.relative_to(self.romm))] = digest
         return State(rows, schema, files)

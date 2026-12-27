@@ -135,6 +135,10 @@ def _cut(path: Path) -> None:
     path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
 
 
+def _delete(path: Path) -> None:
+    shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+
 def _flip(path: Path) -> None:
     data = bytearray(path.read_bytes())
     data[len(data) // 2] ^= 0xFF
@@ -150,7 +154,7 @@ def damage(trial: Trial) -> Iterator[Case]:
         "journal cut": ("*/files.jsonl", _cut),
         "state cut": ("state.json", _cut),
         "state gone": ("state.json", lambda path: path.unlink()),
-        "folder gone": (".", lambda path: shutil.rmtree(path)),
+        "folder gone": ("*", _delete),
     }
     for phase, mode in (("migrate", "good"), ("undo", "fail late")):
         for name, (pattern, harm) in kinds.items():
