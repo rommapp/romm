@@ -4,15 +4,17 @@ collection or its covers."""
 import json
 
 import pytest
+from fakeredis import FakeRedis
+from rq import Queue
 from tests.auth_helpers import hide, user_headers
 from tests.factories import make_platform, make_rom
 
+from handler import smart_collections
 from handler.database import (
     db_collection_handler,
     db_rom_handler,
     db_user_handler,
 )
-from handler.redis_handler import default_queue
 from handler.smart_collections import refresh_smart_collections_of
 from models.collection import MAX_COLLECTION_COVERS, SmartCollection
 from models.permission import PermEntity
@@ -114,7 +116,8 @@ class TestSmartCollectionMembership:
         hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
         collection = _smart_collection(viewer_user, {"platform_ids": [platform.id]})
         assert collection.rom_ids == []
-        enqueue = mocker.patch.object(default_queue, "enqueue")
+        queue = Queue("default", connection=FakeRedis(version=7))
+        mocker.patch.object(smart_collections, "default_queue", queue)
 
         response = client.request(
             "DELETE",
@@ -124,8 +127,8 @@ class TestSmartCollectionMembership:
         )
 
         assert response.status_code == 204
-        job, *args = enqueue.call_args.args
-        job(*args)
+        [job] = queue.jobs
+        job.func(*job.args)
         assert _stored(collection.id).rom_ids == [rom.id]
 
     def test_refreshing_some_users_leaves_the_others_alone(
