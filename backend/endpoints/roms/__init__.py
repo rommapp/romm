@@ -208,6 +208,7 @@ from utils.nginx import (
 )
 from utils.router import APIRouter, OrderDirQuery, RomIdPath, as_query_dependency
 from utils.screenshots import continue_playing_screenshot
+from utils.ssrf import validate_url_syntax
 from utils.uploads import check_asset_upload_size
 from utils.validation import (
     MAX_ROM_IDS_PER_QUERY,
@@ -585,17 +586,26 @@ def _is_stored_media_path(path: object, folder: str) -> bool:
     )
 
 
-def reject_local_file_url(field: str, url: str | None, stored: str | None) -> None:
-    """Refuse a client-supplied local-file URI, which only scans may record.
+def check_media_url(field: str, url: str | None, stored: str | None) -> None:
+    """Refuse a client-supplied URL that can't be fetched, or a local-file URI,
+    which only scans may record.
 
     Args:
         stored: The value already saved, which the client may echo back unchanged.
     """
-    if url and url != stored and url.lower().startswith(LOCAL_FILE_SCHEMES):
+    if not url or url == stored:
+        return
+    if url.lower().startswith(LOCAL_FILE_SCHEMES):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid {field}: local file URLs are not accepted",
         )
+    try:
+        validate_url_syntax(url, field)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+        ) from exc
 
 
 def _media_url_slots(metadata: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str]]:
@@ -2493,8 +2503,8 @@ async def update_rom(
             assert_name_free(rom, new_fs_name)
         except RomAlreadyExistsException as exc:
             raise _rename_conflict(new_fs_name) from exc
-    reject_local_file_url("url_cover", form_data.url_cover, rom.url_cover)
-    reject_local_file_url("url_manual", form_data.url_manual, rom.url_manual)
+    check_media_url("url_cover", form_data.url_cover, rom.url_cover)
+    check_media_url("url_manual", form_data.url_manual, rom.url_manual)
     to_lock = parse_lock_change(form_data, "lock_fields")
     to_unlock = parse_lock_change(form_data, "unlock_fields")
 

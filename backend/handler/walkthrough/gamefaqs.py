@@ -20,6 +20,8 @@ import httpx2
 
 from logger.logger import log
 from utils.context import ctx_httpx_client
+from utils.ssrf import validate_url_syntax
+from utils.validation import ValidationError
 
 GAMEFAQS_CANONICAL_HOST: Final = "gamefaqs.gamespot.com"
 GAMEFAQS_HOSTS = frozenset(
@@ -63,6 +65,10 @@ class BotChallengeError(Exception):
 
 def validate_gamefaqs_url(url: str) -> str:
     """Return the URL if it is a well-formed https GameFAQs URL, else raise."""
+    try:
+        validate_url_syntax(url, "walkthrough URL")
+    except ValidationError as exc:
+        raise ValueError(exc.message) from exc
     parsed = urlparse(url)
     if parsed.scheme != "https":
         raise ValueError("Walkthrough URL must use https")

@@ -18,6 +18,7 @@ from utils.ssrf import (
     parse_ip_literal,
     parse_origin,
     validate_url_for_http_request,
+    validate_url_syntax,
 )
 from utils.validation import ValidationError
 
@@ -548,6 +549,23 @@ class TestValidateUrlForHttpRequest:
         with pytest.raises(ValidationError) as exc_info:
             validate_url_for_http_request("", "test_url")
         assert "cannot be empty" in exc_info.value.message
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "\thttps://example.com",
+            "https://example.com/\n",
+            "https://example.com:port/",
+            "https://example.com:99999/",
+            "https://[::1",
+            "https://ex\udc00.com/",
+        ],
+    )
+    def test_a_url_no_client_can_request(self, url: str):
+        with pytest.raises(ValidationError):
+            validate_url_syntax(url)
+        with pytest.raises(ValidationError):
+            validate_url_for_http_request(url)
 
     def test_invalid_scheme(self):
         for url in (

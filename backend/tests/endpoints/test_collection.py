@@ -815,12 +815,17 @@ class TestArtworkUpload:
         assert file_ext == "png"
 
 
-class TestLocalFileCoverUrl:
+class TestCoverUrl:
     @pytest.mark.parametrize(
-        "url_cover", ["file://n64/cover.png", "launchbox-file://Images/a.png"]
+        "url_cover",
+        [
+            "file://n64/cover.png",
+            "launchbox-file://Images/a.png",
+            "\thttps://example.com/cover.png",
+        ],
     )
     @patch.object(FSResourcesHandler, "get_cover", new_callable=AsyncMock)
-    def test_add_collection_rejects_local_file_url(
+    def test_add_collection_rejects_a_url_it_cant_fetch(
         self,
         get_cover_mock: AsyncMock,
         client,
@@ -843,10 +848,15 @@ class TestLocalFileCoverUrl:
         )
 
     @pytest.mark.parametrize(
-        "url_cover", ["file://n64/cover.png", "LAUNCHBOX-FILE://Images/a.png"]
+        "url_cover",
+        [
+            "file://n64/cover.png",
+            "LAUNCHBOX-FILE://Images/a.png",
+            "\thttps://example.com/cover.png",
+        ],
     )
     @patch.object(FSResourcesHandler, "get_cover", new_callable=AsyncMock)
-    def test_update_collection_rejects_local_file_url(
+    def test_update_collection_rejects_a_url_it_cant_fetch(
         self,
         get_cover_mock: AsyncMock,
         client,

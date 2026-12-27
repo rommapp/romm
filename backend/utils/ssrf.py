@@ -31,6 +31,7 @@ import typing
 from urllib.parse import urlparse
 
 import httpcore2
+import httpx2
 import pydash
 from httpcore2 import SOCKET_OPTION
 from httpcore2._backends.auto import AutoBackend
@@ -327,6 +328,8 @@ def install_sync_ssrf_protection(client: typing.Any) -> None:
         pool._network_backend = SSRFProtectedSyncBackend(inner=pool._network_backend)
 
 
+MAX_PORT: typing.Final = 65_535
+
 RESERVED_HOSTNAMES = [
     "localhost",
     "127.0.0.1",
@@ -334,6 +337,23 @@ RESERVED_HOSTNAMES = [
     "::1",
     "::",
 ]
+
+
+def validate_url_syntax(url: str, field_name: str = "URL") -> None:
+    """Refuse a URL no HTTP client could send a request to, whatever it points at.
+
+    Raises:
+        ValidationError: With a message fit to show the user.
+    """
+    # urlparse strips the control characters that the client refuses.
+    try:
+        port = httpx2.URL(url).port
+    except httpx2.InvalidURL as exc:
+        msg = f"Invalid {field_name}: {exc}"
+        raise ValidationError(msg, field_name) from exc
+    if port is not None and port > MAX_PORT:
+        msg = f"Invalid {field_name}: port {port} is out of range"
+        raise ValidationError(msg, field_name)
 
 
 def validate_url_for_http_request(
@@ -373,6 +393,8 @@ def validate_url_for_http_request(
         msg = f"{field_name} cannot be empty"
         log.error(msg)
         raise ValidationError(msg, field_name)
+
+    validate_url_syntax(url, field_name)
 
     try:
         parsed = urlparse(url)

@@ -2067,11 +2067,17 @@ def test_update_rom_keeps_screenshots_when_the_save_is_refused(
         ("url_cover", "file://n64/cover.png"),
         ("url_cover", "launchbox-file://Images/a.png"),
         ("url_manual", "file://n64/manual.pdf"),
+        ("url_manual", "\thttps://example.com/manual.pdf"),
+        ("url_manual", "\tlaunchbox-file://Data/a.pdf"),
+        ("url_manual", "https://[::1"),
+        ("url_cover", "https://example.com:port/cover.png"),
+        ("url_cover", "https://example.com:99999/cover.png"),
+        ("url_cover", "https://example.com/cover\x00.png"),
     ],
 )
 @patch.object(FSResourcesHandler, "get_manual", new_callable=AsyncMock)
 @patch.object(FSResourcesHandler, "get_cover", new_callable=AsyncMock)
-def test_update_rom_rejects_local_file_url(
+def test_update_rom_rejects_a_url_it_cant_fetch(
     get_cover_mock: AsyncMock,
     get_manual_mock: AsyncMock,
     client: TestClient,

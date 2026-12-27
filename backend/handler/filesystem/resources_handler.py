@@ -43,6 +43,8 @@ from utils.urls import LOCAL_SCHEMES
 
 from .base_handler import CoverSize, FSHandler
 
+# A URL a provider or an older version stored may not be one a client can send to.
+_FETCH_ERRORS: Final = (httpx2.TransportError, httpx2.InvalidURL)
 LOCAL_FILE_SCHEMES = tuple(f"{scheme}://" for scheme in LOCAL_SCHEMES)
 
 ALLOWED_MANUAL_EXTENSIONS = (
@@ -517,7 +519,7 @@ class FSResourcesHandler(FSHandler):
                                 decode_gzip=True,
                             )
                             downloaded = True
-            except httpx2.TransportError as exc:
+            except _FETCH_ERRORS as exc:
                 log.error(f"Unable to fetch cover at {url_cover}: {str(exc)}")
                 return None
             except OSError as exc:
@@ -772,7 +774,7 @@ class FSResourcesHandler(FSHandler):
                             response, screenshot_path, f"{idx}.jpg", decode_gzip=True
                         )
                         downloaded = True
-            except httpx2.TransportError as exc:
+            except _FETCH_ERRORS as exc:
                 log.error(f"Unable to fetch screenshot at {url_screenhot}: {str(exc)}")
                 return False
             except OSError as exc:
@@ -904,7 +906,7 @@ class FSResourcesHandler(FSHandler):
                         await self._write_response(
                             response, manual_path, f"{rom.id}.pdf", decode_gzip=True
                         )
-            except httpx2.TransportError as exc:
+            except _FETCH_ERRORS as exc:
                 log.error(f"Unable to fetch manual at {url_manual}: {str(exc)}")
                 return None
             except OSError as exc:
@@ -968,7 +970,7 @@ class FSResourcesHandler(FSHandler):
 
                     await self._write_response(response, directory, filename)
                     downloaded = True
-        except httpx2.TransportError as exc:
+        except _FETCH_ERRORS as exc:
             log.error(f"Unable to fetch achievement image at {url}: {str(exc)}")
         except OSError as exc:
             log.error(f"Unable to write achievement image for {url}: {str(exc)}")
@@ -1079,7 +1081,7 @@ class FSResourcesHandler(FSHandler):
                             await self._write_response(
                                 response, directory, filename, decode_gzip=True
                             )
-                except httpx2.TransportError as exc:
+                except _FETCH_ERRORS as exc:
                     log.error(f"Unable to fetch media file at {url_media}: {str(exc)}")
                     return False
                 except OSError as exc:

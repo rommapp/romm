@@ -18,9 +18,9 @@ from endpoints.responses.collection import (
     VirtualCollectionSchema,
 )
 from endpoints.roms import (
+    check_media_url,
     refresh_affected_smart_collections,
     refresh_scoped_smart_collections,
-    reject_local_file_url,
 )
 from exceptions.endpoint_exceptions import (
     CollectionAlreadyExistsException,
@@ -222,7 +222,7 @@ async def add_collection(
     ),
 ) -> CollectionSchema:
     """Create a collection for the caller, with artwork from an upload or from `url_cover`."""
-    reject_local_file_url("url_cover", url_cover, None)
+    check_media_url("url_cover", url_cover, None)
     cleaned_data = {
         "name": name,
         "description": description,
@@ -552,7 +552,7 @@ async def update_collection(
     collection = _owned_or_error(
         request, db_collection_handler.get_collection(id, visibility=visibility), id
     )
-    reject_local_file_url("url_cover", url_cover, collection.url_cover)
+    check_media_url("url_cover", url_cover, collection.url_cover)
 
     if name is not None:
         namesake = db_collection_handler.get_collection_by_name(

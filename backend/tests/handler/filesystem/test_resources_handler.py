@@ -46,6 +46,7 @@ from handler.filesystem.resources_handler import (
 )
 from models.collection import Collection
 from models.rom import Rom
+from utils.context import initialize_context
 from utils.images import WEBP_QUALITY, frame_durations
 from utils.rate_limiter import ConcurrencyLimiter, RateLimiter
 
@@ -2425,6 +2426,20 @@ class TestScreenScraperMediaThrottling:
             )
 
         assert client.calls[0]["in_flight"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_stored_url_no_client_can_request_fetches_nothing(
+        self, handler: FSResourcesHandler, rom: Rom, tmp_path
+    ):
+        handler.base_path = tmp_path
+        url = "\thttps://example.com/media"
+
+        async with initialize_context():
+            await handler._store_cover(rom, url)
+            await handler._store_screenshot(rom, url, 0)
+            await handler._store_manual(rom, url)
+
+        assert not [path for path in tmp_path.rglob("*") if path.is_file()]
 
     @pytest.mark.asyncio
     async def test_other_providers_are_not_throttled(
