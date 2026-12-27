@@ -1,12 +1,15 @@
+import asyncio
 import bz2
 import gzip
 import io
 import json
 import lzma
 import os
+import resource
 import shutil
 import struct
 import tarfile
+import time
 import zipfile
 import zlib
 from collections.abc import Awaitable, Callable, Iterator
@@ -552,6 +555,23 @@ async def test_apply_patch_rejects_a_member_name_for_a_raw_rom(tmp_path: Path):
         )
 
 
+def _written_pid(path: Path) -> int:
+    while not path.exists() or not path.read_text():
+        time.sleep(0.02)
+    return int(path.read_text())
+
+
+def _exits(pid: int) -> bool:
+    """Whether a process is gone within a few seconds."""
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 class TestPatcherProcess:
     """The Node subprocess, run as a stand-in `node` on PATH."""
 
@@ -589,6 +609,54 @@ class TestPatcherProcess:
             str(output),
             str(max_patch_output_size(len(b"rom"))),
         ]
+
+    @pytest.mark.skipif(
+        not hasattr(resource, "prlimit"), reason="needs prlimit, which only Linux has"
+    )
+    async def test_the_patcher_runs_under_a_memory_limit(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        files: tuple[Path, Path, Path],
+    ):
+        rom, patch, output = files
+        limit = rom_patcher._patcher_memory_limit(len(b"rom"), len(b"+patch"))
+        install_fake_node(
+            tmp_path,
+            monkeypatch,
+            f"""
+            time.sleep(0.2)
+            try:
+                bytearray({limit})
+            except MemoryError:
+                sys.stderr.write(json.dumps({{"error": "out of memory"}}))
+                sys.exit(2)
+            """,
+        )
+
+        with pytest.raises(PatcherError, match="out of memory"):
+            await apply_patch(rom, patch, output)
+
+    async def test_the_patcher_stops_when_its_caller_does(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        files: tuple[Path, Path, Path],
+    ):
+        pid_file = tmp_path / "pid"
+        install_fake_node(
+            tmp_path,
+            monkeypatch,
+            f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)",
+        )
+        task = asyncio.create_task(apply_patch(*files))
+        pid = await asyncio.to_thread(_written_pid, pid_file)
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert await asyncio.to_thread(_exits, pid)
 
     async def test_an_output_over_the_cap_is_an_input_error(
         self,
@@ -812,6 +880,55 @@ class TestRealPatcher:
         assert await apply_patch(rom, patch, output) is True
 
         assert output.read_bytes() == b"ABCD\0\0"
+
+    @pytest.mark.parametrize(
+        "patch_bytes",
+        [
+            b"PMSR" + struct.pack(">I", 0xFFFFFFF0) + b"\0" * 20,
+            b"PMSR" + struct.pack(">III", 1, 0, 0x40000000) + b"\0" * 20,
+            b"UPS1" + b"\0" * 64,
+            b"BPS1" + b"\0" * 64,
+            # An app header whose length overflows to a negative number.
+            b"\xd6\xc3\xc4\0\x04\x8f\xff\xff\xff\x70" + b"\0" * 64,
+        ],
+        ids=["pmsr-records", "pmsr-length", "ups", "bps", "vcdiff"],
+    )
+    async def test_a_patch_ending_before_its_data_fails_at_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, patch_bytes: bytes
+    ):
+        rom = tmp_path / "game.bin"
+        patch = tmp_path / "patch.bin"
+        rom.write_bytes(b"ABCD")
+        patch.write_bytes(patch_bytes)
+        monkeypatch.setattr(rom_patcher, "ROM_PATCHER_TIMEOUT", 20)
+
+        with pytest.raises(PatcherError, match="The patch"):
+            await apply_patch(rom, patch, tmp_path / "patched.bin")
+
+    async def test_an_ips_patch_with_long_records_and_a_stray_end_byte_applies(
+        self, tmp_path: Path
+    ):
+        rom = tmp_path / "game.bin"
+        patch = tmp_path / "patch.ips"
+        output = tmp_path / "patched.bin"
+        rom.write_bytes(b"\0" * 1000)
+        patch.write_bytes(
+            b"PATCH"
+            + b"\0\0\x0a"
+            + struct.pack(">H", 300)
+            + b"x" * 300
+            + b"\0\x01\xf4"
+            + struct.pack(">HHB", 0, 100, 0x79)
+            + b"EOF\n"
+        )
+
+        await apply_patch(rom, patch, output)
+
+        expected = bytearray(1000)
+        expected[10:310] = b"x" * 300
+        expected[500:600] = b"y" * 100
+        # The stray byte reads as an empty record past the end, which grows the file.
+        assert output.read_bytes()[:1000] == expected
 
 
 @pytest.mark.asyncio
