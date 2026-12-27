@@ -13,6 +13,8 @@ export interface LaunchSelection {
   customSlot: string;
   /** The snapshot the resume came from, which the session's writes build on. */
   snapshotId: number | null;
+  /** Whether the launch runs EmulatorJS's video netplay. */
+  video: boolean;
 }
 
 /** That selection as ids, which is all a stored intent can hold. */
@@ -23,6 +25,7 @@ export interface LaunchIntent {
   slot: SlotChoice;
   customSlot: string;
   snapshotId: number | null;
+  video: boolean;
 }
 
 /** What the view offers to pick from, on the other side of the reload. */
@@ -40,6 +43,7 @@ export function launchIntentFor(selection: LaunchSelection): LaunchIntent {
     slot: selection.slot,
     customSlot: selection.customSlot,
     snapshotId: selection.snapshotId,
+    video: selection.video,
   };
 }
 
@@ -57,6 +61,7 @@ export function resolveLaunchIntent(
     slot: intent.slot,
     customSlot: intent.customSlot,
     snapshotId: intent.snapshotId,
+    video: intent.video,
   };
 }
 
@@ -83,6 +88,8 @@ export function isLaunchIntent(value: unknown): value is LaunchIntent {
     "slot" in value &&
     isSlotChoice(value.slot) &&
     "customSlot" in value &&
-    typeof value.customSlot === "string"
+    typeof value.customSlot === "string" &&
+    "video" in value &&
+    typeof value.video === "boolean"
   );
 }

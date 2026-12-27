@@ -37,6 +37,7 @@ function input(overrides: Partial<EjsConfigInput> = {}): EjsConfigInput {
       EJS_NETPLAY_ICE_SERVERS: [],
     },
     coreOptions: (core) => ({ [`${core}-option`]: "on" }),
+    videoNetplay: false,
     touchScreen: false,
     controls: null,
     locale: "pt_BR",
@@ -77,6 +78,7 @@ describe("buildEjsConfig", () => {
           bios,
           loadStateLabel: "Load from RomM",
           controls: { 0: { 0: { value: "x" } } },
+          videoNetplay: true,
           config: {
             EJS_DEBUG: true,
             EJS_CACHE_ENABLED: false,

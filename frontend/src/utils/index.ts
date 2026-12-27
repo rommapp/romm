@@ -430,6 +430,16 @@ export function getSupportedEJSCores(
   return coresMap[platformSlug.toLowerCase()] ?? [];
 }
 
+/** Whether only EmulatorJS's nightly build has this core. */
+export function isNightlyOnlyEJSCore(
+  core: string,
+  maps: EJSCoresMaps,
+): boolean {
+  const has = (cores: Record<string, string[]>) =>
+    Object.values(cores).some((names) => names.includes(core));
+  return has(maps.EJS_NIGHTLY_CORES) && !has(maps.EJS_CORES);
+}
+
 /**
  * Whether an EJS core ships only as a threaded build; a core added here gets
  * the cross-origin isolated document it needs from the v2 launch view (see

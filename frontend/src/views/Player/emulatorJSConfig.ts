@@ -151,6 +151,8 @@ export interface EjsConfigInput {
     | "EJS_NETPLAY_ICE_SERVERS"
   >;
   coreOptions: (core: string) => Record<string, string | boolean>;
+  /** Whether to offer EmulatorJS's own netplay, which streams the host's picture. */
+  videoNetplay: boolean;
   /** Whether the device has a touch screen, as EmulatorJS detects one. */
   touchScreen: boolean;
   controls: EjsControls | null;
@@ -216,7 +218,7 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
       gamepad: { displayName: t("play.control-settings") },
       cheat: { displayName: t("play.cheats") },
       cacheManager: { displayName: t("play.cache-manager") },
-      netplay: { displayName: t("play.netplay") },
+      netplay: input.videoNetplay && { displayName: t("play.netplay") },
       mute: { displayName: t("play.mute") },
       unmute: { displayName: t("play.unmute") },
       diskButton: { displayName: t("play.discs") },
@@ -235,8 +237,8 @@ export function buildEjsConfig(input: EjsConfigInput): EjsConfig {
     EJS_gameName: rom.fs_name_no_tags.replace(INVALID_CHARS_REGEX, "").trim(),
     EJS_language: input.locale.replace("_", "-"),
     EJS_disableAutoLang: true,
-    EJS_netplayServer: config.EJS_NETPLAY_ENABLED ? input.origin : "",
-    EJS_netplayICEServers: config.EJS_NETPLAY_ENABLED
+    EJS_netplayServer: input.videoNetplay ? input.origin : "",
+    EJS_netplayICEServers: input.videoNetplay
       ? config.EJS_NETPLAY_ICE_SERVERS
       : [],
     EJS_DEBUG_XX: config.EJS_DEBUG,

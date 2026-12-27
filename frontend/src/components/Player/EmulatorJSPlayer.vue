@@ -106,6 +106,8 @@ const props = defineProps<{
   saveSlot?: string | null;
   /** The snapshot the session boots, which its writes build on. */
   snapshot?: SnapshotSchema | null;
+  /** Whether this launch is for EmulatorJS's own video netplay. */
+  videoNetplay?: boolean;
   /** Load State button label; the shell names the picker it opens. */
   loadStateLabel?: string;
 }>();
@@ -491,6 +493,7 @@ applyEjsGlobals(
     emulation: heartbeatStore.value.EMULATION,
     config: configStore.config,
     coreOptions: (core) => configStore.getEJSCoreOptions(core),
+    videoNetplay: props.videoNetplay,
     touchScreen: navigator.maxTouchPoints > 0,
     controls: configStore.getEJSControls(props.core),
     locale: selectedLanguage.value.value,
@@ -499,10 +502,10 @@ applyEjsGlobals(
     t,
   }),
 );
-const { EJS_NETPLAY_ENABLED, EJS_ENABLE_AUTO_SAVE_SYNC } = configStore.config;
+const { EJS_ENABLE_AUTO_SAVE_SYNC } = configStore.config;
 
 installEJSDefaultOptionsTrap();
-const patchNetplayHostAudio = EJS_NETPLAY_ENABLED
+const patchNetplayHostAudio = props.videoNetplay
   ? installNetplayHostAudioTap()
   : null;
 

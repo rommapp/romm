@@ -51,6 +51,8 @@ import {
   userStorage,
   useUserLocalStorage,
 } from "@/composables/useUserLocalStorage";
+import { rollbackCores } from "@/islands/netplay/contract";
+import type { SaveChoice } from "@/islands/netplay/saves";
 import snapshotApi from "@/islands/snapshots/api";
 import {
   AUTO_STATE_SLOT,
@@ -80,6 +82,7 @@ import {
   areThreadsRequiredForEJSCore,
   formatRelativeDate,
   getSupportedEJSCores,
+  isNightlyOnlyEJSCore,
 } from "@/utils";
 import { emulatorKey, isCoreCompatible, type AssetType } from "@/utils/assets";
 import {
@@ -132,6 +135,9 @@ import {
 
 const loadPlayer = () => import("@/components/Player/EmulatorJSPlayer.vue");
 const Player = defineAsyncComponent(loadPlayer);
+const OnlinePlay = defineAsyncComponent(
+  () => import("@/islands/netplay/components/OnlinePlay.vue"),
+);
 
 const { t } = useI18n();
 const snackbar = useSnackbar();
@@ -170,6 +176,10 @@ const supportedCores = computed<string[]>(() =>
     : [],
 );
 const gameRunning = ref(false);
+/** Whether this launch runs the build with EmulatorJS's own video netplay. */
+const videoNetplay = ref(false);
+const onlineRunning = ref(false);
+const inGame = computed(() => gameRunning.value || onlineRunning.value);
 // Threaded cores need SharedArrayBuffer, so their launch may first have to
 // reload the view into a cross-origin isolated document.
 const {
@@ -180,7 +190,7 @@ const {
 } = useIsolatedLaunch<LaunchIntent>("ejs", romId, isLaunchIntent);
 
 const playReady = computed(() => !!rom.value && !relaunching.value);
-usePlayFocus(".r-ejs__play", playReady, gameRunning);
+usePlayFocus(".r-ejs__play", playReady, inGame);
 
 // The EmulatorJS loader declares top-level classes, so a document it reached
 // cannot host another launch. Tracked from the injection, which a departure
@@ -200,7 +210,7 @@ const exit = usePlayerExit(
 // A departure while a game runs is deliberate, so the unload prompt stays
 // quiet for the full navigation it turns into.
 useUnloadGuard(() => gameRunning.value && !exit.departing.value);
-useStageActive(gameRunning);
+useStageActive(inGame);
 usePlayingWhile(gameRunning);
 onBeforeRouteLeave(exit.guard);
 
@@ -295,7 +305,42 @@ useEventListener(document, "fullscreenchange", () => {
   bezelHost.value = resolveBezelHost(document.fullscreenElement);
 });
 
-async function onPlay() {
+// Input-only online play where the platform has a core for it, and otherwise the
+// video netplay of EmulatorJS's nightly build.
+const onlineCores = computed(() =>
+  rom.value && configStore.config.EJS_NETPLAY_ENABLED
+    ? rollbackCores(heartbeatStore.value.EMULATION, rom.value.platform_slug)
+    : [],
+);
+const onlineOpen = ref(false);
+const onlineMounted = ref(false);
+
+function onPlayOnline() {
+  if (!onlineCores.value.length) {
+    void onPlay({ video: true });
+    return;
+  }
+  rememberDisc(romId, selectedDisc.value);
+  onlineMounted.value = true;
+  onlineOpen.value = true;
+}
+
+const onlineSave = computed<SaveChoice>(() => {
+  // Without a save of its own, a selected state stands for the latest progress.
+  const newest = resume.value.state
+    ? [...(rom.value?.user_saves ?? [])].sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at),
+      )[0]
+    : undefined;
+  return {
+    save: resume.value.save ?? newest ?? null,
+    snapshot: bootSnapshot.value,
+    slot: saveSlot.value ?? AUTOSAVE_SLOT,
+  };
+});
+
+async function onPlay({ video = false } = {}) {
+  videoNetplay.value = video;
   if (rom.value) {
     rememberCore(romId, rom.value.platform_slug, selectedCore.value);
     rememberDisc(romId, selectedDisc.value);
@@ -325,8 +370,14 @@ async function onPlay() {
   gameRunning.value = true;
   window.EJS_fullscreenOnLoaded = fullscreenOnPlay.value;
 
-  const { EJS_NETPLAY_ENABLED } = configStore.config;
-  const EMULATORJS_VERSION = EJS_NETPLAY_ENABLED ? "nightly" : "4.2.3";
+  // Only video netplay and the cores 4.2.3 lacks take the nightly build.
+  const isNightly =
+    video ||
+    isNightlyOnlyEJSCore(
+      selectedCore.value ?? supportedCores.value[0] ?? "",
+      heartbeatStore.value.EMULATION,
+    );
+  const EMULATORJS_VERSION = isNightly ? "nightly" : "4.2.3";
   const LOCAL_PATH = "/assets/emulatorjs/data";
   const CDN_PATH = `https://cdn.emulatorjs.org/${EMULATORJS_VERSION}/data`;
 
@@ -347,10 +398,10 @@ async function onPlay() {
     await loadPlayer();
     await until(playerRef).toBeTruthy();
     try {
-      await attemptLoad(EJS_NETPLAY_ENABLED ? CDN_PATH : LOCAL_PATH);
+      await attemptLoad(isNightly ? CDN_PATH : LOCAL_PATH);
     } catch (e) {
       console.warn("[Play] Local loader failed, trying CDN", e);
-      await attemptLoad(EJS_NETPLAY_ENABLED ? LOCAL_PATH : CDN_PATH);
+      await attemptLoad(isNightly ? LOCAL_PATH : CDN_PATH);
     }
   } catch (err) {
     console.error("[Play] Emulator load failure:", err);
@@ -367,6 +418,7 @@ function currentIntent(): LaunchIntent {
     slot: slotChoice.value,
     customSlot: customSlot.value,
     snapshotId: bootSnapshot.value?.id ?? null,
+    video: videoNetplay.value,
   });
 }
 
@@ -565,7 +617,7 @@ onMounted(async () => {
   if (storedIntent) {
     await applyLaunchIntent(storedIntent);
     await nextTick();
-    void onPlay();
+    void onPlay({ video: storedIntent.video });
     return;
   }
 
@@ -577,7 +629,7 @@ onMounted(async () => {
 
 // Drive the live-activity lifecycle off the deterministic running state:
 // announce on enter, clear + stop heartbeats on exit.
-watch(gameRunning, (running, prev) => {
+watch(inGame, (running, prev) => {
   if (running && !prev) {
     if (rom.value) playSession.start(rom.value);
     presence.start();
@@ -589,7 +641,7 @@ watch(gameRunning, (running, prev) => {
 // the `gamepad:buttondown` window event dispatched by useGamepad.
 function onGamepadButton(e: CustomEvent<{ name?: string }>) {
   if (e.detail?.name !== "y") return;
-  if (gameRunning.value) return;
+  if (inGame.value || onlineOpen.value) return;
   setAssetTab(activeAssetTab.value === "save" ? "state" : "save");
 }
 useEventListener(window, "gamepad:buttondown", onGamepadButton);
@@ -702,13 +754,9 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
 </script>
 
 <template>
-  <section
-    v-if="heroRom"
-    class="r-ejs"
-    :class="{ 'r-ejs--config': !gameRunning }"
-  >
+  <section v-if="heroRom" class="r-ejs" :class="{ 'r-ejs--config': !inGame }">
     <!-- Pre-game configuration -->
-    <div v-if="!gameRunning" class="r-ejs__config">
+    <div v-if="!inGame" class="r-ejs__config">
       <!-- Hero: cover + title + Play CTA -->
       <RCard class="r-ejs__panel r-ejs__hero" variant="flat">
         <div
@@ -741,9 +789,21 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           class="r-ejs__play"
           :loading="!playReady"
           :disabled="!playReady"
-          @click="onPlay"
+          @click="onPlay()"
         >
           {{ t("play.play") }}
+        </RButton>
+        <RButton
+          v-if="configStore.config.EJS_NETPLAY_ENABLED"
+          size="large"
+          variant="outlined"
+          block
+          prepend-icon="mdi-account-group"
+          class="r-ejs__online"
+          :disabled="!playReady"
+          @click="onPlayOnline"
+        >
+          {{ t("netplay.play-online") }}
         </RButton>
         <div class="r-ejs__hero-links">
           <RButton
@@ -985,7 +1045,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
     </div>
 
     <!-- Running state -->
-    <div v-else-if="rom" ref="stageRef" class="r-ejs__stage">
+    <div v-else-if="rom && gameRunning" ref="stageRef" class="r-ejs__stage">
       <Player
         ref="playerRef"
         :rom="rom"
@@ -998,6 +1058,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
         :firmware="firmwareOptions"
         :core="selectedCore"
         :file-ids="bootRomFileIds"
+        :video-netplay="videoNetplay"
         @reload-with-save="reloadWithSave"
       />
       <!-- Bezel overlay drawn around the game canvas. Purely decorative and
@@ -1015,6 +1076,18 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
         />
       </Teleport>
     </div>
+
+    <OnlinePlay
+      v-if="rom && onlineMounted"
+      v-model:open="onlineOpen"
+      v-model:running="onlineRunning"
+      :rom="rom"
+      :core="selectedCore"
+      :file-ids="bootRomFileIds"
+      :save-choice="onlineSave"
+      :state-selected="!!resume.state"
+      :bezel-url="showBezel ? bezelUrl : null"
+    />
   </section>
 
   <section v-else class="r-ejs__loading">
@@ -1132,6 +1205,9 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
   color: var(--r-color-fg-muted);
 }
 
+.r-ejs__online {
+  flex-shrink: 0;
+}
 .r-ejs__play {
   /* On a short viewport the hero scrolls; its button keeps its height. */
   flex-shrink: 0;
@@ -1404,7 +1480,8 @@ html[data-bp~="sm-and-down"] .r-ejs__cover {
 html[data-bp~="sm-and-down"] .r-ejs__title-block {
   flex: 1;
 }
-html[data-bp~="sm-and-down"] .r-ejs__play {
+html[data-bp~="sm-and-down"] .r-ejs__play,
+html[data-bp~="sm-and-down"] .r-ejs__online {
   flex: 1 1 100%;
 }
 html[data-bp~="sm-and-down"] .r-ejs__hero-links {
