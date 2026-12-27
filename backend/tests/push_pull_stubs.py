@@ -1,10 +1,19 @@
-"""In-memory queues behind the push-pull sync trigger."""
+"""Devices and in-memory queues for the push-pull sync trigger."""
 
 import pytest
 from fakeredis import FakeRedis
 from rq import Queue
 
+from handler.database import db_device_handler
 from handler.jobs import push_pull
+from models.device import Device, SyncMode
+from models.user import User
+
+
+def make_push_pull_device(user: User, device_id: str) -> Device:
+    return db_device_handler.add_device(
+        Device(id=device_id, user_id=user.id, sync_mode=SyncMode.PUSH_PULL)
+    )
 
 
 def stub_push_pull_queues(monkeypatch: pytest.MonkeyPatch) -> dict[str, Queue]:

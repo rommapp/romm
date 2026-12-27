@@ -4,14 +4,11 @@ import httpx2
 import pytest
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
+from tests.auth_helpers import bearer
 from tests.config.test_config_loader import capture_romm_logs
 
 from endpoints.error_handlers import MAX_VALIDATION_ERRORS, validation_error_response
 from handler.database import db_user_handler
-
-
-def _auth(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.mark.parametrize("username", ["\ud800", "a\udfffb"])
@@ -45,7 +42,7 @@ def test_a_filter_that_is_not_a_finite_number_is_a_client_error(
     response = client.get(
         "/api/music/years",
         params={"min_duration": value},
-        headers=_auth(viewer_access_token),
+        headers=bearer(viewer_access_token),
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -57,7 +54,7 @@ def test_unencodable_text_nested_in_settings_is_not_stored(
     response = client.put(
         f"/api/users/{viewer_user.id}",
         data={"ui_settings": '{"theme": ["\\ud800"]}'},
-        headers=_auth(viewer_access_token),
+        headers=bearer(viewer_access_token),
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -102,7 +99,7 @@ def test_a_value_too_long_for_its_column_is_a_client_error(
         response = client.put(
             f"/api/roms/{rom.id}",
             data={"libretro_id": "secret" * 20},
-            headers=_auth(access_token),
+            headers=bearer(access_token),
         )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -115,7 +112,7 @@ def test_a_clash_with_a_stored_row_is_a_conflict(client, access_token, rom, capl
         response: httpx2.Response = client.post(
             f"/api/roms/{rom.id}/notes",
             json={"title": "secret"},
-            headers=_auth(access_token),
+            headers=bearer(access_token),
         )
         return response
 

@@ -12,7 +12,7 @@ import pytest
 from fastapi import status
 from rq import Queue
 from tests.factories import make_device_token, make_save
-from tests.push_pull_stubs import stub_push_pull_queues
+from tests.push_pull_stubs import make_push_pull_device, stub_push_pull_queues
 
 from endpoints.play_sessions import MAX_BATCH_SIZE
 from handler.database import (
@@ -790,17 +790,6 @@ class TestSyncDeviceTokenBinding:
         enqueue.assert_not_called()
 
 
-def _push_pull_device(user: User, device_id: str) -> Device:
-    return db_device_handler.add_device(
-        Device(
-            id=device_id,
-            user_id=user.id,
-            sync_mode=SyncMode.PUSH_PULL,
-            sync_enabled=True,
-        )
-    )
-
-
 class TestPushPullTrigger:
     @pytest.fixture(autouse=True)
     def queues(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, Queue]:
@@ -832,7 +821,7 @@ class TestPushPullTrigger:
     def test_asking_again_answers_with_the_open_sync(
         self, client, access_token: str, admin_user: User, queues: dict[str, Queue]
     ):
-        _push_pull_device(admin_user, "pp-dev-again")
+        make_push_pull_device(admin_user, "pp-dev-again")
 
         first, second = (
             client.post(
@@ -851,7 +840,7 @@ class TestPushPullTrigger:
     ):
         answers = []
         for index in range(MAX_ACTIVE_SYNCS_PER_USER + 1):
-            _push_pull_device(admin_user, f"pp-dev-many-{index}")
+            make_push_pull_device(admin_user, f"pp-dev-many-{index}")
             response = client.post(
                 f"/api/sync/devices/pp-dev-many-{index}/push-pull",
                 headers={"Authorization": f"Bearer {access_token}"},

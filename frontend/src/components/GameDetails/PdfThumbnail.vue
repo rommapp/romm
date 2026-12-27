@@ -14,7 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ select: [pageNumber: number] }>();
 
-const THUMBNAIL_WIDTH = 96;
+const THUMBNAIL_WIDTH_PX = 96;
 
 const { t } = useI18n();
 const root = useTemplateRef<HTMLButtonElement>("root");
@@ -27,7 +27,7 @@ async function draw() {
     const page = await props.document.getPage(props.pageNumber);
     if (!alive.value || !canvas.value) return;
     const { width } = page.getViewport({ scale: 1 });
-    const scale = (THUMBNAIL_WIDTH / width) * window.devicePixelRatio;
+    const scale = (THUMBNAIL_WIDTH_PX / width) * window.devicePixelRatio;
     const viewport = page.getViewport({ scale });
     canvas.value.width = viewport.width;
     canvas.value.height = viewport.height;
@@ -61,7 +61,7 @@ onBeforeUnmount(() => cancelDrawing?.());
     <canvas
       ref="canvas"
       class="r-pdft__canvas"
-      :style="{ width: `${THUMBNAIL_WIDTH}px` }"
+      :style="{ width: `${THUMBNAIL_WIDTH_PX}px` }"
     />
     <span class="r-pdft__number">{{ pageNumber }}</span>
   </button>

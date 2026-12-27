@@ -11,6 +11,7 @@ from urllib.parse import unquote
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from sqlalchemy.exc import IntegrityError
 from tests.auth_helpers import bearer, hide
 from tests.factories import make_platform, make_rom
@@ -5311,7 +5312,7 @@ def test_get_rom_by_metadata_provider_skips_a_hidden_rom_sharing_the_id(
 
 
 def test_a_changed_rating_checks_who_is_playing(
-    client: TestClient, access_token: str, rom: Rom, mocker: Any
+    client: TestClient, access_token: str, rom: Rom, mocker: MockerFixture
 ):
     close = mocker.patch("endpoints.roms.close_unplayable_games", AsyncMock())
 

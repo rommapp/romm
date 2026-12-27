@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from models.device_save_sync import DeviceSaveSync
     from models.user import User
 
+DEVICE_ID_MAX_LENGTH = 255
 DEVICE_NAME_MAX_LENGTH = 255
 DEVICE_LABEL_MAX_LENGTH = 50
 DEVICE_IP_ADDRESS_MAX_LENGTH = 45
@@ -59,7 +60,7 @@ class Device(BaseModel):
         {"extend_existing": True},
     )
 
-    id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    id: Mapped[str] = mapped_column(String(DEVICE_ID_MAX_LENGTH), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
     name: Mapped[str | None] = mapped_column(String(DEVICE_NAME_MAX_LENGTH))
