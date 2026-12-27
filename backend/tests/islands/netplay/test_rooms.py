@@ -200,15 +200,31 @@ class TestJoin:
         assert [players[p]["slot"] for p in ("p-host", "p-guest")] == [0, 1]
         assert players["p-guest"]["game_id"] == str(rom.id)
 
-    async def test_reuses_the_lowest_free_slot(self, hosted, server, rom, editor_user):
+    async def test_the_player_who_stayed_hosts_over_a_newcomer(
+        self, hosted, server, rom, editor_user
+    ):
         _joined(await join_room("guest", _data("p-guest", rom.id)))
         _sign_in(server, "third", editor_user)
         await leave_room("host")
 
         players = _joined(await join_room("third", _data("p-third", rom.id)))
 
-        assert players["p-third"]["slot"] == 0
+        assert players["p-guest"]["slot"] < players["p-third"]["slot"]
         assert (await _stored())["owner"] == "guest"
+
+    async def test_the_room_passes_to_the_lowest_slot_after_a_reconnect(
+        self, hosted, server, rom, viewer_user, editor_user
+    ):
+        _joined(await join_room("guest", _data("p-guest", rom.id)))
+        _sign_in(server, "third", editor_user)
+        _joined(await join_room("third", _data("p-third", rom.id)))
+        await disconnect("guest")
+        _sign_in(server, "guest-2", viewer_user)
+        _joined(await join_room("guest-2", _data("p-guest", rom.id)))
+
+        await leave_room("host")
+
+        assert (await _stored())["owner"] == "guest-2"
 
     @pytest.mark.parametrize(
         "changes",

@@ -27,7 +27,7 @@ Rooms are authorized per ROM. A socket is identified once, at `connect`, from it
 
 Every player's browser loads the game from the server and runs it. Players send each other only button presses, over WebRTC or, when that fails, the `input` event:
 
-- `game_id` in a player entry is the game they brought, `slot` is stable (0 for the opener, then the lowest free one) and `connected` is false while a seat is held. Account IDs stay in the room's `seats`, which peers are never sent.
+- `game_id` in a player entry is the game they brought, `slot` is stable (0 for the opener, then one past the highest taken, so whoever has been there longest hosts) and `connected` is false while a seat is held. Account IDs stay in the room's `seats`, which peers are never sent.
 - The room records the `core` and its `build` (the hash of the wasm), and a joiner with a different core or build is refused.
 - A dropped player keeps the seat for `REJOIN_GRACE_SECONDS`, and the same user gets it back by joining again. `leave-room` frees it at once.
 - A `link` room is a Game Boy link cable: each of the two players brings their own game, and since both games run on both sides, each player must see both.

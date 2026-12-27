@@ -41,9 +41,9 @@ class NetplayRoom(TypedDict):
     link: bool
 
 
-def lowest_free_slot(room: NetplayRoom) -> int:
-    taken = {player["slot"] for player in room["players"].values()}
-    return next(slot for slot in range(len(taken) + 1) if slot not in taken)
+def next_slot(room: NetplayRoom) -> int:
+    """The slot after everyone's, since the player with the lowest one hosts."""
+    return max((p["slot"] for p in room["players"].values()), default=-1) + 1
 
 
 def remove_player(room: NetplayRoom, player_id: str) -> None:
@@ -51,7 +51,8 @@ def remove_player(room: NetplayRoom, player_id: str) -> None:
     player = room["players"].pop(player_id, None)
     room["seats"].pop(player_id, None)
     if player and player["socketId"] == room["owner"] and room["players"]:
-        room["owner"] = next(iter(room["players"].values()))["socketId"]
+        heir = min(room["players"].values(), key=lambda p: p["slot"])
+        room["owner"] = heir["socketId"]
 
 
 def drop_expired_seats(room: NetplayRoom, now: float) -> None:

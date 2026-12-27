@@ -33,8 +33,8 @@ from islands.netplay.room_store import (
     NetplayRoom,
     NetplaySeat,
     drop_expired_seats,
-    lowest_free_slot,
     netplay_handler,
+    next_slot,
     remove_player,
 )
 from logger.logger import log
@@ -537,7 +537,7 @@ async def _take_seat(
     elif len(room["players"]) >= room["max_players"]:
         return "Room is full", None
     else:
-        slot = lowest_free_slot(room)
+        slot = next_slot(room)
 
     _seat_player(
         room,
