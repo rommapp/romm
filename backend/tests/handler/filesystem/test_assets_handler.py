@@ -16,7 +16,6 @@ from handler.filesystem import assets_handler
 from handler.filesystem.assets_handler import (
     FSAssetsHandler,
     hash_save_content,
-    hash_save_file,
 )
 from models.assets import SaveShape
 from models.user import User
@@ -512,8 +511,13 @@ class TestComputeContentHash:
         ), f"nested-switch-shape zip-hash drifted: got={result} want={pinned}"
 
 
-class TestHashSaveFile:
-    """Sync paths hash device files with hash_save_file, so it must agree with the server."""
+def hash_save_file(path: Path) -> str | None:
+    with path.open("rb") as file:
+        return hash_save_content(file)
+
+
+class TestHashSaveContent:
+    """Sync paths hash device files with hash_save_content, so it must agree with the server."""
 
     @pytest.fixture
     def temp_base(self):

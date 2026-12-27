@@ -313,16 +313,6 @@ def hash_save_content(content: IO[bytes]) -> str | None:
         content.seek(0)
 
 
-def hash_save_file(path: str | os.PathLike[str]) -> str | None:
-    """Hash a save on disk like ``Save.content_hash``, or None if it cannot be read."""
-    try:
-        with open(path, "rb") as f:
-            return hash_save_content(f)
-    except OSError as e:
-        log.debug(f"Could not hash save {path}: {e}")
-        return None
-
-
 def sniff_mime_type(content: bytes) -> str:
     """Detect a MIME type from a file's leading bytes with libmagic."""
     with _MIME_DETECTOR_LOCK:
