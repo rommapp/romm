@@ -11,7 +11,9 @@ from models import load_all_models
 from models.base import BaseModel
 from models.collection import VirtualCollection
 from models.rom import RomMetadata, SiblingRom
+from upgrade.charset import widen_text
 from upgrade.locks import take_migration_lock
+from upgrade.tables import own_tables
 from utils import alembic_mysql  # noqa: F401  registers the MySQL Server DDL
 from utils.database import (
     AUTOGENERATE_EXEMPT_INDEX_NAMES,
@@ -127,6 +129,11 @@ def run_migrations_online() -> None:
         # The probe first: one statement, and free on the other dialects.
         if trigger_ddl_is_blocked(connection) and will_run_revisions():
             raise CommandError(TRIGGER_DDL_DENIED)
+
+        if will_run_revisions():
+            widen_text(connection, own_tables())
+        # Alembic only commits a transaction that it opened itself.
+        connection.rollback()
 
         with context.begin_transaction():
             try:

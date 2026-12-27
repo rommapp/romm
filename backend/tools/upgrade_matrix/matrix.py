@@ -34,6 +34,13 @@ STEP = re.compile(r"Running upgrade (\S*) -> ([^\s,]+)")
 # The exception line of a traceback, or a driver's own message.
 ERROR = re.compile(r"^(?:[\w.]+(?:Error|Exception|Exit|Interrupt)\b.*|FAILED:.*)$")
 
+FAILED = "The upgrade failed: "
+# Terminal colours, and the prefix of an error in RomM's own log.
+COLOUR = r"\x1b\[[0-9;]*m"
+NOISE = re.compile(
+    rf"^(?:{COLOUR})*ERROR(?:{COLOUR})*:\s*(?:(?:{COLOUR})*\[[^\]]*\])+\s*|{COLOUR}"
+)
+
 
 @dataclass
 class Cell:
@@ -130,11 +137,15 @@ def _version(engine: sa.Engine) -> str | None:
 
 
 def _explain(cell: Cell, log: str) -> None:
-    lines = [re.sub(r"\x1b\[[0-9;]*m", "", line).rstrip() for line in log.splitlines()]
+    lines = [NOISE.sub("", line).rstrip() for line in log.splitlines()]
     steps = [match for line in lines if (match := STEP.search(line))]
     if steps:
         cell.failing_revision = steps[-1][2]
     errors = [line for line in lines if ERROR.match(line)]
+    # The upgrade command's own verdict; what follows it can be fallout.
+    errors += [
+        NOISE.sub("", line[len(FAILED) :]) for line in lines if line.startswith(FAILED)
+    ]
     # Tracebacks chain, and the last one is what the user sees.
     cell.error = (
         errors[-1][:600]
@@ -303,7 +314,9 @@ def table(cells: list[dict[str, Any]]) -> str:
             if cell is None:
                 values.append("")
             elif cell["status"] == "fail":
-                values.append(f"fail at {(cell['failing_revision'] or 'start')[:4]}")
+                values.append(
+                    f"fail at {(cell['failing_revision'] or '')[:4] or 'start'}"
+                )
             elif cell["status"] == "loss":
                 values.append(f"loss ({len(cell['problems'])})")
             else:

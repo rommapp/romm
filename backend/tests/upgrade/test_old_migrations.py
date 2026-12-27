@@ -59,7 +59,7 @@ def _insert(database: sa.Engine, table_name: str, /, **values: Any) -> None:
             values[column.name] = _filler(column)
         # MariaDB's JSON is a text column.
         value = values.get(column.name)
-        if isinstance(value, list) and not isinstance(column.type, sa.JSON):
+        if isinstance(value, list | dict) and not isinstance(column.type, sa.JSON):
             values[column.name] = json.dumps(value)
     with database.begin() as conn:
         conn.execute(sa.insert(table).values(values))
@@ -175,3 +175,112 @@ def test_file_lists_with_missing_details_are_carried_over(
 
     query = "SELECT file_name, file_size_bytes, last_modified FROM rom_files ORDER BY 1"
     assert _rows(database, query) == [("a.bin", 5, None), ("b.bin", 0, None)]
+
+
+def _is_mysql(database: sa.Engine) -> bool:
+    return database.dialect.name in ("mysql", "mariadb")
+
+
+def test_a_latin1_database_ends_up_in_utf8mb4(
+    database: sa.Engine, migrate: Migrate
+) -> None:
+    if not _is_mysql(database):
+        pytest.skip("PostgreSQL has one character set per server")
+    with database.begin() as conn:
+        name = database.dialect.identifier_preparer.quote(str(database.url.database))
+        conn.exec_driver_sql(
+            f"ALTER DATABASE {name} CHARACTER SET latin1 COLLATE latin1_swedish_ci"
+        )
+    migrate("0090_roms_sibling_cover_index")
+    _insert(database, "platforms", slug="p", fs_slug="p", name="Pok\u00e9mon")
+    _insert(
+        database,
+        "roms",
+        platform_id=1,
+        fs_path="roms/p",
+        fs_name="x.zip",
+        igdb_metadata={"alternative_names": [{"name": "\u661f\u306e", "comment": ""}]},
+    )
+
+    migrate("head")
+
+    narrow = _rows(
+        database,
+        "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = DATABASE() AND CHARACTER_SET_NAME <> 'utf8mb4'",
+    )
+    assert narrow == []
+    assert _rows(database, "SELECT name FROM platforms") == [("Pok\u00e9mon",)]
+
+
+@pytest.fixture
+def misplaced(database: sa.Engine, migrate: Migrate) -> sa.Engine:
+    """Three ROMs of one user, with everything filed under ROM 1."""
+    migrate("0176_sigil_save_keys")
+    _insert(database, "users", username="ada")
+    _insert(database, "platforms", slug="p", fs_slug="p", name="p")
+    for number in range(1, 4):
+        name = f"{number}.zip"
+        paths = {"fs_path": "roms/p", "fs_name": name, "full_path_hash": name}
+        _insert(database, "roms", platform_id=1, **paths)
+    return database
+
+
+def _save(database: sa.Engine, rom_id: int, name: str, size: int = 3) -> None:
+    path = f"users/u/saves/p/{rom_id}/emu"
+    owner = {"rom_id": rom_id, "user_id": 1}
+    _insert(
+        database, "saves", file_path=path, file_name=name, file_size_bytes=size, **owner
+    )
+
+
+def test_saves_misplaced_by_an_earlier_upgrade_are_found(
+    misplaced: sa.Engine, migrate: Migrate, tmp_path: Path
+) -> None:
+    folder = tmp_path / "assets/users/u/saves/p"
+    (folder / "1/emu").mkdir(parents=True)
+    (folder / "3/emu").mkdir(parents=True)
+    for name, content in {"own": "one", "two": "two", "shared": "all"}.items():
+        (folder / "1/emu" / name).write_text(content)
+    (folder / "3/emu/unsure").write_text("abc")
+    (folder / "1/emu/unsure").write_text("xyz")
+    _save(misplaced, 1, "own")
+    _save(misplaced, 2, "two")
+    for rom_id in (1, 2):
+        _save(misplaced, rom_id, "shared")
+    _save(misplaced, 2, "unsure")
+    _save(misplaced, 3, "own", size=99)
+
+    migrate("0177_repair_old_upgrades")
+
+    found = {
+        str(path.relative_to(folder)): path.read_text()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+    assert found == {
+        "1/emu/own": "one",
+        "2/emu/two": "two",
+        "1/emu/shared": "all",
+        "2/emu/shared": "all",
+        "1/emu/unsure": "xyz",
+        "3/emu/unsure": "abc",
+    }
+
+
+def test_a_screenshot_list_broken_by_an_earlier_upgrade_is_emptied(
+    misplaced: sa.Engine, migrate: Migrate
+) -> None:
+    if misplaced.dialect.name != "mariadb":
+        pytest.skip("only MariaDB stores JSON as unchecked text")
+    with misplaced.begin() as conn:
+        conn.exec_driver_sql("SET SESSION check_constraint_checks = 0")
+        conn.exec_driver_sql(
+            "UPDATE roms SET path_screenshots = '654[654]654', path_cover_l = '654' "
+            "WHERE id = 2"
+        )
+
+    migrate("0177_repair_old_upgrades")
+
+    query = "SELECT path_screenshots, path_cover_l FROM roms WHERE id = 2"
+    assert _rows(misplaced, query) == [("[]", "")]

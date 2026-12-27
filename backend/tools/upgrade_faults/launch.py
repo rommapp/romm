@@ -106,7 +106,6 @@ def run() -> int:
     kind: Any = type(build_engine())
     for name in ("_run", "_rows"):
         setattr(kind, name, staticmethod(_before(getattr(kind, name))))
-    module.DATABASE_WAIT_SECONDS = 60
     real: Any = module.Runner
     real.backup = _in_phase(real.backup, "backup")
     real.undo = _in_phase(real.undo, "undo")

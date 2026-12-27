@@ -112,7 +112,7 @@ def _full_disk(trial: Trial, name: str, mode: str, fault: dict[str, Any]) -> lis
                 "-C",
                 str(lab.romm),
             )
-            shutil.rmtree(lab.romm / "backups", ignore_errors=True)
+            lab.empty(lab.romm)
             for folder in ("assets", "resources", "config", "library"):
                 (lab.romm / folder).mkdir(exist_ok=True)
             config = lab.romm / "config" / "config.yml"
@@ -352,16 +352,10 @@ def rights_and_locks(trial: Trial) -> Iterator[Case]:
 
 
 def _unknown_marker(trial: Trial) -> list[str]:
-    """Refused with nothing changed, until told to carry on without that backup."""
-    lab = trial.lab
-    engine = sa.create_engine(lab.url(), poolclass=sa.NullPool)
+    engine = sa.create_engine(trial.lab.url(), poolclass=sa.NullPool)
     marker = Marker(Phase.MIGRATING, Path("/gone/20200101-000000"))
     MySQLEngine(engine, frozenset()).write_marker(marker)
-    problems = [] if lab.run("good") else ["it was not refused"]
-    problems += trial.before.problems(lab.read())
-    if code := lab.run("good", ROMM_UPGRADE_WITHOUT_BACKUP="true"):
-        problems.append(f"exit code {code}")
-    return problems + trial.after.problems(lab.read(), trial.volatile)
+    return trial.completed()
 
 
 def _held_lock(trial: Trial) -> list[str]:

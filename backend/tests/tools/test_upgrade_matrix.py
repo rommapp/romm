@@ -6,7 +6,7 @@ from tools.upgrade_matrix.compare import Comparison
 from tools.upgrade_matrix.fixtures import database_name
 from tools.upgrade_matrix.matrix import Cell, _explain, table
 from tools.upgrade_matrix.proc import summary
-from tools.upgrade_matrix.snapshot import Snapshot
+from tools.upgrade_matrix.snapshot import INVALID_JSON, Snapshot
 
 ROM = {"platform_id": 1, "fs_path": "roms/n64", "url_cover": ""}
 
@@ -105,6 +105,26 @@ def test_explain_names_the_last_step_and_error():
     assert cell.failing_revision == "0047_c"
     assert cell.error == "sqlalchemy.exc.DataError: (x) 1406 too long"
     assert cell.failing_sql == "[SQL: ALTER TABLE roms]"
+
+
+def test_explain_reads_errors_from_romm_log_lines():
+    cell = Cell("4.0.0", "mysql", "mysql", "mysql-8.0")
+    red, end = "\x1b[91m", "\x1b[0m"
+    _explain(
+        cell,
+        f"{red}ERROR{end}:\t  [RomM]{red}[check]{end}[2026-01-01 00:00:00] "
+        f"{end}DataError: Rom can't be read\n",
+    )
+    assert cell.error == "DataError: Rom can't be read"
+
+
+def test_damage_from_an_old_release_may_be_repaired_but_not_made(after: Snapshot):
+    broken = f"{INVALID_JSON} 1[1]1"
+    before = library()
+    before.tables["roms"][1,]["path_screenshots"] = broken
+    after.tables["roms"][1,]["path_screenshots"] = []
+    assert kinds(before, after) == []
+    assert kinds(after, before) == ["roms.path_screenshots: no longer JSON"]
 
 
 def test_table_orders_releases_by_version():

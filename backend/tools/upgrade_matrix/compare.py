@@ -67,6 +67,12 @@ def _moved(_: Row, __: Row, old: Any, new: Any) -> bool:
     return bool(old) and bool(new)
 
 
+def _cover(_: Row, __: Row, old: Any, new: Any) -> bool:
+    if not new:
+        return "/cover/" not in str(old)
+    return bool(old)
+
+
 def _thumb(size: str) -> Rule:
     def rule(_: Row, __: Row, old: Any, new: Any) -> bool:
         if isinstance(old, list):
@@ -79,8 +85,8 @@ def _thumb(size: str) -> Rule:
 # (table, column) to (rule, reason). A `_moved` file is checked by its content.
 CHANGED_COLUMNS: dict[tuple[str, str], tuple[Rule, str]] = {
     ("roms", "search_titles"): (
-        lambda _, __, old, ___: old is None,
-        "0172: built for rows that had none",
+        lambda *_: True,
+        "0172: recomputed from the titles and the file name",
     ),
     ("users", "role"): (_role, "0092: groups replaced the viewer and editor roles"),
     ("platforms", "slug"): (_slug, "0046, 0155: renamed slugs"),
@@ -89,8 +95,8 @@ CHANGED_COLUMNS: dict[tuple[str, str], tuple[Rule, str]] = {
         in (("Commodore 64", "Commodore 128"), ("Videopac G7000", "Videopac+ G7400")),
         "0143: corrected names",
     ),
-    ("roms", "path_cover_s"): (_moved, "0019, 0022: moved, content checked apart"),
-    ("roms", "path_cover_l"): (_moved, "0019, 0022: moved, content checked apart"),
+    ("roms", "path_cover_s"): (_cover, "0019, 0022: moved. 0177: junk cleared"),
+    ("roms", "path_cover_l"): (_cover, "0019, 0022: moved. 0177: junk cleared"),
     ("roms", "path_screenshots"): (
         lambda _, __, old, new: isinstance(new, list) and len(old) == len(new),
         "0019, 0022: moved, content checked apart",
@@ -169,6 +175,10 @@ FOLDED_COLUMNS = {
     "completion",
     "status",
 }
+
+
+def _broken(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith(INVALID_JSON)
 
 
 def _same(old: Any, new: Any) -> bool:
@@ -327,10 +337,13 @@ class Comparison:
                 ):
                     self.problems.add(f"{table}.{column}: dropped", [*key, value])
                 continue
-            if isinstance(new[name], str) and new[name].startswith(INVALID_JSON):
-                self.problems.add(
-                    f"{table}.{name}: no longer JSON", [*key, value, new[name]]
-                )
+            if _broken(value) and new[name] != value:
+                # Damage an older release left, which nothing could read.
+                self.notices.add(f"{table}.{name}: invalid JSON repaired", list(key))
+                continue
+            if _broken(new[name]) and not _broken(value):
+                example = [*key, value, new[name]]
+                self.problems.add(f"{table}.{name}: no longer JSON", example)
                 continue
             if _same(value, new[name]):
                 continue
