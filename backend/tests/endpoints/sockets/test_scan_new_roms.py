@@ -179,6 +179,29 @@ async def test_new_files_are_stored_together(
     assert not any(payload["is_identifying"] for payload in last.values())
 
 
+@pytest.mark.parametrize(
+    ("scan_type", "is_identifying"),
+    [(ScanType.QUICK, False), (ScanType.HASHES, True)],
+)
+async def test_a_new_rom_without_a_lookup_is_reported_once(
+    platform: Platform,
+    admin_user: User,
+    add_files,
+    scan_type: ScanType,
+    is_identifying: bool,
+):
+    add_files("A.gba")
+    socket_manager = AsyncMock()
+
+    await run_scan(socket_manager=socket_manager, scan_type=scan_type)
+
+    assert [
+        call.args[1]["is_identifying"]
+        for call in socket_manager.emit.await_args_list
+        if call.args[0] == "scan:scanning_rom"
+    ] == [is_identifying]
+
+
 async def test_a_second_scan_stores_nothing(
     platform: Platform, add_files, group_sizes: list[int]
 ):
@@ -280,12 +303,23 @@ def no_log(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("no_log")
 @pytest.mark.parametrize("sources", [[], [MetadataSource.IGDB]])
 async def test_files_the_database_refuses_leave_their_rom_stored(
-    platform: Platform, tmp_path: Path, add_files, sources: list[str]
+    platform: Platform,
+    admin_user: User,
+    tmp_path: Path,
+    add_files,
+    sources: list[str],
 ):
     add_unstorable_file(roms_folder(tmp_path, SLUG) / "Folder" / "nested")
     add_files("A.gba", "B.gba")
+    socket_manager = AsyncMock()
 
-    await run_scan(sources)
+    await run_scan(sources, socket_manager)
+
+    assert {
+        call.args[1]["fs_name"]
+        for call in socket_manager.emit.await_args_list
+        if call.args[0] == "scan:scanning_rom"
+    } == {"A.gba", "B.gba", "Folder"}
 
     roms = stored_roms(platform)
     assert set(roms) == {"A.gba", "B.gba", "Folder"}

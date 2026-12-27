@@ -1961,31 +1961,6 @@ async def test_scan_rom_flags_new_roms_and_writes_existing_ones(
 
 
 @pytest.mark.parametrize(
-    ("scan_type", "reported"), [(ScanType.QUICK, 0), (ScanType.HASHES, 1)]
-)
-async def test_a_new_rom_without_a_lookup_is_only_reported_once(
-    scan_type: ScanType, reported: int
-):
-    """A hashes scan ends here, so its event can't come from the caller."""
-    platform = make_platform("n64", id=1, name="Nintendo 64")
-    rom = make_rom(platform, "Game", fs_extension="z64", fs_path="n64", tags=[])
-    socket_manager = AsyncMock()
-
-    async with initialize_context():
-        await scan_rom(
-            platform=platform,
-            scan_type=scan_type,
-            rom=rom,
-            fs_rom=build_hashless_fs_rom(rom.fs_name, rom.fs_path, flat=True),
-            metadata_sources=[],
-            newly_added=True,
-            audience=ScanAudience(socket_manager, {1: UNRESTRICTED}),
-        )
-
-    assert socket_manager.emit.await_count == reported
-
-
-@pytest.mark.parametrize(
     ("scan_type", "newly_added", "expected_name"),
     [
         # A complete rescan derives the name from the tag-stripped filename.

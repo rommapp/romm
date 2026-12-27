@@ -404,10 +404,7 @@ async def scan_rom(
     scanning_rom = rom if newly_added else db_rom_handler.add_rom(Rom(**rom_attrs))
     scanning_rom.is_identifying = True
 
-    has_lookup = bool(metadata_sources) or not newly_added
-    # Without a lookup the finished rom is reported right after, except by a
-    # hashes scan, which sends no other event.
-    if audience and (has_lookup or scan_type == ScanType.HASHES):
+    if audience:
         await emit_scanning_rom(
             audience,
             scanning_rom,
@@ -416,7 +413,7 @@ async def scan_rom(
             identifying=True,
         )
 
-    if not has_lookup:
+    if newly_added and not metadata_sources:
         # No source to ask, and nothing stored that an answer could change. Embedding
         # a title id can have renamed the file since its tags were read.
         merge_tags(rom_attrs, {}, [], [])

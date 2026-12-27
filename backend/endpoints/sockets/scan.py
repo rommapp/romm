@@ -892,6 +892,14 @@ async def _identify_rom(
         # The stored file rows only catch up after `sync_rom_files` below.
         scanned_files = fs_rom["files"] if should_update_files else None
 
+        # A ROM that is stored whole and has no lookup is reported right after,
+        # except by a hashes scan, which sends no other event.
+        is_reported_after = (
+            stored_files is not None
+            and not metadata_sources
+            and scan_type != ScanType.HASHES
+        )
+
         log.debug(f"Scanning {rom.fs_name}...")
         scanned_rom = await scan_rom(
             scan_type=scan_type,
@@ -901,7 +909,7 @@ async def _identify_rom(
             metadata_sources=metadata_sources,
             newly_added=newly_added,
             launchbox_remote_enabled=launchbox_remote_enabled,
-            audience=audience,
+            audience=None if is_reported_after else audience,
             scanned_files=scanned_files,
         )
 
