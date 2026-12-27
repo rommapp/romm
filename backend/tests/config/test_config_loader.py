@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 from contextlib import contextmanager
@@ -14,7 +13,6 @@ from config.config_manager import (
     DEFAULT_EXCLUDED_PLATFORM_DIRS,
     ConfigManager,
     ConvertoConfig,
-    ExclusionType,
     parse_firmware_template,
     parse_platform_templates,
     parse_structure_template,
@@ -878,22 +876,6 @@ def test_exclude_list_rejects_a_non_string_entry(tmp_path, critical, path, value
 
     assert excinfo.value.code == 3
     assert critical().startswith(f"Invalid config.yml: {path} must only hold strings")
-
-
-def test_a_stored_value_no_response_can_hold_is_replaced(tmp_path):
-    """One bad value must not fail every config read, and stays removable as shown."""
-    loader = _write_exclude_config(
-        tmp_path,
-        "exclude.roms.multi_file.names",
-        '["\\ud800x", "Pok\\xE9mon", "\\U0001F3AE"]',
-    )
-
-    names = loader.get_config().EXCLUDED_MULTI_FILES
-    assert {"\ufffdx", "Pokémon", "🎮"} <= set(names)
-    json.dumps(names, ensure_ascii=False).encode()
-
-    loader.remove_exclusion(ExclusionType.EXCLUDED_MULTI_FILES, "\ufffdx")
-    assert "\ufffdx" not in loader.get_config().EXCLUDED_MULTI_FILES
 
 
 def test_empty_exclude_list_keeps_the_defaults(tmp_path):

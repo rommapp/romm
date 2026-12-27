@@ -258,20 +258,6 @@ def _platform_first_layout(folder: str) -> bool | None:
     return None
 
 
-def _storable_text(node: Any) -> Any:
-    """`node` with each lone surrogate a YAML escape can hold replaced by U+FFFD.
-
-    No response can encode one, so a single value would fail every config read.
-    """
-    if isinstance(node, dict):
-        return {_storable_text(k): _storable_text(v) for k, v in node.items()}
-    if isinstance(node, list):
-        return [_storable_text(item) for item in node]
-    if isinstance(node, str):
-        return node.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-    return node
-
-
 ROMM_USER_CONFIG_PATH: Final = f"{ROMM_BASE_PATH}/config"
 ROMM_USER_CONFIG_FILE: Final = f"{ROMM_USER_CONFIG_PATH}/config.yml"
 SQLITE_DB_BASE_PATH: Final = f"{ROMM_BASE_PATH}/database"
@@ -686,7 +672,7 @@ class ConfigManager:
         """Load YAML, falling back to an empty config on syntax errors so the
         app can still boot with defaults rather than crashing."""
         try:
-            config = _storable_text(yaml.load(cf, Loader=SafeLoader)) or {}
+            config = yaml.load(cf, Loader=SafeLoader) or {}
             self._config_file_parse_error = None
             return config
         except yaml.YAMLError as exc:
