@@ -1,6 +1,5 @@
-// Runs Ruffle inside a same-origin frame, whose content policy decides what a
-// Flash game can load. The frame shares RomM's localStorage, where Ruffle keeps
-// a game's saves.
+// Runs Ruffle in a frame whose content policy decides what a Flash game can load.
+// It shares RomM's origin, since Ruffle keeps a game's saves in localStorage.
 import type { RuffleSourceAPI } from "@/types/ruffle";
 import { framePolicy, policySource } from "@/utils/framePolicy";
 

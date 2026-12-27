@@ -1,6 +1,5 @@
-// Runs js-dos inside its frame (see jsDosFrame.ts, which inlines this file). The
-// frame has an origin of its own, so it has no storage and none of RomM's files:
-// stand-ins for the browser APIs js-dos calls ask the app for them instead.
+// Runs js-dos inside its frame, inlined there by jsDosFrame.ts. The frame has no
+// storage and none of RomM's files, so stand-ins for browser APIs ask the app.
 (() => {
   /** Let `port` call `methods`, and return a function that calls the app's. */
   function connect(port, methods) {

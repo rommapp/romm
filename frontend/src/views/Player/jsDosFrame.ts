@@ -1,6 +1,5 @@
-// Runs js-dos in a frame with an origin of its own: a bundle's touch layout is
-// written into js-dos's page as markup, and its config names addresses to load.
-// js-dos reaches the app only through the calls below.
+// Runs js-dos in a frame with an origin of its own, since a bundle writes markup
+// into js-dos's page. It reaches the app only through the calls below.
 import { framePolicy, policyNonce } from "@/utils/framePolicy";
 import { toError } from "@/utils/toError";
 import frameScript from "./jsDosFrameScript.js?raw";

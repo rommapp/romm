@@ -1,6 +1,5 @@
-// Decides what an <iframe> in a user's Markdown becomes. Known video players
-// stay embedded, without a way to navigate the app or use the reader's devices.
-// Any other page is a link the reader can choose to follow.
+// Decides what an <iframe> in a user's Markdown becomes: a known video player
+// stays embedded, sandboxed, and any other page becomes a link to follow.
 import { webUrl } from "@/utils/externalUrl";
 
 /** The player pages of the video sites a note may embed. */
