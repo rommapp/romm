@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // OnlineStage: the running game, its on-screen controls, what the room is
 // waiting for, and the menu that Escape, a held Select+Start or a button opens.
+import type { EndReason } from "@rommapp/netplay";
 import { useEventListener } from "@vueuse/core";
 import {
   computed,
@@ -16,7 +17,6 @@ import { useInputModality } from "@/composables/useInputModality";
 import { usePlayerFullscreen } from "@/composables/usePlayerFullscreen";
 import { usePlayingWhile } from "@/composables/useStageActive";
 import type { OnlinePlay } from "@/islands/netplay/composables/useOnlinePlay";
-import type { EndReason } from "@/islands/netplay/match";
 import { RButton, RDialog, RSlider } from "@/lib";
 import StageNotice from "./StageNotice.vue";
 import TouchPad from "./TouchPad.vue";

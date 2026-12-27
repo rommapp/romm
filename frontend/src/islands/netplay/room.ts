@@ -1,5 +1,5 @@
+import type { Relay, Signal } from "@rommapp/netplay";
 import { RoomRefused, type RoomPlayers } from "./contract";
-import type { Relay, Signal } from "./transport";
 
 // Socket.IO types its listeners this way, and each event has its own payload.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

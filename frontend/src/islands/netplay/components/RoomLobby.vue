@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // RoomLobby: who is in the room, what keeps each of them from starting, and
 // the ready or start button.
+import type { Mismatch, Path } from "@rommapp/netplay";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LobbySeat } from "@/islands/netplay/composables/useOnlinePlay";
-import type { Mismatch } from "@/islands/netplay/match";
-import type { Path } from "@/islands/netplay/transport";
 import { RAlert, RAvatar, RButton, RProgressLinear, RTag } from "@/lib";
 import type { RTagTone } from "@/lib/primitives/RTag";
 

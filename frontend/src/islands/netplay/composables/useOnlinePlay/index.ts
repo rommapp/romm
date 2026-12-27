@@ -1,5 +1,28 @@
 // useOnlinePlay: one player's way from the list of rooms to the running game,
 // joining the room, the lines to the others, the match and this player's saves.
+import {
+  ControlReader,
+  FrameAudio,
+  LinkNetcore,
+  loadCore,
+  Match,
+  maxPlayersFor,
+  Mesh,
+  Netcore,
+  NEUTRAL,
+  padLayout,
+  startTicker,
+  type EndReason,
+  type GameTag,
+  type LoadedCore,
+  type Machine,
+  type Mismatch,
+  type PadLayout,
+  type Path,
+  type Phase,
+  type SessionStats,
+  type TouchState,
+} from "@rommapp/netplay";
 import { useEventListener, useIntervalFn } from "@vueuse/core";
 import {
   computed,
@@ -19,49 +42,27 @@ import {
   type Refusal,
   type RoomPlayers,
 } from "@/islands/netplay/contract";
-import {
-  ControlReader,
-  controlsFor,
-  type TouchState,
-} from "@/islands/netplay/controls";
-import {
-  maxPlayersFor,
-  loadCore,
-  type LoadedCore,
-} from "@/islands/netplay/cores";
+import { controlsFor } from "@/islands/netplay/controls";
 import {
   downloadGame,
   UnreadableGame,
   type Cartridge,
 } from "@/islands/netplay/game";
-import {
-  Match,
-  type EndReason,
-  type Mismatch,
-  type Phase,
-} from "@/islands/netplay/match";
-import type { GameTag } from "@/islands/netplay/messages";
-import { padLayout, type PadLayout } from "@/islands/netplay/pads";
-import { FrameAudio } from "@/islands/netplay/rollback/audio";
-import { Netcore, type Machine } from "@/islands/netplay/rollback/core";
-import { LinkNetcore } from "@/islands/netplay/rollback/link";
-import { NEUTRAL } from "@/islands/netplay/rollback/protocol";
-import type { SessionStats } from "@/islands/netplay/rollback/session";
 import { RoomClient, type OpenOptions } from "@/islands/netplay/room";
 import { BatterySave, type SaveChoice } from "@/islands/netplay/saves";
 import { createNetplaySocket } from "@/islands/netplay/socket";
-import { startTicker } from "@/islands/netplay/ticker";
-import { Mesh, type Path } from "@/islands/netplay/transport";
 import romApi from "@/services/api/rom";
 import storeAuth from "@/stores/auth";
 import storeConfig from "@/stores/config";
 import storeHeartbeat from "@/stores/heartbeat";
 import type { DetailedRom } from "@/stores/roms";
 import { browserDeviceId } from "@/utils/saveSync/browserDevice";
+import { saveContentHash } from "@/utils/saveSync/hash";
 import { createRetryBackoff } from "@/utils/saveSync/retryBackoff";
 import { uuidv7 } from "@/utils/uuid";
 import { createSaveSyncTracker } from "@/views/Player/emulatorJSRuntime";
 
+const CORES_PATH = "/assets/netcores";
 /** What a link core's name adds to the name of the core for a single machine. */
 const LINK_SUFFIX = /_link$/;
 const SAVE_POLL_MS = 1000;
@@ -241,10 +242,12 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     wakeAudio();
     let entering: Seat | null = null;
     try {
-      const loaded = await loadCore(coreName).catch((cause: unknown) => {
-        console.error("Loading the netplay core failed", cause);
-        throw new EntryFailure("core");
-      });
+      const loaded = await loadCore(coreName, CORES_PATH).catch(
+        (cause: unknown) => {
+          console.error("Loading the netplay core failed", cause);
+          throw new EntryFailure("core");
+        },
+      );
       const deviceId = await thisDevice();
       if (!alive.value || current !== entry) return;
       entering = sitDown(
@@ -315,6 +318,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     });
     const battery = new BatterySave(rom, saveCore, input.save(), deviceId);
     const match: Match = new Match({
+      hashSave: saveContentHash,
       self,
       link,
       core: loaded.core,

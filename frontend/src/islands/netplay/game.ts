@@ -1,9 +1,8 @@
+import { joined, type GameTag } from "@rommapp/netplay";
 import { unzipSync } from "fflate";
 import type { SimpleRom } from "@/stores/roms";
 import { getDownloadPath } from "@/utils/downloadPath";
 import { looksLikeZip, saveContentHash } from "@/utils/saveSync/hash";
-import type { GameTag } from "./messages";
-import { joined } from "./pack";
 
 /** A game's bytes, read from the server and named for the others in the room. */
 export interface Cartridge extends GameTag {

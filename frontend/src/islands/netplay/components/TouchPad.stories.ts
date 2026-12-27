@@ -1,6 +1,6 @@
+import { padLayout } from "@rommapp/netplay";
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { padLayout } from "@/islands/netplay/pads";
 import TouchPad from "./TouchPad.vue";
 
 const meta: Meta<typeof TouchPad> = {

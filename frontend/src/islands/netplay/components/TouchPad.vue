@@ -1,10 +1,14 @@
 <script setup lang="ts">
 // TouchPad: the on-screen controls of a console. A thumb can slide across the
 // d-pad and the stick without lifting; every button takes its own finger.
+import {
+  PAD,
+  type PadButton,
+  type PadLayout,
+  type TouchState,
+} from "@rommapp/netplay";
 import { computed, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { TouchState } from "@/islands/netplay/controls";
-import { DPAD, type PadButton, type PadLayout } from "@/islands/netplay/pads";
 import { RButton, RIcon } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -13,6 +17,28 @@ defineProps<{ layout: PadLayout }>();
 const emit = defineEmits<{ change: [state: TouchState] }>();
 
 const { t } = useI18n();
+
+const DPAD = [
+  { way: "up", bit: PAD.up, icon: "mdi-chevron-up", label: "netplay.up" },
+  {
+    way: "left",
+    bit: PAD.left,
+    icon: "mdi-chevron-left",
+    label: "netplay.left",
+  },
+  {
+    way: "right",
+    bit: PAD.right,
+    icon: "mdi-chevron-right",
+    label: "netplay.right",
+  },
+  {
+    way: "down",
+    bit: PAD.down,
+    icon: "mdi-chevron-down",
+    label: "netplay.down",
+  },
+] as const;
 
 /** How far from the middle a thumb must be, as a share of the radius. */
 const DEADZONE = 0.25;
