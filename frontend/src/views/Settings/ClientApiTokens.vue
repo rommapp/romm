@@ -25,6 +25,7 @@ import clientTokenApi, {
 import deviceApi from "@/services/api/device";
 import type { Events } from "@/types/emitter";
 import { formatTimestamp } from "@/utils";
+import { errorMessage } from "@/utils/errorMessage";
 
 const { xs } = useBreakpoint();
 const { t, locale } = useI18n();
@@ -153,14 +154,9 @@ async function deleteToken(token: ClientTokenSchema) {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-delete-token", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

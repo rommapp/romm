@@ -35,6 +35,7 @@ import storeAuth from "@/stores/auth";
 import storeConfig from "@/stores/config";
 import storeHeartbeat from "@/stores/heartbeat";
 import type { Platform } from "@/stores/platforms";
+import { errorMessage } from "@/utils/errorMessage";
 
 defineOptions({ inheritAttrs: false });
 
@@ -246,12 +247,7 @@ async function setPlatform(row: Row, slug: string | undefined) {
       snackbar.success(t("settings.platform-mapping-updated"));
     }
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    const detail =
-      e?.response?.data?.detail || e?.response?.statusText || e?.message;
+    const detail = errorMessage(err);
     snackbar.error(t("settings.unable-to-update-platform-mapping", { detail }));
   } finally {
     loading.value = false;
@@ -281,12 +277,7 @@ async function setType(row: Row, newType: "alias" | "variant") {
     await configStore.fetchConfig();
     snackbar.success(t("settings.platform-mapping-updated"));
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    const detail =
-      e?.response?.data?.detail || e?.response?.statusText || e?.message;
+    const detail = errorMessage(err);
     snackbar.error(t("settings.unable-to-update-platform-mapping", { detail }));
   } finally {
     loading.value = false;
@@ -308,12 +299,7 @@ onMounted(async () => {
     // instead of refetching. Fires in idle time, non-blocking.
     prefetchPlatformIcons(supportedPlatforms.value.map((p) => p.slug));
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    const detail =
-      e?.response?.data?.detail || e?.response?.statusText || e?.message;
+    const detail = errorMessage(err);
     snackbar.error(t("settings.unable-to-get-supported-platforms", { detail }));
   } finally {
     loading.value = false;

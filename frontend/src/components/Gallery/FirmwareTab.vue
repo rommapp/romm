@@ -38,6 +38,7 @@ import storeGalleryRoms from "@/stores/galleryRoms";
 import type { Platform } from "@/stores/platforms";
 import storePlatforms from "@/stores/platforms";
 import { formatBytes } from "@/utils";
+import { errorMessage } from "@/utils/errorMessage";
 
 defineOptions({ inheritAttrs: false });
 
@@ -105,16 +106,9 @@ async function uploadFirmware() {
     syncFirmware(firmware);
     pendingFiles.value = [];
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string } };
-      message?: string;
-    };
-    snackbar.error(
-      `Failed to upload firmware: ${
-        e?.response?.data?.detail || e?.message || "unknown error"
-      }`,
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(`Failed to upload firmware: ${errorMessage(err)}`, {
+      icon: "mdi-close-circle",
+    });
   } finally {
     uploading.value = false;
   }
@@ -158,16 +152,9 @@ function syncFirmware(next: FirmwareSchema[]) {
 }
 
 function onDeleteError(err: unknown) {
-  const e = err as {
-    response?: { data?: { detail?: string } };
-    message?: string;
-  };
-  snackbar.error(
-    `Failed to delete firmware: ${
-      e?.response?.data?.detail || e?.message || "unknown error"
-    }`,
-    { icon: "mdi-close-circle" },
-  );
+  snackbar.error(`Failed to delete firmware: ${errorMessage(err)}`, {
+    icon: "mdi-close-circle",
+  });
 }
 
 async function performDelete(

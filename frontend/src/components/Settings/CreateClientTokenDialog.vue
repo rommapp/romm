@@ -31,6 +31,7 @@ import clientTokenApi, {
 } from "@/services/api/client-token";
 import storeAuth from "@/stores/auth";
 import { colorOverlay } from "@/tokens";
+import { errorMessage } from "@/utils/errorMessage";
 import { themedArt } from "@/utils/themedArt";
 
 defineOptions({ inheritAttrs: false });
@@ -230,11 +231,9 @@ async function createToken() {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as { response?: { data?: { detail?: string } } };
-    snackbar.error(
-      e?.response?.data?.detail || t("settings.failed-to-create-token"),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(errorMessage(err, t("settings.failed-to-create-token")), {
+      icon: "mdi-close-circle",
+    });
   } finally {
     loading.value = false;
   }
@@ -254,9 +253,8 @@ async function doRegenerate() {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as { response?: { data?: { detail?: string } } };
     snackbar.error(
-      e?.response?.data?.detail || t("settings.failed-to-regenerate-token"),
+      errorMessage(err, t("settings.failed-to-regenerate-token")),
       { icon: "mdi-close-circle" },
     );
     show.value = false;
@@ -283,10 +281,8 @@ async function startPairing() {
     startPairCountdown(data.expires_in);
   } catch (err) {
     pairLoading.value = false;
-    const e = err as { response?: { data?: { detail?: string } } };
     snackbar.error(
-      e?.response?.data?.detail ||
-        t("settings.failed-to-generate-pairing-code"),
+      errorMessage(err, t("settings.failed-to-generate-pairing-code")),
       { icon: "mdi-close-circle" },
     );
     step.value = "delivery";
@@ -323,11 +319,9 @@ async function regeneratePairCode() {
     startPairCountdown(data.expires_in);
   } catch (err) {
     pairLoading.value = false;
-    const e = err as { response?: { data?: { detail?: string } } };
-    snackbar.error(
-      e?.response?.data?.detail || t("settings.failed-to-regenerate-code"),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(errorMessage(err, t("settings.failed-to-regenerate-code")), {
+      icon: "mdi-close-circle",
+    });
   }
 }
 
