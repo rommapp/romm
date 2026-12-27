@@ -28,6 +28,8 @@ from handler.database import (
     db_user_handler,
 )
 from handler.socket_handler import close_client_token_sockets, socket_handler
+from islands.netplay.endpoints.sockets import close_unplayable_rooms
+from islands.streaming.sessions.lifecycle import end_hidden_sessions
 from logger.logger import log
 from models.audit_event import AuditAction, AuditTargetType
 from models.permission import (
@@ -36,6 +38,7 @@ from models.permission import (
     PermEntity,
     PermissionGroup,
 )
+from utils.background_tasks import fire_and_forget
 from utils.router import APIRouter
 
 router = APIRouter(
@@ -76,6 +79,9 @@ async def emit_permissions_changed(*user_ids: int) -> None:
     if not user_ids:
         return
     await asyncio.gather(*(_broadcast_permissions_changed(u) for u in user_ids))
+    await close_unplayable_rooms(user_ids)
+    # In the background, since stopping a container collects its saves first.
+    fire_and_forget(end_hidden_sessions(user_ids))
     try:
         token_ids = db_client_token_handler.get_token_ids_by_users(user_ids)
     except Exception:  # noqa: BLE001

@@ -1,5 +1,5 @@
 import json
-from typing import Optional, TypedDict, cast
+from typing import NotRequired, Optional, TypedDict, cast
 
 from handler.redis_handler import async_cache
 
@@ -20,6 +20,8 @@ class NetplayRoom(TypedDict):
     domain: Optional[str]
     password: Optional[str]
     max_players: int
+    # User ids by socket id, for the players admitted by their access to the ROM.
+    accounts: NotRequired[dict[str, int]]
 
 
 class NetplayHandler:

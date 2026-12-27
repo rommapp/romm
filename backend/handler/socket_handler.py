@@ -169,6 +169,12 @@ class SocketHandler:
         except KeyError:
             return {}
 
+    def client_ip(self, sid: str) -> str:
+        """The address a socket connected from."""
+        environ = self.socket_server.get_environ(sid) or {}
+        client = environ.get("asgi.scope", {}).get("client")
+        return str(client[0]) if client else "unknown"
+
     async def authenticate(self, sid: str, environ: dict[str, Any]) -> "User | None":
         """The enabled user behind a handshake's login session, binding the socket to it."""
         # Deferred: both import the auth middleware, which imports this module.

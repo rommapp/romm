@@ -253,6 +253,27 @@ def test_a_group_edit_closes_every_members_device_sockets_at_once(
         _cleanup()
 
 
+def test_hiding_a_game_ends_the_users_play_of_it(
+    mocker, client, access_token, viewer_user
+):
+    close_rooms = mocker.patch.object(
+        permissions_endpoints, "close_unplayable_rooms", AsyncMock()
+    )
+    end_streams = mocker.patch.object(
+        permissions_endpoints, "end_hidden_sessions", AsyncMock()
+    )
+    try:
+        client.post(
+            "/api/permissions/hidden",
+            headers=bearer(access_token),
+            json={"entity": "roms", "entity_id": 11, "user_id": viewer_user.id},
+        )
+        close_rooms.assert_awaited_once_with((viewer_user.id,))
+        end_streams.assert_called_once_with((viewer_user.id,))
+    finally:
+        _cleanup()
+
+
 def test_hide_entity_for_user(client, access_token, viewer_user):
     resp = client.post(
         "/api/permissions/hidden",

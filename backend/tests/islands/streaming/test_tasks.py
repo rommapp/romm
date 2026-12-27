@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from tests.islands.streaming.stubs import exit_pulls_spawned_inline
 
+from handler.database import db_rom_handler, db_user_handler
 from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
 from islands.streaming import session_store
 from islands.streaming.config import (
@@ -19,6 +20,7 @@ from islands.streaming.config import (
     streaming_enabled,
 )
 from islands.streaming.containers import commands
+from islands.streaming.sessions import lifecycle
 from islands.streaming.tasks import (
     ReapStreamingSessionsTask,
     reap_streaming_sessions_task,
@@ -330,3 +332,39 @@ async def test_overlapping_runs_tear_a_session_down_once():
 
     assert stops == 1
     assert await _stored(N64) is None
+
+
+class TestEndHiddenSessions:
+    """A permission change ends the stream of a game its player can no longer see."""
+
+    @pytest.fixture
+    def stop(self, mocker):
+        mocker.patch.object(db_rom_handler, "get_rom_visibility")
+        mocker.patch.object(db_user_handler, "get_user")
+        self.permissions = mocker.patch.object(lifecycle, "resolve_permissions")
+        return mocker.patch.object(lifecycle, "_stop_and_collect", AsyncMock())
+
+    async def test_ends_the_stream_and_leaves_a_notice(self, stop):
+        self.permissions.return_value.can_see_rom.return_value = False
+        with _streaming(N64, PSX):
+            await _hold(N64, idle_seconds=0, rom_id=5)
+            await _hold(PSX, idle_seconds=0, rom_id=5, user_id=2)
+
+            await lifecycle.end_hidden_sessions([1])
+
+            assert await _stored(N64) is None
+            assert await _stored(PSX) is not None
+        stop.assert_awaited_once()
+        assert await session_store.get_termination(_resolved(N64).key, 1)
+
+    async def test_a_visible_game_and_a_desktop_keep_running(self, stop):
+        with _streaming(N64, PSX):
+            self.permissions.return_value.can_see_rom.return_value = True
+            await _hold(N64, idle_seconds=0, rom_id=5)
+            await lifecycle.end_hidden_sessions([1])
+            self.permissions.return_value.can_see_rom.return_value = False
+            await async_cache.flushall()
+            await _hold(PSX, idle_seconds=0)
+            await lifecycle.end_hidden_sessions([1])
+
+        stop.assert_not_awaited()
