@@ -1,0 +1,50 @@
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 3d092cf..3d95dad 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -2437,18 +2437,28 @@ static bool savestate_wants_fast_path(void)
+     return false;
+ }
+ 
++// The last value on each data bus, which reads of unmapped addresses return,
++// follows the snapshot.
++extern uint8 OpenBus;
++extern uint8 SA1OpenBus;
++static const size_t BUS_BYTES = 2;
++
+ size_t retro_serialize_size()
+ {
+-    return rom_loaded ? S9xFreezeSize() : 0;
++    return rom_loaded ? S9xFreezeSize() + BUS_BYTES : 0;
+ }
+ 
+ bool retro_serialize(void *data, size_t size)
+ {
+     Settings.FastSavestates = savestate_wants_fast_path();
+ 
+-    if (S9xFreezeGameMem((uint8_t*)data,size) == FALSE)
++    if (size < BUS_BYTES || S9xFreezeGameMem((uint8_t*)data,size - BUS_BYTES) == FALSE)
+         return false;
+ 
++    uint8_t *bus = (uint8_t*)data + size - BUS_BYTES;
++    bus[0] = OpenBus;
++    bus[1] = SA1OpenBus;
++
+     return true;
+ }
+ 
+@@ -2458,9 +2468,13 @@ bool retro_unserialize(const void* data, size_t size)
+ 
+     Settings.FastSavestates = savestate_wants_fast_path();
+ 
+-    if (S9xUnfreezeGameMem((const uint8_t*)data,size) != SUCCESS)
++    if (size < BUS_BYTES || S9xUnfreezeGameMem((const uint8_t*)data,size - BUS_BYTES) != SUCCESS)
+         return false;
+ 
++    const uint8_t *bus = (const uint8_t*)data + size - BUS_BYTES;
++    OpenBus = bus[0];
++    SA1OpenBus = bus[1];
++
+     // restore disabled sound channels
+     if (disabled_channels)
+     {

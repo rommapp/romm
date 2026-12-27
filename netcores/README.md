@@ -20,10 +20,16 @@ node netcores/synctest.mjs fceumm netcores/dist/sofa-pong.nes
 
 When a core fails, `leaks.mjs <core> <game> <map> [frames] [depth]` names the variables a load did not put back. The map is `<work>/<core>.map`, written by `build.py`. Caches and output buffers show up too, so check each name in the core's source.
 
-| Core           | Systems tested  | Frame / save / load (ms) | State |
-| -------------- | --------------- | ------------------------ | ----- |
-| `fceumm`       | NES             | 0.1 / 0.01 / 0.03        | 25 KB |
-| `mednafen_pce` | PC Engine cards | 0.25 / 0.02 / 0.03       | 91 KB |
+| Core              | Systems tested                    | Frame / save / load (ms) | State  |
+| ----------------- | --------------------------------- | ------------------------ | ------ |
+| `fceumm`          | NES                               | 0.1 / 0.01 / 0.03        | 25 KB  |
+| `snes9x`          | SNES, with SA-1, Super FX, DSP-1  | 1 to 2 / 0.2 / 0.2       | 824 KB |
+| `genesis_plus_gx` | Genesis, Master System, Game Gear | 0.8 / 0.04 / 0.1         | 221 KB |
+| `mednafen_pce`    | PC Engine cards                   | 0.25 / 0.02 / 0.03       | 91 KB  |
+
+## Licenses
+
+Each core keeps its own license, copied beside its build as `<core>.LICENSE.txt`. The licenses of `snes9x` and `genesis_plus_gx` forbid commercial use, and Genesis Plus GX also asks for its complete source: the commit in `cores.json` plus our patch in `patches/`.
 
 ## Game Boy link cable
 

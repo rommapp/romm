@@ -25,6 +25,53 @@
       "library": "gambatte_link.a",
       "libretro_common": "libgambatte/libretro-common"
     },
+    "snes9x": {
+      "repo": "https://github.com/libretro/snes9x",
+      "commit": "af870e0e46e02c64818d02db221040cc06d4aafc",
+      "makefile": "Makefile",
+      "library": "libretro/snes9x_libretro_emscripten.bc",
+      "libretro_common": "libretro/libretro-common",
+      "directory": "libretro",
+      "libretro_include": "libretro",
+      "options": {
+        "snes9x_region": "auto",
+        "snes9x_up_down_allowed": "disabled",
+        "snes9x_overclock_superfx": "100%",
+        "snes9x_superfx_timing": "compat",
+        "snes9x_overclock_cycles": "disabled",
+        "snes9x_reduce_sprite_flicker": "disabled",
+        "snes9x_randomize_memory": "disabled",
+        "snes9x_block_invalid_vram_access": "enabled",
+        "snes9x_echo_buffer_hack": "disabled",
+        "snes9x_audio_interpolation": "gaussian"
+      },
+      "patch": "patches/snes9x.patch"
+    },
+    "genesis_plus_gx": {
+      "repo": "https://github.com/libretro/Genesis-Plus-GX",
+      "commit": "5d0164bc3f6795c84bc1f0035554743d14604acc",
+      "makefile": "Makefile.libretro",
+      "library": "genesis_plus_gx_libretro_emscripten.bc",
+      "libretro_common": "libretro/libretro-common",
+      "options": {
+        "genesis_plus_gx_system_hw": "auto",
+        "genesis_plus_gx_region_detect": "auto",
+        "genesis_plus_gx_vdp_mode": "auto",
+        "genesis_plus_gx_bios": "disabled",
+        "genesis_plus_gx_add_on": "none",
+        "genesis_plus_gx_lock_on": "disabled",
+        "genesis_plus_gx_ym2413": "auto",
+        "genesis_plus_gx_ym2413_core": "mame",
+        "genesis_plus_gx_ym2612": "mame (ym2612)",
+        "genesis_plus_gx_frameskip": "disabled",
+        "genesis_plus_gx_no_sprite_limit": "disabled",
+        "genesis_plus_gx_enhanced_vscroll": "disabled",
+        "genesis_plus_gx_overclock": "100%",
+        "genesis_plus_gx_force_dtack": "enabled",
+        "genesis_plus_gx_addr_error": "enabled"
+      },
+      "patch": "patches/genesis_plus_gx.patch"
+    },
     "mednafen_pce": {
       "repo": "https://github.com/libretro/beetle-pce-libretro",
       "commit": "0d66a33738006cd4d4b05787d3d1c88637383346",

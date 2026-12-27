@@ -23,6 +23,7 @@ import {
 } from "@/islands/netplay/controls";
 import {
   EXPERIMENTAL_CORES,
+  maxPlayersFor,
   loadCore,
   type LoadedCore,
 } from "@/islands/netplay/cores";
@@ -497,7 +498,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   // ── Game ─────────────────────────────────────────────────
   function play() {
     const rom = input.rom.value!;
-    layout.value = padLayout(seat!.core.core);
+    layout.value = padLayout(seat!.core.core, rom.platform_slug);
     controls = new ControlReader(
       controlsFor(rom.id, configStore.getEJSControls(soloCore.value)),
       layout.value.analog,
@@ -706,6 +707,7 @@ export function useOnlinePlay(input: OnlinePlayInput) {
   return {
     linkAvailable: computed(() => linkCore.value !== null),
     soloAvailable: computed(() => core.value !== null),
+    maxPlayers: computed(() => maxPlayersFor(core.value)),
     experimental: computed(() => EXPERIMENTAL_CORES.has(core.value ?? "")),
     rooms,
     loadingRooms,

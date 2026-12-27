@@ -22,6 +22,7 @@ const meta: Meta<typeof RoomBrowser> = {
     loading: false,
     defaultName: "Bo's room",
     solo: true,
+    maxPlayers: 4,
     link: false,
     onJoin: fn(),
     onCreate: fn(),
@@ -44,6 +45,13 @@ export const Empty: Story = {
       maxPlayers: 2,
       link: false,
     });
+  },
+};
+
+export const TwoPorts: Story = {
+  args: { maxPlayers: 2 },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("radio")).toBeNull();
   },
 };
 

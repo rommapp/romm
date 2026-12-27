@@ -128,6 +128,7 @@ onBeforeRouteLeave(() => play.leave());
             :loading="loadingRooms"
             :default-name="defaultName"
             :solo="play.soloAvailable.value"
+            :max-players="play.maxPlayers.value"
             :link="play.linkAvailable.value"
             @refresh="play.refresh"
             @join="play.join"

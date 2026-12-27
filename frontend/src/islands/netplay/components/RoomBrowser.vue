@@ -24,6 +24,8 @@ const props = defineProps<{
   defaultName: string;
   /** Whether players can share one game. */
   solo: boolean;
+  /** How many players the console can take. */
+  maxPlayers: number;
   /** Whether two machines can be linked by a cable. */
   link: boolean;
 }>();
@@ -40,7 +42,7 @@ const PLAYER_COUNTS = [2, 3, 4];
 
 const name = ref(props.defaultName);
 const password = ref("");
-const maxPlayers = ref(2);
+const players = ref(2);
 const mode = ref<"together" | "link">(props.solo ? "together" : "link");
 const joining = ref<string | null>(null);
 const joinPassword = ref("");
@@ -58,10 +60,12 @@ const modes = computed(() => [
     icon: "mdi-connection",
   },
 ]);
-const playerCounts = PLAYER_COUNTS.map((count) => ({
-  id: count,
-  label: String(count),
-}));
+const playerCounts = computed(() =>
+  PLAYER_COUNTS.filter((count) => count <= props.maxPlayers).map((count) => ({
+    id: count,
+    label: String(count),
+  })),
+);
 
 async function askPassword(id: string) {
   joining.value = id;
@@ -83,7 +87,7 @@ function onCreate() {
   emit("create", {
     name: trimmed,
     password: password.value,
-    maxPlayers: maxPlayers.value,
+    maxPlayers: players.value,
     link: mode.value === "link",
   });
 }
@@ -198,10 +202,10 @@ function onCreate() {
           :label="t('netplay.password-optional')"
         />
         <div class="room-browser__row">
-          <template v-if="mode === 'together'">
+          <template v-if="mode === 'together' && playerCounts.length > 1">
             <span class="room-browser__label">{{ t("netplay.players") }}</span>
             <RSegmentedControl
-              v-model="maxPlayers"
+              v-model="players"
               :items="playerCounts"
               :aria-label="t('netplay.players')"
             />

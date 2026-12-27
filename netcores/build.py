@@ -113,10 +113,13 @@ def build(name: str, work: Path, out: Path, jobs: int) -> str:
     archive = work / f"{name}.a"
     shutil.copyfile(source / core["library"], archive)
     common = source / core.get("libretro_common", "libretro-common")
+    # A core without libretro-common names the folder of its libretro.h instead.
+    include = source / core.get("libretro_include", common / "include")
     run(
         "emcc",
         *LINK_FLAGS,
         *core.get("link_flags", []),
+        f"-I{include}",
         f"-I{common / 'include'}",
         str(HERE / "shim" / "netcore.c"),
         str(HERE / "shim" / "fixed_time.c"),

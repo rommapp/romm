@@ -87,7 +87,7 @@ const N64: PadLayout = {
   system: [START],
 };
 
-/** By core, since a core reads its console's buttons one way on every platform it runs. */
+/** By core, since most cores run one console. */
 const BY_CORE: Record<string, PadLayout> = {
   fceumm: TWO_BUTTON,
   nestopia: TWO_BUTTON,
@@ -128,6 +128,17 @@ export const DPAD = [
   },
 ] as const;
 
-export function padLayout(core: string): PadLayout {
+/** The Master Systems, whose pad has fewer buttons than their core's main console. */
+const MASTER_SYSTEMS: ReadonlySet<string> = new Set([
+  "sms",
+  "sega-mark-iii",
+  "sega-game-box-9",
+  "sega-master-system-ii",
+  "master-system-super-compact",
+  "master-system-girl",
+]);
+
+export function padLayout(core: string, platformSlug = ""): PadLayout {
+  if (MASTER_SYSTEMS.has(platformSlug.toLowerCase())) return MASTER_SYSTEM;
   return BY_CORE[core] ?? SNES;
 }

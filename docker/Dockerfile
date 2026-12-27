@@ -197,7 +197,7 @@ COPY ./netcores/link /netcores/link
 COPY ./netcores/patches /netcores/patches
 # Checks out each core at its pinned commit and fails unless the wasm has its pinned hash.
 RUN python3 /netcores/build.py --check --work /tmp/netcores --out /netcores/dist \
-    fceumm gambatte_link mednafen_pce mupen64plus_next
+    fceumm gambatte_link genesis_plus_gx mednafen_pce mupen64plus_next snes9x
 
 
 # ROM-CONVERTO CLI

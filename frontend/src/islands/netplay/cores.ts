@@ -4,9 +4,22 @@ const CORES_PATH = "/assets/netcores";
 
 /** Cores that no commercial game has been tested on yet. */
 export const EXPERIMENTAL_CORES: ReadonlySet<string> = new Set([
+  "genesis_plus_gx",
   "mednafen_pce",
   "mupen64plus_next",
+  "snes9x",
 ]);
+
+const MAX_PLAYERS = 4;
+/** Cores that read only the two ports of the console, not a multitap. */
+const TWO_PLAYER_CORES: ReadonlySet<string> = new Set([
+  "genesis_plus_gx",
+  "snes9x",
+]);
+
+export function maxPlayersFor(core: string | null): number {
+  return core && TWO_PLAYER_CORES.has(core) ? 2 : MAX_PLAYERS;
+}
 
 /** A core build as `netcores/build.py` describes it. */
 interface CoreManifest {

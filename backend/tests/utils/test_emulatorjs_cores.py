@@ -46,3 +46,18 @@ def test_a_rollback_core_is_one_the_platform_plays_alone_too():
 def test_the_nintendo_64_plays_online_through_its_rollback_core():
     cores = emulatorjs_cores.ROLLBACK_CORES_BY_PLATFORM
     assert cores[UPS.N64] == ["mupen64plus_next"]
+
+
+def test_every_platform_of_a_netplay_core_is_offered_or_left_out_on_purpose():
+    rollback = emulatorjs_cores.ROLLBACK_CORES_BY_PLATFORM
+    netplay_cores = {core for cores in rollback.values() for core in cores}
+    missing = {
+        platform
+        for platform, cores in EJS_CORES_BY_PLATFORM.items()
+        if platform not in rollback and netplay_cores & set(cores)
+    }
+
+    needs_bios = {UPS.FDS, UPS.SEGACD, UPS.TURBOGRAFX_CD}
+    one_pad = {UPS.GAMEGEAR}
+    untested = {UPS.SUPERGRAFX}
+    assert missing == needs_bios | one_pad | untested
