@@ -122,7 +122,6 @@ DEP002 = [ # DEP002 rule: Project should not contain unused dependencies
   # Packages used within the server initialization script.
   "gunicorn",
   "uvicorn-worker",
-  "watchfiles",
   # OpenTelemetry packages are used via auto-instrumentation.
   "opentelemetry-exporter-otlp",
   "opentelemetry-instrumentation-fastapi",

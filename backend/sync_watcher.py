@@ -1,21 +1,21 @@
 """Sync folder watcher for File Transfer mode.
 
-This module is invoked by watchfiles when changes are detected in the sync
+This module is invoked by run_on_change.py when changes are detected in the sync
 folder. It processes incoming save files from devices that use file_transfer
 sync mode.
 
-The watcher is configured to run as a separate watchfiles process monitoring
-the sync base path. When files appear in a device's incoming/ directory, they
+The watcher is configured to run as a separate process monitoring the sync
+base path. When files appear in a device's incoming/ directory, they
 are matched to ROMs and processed as save uploads.
 """
 
 import asyncio
-import json
 import os
 import shutil
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import cast
+
+from run_on_change import read_changes
 
 from config import ENABLE_SYNC_FOLDER_WATCHER
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -365,6 +365,4 @@ def _process_incoming_file(
 
 
 if __name__ == "__main__":
-    changes = cast(list[Change], json.loads(os.getenv("WATCHFILES_CHANGES", "[]")))
-    if changes:
-        process_sync_changes(changes)
+    process_sync_changes(read_changes())

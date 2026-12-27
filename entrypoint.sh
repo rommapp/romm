@@ -144,19 +144,13 @@ if [[ ${streaming_worker_enabled} == "true" ]]; then
 fi
 
 echo "Starting watcher..."
-watchfiles \
-	--target-type command \
-	'uv run python watcher.py' \
-	/app/romm/library &
+uv run python run_on_change.py /app/romm/library uv run python watcher.py &
 
 if [[ ${ENABLE_SYNC_FOLDER_WATCHER:-false} == "true" ]]; then
 	echo "Starting sync folder watcher..."
 	sync_base_path="${ROMM_BASE_PATH:-/romm}/sync"
 	mkdir -p "${sync_base_path}"
-	watchfiles \
-		--target-type command \
-		'uv run python sync_watcher.py' \
-		"${sync_base_path}" &
+	uv run python run_on_change.py "${sync_base_path}" uv run python sync_watcher.py &
 fi
 
 # Start the frontend dev server

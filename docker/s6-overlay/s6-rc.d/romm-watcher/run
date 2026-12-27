@@ -23,7 +23,5 @@ cd /backend || error_log "/backend directory doesn't seem to exist"
 declare -a wrap=()
 otel_prefix wrap watcher
 
-exec watchfiles \
-	--target-type command \
-	"${wrap[*]@Q} python3 watcher.py" \
-	/romm/library
+exec python3 run_on_change.py /romm/library \
+	"${wrap[@]}" python3 watcher.py
