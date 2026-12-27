@@ -2060,7 +2060,7 @@ class TestIdentifyPlatformSkipsUnchangedRoms:
         assert await patched.visited() == (["Changed.zip", "New.zip", "Same.zip"], [])
 
     async def test_counts_nothing_once_the_scan_is_stopped(self, patched, mocker):
-        # The first look, before the platform, finds no flag.
+        # The first read of the flag, before the platform, finds it unset.
         flag = Mock(side_effect=itertools.chain([None], itertools.repeat(b"1")))
         mocker.patch.object(scan_module, "redis_client", Mock(get=flag))
 

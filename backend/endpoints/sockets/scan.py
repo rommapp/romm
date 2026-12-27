@@ -667,9 +667,10 @@ async def _identify_rom(
     """Scan one ROM, creating its entry when `rom` is None.
 
     Args:
-        missing_roms: Skips the search for a renamed entry when it rules one out.
+        missing_roms: The platform's missing entries, used to skip the search for a
+            renamed one when none can match.
         writer: Stores a new entry together with those of other ROMs.
-        slot: The read slot held for a new ROM, given up while `writer` groups it.
+        slot: The read slot held for a new ROM, released while the ROM waits in a group.
     """
     # Break early if the flag is set
     if redis_client.get(STOP_SCAN_FLAG):
@@ -825,8 +826,8 @@ async def _identify_rom(
                     },
                     [] if has_track_covers else files,
                 )
-                # Work left after the insert is lost if the scan dies, so a ROM
-                # with any keeps its slot, which bounds how many are exposed.
+                # A ROM with covers left to save loses them if the scan dies, so it
+                # keeps its slot, which limits how many are at risk at once.
                 if writer is None or has_track_covers or has_cart_cover:
                     stored = store_new_rom(new_rom)
                 else:
@@ -888,8 +889,8 @@ async def _identify_rom(
         # The stored file rows only catch up after `sync_rom_files` below.
         scanned_files = fs_rom["files"] if should_update_files else None
 
-        # A ROM that is stored whole and has no lookup is reported right after,
-        # except by a hashes scan, which sends no other event.
+        # A ROM stored with its files and without a lookup is reported right after
+        # this, except by a hashes scan, which sends no other event.
         is_reported_after = (
             stored_files is not None
             and not metadata_sources
@@ -946,7 +947,8 @@ async def _identify_rom(
         if scan_type == ScanType.HASHES:
             return
 
-        # With sources the row was stored without the outcome of the artwork search.
+        # When sources are selected, the stored row doesn't yet record the outcome of
+        # the artwork search.
         if stored_files is None or metadata_sources or await has_resources(_added_rom):
             await download_rom_resources(
                 added_rom=_added_rom,

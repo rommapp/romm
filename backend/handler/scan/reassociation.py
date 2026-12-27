@@ -38,7 +38,7 @@ async def list_new_folder_files(
 
 
 class MissingRoms:
-    """Rules out, without a query, the files no missing entry on a platform can match."""
+    """Rules out new files that no missing entry can match, without a query for each."""
 
     def __init__(self, platform_id: int, *, any_missing: bool) -> None:
         self._identities = (
@@ -53,8 +53,8 @@ class MissingRoms:
             self._title_ids = set(map(_collation_key, self._identities.title_ids))
 
     def may_hold(self, parsed: ParsedRomFiles, fs_name: str) -> bool:
-        """Whether `find_missing_rom` could find an entry for these files, or fail."""
-        # The query rejects a folder ROM by a file name that isn't valid UTF-8.
+        """Whether `find_missing_rom` could find an entry for these files, or raise."""
+        # The query fails on a folder ROM with a file name that isn't valid UTF-8.
         if not all(map(_is_utf8, (f.file_name for f in parsed.rom_files))):
             return True
         if self._identities is None:
@@ -82,10 +82,10 @@ def _is_utf8(name: str) -> bool:
 
 
 def _collation_key(value: str) -> str | None:
-    """`value` as a collation ignoring case and trailing spaces compares it.
+    """Normalize `value` like a collation that ignores case and trailing spaces.
 
     Returns:
-        None for a value with accents, which only the database can compare.
+        None for a value with non-ASCII characters, which only the database can compare.
     """
     return value.lower().rstrip(" ") if value.isascii() else None
 

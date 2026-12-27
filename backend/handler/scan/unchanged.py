@@ -12,7 +12,7 @@ from models.rom import QuickScanFile
 
 # File rows held at once. A ROM with more files than this is refreshed instead.
 MAX_FILES: Final = 5000
-# How many ROMs are checked between two looks at the stop flag.
+# How many ROMs are checked between two reads of the stop flag.
 GROUP_ROMS: Final = 20
 
 
@@ -29,7 +29,7 @@ async def find_unchanged_roms(
     """Find the discovered ROMs that a refresh would leave as they are.
 
     Args:
-        ignored_rom_ids: ROMs to leave out whatever their files.
+        ignored_rom_ids: ROMs to leave out even when their files are unchanged.
         slots: Limits how many groups are read at once.
         on_found: Called with the number of ROMs found in each group.
 

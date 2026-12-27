@@ -481,7 +481,7 @@ class FileReadRules:
         rom: Rom | QuickScanRom,
         sigil_sources: Iterable[RomFile | QuickScanFile],
     ) -> bool:
-        """Whether the stored identity of a ROM with unchanged files stands without a parse."""
+        """Whether a ROM with unchanged files keeps its stored identity without a new parse."""
         # Only sigil writes a save target layout, so one marks a completed read.
         # A Switch file sigil left without an id has no category settled yet.
         return (
@@ -874,7 +874,8 @@ class FSRomsHandler(FSHandler):
             # Some platforms have no hash database to match against.
             hashes=calculate_hashes and platform_slug not in NON_HASHABLE_PLATFORMS,
             title_ids=extract_title_ids,
-            # Independent of hashing support: it covers non-hashable platforms like Switch.
+            # Title id extraction is independent of hashing support: it covers
+            # non-hashable platforms like Switch.
             sigil=extract_title_ids and platform_slug in SIGIL_EXTRACT_PLATFORM_SLUGS,
             # rom-converto reads new or changed files' title ids even when sigil
             # extraction is skipped; sigil owns save targets.
@@ -895,7 +896,7 @@ class FSRomsHandler(FSHandler):
             files: Every row stored for the ROM.
 
         Returns:
-            False when unsure, since the refresh that follows then decides.
+            False when unsure, which leaves the decision to the refresh.
         """
         # Must stay at least as strict as `get_rom_files`.
         rows = {rom_file_key(f): f for f in files}
@@ -952,7 +953,7 @@ class FSRomsHandler(FSHandler):
         if rules.keeps_identity(rom, sigil_sources):
             return True
         # Sigil retries a file it read no id from, and rom-converto's stored ids
-        # can still name the ROM.
+        # can still identify the ROM.
         return not (sigil_sources and SigilService.is_enabled()) and not (
             rules.converto and rules.title_ids
         )

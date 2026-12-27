@@ -24,7 +24,8 @@ NO_ARTWORK_PATHS: Final[dict[str, Any]] = {
 MAX_GROUP_ROMS: Final = 100
 # A folder ROM can hold thousands of files, and a group keeps all of its rows in memory.
 MAX_GROUP_FILES: Final = 1000
-# The most a killed scan has to read again, and the longest a read ROM stays unreported.
+# How long a read ROM can wait for its group, which limits both what a killed scan has
+# to read again and how late a ROM is reported.
 MAX_GROUP_DELAY_SECONDS: Final = 0.25
 
 
@@ -51,8 +52,8 @@ class NewRomWriter:
         """
         Args:
             slots: Limits how many ROMs are read at once.
-            grouped: False stores each ROM at once and keeps its slot, so no more
-                rows than there are slots wait for a metadata lookup.
+            grouped: When False, each ROM is stored at once and keeps its slot, so
+                the rows waiting for a metadata lookup never outnumber the slots.
         """
         self._slots = slots
         self.grouped = grouped
@@ -62,7 +63,7 @@ class NewRomWriter:
         self._timer: asyncio.TimerHandle | None = None
 
     def expect(self, count: int) -> None:
-        """Announce reads to come, so the last one doesn't wait for a full group."""
+        """Announce reads to come, so the group is stored as soon as the last one ends."""
         self._unread += count
 
     @asynccontextmanager
@@ -118,7 +119,9 @@ class NewRomWriter:
             _fail_waiting(pending, exc)
         finally:
             # A waiting ROM would otherwise hang the scan.
-            _fail_waiting(pending, RuntimeError("The scan stopped storing its group"))
+            _fail_waiting(
+                pending, RuntimeError("The scan stopped while storing this ROM")
+            )
 
     @staticmethod
     def _resolve(pending: list[_Pending]) -> None:
@@ -126,10 +129,13 @@ class NewRomWriter:
         try:
             results = db_rom_handler.add_scanned_roms([rom for rom, _ in pending])
         except JobTimeoutException:
-            # Raised by a signal, maybe after the commit, when a retry would find every row taken.
+            # A signal raises this, possibly after the commit, and a retry would then
+            # find every row taken.
             raise
         except Exception as exc:
-            log.debug(f"Storing {len(pending)} ROMs one by one: {exc}")
+            log.debug(
+                f"Storing {len(pending)} ROMs one by one, as their group failed: {exc}"
+            )
             for scanned, stored in pending:
                 try:
                     result = store_new_rom(scanned)
@@ -178,6 +184,6 @@ def store_new_rom(scanned: ScannedRom) -> StoredRom | None:
 
 def _store_without_files(scanned: ScannedRom, reason: Exception) -> StoredRom | None:
     log.debug(f"Storing {hl(scanned.attrs['fs_name'])} without its files: {reason}")
-    # Its scan stops at the files, before the artwork search.
+    # The scan of this ROM stops at its files, before the artwork search.
     attrs = {k: v for k, v in scanned.attrs.items() if k not in NO_ARTWORK_PATHS}
     return store_new_rom(ScannedRom(attrs, []))

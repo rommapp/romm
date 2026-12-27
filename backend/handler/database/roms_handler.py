@@ -471,7 +471,7 @@ class ScannedRom(NamedTuple):
 
 class StoredRom(NamedTuple):
     rom: Rom
-    # None for files that are still to be stored.
+    # None when the files still have to be stored.
     files: list[RomFile] | None
 
 
@@ -1012,14 +1012,15 @@ class DBRomsHandler(DBBaseHandler):
         """Insert new ROMs with their files, all in one transaction.
 
         Args:
-            scanned: ROMs of one platform with no row yet, and no match ids, so
-                none of them has siblings to regroup.
+            scanned: ROMs of one platform that have no row yet. They carry no match
+                ids, so there are no siblings to regroup.
 
         Returns:
-            The stored rows in the same order, loaded with what a scan reports.
+            The stored rows in the same order, with the relationships a scan reports.
 
         Raises:
-            IntegrityError: One of them already has a row, and none was stored.
+            IntegrityError: The database refused a row, such as one for a ROM that
+                already exists, and none was stored.
         """
         if not scanned:
             return []

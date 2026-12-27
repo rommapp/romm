@@ -152,7 +152,7 @@ class DBFirmwareHandler(DBBaseHandler):
                 and_(
                     Firmware.platform_id == platform_id,
                     Firmware.file_name.not_in(fs_firmwares_to_keep),
-                    # Keeps `updated_at` usable as an incremental signal.
+                    # Skipping flagged rows keeps `updated_at` usable as an incremental signal.
                     Firmware.missing_from_fs.is_(False),
                 )
             )

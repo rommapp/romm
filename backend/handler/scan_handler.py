@@ -426,8 +426,8 @@ async def scan_rom(
         )
 
     if newly_added and not metadata_sources:
-        # No source to ask, and nothing stored that an answer could change. Embedding
-        # a title id can have renamed the file since its tags were read.
+        # There is no source to ask and no stored match to settle. The tags are read
+        # again because embedding a title id can have renamed the file.
         merge_tags(rom_attrs, {}, [], [])
         _set_genre_source(rom_attrs, rom)
         _set_pico8_cover(rom_attrs, platform)

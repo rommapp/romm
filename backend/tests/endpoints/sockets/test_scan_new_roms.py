@@ -44,7 +44,7 @@ from utils.hashing import crc32_to_hex
 SLUG = "gba"
 SLOTS = 2
 SILENCE = Path(__file__).parents[2] / "utils/fixtures/audio/silence.mp3"
-# Far under the group delay these tests set, so only a lost waiter gets here.
+# Far below the group delay these tests set, so only a lost waiter reaches it.
 DEADLINE_SECONDS = 30
 
 

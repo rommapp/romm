@@ -182,7 +182,7 @@ def _is_archival_of(hashes: Collection[str]) -> ColumnElement[bool]:
 def link_channels_to_new_roms(
     session: Session, platform_id: int, keys_by_rom: Mapping[int, Sequence[FileKey]]
 ) -> None:
-    """`link_channels_to_keys` for ROMs just inserted, which have no channel of their own."""
+    """Run `link_channels_to_keys` for ROMs just inserted, which have no channel of their own."""
     hashes = {key.sha1 for keys in keys_by_rom.values() for key in keys if key.sha1}
     is_waiting = session.scalar(
         select(

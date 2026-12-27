@@ -20,7 +20,7 @@ from models.base import FILE_NAME_MAX_LENGTH
 from models.platform import Platform
 from models.rom import Rom, RomFile
 
-# Far under the group delay `no_timer` sets, so only a lost waiter gets here.
+# Far below the group delay `no_timer` sets, so only a lost waiter reaches it.
 DEADLINE_SECONDS = 20
 
 
