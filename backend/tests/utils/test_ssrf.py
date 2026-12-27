@@ -15,6 +15,7 @@ from utils.ssrf import (
     SSRFProtectedAsyncBackend,
     SSRFProtectedSyncBackend,
     is_forbidden_ip,
+    is_internal_origin_url,
     parse_ip_literal,
     parse_origin,
     validate_url_for_http_request,
@@ -720,3 +721,44 @@ class TestValidateUrlProperties:
             validate_url_for_http_request(url)
         except ValidationError:
             pass
+
+
+@pytest.mark.parametrize(
+    "url,ip,expected",
+    [
+        ("http://hasheous:8080/any/path", "172.18.0.4", True),
+        ("http://user@HASHEOUS:8080/", "172.18.0.4", True),
+        ("http://192.168.1.50:8000/any/path", None, True),
+        ("http://hasheous:8080/any/path", "93.184.216.34", False),
+        ("http://hasheous:9090/any/path", None, False),
+        ("https://cdn.example.com/cover.png", None, False),
+        ("http://[bad", None, False),
+    ],
+)
+async def test_only_a_private_configured_origin_is_internal(
+    monkeypatch: pytest.MonkeyPatch, url: str, ip: str | None, expected: bool
+):
+    monkeypatch.setattr(
+        "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST",
+        frozenset({("hasheous", 8080), ("192.168.1.50", 8000)}),
+    )
+    resolve = AsyncMock(return_value=_addr_info(ip, 8080) if ip else None)
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+
+    assert await is_internal_origin_url(url) is expected
+    assert resolve.await_count == (1 if ip else 0)
+
+
+async def test_an_origin_that_does_not_resolve_is_not_internal(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST", frozenset({("hasheous", 8080)})
+    )
+    monkeypatch.setattr(
+        asyncio.get_running_loop(),
+        "getaddrinfo",
+        AsyncMock(side_effect=socket.gaierror),
+    )
+
+    assert not await is_internal_origin_url("http://hasheous:8080/cover.png")

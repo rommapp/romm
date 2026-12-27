@@ -137,6 +137,34 @@ def _is_allowlisted_origin(
     return (host.lower(), port) in allowlist
 
 
+async def is_internal_origin_url(url: str) -> bool:
+    """Whether the URL is on an origin the admin configured at a private address."""
+    try:
+        parsed = httpx2.URL(url)
+    except httpx2.InvalidURL:
+        return False
+
+    # Read as the HTTP client connects to it, which can differ from `urlparse`.
+    host = parsed.raw_host.decode("ascii")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    if not _is_allowlisted_origin(host, port, INTERNAL_ORIGIN_ALLOWLIST):
+        return False
+
+    literal = parse_ip_literal(host)
+    if literal is not None:
+        return is_forbidden_ip(literal)
+    try:
+        addr_infos = await asyncio.get_running_loop().getaddrinfo(
+            host, port, type=socket.SOCK_STREAM
+        )
+    except socket.gaierror, UnicodeError:
+        return False
+    return any(
+        is_forbidden_ip(ipaddress.ip_address(sockaddr[0]))
+        for *_, sockaddr in addr_infos
+    )
+
+
 def _unreachable_name(host: str, detail: str) -> httpcore2.ConnectError:
     """The error for a name with no address to connect to, logging why.
 

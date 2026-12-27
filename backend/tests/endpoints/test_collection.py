@@ -883,6 +883,42 @@ class TestCoverUrl:
         new_callable=AsyncMock,
         return_value=("small.png", "big.png"),
     )
+    def test_collections_reject_an_internal_origin_url(
+        self,
+        get_cover_mock: AsyncMock,
+        client,
+        access_token: str,
+        collection: Collection,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setattr(
+            "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST",
+            frozenset({("192.168.1.50", 8000)}),
+        )
+        headers = {"Authorization": f"Bearer {access_token}"}
+        url_cover = "http://192.168.1.50:8000/any/path"
+
+        added = client.post(
+            "/api/collections",
+            data={"name": "Internal Cover", "url_cover": url_cover},
+            headers=headers,
+        )
+        updated = client.put(
+            f"/api/collections/{collection.id}",
+            data={"rom_ids": "[]", "url_cover": url_cover},
+            headers=headers,
+        )
+
+        assert added.status_code == status.HTTP_400_BAD_REQUEST
+        assert updated.status_code == status.HTTP_400_BAD_REQUEST
+        get_cover_mock.assert_not_awaited()
+
+    @patch.object(
+        FSResourcesHandler,
+        "get_cover",
+        new_callable=AsyncMock,
+        return_value=("small.png", "big.png"),
+    )
     def test_add_collection_accepts_remote_url(
         self, get_cover_mock: AsyncMock, client, access_token: str
     ):

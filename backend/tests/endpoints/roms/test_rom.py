@@ -2125,6 +2125,52 @@ def test_update_rom_keeps_a_scanned_local_file_url(
     assert response.status_code == status.HTTP_200_OK
 
 
+INTERNAL_URL = "http://192.168.1.50:8000/any/path"
+
+
+@pytest.fixture
+def internal_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST", frozenset({("192.168.1.50", 8000)})
+    )
+
+
+@pytest.mark.usefixtures("internal_origin")
+@pytest.mark.parametrize("field", ["url_cover", "url_manual"])
+@pytest.mark.parametrize(
+    "stored,expected",
+    [("", status.HTTP_400_BAD_REQUEST), (INTERNAL_URL, status.HTTP_200_OK)],
+)
+def test_update_rom_takes_an_internal_origin_url_only_as_stored(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    field: str,
+    stored: str,
+    expected: int,
+):
+    db_rom_handler.update_rom(rom.id, {field: stored})
+
+    with (
+        patch.object(
+            FSResourcesHandler, "get_cover", AsyncMock(return_value=("s.png", "b.png"))
+        ) as get_cover_mock,
+        patch.object(
+            FSResourcesHandler, "get_manual", AsyncMock(return_value=None)
+        ) as get_manual_mock,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={field: INTERNAL_URL},
+        )
+
+    assert response.status_code == expected
+    if expected == status.HTTP_400_BAD_REQUEST:
+        get_cover_mock.assert_not_awaited()
+        get_manual_mock.assert_not_awaited()
+
+
 # Minimal valid PNG (1x1 transparent pixel)
 _PNG_BYTES = (
     b"\x89PNG\r\n\x1a\n"
