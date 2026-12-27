@@ -155,7 +155,9 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("nat64.rebind.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -169,7 +171,9 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("127.0.0.1.nip.io", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -183,7 +187,9 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("mixed.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -239,15 +245,40 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="DNS resolution failed"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("nonexistent.invalid", 80)
         inner.connect_tcp.assert_not_called()
+
+    async def test_the_error_does_not_tell_whether_a_name_exists(self, monkeypatch):
+        """The message reaches the user who chose the name, so it gives no detail."""
+
+        async def message(resolve) -> str:
+            monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+            backend = SSRFProtectedAsyncBackend(inner=_stub_async_inner([]))
+            with pytest.raises(httpcore2.ConnectError) as caught:
+                await backend.connect_tcp("db", 80)
+            return str(caught.value)
+
+        async def private(host, port, *args, **kwargs):
+            return _addr_info("172.18.0.5", port)
+
+        async def missing(*args, **kwargs):
+            raise socket.gaierror("Name or service not known")
+
+        private_message = await message(private)
+
+        assert "172.18.0.5" not in private_message
+        assert private_message == await message(missing)
 
     async def test_overlong_label_propagates_as_connect_error(self):
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        with pytest.raises(httpcore2.ConnectError, match="DNS resolution failed"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp(f"{'a' * 64}.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -257,7 +288,9 @@ class TestSSRFProtectedSyncBackend:
         inner = _stub_sync_inner([])
         backend = SSRFProtectedSyncBackend(inner=inner)
 
-        with pytest.raises(httpcore2.ConnectError, match="DNS resolution failed"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             backend.connect_tcp(f"{'a' * 64}.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -283,7 +316,9 @@ class TestSSRFProtectedSyncBackend:
             "getaddrinfo",
             lambda host, port, *a, **kw: _addr_info("127.0.0.1", port),
         )
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             backend.connect_tcp("127.0.0.1.nip.io", 80)
         inner.connect_tcp.assert_not_called()
 

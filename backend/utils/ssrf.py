@@ -136,6 +136,16 @@ def _is_allowlisted_origin(
     return (host.lower(), port) in allowlist
 
 
+def _unreachable_name(host: str, detail: str) -> httpcore2.ConnectError:
+    """The error for a name with no address to connect to, logging why.
+
+    A user can see the message, so it must not tell what a name in the server's
+    network resolves to, nor whether it exists.
+    """
+    log.error(f"SSRF prevention: hostname {host!r} {detail}")
+    return httpcore2.ConnectError(f"{host!r} does not resolve to a public address")
+
+
 def _pick_safe_address(addr_infos: typing.Iterable[typing.Any], host: str) -> str:
     """Validate every resolved address and return the literal IP to connect to.
 
@@ -151,15 +161,11 @@ def _pick_safe_address(addr_infos: typing.Iterable[typing.Any], host: str) -> st
         except ValueError, IndexError:
             continue
         if is_forbidden_ip(ip):
-            msg = (
-                f"SSRF prevention: hostname {host!r} resolves to forbidden " f"IP {ip}"
-            )
-            log.error(msg)
-            raise httpcore2.ConnectError(msg)
+            raise _unreachable_name(host, f"resolves to forbidden IP {ip}")
         if chosen is None:
             chosen = sockaddr[0]
     if chosen is None:
-        raise httpcore2.ConnectError(f"No usable addresses for {host!r}")
+        raise _unreachable_name(host, "has no usable addresses")
     return chosen
 
 
@@ -226,9 +232,7 @@ class SSRFProtectedAsyncBackend(AsyncNetworkBackend):
             async with asyncio.timeout(timeout):
                 addr_infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (socket.gaierror, UnicodeError) as exc:
-            raise httpcore2.ConnectError(
-                f"DNS resolution failed for {host!r}: {exc}"
-            ) from exc
+            raise _unreachable_name(host, f"failed to resolve: {exc}") from exc
         except TimeoutError as exc:
             raise httpcore2.ConnectTimeout(
                 f"DNS resolution timed out for {host!r}"
@@ -284,9 +288,7 @@ class SSRFProtectedSyncBackend(NetworkBackend):
         try:
             addr_infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (socket.gaierror, UnicodeError) as exc:
-            raise httpcore2.ConnectError(
-                f"DNS resolution failed for {host!r}: {exc}"
-            ) from exc
+            raise _unreachable_name(host, f"failed to resolve: {exc}") from exc
 
         pinned_ip = _pick_safe_address(addr_infos, host)
         return self._inner.connect_tcp(
