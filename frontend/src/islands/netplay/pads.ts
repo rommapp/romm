@@ -79,7 +79,7 @@ const MASTER_SYSTEM: PadLayout = {
 const N64: PadLayout = {
   analog: true,
   face: [
-    [push("C▲", 0, -1), push("C◀", -1, 0)],
+    [push("C◀", -1, 0), push("C▲", 0, -1)],
     [push("C▼", 0, 1), push("C▶", 1, 0)],
     [button("B", PAD.y), button("A", PAD.b)],
   ],

@@ -221,6 +221,8 @@ function release(button: PadButton) {
   align-items: end;
   gap: 12px;
   width: 100%;
+  /* The stage is black in both themes, so the controls use the overlay colours. */
+  background: var(--r-color-canvas-bg);
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -255,22 +257,24 @@ function release(button: PadButton) {
   justify-content: flex-end;
   gap: 8px;
 }
-.touch-pad__button {
+.touch-pad .touch-pad__button {
   min-width: 48px;
   height: 48px;
+  background-color: var(--r-color-overlay-border);
+  color: var(--r-color-overlay-fg);
   touch-action: none;
 }
-.touch-pad__system .touch-pad__button {
+.touch-pad .touch-pad__system .touch-pad__button {
   height: 36px;
 }
-.touch-pad__button--round {
+.touch-pad .touch-pad__button--round {
   width: 56px;
   height: 56px;
   border-radius: 50%;
 }
-.touch-pad__button.touch-pad__button--held {
+.touch-pad .touch-pad__button.touch-pad__button--held {
   background-color: var(--r-color-brand-primary-solid);
-  color: var(--r-color-overlay-emphasis-fg);
+  color: var(--r-color-overlay-fg);
 }
 .touch-pad__dpad {
   position: relative;
@@ -288,15 +292,15 @@ function release(button: PadButton) {
   place-items: center;
   width: 34%;
   height: 34%;
-  border: 1px solid var(--r-color-border);
+  border: 1px solid var(--r-color-overlay-border);
   border-radius: var(--r-radius-md);
-  background-color: var(--r-color-surface);
-  color: var(--r-color-fg);
+  background-color: var(--r-color-overlay-border);
+  color: var(--r-color-overlay-fg);
   pointer-events: none;
 }
 .touch-pad__way.touch-pad__way--held {
   background-color: var(--r-color-brand-primary-solid);
-  color: var(--r-color-overlay-emphasis-fg);
+  color: var(--r-color-overlay-fg);
 }
 .touch-pad__way--up {
   top: 0;
@@ -319,9 +323,9 @@ function release(button: PadButton) {
   place-items: center;
   width: 120px;
   height: 120px;
-  border: 1px solid var(--r-color-border-strong);
+  border: 1px solid var(--r-color-overlay-border-strong);
   border-radius: 50%;
-  background: var(--r-color-surface);
+  background: var(--r-color-overlay-border);
   touch-action: none;
 }
 .touch-pad__knob {
