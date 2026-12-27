@@ -2841,7 +2841,7 @@ class DBRomsHandler(DBBaseHandler):
                 select(
                     Rom.id, Rom.platform_id, Rom.min_age, Rom.fs_path, Rom.fs_name
                 ).where(Rom.platform_id == platform_id)
-            )
+            ).all()
         ]
 
     @begin_session
