@@ -29,11 +29,16 @@ class TooManyPasswordAttemptsException(HTTPException):
         )
 
 
+def keyed_digest(text: str) -> str:
+    """A hash only this server can compute, so guesses can't be checked against it."""
+    return hmac.new(
+        ROMM_AUTH_SECRET_KEY.encode(), text.encode(), hashlib.sha256
+    ).hexdigest()
+
+
 def password_digest(password: str) -> str:
     """Tells repeats of one password apart from new ones, too short to recover it from."""
-    return hmac.new(
-        ROMM_AUTH_SECRET_KEY.encode(), password.encode(), hashlib.sha256
-    ).hexdigest()[:8]
+    return keyed_digest(password)[:8]
 
 
 def fold_username(username: str) -> str:

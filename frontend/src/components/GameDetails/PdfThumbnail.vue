@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // PdfThumbnail: one page of the PdfViewer sidebar, drawn once it is in view.
 import { useIntersectionObserver } from "@vueuse/core";
-import { onBeforeUnmount, shallowRef, useTemplateRef } from "vue";
+import { onBeforeUnmount, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
+import { useIsAlive } from "@/composables/useIsAlive";
 import type { PDFDocumentProxy } from "@/utils/pdfjs";
 
 const props = defineProps<{
@@ -18,23 +19,23 @@ const THUMBNAIL_WIDTH = 96;
 const { t } = useI18n();
 const root = useTemplateRef<HTMLButtonElement>("root");
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
-const cancelDrawing = shallowRef<(() => void) | null>(null);
-let gone = false;
+const alive = useIsAlive();
+let cancelDrawing: (() => void) | null = null;
 
 async function draw() {
   try {
     const page = await props.document.getPage(props.pageNumber);
-    if (gone || !canvas.value) return;
+    if (!alive.value || !canvas.value) return;
     const { width } = page.getViewport({ scale: 1 });
     const scale = (THUMBNAIL_WIDTH / width) * window.devicePixelRatio;
     const viewport = page.getViewport({ scale });
     canvas.value.width = viewport.width;
     canvas.value.height = viewport.height;
     const task = page.render({ canvas: canvas.value, viewport });
-    cancelDrawing.value = () => task.cancel();
+    cancelDrawing = () => task.cancel();
     await task.promise;
   } catch (error) {
-    if (!gone) console.error("Failed to draw a PDF thumbnail", error);
+    if (alive.value) console.error("Failed to draw a PDF thumbnail", error);
   }
 }
 
@@ -44,10 +45,7 @@ const { stop } = useIntersectionObserver(root, ([entry]) => {
   void draw();
 });
 
-onBeforeUnmount(() => {
-  gone = true;
-  cancelDrawing.value?.();
-});
+onBeforeUnmount(() => cancelDrawing?.());
 </script>
 
 <template>
@@ -60,7 +58,11 @@ onBeforeUnmount(() => {
     :aria-current="active ? 'page' : undefined"
     @click="emit('select', pageNumber)"
   >
-    <canvas ref="canvas" class="r-pdft__canvas" />
+    <canvas
+      ref="canvas"
+      class="r-pdft__canvas"
+      :style="{ width: `${THUMBNAIL_WIDTH}px` }"
+    />
     <span class="r-pdft__number">{{ pageNumber }}</span>
   </button>
 </template>
@@ -92,7 +94,6 @@ onBeforeUnmount(() => {
 .r-pdft__canvas {
   flex: 1;
   min-height: 0;
-  width: 96px;
   object-fit: contain;
   background: var(--r-color-surface);
 }

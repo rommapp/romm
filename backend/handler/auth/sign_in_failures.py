@@ -1,12 +1,9 @@
 """Failed sign-ins, logged for tools like fail2ban and kept in the audit log."""
 
-import hashlib
-import hmac
 from typing import Final, Literal
 
 from starlette.requests import HTTPConnection
 
-from config import ROMM_AUTH_SECRET_KEY
 from handler.audit_handler import (
     AuditActor,
     claim_once,
@@ -17,6 +14,7 @@ from handler.audit_handler import (
 )
 from handler.auth.password_attempts import (
     PASSWORD_ATTEMPT_WINDOW_SECONDS,
+    keyed_digest,
     password_digest,
 )
 from handler.database import db_user_handler
@@ -57,10 +55,7 @@ def _log_login_failure(
     if user:
         name = _log_safe(user.username)
     elif username:
-        digest = hmac.new(
-            ROMM_AUTH_SECRET_KEY.encode(), username.encode(), hashlib.sha256
-        ).hexdigest()
-        name = f"unknown:{digest[:12]}"
+        name = f"unknown:{keyed_digest(username)[:12]}"
     else:
         name = "-"
     log.warning(

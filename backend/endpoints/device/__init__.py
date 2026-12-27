@@ -68,6 +68,12 @@ INVALID_SYNC_CONFIG = (
 
 DeviceName = Annotated[str, StringConstraints(max_length=DEVICE_NAME_MAX_LENGTH)]
 DeviceLabel = Annotated[str, StringConstraints(max_length=DEVICE_LABEL_MAX_LENGTH)]
+DeviceIpAddress = Annotated[
+    str, StringConstraints(max_length=DEVICE_IP_ADDRESS_MAX_LENGTH)
+]
+DeviceMacAddress = Annotated[
+    str, StringConstraints(max_length=DEVICE_MAC_ADDRESS_MAX_LENGTH)
+]
 
 # Flags a device reports about itself, such as {"remote_install": true}.
 DeviceCapabilities = Annotated[
@@ -105,12 +111,8 @@ class DeviceCreatePayload(BaseModel):
     platform: DeviceLabel | None = None
     client: DeviceLabel | None = None
     client_version: DeviceLabel | None = None
-    ip_address: str | None = Field(
-        default=None, max_length=DEVICE_IP_ADDRESS_MAX_LENGTH
-    )
-    mac_address: str | None = Field(
-        default=None, max_length=DEVICE_MAC_ADDRESS_MAX_LENGTH
-    )
+    ip_address: DeviceIpAddress | None = None
+    mac_address: DeviceMacAddress | None = None
     hostname: DeviceName | None = None
     sync_mode: SyncMode | None = None
     sync_config: dict[str, Any] | None = None
@@ -131,12 +133,8 @@ class DeviceUpdatePayload(BaseModel):
     platform: DeviceLabel | None = None
     client: DeviceLabel | None = None
     client_version: DeviceLabel | None = None
-    ip_address: str | None = Field(
-        default=None, max_length=DEVICE_IP_ADDRESS_MAX_LENGTH
-    )
-    mac_address: str | None = Field(
-        default=None, max_length=DEVICE_MAC_ADDRESS_MAX_LENGTH
-    )
+    ip_address: DeviceIpAddress | None = None
+    mac_address: DeviceMacAddress | None = None
     hostname: DeviceName | None = None
     sync_enabled: bool | None = None
     sync_mode: SyncMode | None = None
