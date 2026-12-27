@@ -371,8 +371,8 @@ def _cut_off(mocker, target: object, method: str, runner: Runner) -> None:
 def _cut_off_mid_restore(make_runner, engine: Engine, mocker, statements: int) -> None:
     """Die with the database half put back, which only MariaDB and MySQL show."""
 
-    # MariaDB and MySQL read the script once before, to try it out.
-    calls = iter([False, True] if engine.family == "mysql" else [True])
+    # MariaDB and MySQL try the script out twice before: once made, and once needed.
+    calls = iter([False, False, True] if engine.family == "mysql" else [True])
 
     def some(*args: object):
         dies = next(calls)

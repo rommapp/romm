@@ -257,6 +257,7 @@ class Runner:
             snapshot = self.engine.dump(folder / DATABASE_FILE, _log_progress())
             for warning in snapshot.warnings:
                 log.warning(warning)
+            self.engine.prove(folder / DATABASE_FILE)
             self._save_config(folder)
             for statement in read_statements(folder / DATABASE_FILE, (";",)):
                 for _ in statement.copy_lines or ():

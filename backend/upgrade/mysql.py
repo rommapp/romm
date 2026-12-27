@@ -53,6 +53,12 @@ TRIAL = "_alembic_tmp_romm_trial"
 _CONSTRAINT = re.compile(r"(?<=\n  CONSTRAINT )`(?:[^`]|``)+`")
 _VIEW = re.compile(r"CREATE [^`]*VIEW (`(?:[^`]|``)+`)")
 _DEFINER = re.compile(r"\sDEFINER=(?:`(?:[^`]|``)*`|\S+?)@(?:`(?:[^`]|``)*`|\S+)")
+_IDENTIFIER = r"(?:`(?:[^`]|``)+`|[\w$]+)"
+_TRIGGER = re.compile(
+    rf"(CREATE\s+TRIGGER\s+){_IDENTIFIER}(\s+\w+\s+\w+\s+ON\s+)({_IDENTIFIER})",
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(r"`(?:[^`]|``)+`")
 _ESCAPED = re.compile(r"\\(.)", re.DOTALL)
 _AUTO_INCREMENT = re.compile(r" AUTO_INCREMENT=\d+")
 
@@ -62,12 +68,15 @@ def quote(name: str) -> str:
 
 
 def _literal_for_any_driver(literal: str) -> str:
-    """One line, with quotes doubled.
+    r"""One line, with quotes doubled.
 
-    MariaDB's driver looks for placeholders itself, and takes `\\'` for a string's end.
+    MariaDB's driver looks for placeholders itself, and takes `\'` for a string's end.
     """
-    doubled = _ESCAPED.sub(lambda m: "''" if m[1] == "'" else m[0], literal)
-    return doubled.replace("\n", "\\n")
+    return _quotes_doubled(literal).replace("\n", "\\n")
+
+
+def _quotes_doubled(sql: str) -> str:
+    return _ESCAPED.sub(lambda m: "''" if m[1] == "'" else m[0], sql)
 
 
 class MySQLEngine(Engine):
@@ -222,7 +231,10 @@ class MySQLEngine(Engine):
         for (name,) in rows:
             row = self._rows(conn, f"SHOW CREATE TRIGGER {quote(self._text(name))}")[0]
             body = _DEFINER.sub("", self._text(row[2]), count=1)
-            triggers.append((self._text(name), self._text(row[1]), body))
+            mode = self._text(row[1])
+            if "NO_BACKSLASH_ESCAPES" not in mode:
+                body = _quotes_doubled(body)
+            triggers.append((self._text(name), mode, body))
         return triggers
 
     def _default_charset(self, conn: sa.Connection) -> str:
@@ -300,7 +312,8 @@ class MySQLEngine(Engine):
         for row in self._literals(conn, table):
             encoded = row.encode()
             digest.add(encoded)
-            if len(encoded) + len(head) + 16 > packet:
+            # With room for the words that proving it adds.
+            if len(encoded) + len(head) + 64 > packet:
                 raise BackupError(
                     f"A row in {table} is too large to write back with the server's "
                     "max_allowed_packet. Raise it on the database server and start again."
@@ -391,7 +404,8 @@ class MySQLEngine(Engine):
     def _prove(self, conn: sa.Connection, path: Path, keep: set[str]) -> None:
         """Raise before anything is dropped if this server would refuse the script."""
         packet = int(self._rows(conn, "SELECT @@max_allowed_packet")[0][0])
-        proven: set[str] = set()
+        view_proven = False
+        creates: dict[str, str] = {}
         try:
             for sql in self._wanted(path, keep):
                 if len(sql.encode()) + 1 > packet:
@@ -401,20 +415,22 @@ class MySQLEngine(Engine):
                         "start again. Nothing was changed."
                     )
                 if sql.startswith("CREATE TABLE "):
-                    self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
-                    body = _CONSTRAINT.sub(lambda m: f"{TRIAL}_{m.start()}", sql)
-                    self._run(
-                        conn, re.sub(r"`(?:[^`]|``)+`", lambda _: TRIAL, body, count=1)
-                    )
-                elif "TRIGGER" not in proven and sql.startswith("CREATE TRIGGER"):
-                    proven.add("TRIGGER")
-                    self._run(
-                        conn,
-                        f"CREATE TRIGGER {TRIAL} BEFORE INSERT ON {TRIAL} "
-                        "FOR EACH ROW SET @romm_trial = 1",
-                    )
-                elif "VIEW" not in proven and _VIEW.match(sql):
-                    proven.add("VIEW")
+                    creates[_first_name(sql)] = sql
+                    self._make_trial(conn, sql)
+                elif sql.startswith("INSERT INTO "):
+                    # The driver and the server read all of it, and nothing is written.
+                    self._run(conn, f"EXPLAIN {_renamed(sql)}")
+                elif trigger := _TRIGGER.match(sql):
+                    table = quote(trigger[3].strip("`"))
+                    if table in creates:
+                        self._make_trial(conn, creates[table])
+                    else:
+                        self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
+                        self._run(conn, f"CREATE TABLE {TRIAL} LIKE {table}")
+                    head = f"{trigger[1]}{TRIAL}{trigger[2]}{TRIAL}"
+                    self._run(conn, head + sql[trigger.end() :])
+                elif not view_proven and _VIEW.match(sql):
+                    view_proven = True
                     self._run(conn, f"CREATE OR REPLACE VIEW {TRIAL}_view AS SELECT 1")
         except self._driver_error(conn) as exc:
             raise BackupError(
@@ -426,6 +442,16 @@ class MySQLEngine(Engine):
             with suppress(Exception):
                 self._run(conn, f"DROP VIEW IF EXISTS {TRIAL}_view")
                 self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
+
+    def _make_trial(self, conn: sa.Connection, create: str) -> None:
+        self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
+        body = _CONSTRAINT.sub(lambda m: f"{TRIAL}_{m.start()}", create)
+        self._run(conn, _renamed(body))
+
+    def prove(self, path: Path) -> None:
+        with self.engine.connect() as conn:
+            self._session(conn)
+            self._prove(conn, path, set())
 
     # Locks
 
@@ -459,6 +485,17 @@ class MySQLEngine(Engine):
                         self._run(conn, f"KILL {owner}")
                 time.sleep(0.5)
         raise BackupError("A migration is still running on the database server")
+
+
+def _first_name(sql: str) -> str:
+    found = _QUOTED.search(sql)
+    assert found is not None
+    return found[0]
+
+
+def _renamed(sql: str) -> str:
+    """The statement, about the trial table instead."""
+    return _QUOTED.sub(TRIAL, sql, count=1)
 
 
 def _table_starts(name: str) -> tuple[str, str]:

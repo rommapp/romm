@@ -107,6 +107,12 @@ class Engine(ABC):
     def dump(self, path: Path, progress: Progress | None = None) -> Snapshot:
         """Write the whole database to `path` from one consistent view of it."""
 
+    def prove(self, path: Path) -> None:  # noqa: B027
+        """Raise if the server would refuse to take the backup in `path` back.
+
+        Only for servers that can't roll a failed restore back.
+        """
+
     @abstractmethod
     def snapshot(self, tables: frozenset[str] | None = None) -> Snapshot:
         """Digest the database as it is now, without writing it anywhere."""

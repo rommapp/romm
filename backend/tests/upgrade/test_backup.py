@@ -338,26 +338,52 @@ def test_a_backup_disk_that_fills_up_halfway_a_table_is_an_error(
     assert failed
 
 
+@pytest.mark.parametrize(
+    ("good", "refused"),
+    [
+        # As from a server with collations this one does not have.
+        (rb"COLLATE=\w+", b"COLLATE=utf8mb4_from_later"),
+        (rb"(INSERT INTO `users` .*?VALUES \()", rb"\1'unended, "),
+    ],
+    ids=["table", "row"],
+)
 def test_a_backup_the_server_cannot_take_back_drops_nothing(
-    engine: Engine, tmp_path: Path
+    engine: Engine, tmp_path: Path, good: bytes, refused: bytes
 ):
     if engine.engine.dialect.name == "postgresql":
         pytest.skip("PostgreSQL rolls back instead")
     before = _everything(engine.engine)
     path = tmp_path / "database.sql.zst"
     snapshot = engine.dump(path)
-    # As from a server with collations this one does not have.
-    script = re.sub(
-        rb"COLLATE=\w+",
-        b"COLLATE=utf8mb4_from_later",
-        zstd.decompress(path.read_bytes()),
-    )
+    engine.prove(path)
+    script, count = re.subn(good, refused, zstd.decompress(path.read_bytes()))
+    assert count
     path.write_bytes(zstd.compress(script))
+    with pytest.raises(BackupError, match="can't take the backup back"):
+        engine.prove(path)
     with pytest.raises(
         BackupError, match="can't take the backup back.*free some space"
     ):
         engine.restore(path, snapshot)
     assert _everything(engine.engine) == before
+
+
+def test_a_trigger_with_quotes_comes_back(engine: Engine, tmp_path: Path):
+    if engine.engine.dialect.name == "postgresql":
+        pytest.skip("MariaDB and MySQL only")
+    trigger = (
+        "CREATE TRIGGER romm_quotes BEFORE INSERT ON users FOR EACH ROW "
+        "SET @seen = CONCAT(NEW.name, 'it''s ', 'who?')"
+    )
+    with engine.engine.connect() as conn:
+        cursor = conn.connection.cursor()
+        cursor.execute(trigger)
+        cursor.close()
+    path = tmp_path / "database.sql.zst"
+    snapshot = engine.dump(path)
+    engine.prove(path)
+    engine.restore(path, snapshot)
+    assert snapshot.differences(engine.snapshot()) == []
 
 
 def test_quotes_and_question_marks_come_back(engine: Engine, tmp_path: Path):
