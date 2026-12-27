@@ -14,6 +14,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from joserfc.errors import InvalidClaimError
 from tests.audit_events import recorded_events
+from tests.auth_helpers import user_headers
 from tests.factories import make_device_token
 from tests.ra_connect_stub import (
     INVALID_CREDENTIALS,
@@ -32,12 +33,17 @@ from endpoints import user as user_endpoints
 from endpoints.responses.identity import UserSchema
 from handler.auth import base_handler as auth_handler_module
 from handler.auth import permission_events
-from handler.auth.base_handler import auth_handler, oauth_handler
+from handler.auth.base_handler import (
+    MAX_INVITE_EXPIRY_SECONDS,
+    auth_handler,
+    oauth_handler,
+)
 from handler.auth.constants import SESSION_COOKIE_NAME
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.database import (
     db_device_handler,
     db_notification_handler,
+    db_permission_handler,
     db_user_handler,
 )
 from handler.database.users_handler import DBUsersHandler
@@ -47,6 +53,7 @@ from handler.socket_handler import ADMIN_ROOM, socket_handler
 from islands.streaming.containers.ra_login import ra_login_for_activate
 from models.device import Device
 from models.notification import NotificationKind
+from models.permission import PermAction, PermEntity
 from models.user import Role, User
 from utils.secret_box import seal
 
@@ -1530,6 +1537,87 @@ def test_the_serialized_user_says_only_whether_a_login_is_linked(
         assert sealed not in text
         assert "tok456secret" not in text
         assert "ra_login_sealed" not in text
+
+
+def _register(client, token: str, username: str = "invitee"):
+    return client.post(
+        "/api/users/register",
+        json={
+            "username": username,
+            "email": "",
+            "password": "a-good-password",
+            "token": token,
+        },
+    )
+
+
+@pytest.mark.parametrize("change", ["demoted", "disabled", "deleted"])
+def test_an_admin_invite_stops_working_when_its_inviter_is_no_admin(
+    client, admin_user: User, change: str
+):
+    inviter = db_user_handler.add_user(
+        User(username="other_admin", hashed_password="x", role=Role.ADMIN)
+    )
+    token = auth_handler.generate_invite_link_token(inviter, role="admin")
+
+    if change == "deleted":
+        db_user_handler.delete_user(inviter.id)
+    else:
+        db_user_handler.update_user(
+            inviter.id,
+            {"role": Role.USER} if change == "demoted" else {"enabled": False},
+        )
+
+    assert _register(client, token).status_code == HTTPStatus.BAD_REQUEST
+    assert db_user_handler.get_user_by_username("invitee") is None
+
+
+def test_a_user_managers_invite_lasts_as_long_as_their_grant(
+    client, admin_user: User, viewer_user: User
+):
+    write = (PermEntity.USERS, PermAction.WRITE)
+    db_permission_handler.replace_user_overrides(
+        viewer_user.id, [(*write, True, False)]
+    )
+    used, unused = (
+        auth_handler.generate_invite_link_token(viewer_user, role="user")
+        for _ in range(2)
+    )
+    assert _register(client, used, "invitee_1").status_code == HTTPStatus.CREATED
+
+    db_permission_handler.replace_user_overrides(
+        viewer_user.id, [(*write, False, False)]
+    )
+
+    assert _register(client, unused, "invitee_2").status_code == HTTPStatus.BAD_REQUEST
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_nobody_can_invite_before_there_is_an_admin(
+    client, viewer_user: User, signed_in: bool
+):
+    response = client.post(
+        "/api/users/invite-link",
+        params={"role": "admin"},
+        headers=user_headers(viewer_user) if signed_in else {},
+    )
+
+    assert response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+
+
+@pytest.mark.parametrize("expiration", [MAX_INVITE_EXPIRY_SECONDS + 1, 10**18])
+def test_an_invite_cannot_outlast_the_maximum(
+    client, access_token: str, expiration: int
+):
+    def invite(seconds: int):
+        return client.post(
+            "/api/users/invite-link",
+            params={"role": "user", "expiration": seconds},
+            headers={"Authorization": f"Bearer {access_token}"},
+        ).status_code
+
+    assert invite(expiration) == HTTPStatus.BAD_REQUEST
+    assert invite(MAX_INVITE_EXPIRY_SECONDS) == HTTPStatus.CREATED
 
 
 async def test_disabling_a_user_ends_their_sessions(

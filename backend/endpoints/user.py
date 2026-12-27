@@ -32,7 +32,7 @@ from handler.audit_handler import (
     client_ip,
     record,
 )
-from handler.auth.base_handler import auth_handler
+from handler.auth.base_handler import MAX_INVITE_EXPIRY_SECONDS, auth_handler
 from handler.auth.constants import Scope
 from handler.auth.dependencies import (
     assert_admin_for_admin,
@@ -261,17 +261,14 @@ def add_user(
 @protected_route(
     router.post,
     "/invite-link",
-    [],
+    [Scope.USERS_WRITE],
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The role is not valid, or the expiration is not a positive number."
+            "description": "The role is not valid, or the expiration is not positive or is too long."
         },
         status.HTTP_403_FORBIDDEN: {
-            "description": (
-                "An admin exists and the caller lacks the `users.write` scope, or"
-                " the link is for an admin and the caller is not one."
-            )
+            "description": "The link is for an admin, and the caller is not one."
         },
     },
 )
@@ -282,7 +279,7 @@ def create_invite_link(
         Query(
             description=(
                 "The role of the invited user: `user` or `admin`. Only an admin"
-                " can invite an admin, unless no admin exists yet."
+                " can invite an admin."
             )
         ),
     ],
@@ -291,20 +288,13 @@ def create_invite_link(
         Query(
             description=(
                 "The lifetime of the link, in seconds. Defaults to"
-                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed."
+                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed. At"
+                " most 30 days, or that default when it is longer."
             )
         ),
     ] = None,
 ) -> InviteLinkSchema:
-    """Create an invite link that lets someone register a user with the given role."""
-
-    admins_exist = len(db_user_handler.get_admin_users()) > 0
-
-    if Scope.USERS_WRITE not in request.auth.scopes and admins_exist:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden",
-        )
+    """Create an invite link that lets someone register a user with the given role. It stops working if the caller loses the right to create it."""
 
     if role not in [r.value for r in Role]:
         msg = f"Role {role} is not valid"
@@ -314,12 +304,11 @@ def create_invite_link(
             detail=msg,
         )
 
-    if admins_exist:
-        assert_admin_for_admin(
-            request,
-            Role.coerce(role),
-            "Only an administrator can create admin invite links",
-        )
+    assert_admin_for_admin(
+        request,
+        Role.coerce(role),
+        "Only an administrator can create admin invite links",
+    )
 
     if expiration is not None and expiration <= 0:
         msg = "Invite link expiration must be a positive integer"
@@ -327,6 +316,12 @@ def create_invite_link(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=msg,
+        )
+
+    if expiration is not None and expiration > MAX_INVITE_EXPIRY_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invite link expiration must be at most {MAX_INVITE_EXPIRY_SECONDS} seconds",
         )
 
     token = auth_handler.generate_invite_link_token(

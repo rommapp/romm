@@ -37,6 +37,7 @@ from handler.auth.constants import (
     ALGORITHM,
     CLIENT_TOKEN_PREFIX,
     DEFAULT_OAUTH_TOKEN_EXPIRY,
+    Scope,
     TokenPurpose,
 )
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
@@ -446,6 +447,7 @@ class AuthHandler:
 
         to_encode = {
             "sub": user.username,
+            "uid": user.id,
             "type": TokenPurpose.INVITE,
             "role": role.upper(),
             "iat": int(now.timestamp()),
@@ -495,7 +497,8 @@ class AuthHandler:
         return role
 
     def _decode_invite_link_token(self, token: str) -> tuple[str, str]:
-        """Decode an invite link token and return its `(jti, role)`."""
+        """Decode an invite link token and return its `(jti, role)`, refusing one
+        whose inviter could no longer create it."""
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
         except (JoseError, ValueError) as exc:
@@ -509,10 +512,29 @@ class AuthHandler:
 
         jti = payload.claims.get("jti")
         role = payload.claims.get("role", "USER").upper()
-        if not jti:
+        if not jti or not self._inviter_may_grant(payload.claims, role):
             raise _invite_token_spent()
 
         return jti, role
+
+    @staticmethod
+    def _inviter_may_grant(claims: dict[str, Any], role: str) -> bool:
+        """Whether the account that created an invite may still invite this role."""
+        from handler.database import db_user_handler
+
+        # Links created before `uid` was added only name the inviter.
+        user_id = claims.get("uid")
+        inviter = (
+            db_user_handler.get_user(user_id)
+            if user_id is not None
+            else db_user_handler.get_user_by_username(claims.get("sub") or "")
+        )
+        if inviter is None or not inviter.enabled:
+            return False
+        admin = models.user.Role.ADMIN
+        if models.user.Role.coerce(role) == admin and inviter.role != admin:
+            return False
+        return Scope.USERS_WRITE in inviter.oauth_scopes
 
 
 class OAuthHandler:

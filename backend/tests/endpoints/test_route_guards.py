@@ -54,7 +54,6 @@ PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
         "endpoints.heartbeat.create_setup_platforms",
         "endpoints.heartbeat.get_setup_library_info",
         "endpoints.user.add_user",
-        "endpoints.user.create_invite_link",
     }
 )
 
