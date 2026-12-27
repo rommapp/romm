@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { RomArcadeDBMetadata } from "@/__generated__";
 import { RIcon, RTag, type RTagTone } from "@/lib";
+import { webUrl } from "@/utils/externalUrl";
 import { METADATA_PROVIDER_INFO } from "@/utils/metadataProviderInfo";
 
 defineOptions({ inheritAttrs: false });
@@ -98,7 +99,9 @@ const historyCopyright = computed(
     props.metadata.history_copyright_short?.trim() ||
     "",
 );
-const sourceUrl = computed(() => props.metadata.arcadedb_url || ARCADEDB_URL);
+const sourceUrl = computed(
+  () => webUrl(props.metadata.arcadedb_url) ?? ARCADEDB_URL,
+);
 </script>
 
 <template>
