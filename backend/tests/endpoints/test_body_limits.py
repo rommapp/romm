@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi import status
 
@@ -8,6 +10,7 @@ from handler.middleware.upload_size_middleware import (
     MAX_BODY_BYTES,
 )
 from models.collection import Collection
+from utils.forms import MAX_FORM_TEXT_BYTES
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -68,3 +71,43 @@ def test_a_text_field_of_an_upload_route_is_held_to_the_json_limit(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "exceeded maximum size" in response.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/snapshots"),
+        ("POST", "/api/saves?rom_id={rom}"),
+        ("POST", "/api/states?rom_id={rom}"),
+        ("POST", "/api/firmware?platform_id=1"),
+        ("POST", "/api/collections"),
+        ("PUT", "/api/roms/{rom}"),
+        ("PUT", "/api/users/{user}"),
+    ],
+)
+def test_the_text_of_an_upload_is_bounded_in_total(
+    client, admin_user, access_token, rom, method, path
+):
+    part = "x" * (MAX_FORM_TEXT_BYTES // 4)
+    response = client.request(
+        method,
+        path.format(rom=rom.id, user=admin_user.id),
+        data={f"field{i}": part for i in range(5)},
+        files={"unused": ("", b"")},
+        headers=_auth(access_token),
+    )
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE
+
+
+def test_a_rom_edit_with_much_metadata_fits(client, access_token, rom):
+    metadata = json.dumps({"summary": "x" * (MAX_BODY_BYTES // 2)})
+    fields = ("raw_igdb_metadata", "raw_moby_metadata", "raw_ss_metadata")
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        data=dict.fromkeys(fields, metadata),
+        files={"unused": ("", b"")},
+        headers=_auth(access_token),
+    )
+
+    assert response.status_code == status.HTTP_200_OK

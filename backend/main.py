@@ -139,6 +139,8 @@ before any route, so the routes don't list them:
   server allows (413).
 - **401** or **413**: a body over 64 KiB without valid credentials (401), or one over
   1 MiB (8 MiB on `/api/sync/negotiate`) on a route that takes no files (413).
+- **400** or **413**: a form with more than 100 text fields or a field over 1 MiB
+  (400), or with more than 2 MiB of text in all (413). Files don't count.
 """
 
 app = FastAPI(

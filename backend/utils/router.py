@@ -7,6 +7,8 @@ from fastapi import Path, Query
 from fastapi.types import DecoratedCallable
 from pydantic import BaseModel
 
+from utils.forms import BoundedFormRoute
+
 RomIdPath = Annotated[int, Path(description="The ID of the rom.", ge=1)]
 RomIdQuery = Annotated[int, Query(description="The ID of the rom.")]
 OrderDirQuery = Annotated[
@@ -21,7 +23,13 @@ class APIRouter(FastAPIRouter):
     trailing slashes, without requiring a redirect or duplicating the route definition.
 
     Reference: https://github.com/fastapi/fastapi/discussions/7298
+
+    Its routes also bound the forms they read, see `utils.forms`.
     """
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault("route_class", BoundedFormRoute)
+        super().__init__(**kwargs)
 
     def api_route(
         self, path: str, *, include_in_schema: bool = True, **kwargs: Any
