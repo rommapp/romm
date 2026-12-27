@@ -1,6 +1,8 @@
 """Bring what a user already has open in line with their new permissions."""
 
 import asyncio
+from collections.abc import Collection
+from typing import Final
 
 from config import DISABLE_LOGS_VIEWER
 from handler.database import db_client_token_handler, db_rom_handler
@@ -11,10 +13,13 @@ from handler.socket_handler import (
     socket_handler,
 )
 from islands.netplay.endpoints.sockets import close_unplayable_rooms
-from islands.streaming.sessions.revocation import enforce_access
+from islands.streaming.sessions.revocation import enforce_access, enforce_on_games
 from logger.logger import log
 from models.user import Role, User
 from utils.background_tasks import fire_and_forget
+
+# How long rating changes gather before one check covers them all.
+RATING_CHECK_DELAY_SECONDS: Final = 1.0
 
 
 async def _broadcast_permissions_changed(user_id: int) -> None:
@@ -61,3 +66,32 @@ async def apply_role_change(user: User) -> None:
         ADMIN_ROOM,
         joined=user.role == Role.ADMIN and not DISABLE_LOGS_VIEWER,
     )
+
+
+async def close_unplayable_games(rom_ids: Collection[int]) -> None:
+    """End the streams and netplay seats of users these ROMs' new age ratings hide them from."""
+    await asyncio.gather(
+        close_unplayable_rooms(rom_ids=rom_ids), enforce_on_games(rom_ids)
+    )
+
+
+class RatingChanges:
+    """The ROMs whose age rating a scan changed, checked many at a time.
+
+    A check reads the running games, not the ROMs, so its cost follows those.
+    """
+
+    def __init__(self) -> None:
+        self._rom_ids: set[int] = set()
+        self._check: asyncio.Task[None] | None = None
+
+    def add(self, rom_id: int) -> None:
+        self._rom_ids.add(rom_id)
+        if self._check is None or self._check.done():
+            self._check = fire_and_forget(self._close_unplayable())
+
+    async def _close_unplayable(self) -> None:
+        while self._rom_ids:
+            await asyncio.sleep(RATING_CHECK_DELAY_SECONDS)
+            rom_ids, self._rom_ids = self._rom_ids, set()
+            await close_unplayable_games(rom_ids)

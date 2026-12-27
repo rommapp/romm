@@ -1,7 +1,7 @@
 """Ending the streams, and the seats in others' rooms, that a user's access no longer covers."""
 
 import asyncio
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Iterable
 from typing import Final
 
 from config import KIOSK_MODE
@@ -66,13 +66,28 @@ def may_watch(user_id: int, session: StreamingSession) -> bool:
 async def enforce_access(user_ids: Collection[int]) -> None:
     """End the users' live sessions they may no longer play, and unseat them from
     the rooms they may no longer watch."""
+    await _enforce_on_rooms(
+        lambda session: session.get("user_id") in user_ids
+        or bool(session.get("multiplayer")),
+        user_ids,
+    )
+
+
+async def enforce_on_games(rom_ids: Collection[int]) -> None:
+    """End the live sessions of these games whose player may no longer play them,
+    and unseat the guests who may no longer watch."""
+    await _enforce_on_rooms(lambda session: session.get("rom_id") in rom_ids, None)
+
+
+async def _enforce_on_rooms(
+    concerned: Callable[[StreamingSession], bool], user_ids: Collection[int] | None
+) -> None:
+    """Check the users, or everyone when None, in each room `concerned` picks."""
     grouped = containers_by_key()
     checks = []
     try:
         async for session_key, session in iter_live_sessions():
-            if session.get("user_id") not in user_ids and not session.get(
-                "multiplayer"
-            ):
+            if not concerned(session):
                 continue
             container = container_for_session(
                 grouped, session_key, session.get("platform")
@@ -87,7 +102,9 @@ async def enforce_access(user_ids: Collection[int]) -> None:
 
 
 async def _enforce_on_room(
-    container: ResolvedContainer, session_key: str, user_ids: Collection[int]
+    container: ResolvedContainer,
+    session_key: str,
+    user_ids: Collection[int] | None,
 ) -> None:
     # A swap or join under way was checked against the old access, so wait for it.
     while True:
@@ -99,7 +116,7 @@ async def _enforce_on_room(
                 host_id = session.get("user_id")
                 ending = (
                     isinstance(host_id, int)
-                    and host_id in user_ids
+                    and (user_ids is None or host_id in user_ids)
                     and not may_play(host_id, session)
                 )
                 if not ending:
@@ -125,19 +142,28 @@ async def _enforce_on_room(
         )
 
 
-async def _unseat_guests(
-    container: ResolvedContainer, session: StreamingSession, user_ids: Collection[int]
-) -> None:
-    """Take the users out of a room they may no longer watch, leaving everyone else in it."""
-    # The shared visitor has no account to be named by, whoever's access changed.
-    candidates = {*user_ids, KIOSK_USER_ID} if KIOSK_MODE else user_ids
-    revoked = {
+def _revoked_guests(session: StreamingSession, user_ids: Iterable[int]) -> set[int]:
+    return {
         user_id
-        for user_id in candidates
+        for user_id in user_ids
         if user_id != session.get("user_id") and not may_watch(user_id, session)
     }
-    if not revoked:
-        return
+
+
+async def _unseat_guests(
+    container: ResolvedContainer,
+    session: StreamingSession,
+    user_ids: Collection[int] | None,
+) -> None:
+    """Take the users, or any guest when None, out of a room they may no longer
+    watch, leaving everyone else in it."""
+    revoked: set[int] | None = None
+    if user_ids is not None:
+        # The shared visitor has no account to be named by, whoever's access changed.
+        candidates = {*user_ids, KIOSK_USER_ID} if KIOSK_MODE else user_ids
+        revoked = _revoked_guests(session, candidates)
+        if not revoked:
+            return
     unseated: set[int] = set()
     for attempt in range(_UNSEAT_ATTEMPTS):
         if attempt:
@@ -146,6 +172,10 @@ async def _unseat_guests(
         if status is None:
             continue
         seated = game_swap.seated_users(status)
+        if revoked is None:
+            revoked = _revoked_guests(
+                session, (i for i in seated if isinstance(i, int))
+            )
         for user_id in (revoked & seated.keys()) - unseated:
             if await asyncio.to_thread(
                 webstation.unseat, container, user_id, seated[user_id]

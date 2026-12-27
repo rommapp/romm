@@ -9,7 +9,10 @@ import pytest
 from tests.factories import make_device_token
 
 from handler.auth.constants import Scope
-from handler.auth.permission_events import emit_permissions_changed
+from handler.auth.permission_events import (
+    close_unplayable_games,
+    emit_permissions_changed,
+)
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -654,6 +657,18 @@ class TestPermissionChange:
         await emit_permissions_changed(2)
 
         close.assert_not_awaited()
+
+    async def test_a_new_rating_checks_every_player_of_that_game(
+        self, server, rooms, authorized, close
+    ):
+        await self._join_two(rooms)
+        rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+
+        await close_unplayable_games([ROM_ID + 1])
+        close.assert_not_awaited()
+
+        await close_unplayable_games([ROM_ID])
+        close.assert_awaited_once_with("sid")
 
     async def test_a_password_guest_stays(self, server, rooms, authorized, close):
         await self._join_two(rooms, password="hunter2")

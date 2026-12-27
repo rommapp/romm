@@ -393,13 +393,24 @@ async def join_room(
     return None, current_room["players"]
 
 
-async def close_unplayable_rooms(user_ids: Collection[int]) -> None:
-    """Disconnect the users' sockets from rooms whose ROM they may no longer play.
+async def close_unplayable_rooms(
+    user_ids: Collection[int] | None = None, *, rom_ids: Collection[int] | None = None
+) -> None:
+    """Disconnect sockets from rooms whose ROM their user may no longer play.
 
-    Relayed events carry no access check, so a permission change is applied here.
+    Relayed events carry no access check, so a change of access is applied here.
+
+    Args:
+        user_ids: Only these users' sockets, when given.
+        rom_ids: Only the rooms on these ROMs, when given.
     """
+    game_ids = None if rom_ids is None else {str(rom_id) for rom_id in rom_ids}
     try:
-        session_ids = list(await netplay_handler.get_all())
+        session_ids = [
+            session_id
+            for session_id, room in (await netplay_handler.get_all()).items()
+            if game_ids is None or room["game_id"] in game_ids
+        ]
     except Exception:  # noqa: BLE001
         log.warning("Failed to list netplay rooms", exc_info=True)
         return
@@ -410,14 +421,16 @@ async def close_unplayable_rooms(user_ids: Collection[int]) -> None:
             log.warning("Failed to close netplay sockets", exc_info=True)
 
 
-async def _close_unplayable_sockets(session_id: str, user_ids: Collection[int]) -> None:
+async def _close_unplayable_sockets(
+    session_id: str, user_ids: Collection[int] | None
+) -> None:
     # Taking the lock waits for a join that read the permissions before they changed.
     async with netplay_handler.lock(session_id):
         room = await netplay_handler.get(session_id)
     if room is None:
         return
     for socket_id, user_id in room.get("accounts", {}).items():
-        if user_id not in user_ids:
+        if user_ids is not None and user_id not in user_ids:
             continue
         user = db_user_handler.get_user(user_id)
         if user and _playable_rom_id(

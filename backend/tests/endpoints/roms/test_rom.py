@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
-from tests.auth_helpers import hide
+from tests.auth_helpers import bearer, hide
 from tests.factories import make_platform, make_rom
 from tests.utils.test_images import png_header_bytes
 
@@ -5214,3 +5214,23 @@ def test_get_rom_by_metadata_provider_skips_a_hidden_rom_sharing_the_id(
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"] == second_rom.id
+
+
+def test_a_changed_rating_checks_who_is_playing(
+    client: TestClient, access_token: str, rom: Rom, mocker: Any
+):
+    close = mocker.patch("endpoints.roms.close_unplayable_games", AsyncMock())
+
+    def edit(**request: Any) -> int:
+        client.put(
+            f"/api/roms/{rom.id}", headers=bearer(access_token), **request
+        ).raise_for_status()
+        calls: int = close.call_count
+        close.reset_mock()
+        return calls
+
+    rated = {"raw_manual_metadata": json.dumps({"age_ratings": ["PEGI:18"]})}
+    assert edit(data=rated) == 1
+    assert edit(data={"summary": "Another"}) == 0
+    # Losing the rating hides it from users who may not see unrated games.
+    assert edit(data={"raw_manual_metadata": json.dumps({"age_ratings": []})}) == 1

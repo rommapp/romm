@@ -16504,16 +16504,23 @@ def test_swap_game_relaunches_in_the_same_room(client, access_token, admin_user)
         assert (
             _candidates(client, access_token, "ps2", collection.id).status_code == 200
         )
-        with _swap_broker(
-            {
-                "game_id": before["broker_session_id"],
-                "state_saved": True,
-                "state_slot": 0,
-            }
-        ) as fake:
+        with (
+            _swap_broker(
+                {
+                    "game_id": before["broker_session_id"],
+                    "state_saved": True,
+                    "state_slot": 0,
+                }
+            ) as fake,
+            patch(
+                "islands.streaming.endpoints.swap.enforce_on_games", AsyncMock()
+            ) as enforce,
+        ):
             r = _swap(client, access_token, "ps2", game_b.id)
         after = json.loads(_session_raw(station))
 
+    # Whoever lost the new game while the old one was saving is checked again.
+    enforce.assert_called_once_with([game_b.id])
     assert r.status_code == 200, r.text
     assert r.json()["platform"] == "ngc"
     assert r.json()["rom_id"] == game_b.id

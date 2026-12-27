@@ -83,6 +83,7 @@ from handler.auth.dependencies import (
     visible_platform_or_404,
     visible_rom_or_404,
 )
+from handler.auth.permission_events import close_unplayable_games
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
@@ -2476,6 +2477,8 @@ async def update_rom(
         refreshed = db_rom_handler.get_rom(id)
         if not refreshed:
             raise RomNotFoundInDatabaseException(id)
+        if refreshed.min_age != rom.min_age:
+            fire_and_forget(close_unplayable_games([id]))
         rom = refreshed
 
         db_rom_handler.invalidate_filter_values_cache()
@@ -2794,6 +2797,8 @@ async def update_rom(
         refreshed = db_rom_handler.get_rom(id)
         if not refreshed:
             raise RomNotFoundInDatabaseException(id)
+    if refreshed.min_age != rom.min_age:
+        fire_and_forget(close_unplayable_games([id]))
     _record_rom_update(request, rom, refreshed, artwork=edits_media)
     rom = refreshed
 

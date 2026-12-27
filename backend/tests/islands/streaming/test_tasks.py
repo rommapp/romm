@@ -7,12 +7,18 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import event
 from tests.auth_helpers import hide
 from tests.factories import make_rom
 from tests.islands.streaming.stubs import exit_pulls_spawned_inline
 
-from handler.auth.permission_events import emit_permissions_changed
-from handler.database import db_permission_handler, db_user_handler
+from handler.auth import permission_events
+from handler.auth.permission_events import (
+    close_unplayable_games,
+    emit_permissions_changed,
+)
+from handler.database import db_permission_handler, db_rom_handler, db_user_handler
+from handler.database.base_handler import sync_engine
 from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
 from islands.streaming import session_store
 from islands.streaming.config import (
@@ -348,6 +354,17 @@ def _revoke(user: User, action: PermAction) -> None:
     )
 
 
+def _rate(rom: Rom, pegi: str) -> None:
+    db_rom_handler.update_rom(
+        rom.id,
+        {
+            "igdb_metadata": {
+                "age_ratings": [{"category": "PEGI", "rating": pegi}],
+            }
+        },
+    )
+
+
 class TestAccessChange:
     """A stream, or a seat in one, lasts only while its user may still have it."""
 
@@ -425,6 +442,71 @@ class TestAccessChange:
             assert await _stored(N64) is None
         stop.assert_awaited_once()
 
+    async def test_a_lowered_age_limit_ends_the_stream(
+        self, stop, rom: Rom, viewer_user: User
+    ):
+        _rate(rom, "16")
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+
+            db_user_handler.update_user(viewer_user.id, {"age_limit": 16})
+            await self._change_permissions(viewer_user)
+            assert await _stored(N64) is not None
+
+            db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
+            await self._change_permissions(viewer_user)
+            assert await _stored(N64) is None
+
+    async def test_a_raised_rating_ends_the_streams_it_hides(
+        self, stop, rom: Rom, viewer_user: User, editor_user: User
+    ):
+        db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
+        with _streaming(N64, PSX):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+            await _hold(PSX, idle_seconds=0, rom_id=rom.id, user_id=editor_user.id)
+
+            _rate(rom, "18")
+            await close_unplayable_games([rom.id])
+
+            assert await _stored(N64) is None
+            assert await _stored(PSX) is not None
+
+    async def test_many_rated_games_cost_no_query_when_none_is_played(
+        self, stop, rom: Rom, viewer_user: User
+    ):
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+
+            statements: list[str] = []
+
+            def record(_conn, _cursor, statement, *_args) -> None:
+                statements.append(statement)
+
+            event.listen(sync_engine, "before_cursor_execute", record)
+            try:
+                await close_unplayable_games(range(rom.id + 1, rom.id + 5000))
+            finally:
+                event.remove(sync_engine, "before_cursor_execute", record)
+
+        assert statements == []
+
+    async def test_a_scans_rating_changes_are_checked_together(self, mocker):
+        mocker.patch.object(permission_events, "RATING_CHECK_DELAY_SECONDS", 0.01)
+        close = mocker.patch.object(
+            permission_events, "close_unplayable_games", AsyncMock()
+        )
+        changes = permission_events.RatingChanges()
+        for rom_id in range(500):
+            changes.add(rom_id)
+        await wait_for_background_tasks()
+        changes.add(500)
+        await wait_for_background_tasks()
+
+        assert [call.args[0] for call in close.await_args_list] == [
+            set(range(500)),
+            {500},
+        ]
+
     async def test_a_swap_under_way_is_checked_once_it_ends(
         self, mocker, stop, rom: Rom, viewer_user: User, platform: Platform
     ):
@@ -490,6 +572,23 @@ class TestGuestAccessChange:
     ):
         hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
         await self._change(admin_user, rom, viewer_user)
+        self._assert_unseated(broker, viewer_user)
+
+    async def test_a_raised_rating_unseats_only_the_guests_it_hides(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
+        _rate(rom, "18")
+        with _streaming(N64):
+            await _hold(
+                N64,
+                idle_seconds=0,
+                rom_id=rom.id,
+                user_id=admin_user.id,
+                multiplayer=True,
+            )
+            await revocation.enforce_on_games([rom.id])
+            assert await _stored(N64) is not None
         self._assert_unseated(broker, viewer_user)
 
     async def test_a_lost_streaming_grant_unseats_the_guest(

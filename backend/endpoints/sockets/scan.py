@@ -38,6 +38,7 @@ from exceptions.socket_exceptions import (
 )
 from handler.audit_handler import AuditActor, record
 from handler.auth.constants import Scope
+from handler.auth.permission_events import RatingChanges
 from handler.auth.permissions import resolve_permissions
 from handler.database import (
     db_collection_handler,
@@ -120,6 +121,7 @@ from models.rom import Rom, RomFile
 from models.user import User
 from tasks.tasks import update_job_meta
 from utils import emoji
+from utils.background_tasks import wait_for_background_tasks
 from utils.context import initialize_context
 from utils.gamelist_exporter import GamelistExporter
 from utils.pegasus_exporter import PegasusExporter
@@ -639,6 +641,7 @@ async def _identify_rom(
     scanned_rom_ids: set[int],
     cnfg: Config | None = None,
     shared_fs_names: frozenset[str] = frozenset(),
+    rating_changes: RatingChanges | None = None,
     twin_platform_ids: Collection[int] | None = None,
 ) -> None:
     # Break early if the flag is set
@@ -829,6 +832,7 @@ async def _identify_rom(
         # The stored file rows only catch up after `sync_rom_files` below.
         scanned_files = fs_rom["files"] if should_update_files else None
 
+        previous_min_age = rom.min_age
         log.debug(f"Scanning {rom.fs_name}...")
         scanned_rom = await scan_rom(
             scan_type=scan_type,
@@ -851,6 +855,8 @@ async def _identify_rom(
 
         _added_rom = db_rom_handler.add_rom(scanned_rom)
         scanned_rom_ids.add(_added_rom.id)
+        if rating_changes is not None and _added_rom.min_age != previous_min_age:
+            rating_changes.add(_added_rom.id)
 
         if _added_rom.is_identified:
             await emit_scanning_rom(
@@ -897,6 +903,7 @@ async def _scan_selected_roms(
     audience: ScanAudience,
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
+    rating_changes: RatingChanges | None = None,
 ) -> ScanStats:
     """Scan a hand-picked set of ROMs without touching the rest of their platform.
 
@@ -953,6 +960,7 @@ async def _scan_selected_roms(
                 audience=audience,
                 scan_stats=scan_stats,
                 scanned_rom_ids=scanned_rom_ids,
+                rating_changes=rating_changes,
             )
 
     results = await asyncio.gather(
@@ -1008,6 +1016,7 @@ async def _identify_platform(
     audience: ScanAudience,
     scan_stats: ScanStats,
     scanned_rom_ids: set[int],
+    rating_changes: RatingChanges | None = None,
 ) -> ScanStats:
     # Stop the scan if the flag is set
     if redis_client.get(STOP_SCAN_FLAG):
@@ -1133,6 +1142,7 @@ async def _identify_platform(
                 scanned_rom_ids=scanned_rom_ids,
                 cnfg=cnfg,
                 shared_fs_names=shared_fs_names,
+                rating_changes=rating_changes,
                 twin_platform_ids=twin_platform_ids,
             )
 
@@ -1289,6 +1299,7 @@ async def scan_platforms(
     # Filled in by the ROM pass, and read by the post-scan work that has to know
     # which entries changed rather than how many.
     scanned_rom_ids: set[int] = set()
+    rating_changes = RatingChanges()
 
     async def finish(event: str, payload: Any, *, stopped: bool = False) -> None:
         """End the scan, reporting whatever a coalesced increment held back."""
@@ -1482,6 +1493,7 @@ async def scan_platforms(
                     audience=audience,
                     scan_stats=scan_stats,
                     scanned_rom_ids=scanned_rom_ids,
+                    rating_changes=rating_changes,
                 )
         else:
             if len(platform_list) == 0:
@@ -1506,6 +1518,7 @@ async def scan_platforms(
                     audience=audience,
                     scan_stats=scan_stats,
                     scanned_rom_ids=scanned_rom_ids,
+                    rating_changes=rating_changes,
                 )
 
             missed_platforms = db_platform_handler.mark_missing_platforms(fs_platforms)
@@ -1623,6 +1636,10 @@ async def scan_platforms(
         await finish("scan:done_ko", str(e))
         # Re-raise the exception to be caught by the error handler
         raise e
+    finally:
+        # RQ runs the job on a loop that never runs again once it returns.
+        if current_job is not None:
+            await wait_for_background_tasks()
 
     return scan_stats
 

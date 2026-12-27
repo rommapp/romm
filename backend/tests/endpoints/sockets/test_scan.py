@@ -47,6 +47,7 @@ from exceptions.socket_exceptions import ScanStoppedException
 from handler import notification_handler
 from handler import scan_handler as scan_handler_module
 from handler.audit_handler import SYSTEM_ACTOR
+from handler.auth import permission_events
 from handler.auth.constants import Scope
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
@@ -3785,6 +3786,21 @@ class TestVisibilityWhileScanning:
         )
         return audience
 
+    @pytest.mark.parametrize(("min_age", "changed"), [(18, True), (12, False)])
+    async def test_a_new_rating_is_noted(self, mocker, min_age: int, changed: bool):
+        rom = Rom(fs_name="Game.gba", fs_path="gba/roms", platform_id=1, min_age=12)
+        rom.id = 7
+        changes = Mock()
+
+        await self._scan(
+            mocker,
+            rom,
+            MagicMock(is_identified=False, id=7, min_age=min_age),
+            rating_changes=changes,
+        )
+
+        assert [c.args for c in changes.add.call_args_list] == [(7,)] * changed
+
     @pytest.mark.parametrize("hidden", [True, False])
     async def test_a_row_that_took_over_a_hide_is_not_announced(
         self, mocker, hidden: bool
@@ -3800,3 +3816,23 @@ class TestVisibilityWhileScanning:
         )
 
         assert audience.reload.called is hidden
+
+    async def test_a_scan_job_ends_only_once_its_ratings_are_checked(
+        self, patched, mocker
+    ):
+        """A job's event loop stops with it, along with any check still waiting."""
+        mocker.patch.object(scan_module, "get_current_job", return_value=Mock())
+        mocker.patch.object(permission_events, "RATING_CHECK_DELAY_SECONDS", 0.01)
+        close = mocker.patch.object(
+            permission_events, "close_unplayable_games", AsyncMock()
+        )
+
+        async def rate_one(**kwargs: Any) -> ScanStats:
+            kwargs["rating_changes"].add(7)
+            return cast(ScanStats, kwargs["scan_stats"])
+
+        mocker.patch.object(scan_module, "_identify_platform", side_effect=rate_one)
+
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        close.assert_awaited_once_with({7})
