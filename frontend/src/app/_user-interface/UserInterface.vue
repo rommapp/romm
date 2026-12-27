@@ -22,11 +22,11 @@ import DocsLink from "@/app/components/shared/DocsLink.vue";
 import LanguageSelector from "@/app/components/shared/LanguageSelector.vue";
 import { useAppLaunch } from "@/app/composables/useAppLaunch";
 import { isBoxartStyle } from "@/app/composables/useCoverArt";
-import { useCrtMode } from "@/app/composables/useCrtMode";
-import { useDebugMode } from "@/app/composables/useDebugMode";
 import { useUISettings } from "@/app/composables/useUISettings";
 import storeCollections from "@/app/stores/collections";
 import { RButton, RIcon, RSelect, RSegmentedControl } from "@/lib";
+import { useCrtMode } from "@/lib/composables/useCrtMode";
+import { useDebugMode } from "@/lib/composables/useDebugMode";
 import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 
 const { t } = useI18n();

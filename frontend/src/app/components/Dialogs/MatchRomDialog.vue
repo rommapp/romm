@@ -17,7 +17,6 @@ import type {
   SourceName,
 } from "@/app/components/MatchRom/types";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
@@ -33,6 +32,7 @@ import {
   RTextField,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 defineOptions({ inheritAttrs: false });
 

@@ -1,8 +1,8 @@
 import { defineStore } from "pinia";
 import type { PlatformSchema } from "@/__generated__";
 import platformApi from "@/app/services/api/platform";
-import { toError } from "@/app/utils/toError";
-import { uniqueBy } from "@/app/utils/uniqueBy";
+import { toError } from "@/lib/utils/toError";
+import { uniqueBy } from "@/lib/utils/uniqueBy";
 
 export type Platform = PlatformSchema;
 

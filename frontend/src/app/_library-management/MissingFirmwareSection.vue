@@ -9,7 +9,6 @@ import CachedPlatformIcon from "@/app/components/shared/CachedPlatformIcon.vue";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import PlatformSelect from "@/app/components/shared/PlatformSelect.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import firmwareApi from "@/app/services/api/firmware";
 import taskApi from "@/app/services/api/task";
@@ -25,6 +24,7 @@ import {
   RSkeletonBlock,
   RTag,
 } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 
 defineOptions({ inheritAttrs: false });

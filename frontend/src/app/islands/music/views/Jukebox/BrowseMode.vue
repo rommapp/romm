@@ -4,7 +4,6 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import PlatformIcon from "@/app/components/shared/PlatformIcon.vue";
-import { useDebouncedSearch } from "@/app/composables/useDebouncedSearch";
 import musicApi, { type MusicTrackFilters } from "@/app/islands/music/api";
 import SoundtrackPanel from "@/app/islands/music/components/Panel.vue";
 import { useTrackPager } from "@/app/islands/music/composables/useTrackPager";
@@ -18,6 +17,7 @@ import {
   RSkeletonBlock,
   RTextField,
 } from "@/lib";
+import { useDebouncedSearch } from "@/lib/composables/useDebouncedSearch";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 
 export interface BrowseEntry {

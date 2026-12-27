@@ -15,14 +15,14 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import RommLogo from "@/app/components/shared/RommLogo.vue";
 import { useNavDestinations } from "@/app/composables/useNavDestinations";
-import { useNavGlass } from "@/app/composables/useNavGlass";
-import { useNavTitle } from "@/app/composables/useNavTitle";
 import ConvertingIndicator from "@/app/islands/conversion/components/ConvertingIndicator.vue";
 import NowPlayingPill from "@/app/islands/music/components/NowPlayingPill.vue";
 import ScanningIndicator from "@/app/layouts/ScanningIndicator.vue";
 import UserMenu from "@/app/layouts/UserMenu.vue";
 import { RSegmentedControl } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useNavGlass } from "@/lib/composables/useNavGlass";
+import { useNavTitle } from "@/lib/composables/useNavTitle";
 
 defineOptions({ inheritAttrs: false });
 

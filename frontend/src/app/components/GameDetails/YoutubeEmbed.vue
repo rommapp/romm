@@ -5,8 +5,8 @@ import { useEventListener } from "@vueuse/core";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import storeHeartbeat from "@/app/stores/heartbeat";
-import { claimPlayer, releasePlayer } from "@/app/utils/releaseMedia";
 import { RButton } from "@/lib";
+import { claimPlayer, releasePlayer } from "@/lib/utils/releaseMedia";
 
 const props = defineProps<{
   videoId: string;

@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
-import { useNavGlass } from "@/app/composables/useNavGlass";
+import { useNavGlass } from "@/lib/composables/useNavGlass";
 import { stubResizeObserver } from "@/lib/test-utils/resizeObserver";
 import { usePinnedToolbar } from "./index";
 

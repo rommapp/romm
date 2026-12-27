@@ -6,8 +6,8 @@ import type {
 } from "@/__generated__";
 import api from "@/app/services/api";
 import storeUpload from "@/app/stores/upload";
-import { buildFormInput } from "@/app/utils/formData";
-import { toError } from "@/app/utils/toError";
+import { buildFormInput } from "@/lib/utils/formData";
+import { toError } from "@/lib/utils/toError";
 
 export const screenshotApi = api;
 

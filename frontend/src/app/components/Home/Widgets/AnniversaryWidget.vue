@@ -16,9 +16,9 @@ import { ROUTES } from "@/app/plugins/router";
 import romApi from "@/app/services/api/rom";
 import { NO_SIDECARS } from "@/app/stores/galleryRoms";
 import type { SimpleRom } from "@/app/stores/roms";
-import { anniversaryQuery, releaseYear } from "@/app/utils/time";
 import { RButton } from "@/lib";
 import { focusFromInput } from "@/lib/utils/autofocus";
+import { anniversaryQuery, releaseYear } from "@/lib/utils/time";
 import WidgetCard from "./WidgetCard.vue";
 
 defineOptions({ inheritAttrs: false });

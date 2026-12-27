@@ -1,7 +1,7 @@
 import { isAxiosError } from "axios";
 import Bowser from "bowser";
 import syncApi from "@/app/services/api/sync";
-import { uuidv7 } from "@/app/utils/uuid";
+import { uuidv7 } from "@/lib/utils/uuid";
 
 // One id per browser profile, sent as the device's hostname so registering
 // again finds the same device instead of adding one.

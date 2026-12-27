@@ -12,8 +12,8 @@
 // regardless of which header sits above it.
 import { ref } from "vue";
 import { useAnimatedNumber } from "@/app/composables/useAnimatedNumber";
-import { useCollapsingTitle } from "@/app/composables/useNavTitle";
 import { RTag } from "@/lib";
+import { useCollapsingTitle } from "@/lib/composables/useNavTitle";
 
 defineOptions({ inheritAttrs: false });
 

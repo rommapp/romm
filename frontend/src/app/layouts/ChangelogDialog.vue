@@ -11,11 +11,11 @@ import {
   loadMdPreview,
 } from "@/app/components/shared/asyncMarkdown";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
-import { useFetchState } from "@/app/composables/useFetchState";
-import { useThemeMode } from "@/app/composables/useThemeMode";
 import { shortenGithubLinks } from "@/app/layouts/githubLinks";
 import { toBrowserLocale } from "@/app/utils";
 import { RButton, RDialog, REmptyState, RIcon, RSpinner } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
+import { useThemeMode } from "@/lib/composables/useThemeMode";
 
 defineOptions({ inheritAttrs: false });
 

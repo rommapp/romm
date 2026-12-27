@@ -14,7 +14,6 @@ import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import SessionEndedReason from "@/app/components/Player/SessionEndedReason.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePageTitle } from "@/app/composables/usePageTitle";
 import { useSocketEvent } from "@/app/composables/useSocketEvent";
 import { usePlayingWhile } from "@/app/composables/useStageActive";
@@ -28,6 +27,7 @@ import {
 } from "@/app/islands/streaming/store";
 import { ROUTES } from "@/app/plugins/router";
 import { RAlert, RButton, RSpinner } from "@/lib";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 const { t } = useI18n();
 const route = useRoute();

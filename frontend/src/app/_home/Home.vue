@@ -22,7 +22,6 @@ import CardRow from "@/app/components/shared/CardRow.vue";
 import RecommendationReason from "@/app/components/shared/RecommendationReason.vue";
 import { useGridNav } from "@/app/composables/useGridNav";
 import { useUISettings } from "@/app/composables/useUISettings";
-import { useVisiblePoll } from "@/app/composables/useVisiblePoll";
 import LiveSessionCard from "@/app/islands/streaming/components/LiveSessionCard.vue";
 import { useStreamingStore } from "@/app/islands/streaming/store";
 import { ROUTES } from "@/app/plugins/router";
@@ -38,6 +37,7 @@ import storeRoms, { type SimpleRom } from "@/app/stores/roms";
 import { collectionCoverList } from "@/app/utils/collectionCovers";
 import { RChip, RDivider, RIcon, RSkeletonBlock } from "@/lib";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
+import { useVisiblePoll } from "@/lib/composables/useVisiblePoll";
 
 const { t } = useI18n();
 

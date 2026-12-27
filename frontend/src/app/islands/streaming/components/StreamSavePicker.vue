@@ -9,7 +9,6 @@ import type {
   SnapshotSchema,
 } from "@/__generated__";
 import AssetList from "@/app/components/shared/AssetList.vue";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import snapshotsApi from "@/app/islands/snapshots/api";
 import ChannelFan from "@/app/islands/snapshots/components/ChannelFan.vue";
 import ChannelTile from "@/app/islands/snapshots/components/ChannelTile.vue";
@@ -21,6 +20,7 @@ import {
 import type { Asset } from "@/app/utils/assets";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RSegmentedControl, type SegmentedControlItem } from "@/lib";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 export type StreamSavePick =
   | { kind: "lane"; channelId: string; snapshotId: number | null }

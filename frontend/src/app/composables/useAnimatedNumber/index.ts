@@ -5,8 +5,8 @@
 // guard, which cannot reach a ref driven by requestAnimationFrame.
 import { onScopeDispose, ref, watch, type Ref } from "vue";
 import { motion } from "@/app/tokens";
-import { tween } from "@/app/utils/tween";
 import { useReducedMotion } from "@/lib/composables/useReducedMotion";
+import { tween } from "@/lib/utils/tween";
 
 type Source = string | number | null | undefined;
 

@@ -7,8 +7,8 @@ import type {
 } from "@/__generated__";
 import collectionApi from "@/app/services/api/collection";
 import storeAuth from "@/app/stores/auth";
-import { toError } from "@/app/utils/toError";
-import { uniqueBy } from "@/app/utils/uniqueBy";
+import { toError } from "@/lib/utils/toError";
+import { uniqueBy } from "@/lib/utils/uniqueBy";
 import type { SimpleRom } from "./roms";
 
 export type Collection = CollectionSchema;

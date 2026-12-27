@@ -12,9 +12,7 @@ import SettingsSection from "@/app/components/Settings/SettingsSection.vue";
 import SettingsToggleRow from "@/app/components/Settings/SettingsToggleRow.vue";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
-import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import configApi from "@/app/services/api/config";
 import taskApi from "@/app/services/api/task";
 import storeAuth from "@/app/stores/auth";
@@ -23,6 +21,8 @@ import storeHeartbeat from "@/app/stores/heartbeat";
 import storePlatforms from "@/app/stores/platforms";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RAlert, RIcon, RSelect, RTextField, RButton, RSpinner } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
+import { useUnloadGuard } from "@/lib/composables/useUnloadGuard";
 
 const { t } = useI18n();
 const confirm = useConfirm();

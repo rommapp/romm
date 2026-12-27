@@ -10,8 +10,8 @@ import {
   WIDGETS,
 } from "@/app/components/Home/Widgets/widgets";
 import { useUISettings } from "@/app/composables/useUISettings";
-import { useVisiblePoll } from "@/app/composables/useVisiblePoll";
 import storeActivity from "@/app/stores/activity";
+import { useVisiblePoll } from "@/lib/composables/useVisiblePoll";
 
 defineOptions({ inheritAttrs: false });
 

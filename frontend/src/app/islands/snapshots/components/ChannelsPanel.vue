@@ -12,8 +12,6 @@ import type {
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useCanPlay } from "@/app/composables/useCanPlay";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useFetchState } from "@/app/composables/useFetchState";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import snapshotApi, {
@@ -50,6 +48,8 @@ import { errorMessage } from "@/app/utils/errorMessage";
 import { playerPath } from "@/app/utils/playerPath";
 import { RButton, RSegmentedControl } from "@/lib";
 import type { SegmentedControlItem } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 type View = "tiles" | "timeline";
 

@@ -15,7 +15,6 @@ import { useActivityImages } from "@/app/composables/useActivityImages";
 import { useCan } from "@/app/composables/useCan";
 import { useGridNav } from "@/app/composables/useGridNav";
 import { useSnackbar } from "@/app/composables/useSnackbar";
-import { useVisiblePoll } from "@/app/composables/useVisiblePoll";
 import streamingApi, {
   type AdminStreamingSession,
 } from "@/app/islands/streaming/api";
@@ -32,6 +31,7 @@ import {
   RTooltip,
 } from "@/lib";
 import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
+import { useVisiblePoll } from "@/lib/composables/useVisiblePoll";
 
 const { t } = useI18n();
 const activityStore = storeActivity();

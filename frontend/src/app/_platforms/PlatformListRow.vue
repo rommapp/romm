@@ -10,12 +10,12 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import PlatformIcon from "@/app/components/shared/PlatformIcon.vue";
 import { usePlatformPlayable } from "@/app/composables/usePlatformPlayable";
-import { useStaggeredEntrance } from "@/app/composables/useStaggeredEntrance";
 import {
   pendingMorphName,
   useViewTransition,
 } from "@/app/composables/useViewTransition";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useStaggeredEntrance } from "@/lib/composables/useStaggeredEntrance";
 import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
 import RTooltip from "@/lib/structural/RTooltip/RTooltip.vue";
 import PlayModeBadge from "../components/Platforms/PlayModeBadge.vue";

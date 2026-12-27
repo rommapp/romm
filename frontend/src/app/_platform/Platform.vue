@@ -30,7 +30,6 @@ import GalleryTabShell from "@/app/components/Gallery/GalleryTabShell.vue";
 import MemoryCardManager from "@/app/components/Player/MemoryCardManager.vue";
 import { useCan } from "@/app/composables/useCan";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { usePageTitle } from "@/app/composables/usePageTitle";
 import { useRouteQueryParam } from "@/app/composables/useRouteQueryParam";
 import { useSnackbar } from "@/app/composables/useSnackbar";
@@ -43,6 +42,7 @@ import storePlatforms, { type Platform } from "@/app/stores/platforms";
 import type { Events } from "@/app/types/emitter";
 import { formatBytes } from "@/app/utils";
 import type { RTabNavItem } from "@/lib";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 const { t } = useI18n();
 const route = useRoute();

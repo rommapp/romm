@@ -9,9 +9,9 @@ import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import GalleryShell from "@/app/components/Gallery/GalleryShell.vue";
 import PageHeader from "@/app/components/shared/PageHeader.vue";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import { RTag } from "@/lib";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 const { t } = useI18n();
 const route = useRoute();

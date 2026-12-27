@@ -10,7 +10,6 @@ import RenameDeviceDialog from "@/app/_devices/RenameDeviceDialog.vue";
 import { CONSOLES, consoleKindOf } from "@/app/_devices/consoles";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { useSocketEvent } from "@/app/composables/useSocketEvent";
 import deviceApi from "@/app/services/api/device";
@@ -20,6 +19,7 @@ import { formatRelativeDate } from "@/app/utils";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { cachedBrowserDeviceId } from "@/app/utils/saveSync/browserDevice";
 import { RButton, RChip, RSwitch, RTable, type RTableColumn } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
 
 const { t } = useI18n();
 const snackbar = useSnackbar();

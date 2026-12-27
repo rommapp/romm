@@ -9,8 +9,8 @@ import type {
 import { TONE_ICONS } from "@/app/composables/useSnackbar";
 import { ROUTES } from "@/app/plugins/routeNames";
 import storeAuth from "@/app/stores/auth";
-import { count, text } from "@/app/utils/eventData";
 import { STEAM_LIBRARY_SYNC_TASK } from "@/app/utils/tasks";
+import { count, text } from "@/lib/utils/eventData";
 import i18n from "@/locales";
 
 interface NotificationView {

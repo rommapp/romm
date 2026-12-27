@@ -12,7 +12,6 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import SettingsSection from "@/app/components/Settings/SettingsSection.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useFetchState } from "@/app/composables/useFetchState";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import streamingApi, {
   type AdminStreamingContainer,
@@ -20,6 +19,7 @@ import streamingApi, {
 import { ROUTES } from "@/app/plugins/router";
 import { formatTimestamp } from "@/app/utils";
 import { RButton, REmptyState, RIcon, RSpinner } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
 
 defineOptions({ inheritAttrs: false });
 

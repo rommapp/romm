@@ -6,11 +6,11 @@
 // needs its own on-stage chrome replaces the quit button via `stage-actions`.
 import { useI18n } from "vue-i18n";
 import GameCover from "@/app/components/shared/GameCover.vue";
-import { usePlayFocus } from "@/app/composables/usePlayFocus";
 import { usePlayerNav } from "@/app/composables/usePlayerNav";
 import { useStageActive } from "@/app/composables/useStageActive";
 import type { DetailedRom, SimpleRom } from "@/app/stores/roms";
 import { RButton, RCard, RSpinner } from "@/lib";
+import { usePlayFocus } from "@/lib/composables/usePlayFocus";
 
 interface Props {
   /** Full rom once loaded, or else the cover-only seed during the morph-in. */

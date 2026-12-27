@@ -5,7 +5,7 @@ import type {
   StateSchema,
 } from "@/__generated__";
 import api from "@/app/services/api";
-import { buildFormInput } from "@/app/utils/formData";
+import { buildFormInput } from "@/lib/utils/formData";
 
 export const stateApi = api;
 

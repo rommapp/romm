@@ -7,8 +7,6 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useReadingProgress } from "@/app/_rom/useReadingProgress";
 import MdPreview from "@/app/components/shared/markdownPreview";
-import { useFetchState } from "@/app/composables/useFetchState";
-import { useThemeMode } from "@/app/composables/useThemeMode";
 import {
   RButton,
   REmptyState,
@@ -17,6 +15,8 @@ import {
   RSpinner,
   RTooltip,
 } from "@/lib";
+import { useFetchState } from "@/lib/composables/useFetchState";
+import { useThemeMode } from "@/lib/composables/useThemeMode";
 
 const props = defineProps<{
   url: string;

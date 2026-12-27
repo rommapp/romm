@@ -15,9 +15,9 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import { ROUTES } from "@/app/plugins/router";
 import romApi from "@/app/services/api/rom";
 import type { SimpleRom } from "@/app/stores/roms";
-import { releaseYear } from "@/app/utils/time";
 import { RButton, RChip } from "@/lib";
 import { focusFromInput } from "@/lib/utils/autofocus";
+import { releaseYear } from "@/lib/utils/time";
 import WidgetCard from "./WidgetCard.vue";
 
 defineOptions({ inheritAttrs: false });

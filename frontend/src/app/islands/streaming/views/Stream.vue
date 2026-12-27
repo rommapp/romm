@@ -47,10 +47,8 @@ import { useActivityPresence } from "@/app/composables/useActivityPresence";
 import { useBackgroundArt } from "@/app/composables/useBackgroundArt";
 import { useCoverArt } from "@/app/composables/useCoverArt";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useMultiplayerPref } from "@/app/composables/useMultiplayerPref";
 import { usePageTitle } from "@/app/composables/usePageTitle";
-import { usePlayFocus } from "@/app/composables/usePlayFocus";
 import { usePlaySession } from "@/app/composables/usePlaySession";
 import { usePlayerNav } from "@/app/composables/usePlayerNav";
 import { romIdFromRoute } from "@/app/composables/useRouteRom";
@@ -60,7 +58,6 @@ import {
   usePlayingWhile,
   useStageActive,
 } from "@/app/composables/useStageActive";
-import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import snapshotsApi from "@/app/islands/snapshots/api";
 import streamingApi, {
   type ContainerBusyDetail,
@@ -117,6 +114,9 @@ import {
   RTooltip,
 } from "@/lib";
 import { useInputModality } from "@/lib/composables/useInputModality";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
+import { usePlayFocus } from "@/lib/composables/usePlayFocus";
+import { useUnloadGuard } from "@/lib/composables/useUnloadGuard";
 import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
 import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
 

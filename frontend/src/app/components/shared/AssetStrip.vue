@@ -10,7 +10,6 @@ import AssetLabels from "@/app/components/shared/AssetLabels.vue";
 import AssetOwnerChip from "@/app/components/shared/AssetOwnerChip.vue";
 import AssetTimestamp from "@/app/components/shared/AssetTimestamp.vue";
 import PublicBadge from "@/app/components/shared/PublicBadge.vue";
-import { useGroupFold } from "@/app/composables/useGroupFold";
 import { useStreamingStore } from "@/app/islands/streaming/store";
 import {
   byFavoriteFirst,
@@ -24,6 +23,7 @@ import {
 } from "@/app/utils/assets";
 import { toCssUrl } from "@/app/utils/css";
 import { RCheckbox, REmptyState, RExpandTransition, RIcon, RTag } from "@/lib";
+import { useGroupFold } from "@/lib/composables/useGroupFold";
 
 defineOptions({ inheritAttrs: false });
 

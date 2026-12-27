@@ -6,8 +6,8 @@ import {
 } from "@/app/_rom/_ejs/playerFirmware";
 import { writeShaderImagesAsBytes } from "@/app/_rom/_ejs/playerShaders";
 import type { SessionFile } from "@/app/islands/snapshots/session";
-import { buildFormInput } from "@/app/utils/formData";
 import { bytesEqual } from "@/app/utils/saveSync/hash";
+import { buildFormInput } from "@/lib/utils/formData";
 import { mkdirs, ppssppSavesOf } from "./ppssppSaves";
 
 /** Tears the emulator down once, however many owners ask. */

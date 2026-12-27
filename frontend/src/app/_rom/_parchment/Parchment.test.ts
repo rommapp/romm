@@ -92,7 +92,7 @@ vi.mock("@/app/stores/galleryRoms", () => ({
   default: () => ({ getRomById: () => null }),
 }));
 
-vi.mock("@/app/composables/useThemeMode", () => ({
+vi.mock("@/lib/composables/useThemeMode", () => ({
   useThemeMode: () => ({ isDark: { value: true } }),
 }));
 

@@ -13,7 +13,6 @@ import { defineAsyncComponent, onBeforeUnmount, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { provideBackgroundArt } from "@/app/composables/useBackgroundArt";
 import { installPermissionsHydration } from "@/app/composables/useCan";
-import { useDebugMode } from "@/app/composables/useDebugMode";
 import { installGalleryProvenance } from "@/app/composables/useGalleryProvenance";
 import { useGamepad } from "@/app/composables/useGamepad";
 import { prefetchPlatformIcons } from "@/app/composables/usePlatformIconCache";
@@ -39,6 +38,7 @@ import storePlatforms from "@/app/stores/platforms";
 import storePlaying from "@/app/stores/playing";
 import { installQueryNavigationGuard } from "@/app/utils/routeQuery";
 import { installBreakpointAttribute } from "@/lib/composables/useBreakpoint";
+import { useDebugMode } from "@/lib/composables/useDebugMode";
 import { useInputModality } from "@/lib/composables/useInputModality";
 import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 

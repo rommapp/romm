@@ -4,7 +4,7 @@ import {
   DEFAULT_CHANNEL_LABEL,
 } from "@/app/islands/snapshots/utils";
 import { AUTOSAVE_SLOT } from "@/app/services/api/save";
-import { uniqueBy } from "@/app/utils/uniqueBy";
+import { uniqueBy } from "@/lib/utils/uniqueBy";
 import i18n from "@/locales";
 
 /** The slot of the newest slotted save, where progress should keep going. */

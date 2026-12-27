@@ -16,7 +16,7 @@ import {
   type SyncedAsset,
 } from "@/app/services/pending-asset";
 import storePlaying from "@/app/stores/playing";
-import { uniqueBy } from "@/app/utils/uniqueBy";
+import { uniqueBy } from "@/lib/utils/uniqueBy";
 
 // Long enough that a server that is up but refusing the upload is not hammered.
 const RETRY_MS = 30_000;

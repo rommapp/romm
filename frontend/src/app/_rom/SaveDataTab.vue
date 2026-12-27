@@ -37,7 +37,6 @@ import AssetList from "@/app/components/shared/AssetList.vue";
 import AssetStrip from "@/app/components/shared/AssetStrip.vue";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useIdSelection } from "@/app/composables/useIdSelection";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import ChannelsPanel from "@/app/islands/snapshots/components/ChannelsPanel.vue";
@@ -52,6 +51,7 @@ import { coreOf, emulatorKey, type AssetType } from "@/app/utils/assets";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RDropzone } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useIdSelection } from "@/lib/composables/useIdSelection";
 
 // Slot payload from AssetList/AssetStrip is the full save|state union; these
 // narrow it back to the concrete schema the section's handlers expect.

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import YoutubeEmbed from "@/app/components/GameDetails/YoutubeEmbed.vue";
 import storeHeartbeat from "@/app/stores/heartbeat";
-import { claimMedia, releaseMedia } from "@/app/utils/releaseMedia";
+import { claimMedia, releaseMedia } from "@/lib/utils/releaseMedia";
 
 vi.mock("vue-i18n");
 

@@ -8,7 +8,6 @@ import type {
 } from "@/__generated__";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { useSocketEvent } from "@/app/composables/useSocketEvent";
 import deviceApi from "@/app/services/api/device";
@@ -24,6 +23,7 @@ import {
   RSpinner,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { useIsAlive } from "@/lib/composables/useIsAlive";
 
 defineOptions({ inheritAttrs: false });
 

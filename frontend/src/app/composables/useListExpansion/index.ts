@@ -12,8 +12,8 @@ import {
   listRowHeight,
 } from "@/app/components/Gallery/listColumns";
 import { motion } from "@/app/tokens";
-import { tween } from "@/app/utils/tween";
 import { useReducedMotion } from "@/lib/composables/useReducedMotion";
+import { tween } from "@/lib/utils/tween";
 
 const DURATION_MS = parseInt(motion.med, 10);
 

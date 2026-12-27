@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { RomHLTBMetadata } from "@/__generated__";
 import { toBrowserLocale } from "@/app/utils";
-import { formatPlaytime } from "@/app/utils/time";
+import { formatPlaytime } from "@/lib/utils/time";
 
 defineOptions({ inheritAttrs: false });
 

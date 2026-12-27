@@ -8,7 +8,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import { useNavGlass } from "@/app/composables/useNavGlass";
+import { useNavGlass } from "@/lib/composables/useNavGlass";
 
 // An element's layout position on the page, unaffected by scrolling.
 function pageTop(el: HTMLElement): number {

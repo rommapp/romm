@@ -23,8 +23,8 @@ import useSoundtrackPlayer, {
 import { ChiptunePlayer } from "@/app/islands/music/utils/chiptunePlayer";
 import { isChiptuneFile } from "@/app/islands/music/utils/soundtrackTracks";
 import storePlaying from "@/app/stores/playing";
-import { releaseMedia } from "@/app/utils/releaseMedia";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
+import { releaseMedia } from "@/lib/utils/releaseMedia";
 
 defineOptions({ inheritAttrs: false });
 
