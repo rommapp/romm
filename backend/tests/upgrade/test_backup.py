@@ -1,6 +1,7 @@
 import errno
 import hashlib
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -357,6 +358,50 @@ def test_a_backup_the_server_cannot_take_back_drops_nothing(
     ):
         engine.restore(path, snapshot)
     assert _everything(engine.engine) == before
+
+
+def test_quotes_and_question_marks_come_back(engine: Engine, tmp_path: Path):
+    """MariaDB's driver reads some of these as placeholders."""
+    pieces = ["'", '"', "\\", "?", "%s", "%(a)s", "#", "-- ", "/*", "`", "\n", ";", "é"]
+    chance = random.Random(1)  # nosec B311
+    names = ["Who's there?", "\\'?", "?'"]
+    names += ["".join(chance.choices(pieces, k=6)) for _ in range(300)]
+    with engine.engine.begin() as conn:
+        conn.execute(
+            sa.text("INSERT INTO users (name) VALUES (:name)"),
+            [{"name": name} for name in names],
+        )
+    path = tmp_path / "database.sql.zst"
+    snapshot = engine.dump(path)
+    engine.restore(path, snapshot)
+    assert snapshot.differences(engine.snapshot()) == []
+    with engine.engine.connect() as conn:
+        found = conn.scalars(sa.text("SELECT name FROM users ORDER BY id")).all()
+    assert found[-len(names) :] == names
+
+
+def test_the_default_charset_comes_back(engine: Engine, tmp_path: Path):
+    if engine.engine.dialect.name == "postgresql":
+        pytest.skip("MariaDB and MySQL only")
+    current = "SELECT @@collation_database"
+    before = engine.scalar(current)
+    try:
+        with engine.engine.begin() as conn:
+            conn.execute(sa.text("ALTER DATABASE CHARACTER SET latin1"))
+        old = engine.scalar(current)
+        path = tmp_path / "database.sql.zst"
+        snapshot = engine.dump(path)
+        with engine.engine.begin() as conn:
+            conn.execute(sa.text("ALTER DATABASE CHARACTER SET utf8mb4"))
+        assert snapshot.ddl_differences(engine.snapshot())
+        engine.restore(path, snapshot)
+        assert engine.scalar(current) == old
+    finally:
+        charset = str(before).partition("_")[0]
+        with engine.engine.begin() as conn:
+            conn.execute(
+                sa.text(f"ALTER DATABASE CHARACTER SET {charset} COLLATE {before}")
+            )
 
 
 def test_bit_columns_come_back(engine: Engine, tmp_path: Path):
