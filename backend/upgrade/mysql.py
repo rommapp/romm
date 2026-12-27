@@ -11,8 +11,17 @@ import sqlalchemy as sa
 
 from logger.logger import log
 from upgrade.archive import ArchiveWriter, BackupError, TableDigest, read_statements
-from upgrade.engine import MARKER_TABLE, Engine, Progress, Snapshot, ddl_hash
-from upgrade.locks import lock_name
+from upgrade.engine import (
+    HALF_RESTORED,
+    MARK_RESTORED,
+    MARKER_TABLE,
+    VERSION_TABLE,
+    Engine,
+    Progress,
+    Snapshot,
+    ddl_hash,
+)
+from upgrade.locks import lock_name, take_migration_lock
 
 # Set for the dump, and written into the script so a restore reads it the same way.
 SESSION = (
@@ -35,10 +44,14 @@ TERMINATORS = (";;", ";")
 INSERT_BYTES = 1024 * 1024
 FLOAT_TYPES = frozenset({"float"})
 BINARY_TYPES = frozenset(
-    {"binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob", "bit"}
+    {"binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob"}
     | {"geometry", "point", "linestring", "polygon", "multipoint"}
     | {"multilinestring", "multipolygon", "geometrycollection", "vector"}
 )
+# What a restore makes and drops to see whether the server takes the backup.
+TRIAL = "_alembic_tmp_romm_trial"
+_CONSTRAINT = re.compile(r"(?<=\n  CONSTRAINT )`(?:[^`]|``)+`")
+_VIEW = re.compile(r"CREATE [^`]*VIEW (`(?:[^`]|``)+`)")
 _DEFINER = re.compile(r"\sDEFINER=(?:`(?:[^`]|``)*`|\S+?)@(?:`(?:[^`]|``)*`|\S+)")
 _AUTO_INCREMENT = re.compile(r" AUTO_INCREMENT=\d+")
 
@@ -135,6 +148,8 @@ class MySQLEngine(Engine):
                 literal = (
                     f"IF({column} IS NULL, 'NULL', CONCAT('x''', HEX({column}), ''''))"
                 )
+            elif kind == "bit":
+                literal = f"IFNULL({column} + 0, 'NULL')"
             elif kind in FLOAT_TYPES:
                 # A FLOAT prints six digits, and its DOUBLE value prints all of them.
                 literal = f"QUOTE({column} + 0e0)"
@@ -300,36 +315,95 @@ class MySQLEngine(Engine):
 
     def restore(self, path: Path, dumped: Snapshot) -> None:
         with self.engine.connect() as conn:
+            take_migration_lock(conn)
             self._session(conn)
             present = dict(self._objects(conn))
-            # Another app's table that is still there keeps what it wrote since.
-            keep = {
-                name
-                for name, kind in present.items()
-                if kind == "BASE TABLE" and not self.owns(name)
-            }
+            # Another app's table or view that is still there stays as it is now.
+            keep = {quote(name) for name in present if not self.owns(name)}
+            self._prove(conn, path, keep)
+
+            if VERSION_TABLE in present:
+                self._run(conn, f"DELETE FROM {VERSION_TABLE}")  # nosec B608
+                self._run(
+                    conn, f"INSERT INTO {VERSION_TABLE} VALUES ('{HALF_RESTORED}')"
+                )
+                self._run(conn, "COMMIT")
             for name, kind in present.items():
-                if kind == "VIEW":
-                    self._run(conn, f"DROP VIEW IF EXISTS {quote(name)}")
-            for name, kind in present.items():
-                if kind == "BASE TABLE" and name not in keep:
-                    self._run(conn, f"DROP TABLE IF EXISTS {quote(name)}")
+                if quote(name) not in keep and name != VERSION_TABLE:
+                    what = "VIEW" if kind == "VIEW" else "TABLE"
+                    self._run(conn, f"DROP {what} IF EXISTS {quote(name)}")
             for name, _, _ in self._triggers(conn):
                 if f"trigger {name}" in dumped.ddl:
                     self._run(conn, f"DROP TRIGGER IF EXISTS {quote(name)}")
 
-            skipped = tuple(
-                f"{verb} {quote(name)} ("
-                for name in keep
-                for verb in ("CREATE TABLE", "INSERT INTO")
-            )
-            for statement in read_statements(path, TERMINATORS):
-                if skipped and statement.sql.startswith(skipped):
+            # The revision goes back last, in one step with the marker.
+            last = [f"DROP TABLE IF EXISTS {quote(VERSION_TABLE)}"]
+            for sql in self._wanted(path, keep):
+                if sql.startswith(_table_starts(quote(VERSION_TABLE))):
+                    last.append(sql)
                     continue
-                self._run(conn, statement.sql)
-                if statement.sql.startswith("INSERT"):
+                self._run(conn, sql)
+                if sql.startswith("INSERT"):
                     self._run(conn, "COMMIT")
+            for sql in last:
+                self._run(conn, sql)
+            if sa.inspect(conn).has_table(MARKER_TABLE):
+                self._run(conn, MARK_RESTORED)
             self._run(conn, "COMMIT")
+
+    def _wanted(self, path: Path, keep: set[str]) -> Iterator[str]:
+        """The script's statements, without those that make what is kept."""
+        skipped = tuple(start for name in keep for start in _table_starts(name))
+        for statement in read_statements(path, TERMINATORS):
+            view = _VIEW.match(statement.sql)
+            if statement.sql.startswith(skipped) or (view and view[1] in keep):
+                continue
+            yield statement.sql
+
+    @staticmethod
+    def _driver_error(conn: sa.Connection) -> type[Exception]:
+        dbapi: Any = conn.dialect.dbapi
+        error: type[Exception] = dbapi.Error
+        return error
+
+    def _prove(self, conn: sa.Connection, path: Path, keep: set[str]) -> None:
+        """Raise before anything is dropped if this server would refuse the script."""
+        packet = int(self._rows(conn, "SELECT @@max_allowed_packet")[0][0])
+        proven: set[str] = set()
+        try:
+            for sql in self._wanted(path, keep):
+                if len(sql.encode()) + 1 > packet:
+                    raise BackupError(
+                        "A statement in the backup is larger than the server's "
+                        "max_allowed_packet. Raise it on the database server and "
+                        "start again. Nothing was changed."
+                    )
+                if sql.startswith("CREATE TABLE "):
+                    self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
+                    names = iter(range(10_000))
+                    body = _CONSTRAINT.sub(lambda _: f"{TRIAL}_{next(names)}", sql)
+                    self._run(
+                        conn, re.sub(r"`(?:[^`]|``)+`", lambda _: TRIAL, body, count=1)
+                    )
+                elif "TRIGGER" not in proven and sql.startswith("CREATE TRIGGER"):
+                    proven.add("TRIGGER")
+                    self._run(
+                        conn,
+                        f"CREATE TRIGGER {TRIAL} BEFORE INSERT ON {TRIAL} "
+                        "FOR EACH ROW SET @romm_trial = 1",
+                    )
+                elif "VIEW" not in proven and _VIEW.match(sql):
+                    proven.add("VIEW")
+                    self._run(conn, f"CREATE OR REPLACE VIEW {TRIAL}_view AS SELECT 1")
+        except self._driver_error(conn) as exc:
+            raise BackupError(
+                f"This database server can't take the backup back: {exc}. Nothing was "
+                "changed. Use the server the backup was made on, or a newer one."
+            ) from exc
+        finally:
+            with suppress(Exception):
+                self._run(conn, f"DROP VIEW IF EXISTS {TRIAL}_view")
+                self._run(conn, f"DROP TABLE IF EXISTS {TRIAL}")
 
     # Locks
 
@@ -342,19 +416,32 @@ class MySQLEngine(Engine):
         conn.close()
         return None
 
-    def end_stray_migration(self) -> None:
+    def _migration_owner(self, conn: sa.Connection) -> int | None:
         name = _literal(lock_name("migrate", self.engine.url.database))
+        owner = self._rows(conn, f"SELECT IS_USED_LOCK({name})")[0][0]
+        return None if owner is None else int(owner)
+
+    def migration_running(self) -> bool:
+        with self.engine.connect() as conn:
+            return self._migration_owner(conn) is not None
+
+    def end_stray_migration(self) -> None:
         with self.engine.connect() as conn:
             for attempt in range(1200):
-                owner = self._rows(conn, f"SELECT IS_USED_LOCK({name})")[0][0]
+                owner = self._migration_owner(conn)
                 if owner is None:
                     return
                 if attempt == 0:
                     log.info("Stopping a migration that is still running on the server")
                     with suppress(Exception):
-                        self._run(conn, f"KILL {int(owner)}")
+                        self._run(conn, f"KILL {owner}")
                 time.sleep(0.5)
         raise BackupError("A migration is still running on the database server")
+
+
+def _table_starts(name: str) -> tuple[str, str]:
+    """How the statements that make and fill a table begin, its name being quoted."""
+    return f"CREATE TABLE {name} (", f"INSERT INTO {name} ("
 
 
 def _literal(value: str) -> str:

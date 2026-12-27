@@ -1,12 +1,14 @@
+import hashlib
 import re
 import shutil
 import subprocess
+from compression import zstd
 from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
 
-from upgrade.archive import ArchiveCorruptError, read_statements
+from upgrade.archive import ArchiveCorruptError, BackupError, read_statements
 from upgrade.engine import Engine
 from upgrade.store import Backup, Store
 from upgrade.tables import own_tables
@@ -128,8 +130,6 @@ def test_the_script_also_loads_with_the_servers_own_client(
     engine: Engine, database: sa.Engine, tmp_path: Path
 ):
     """Someone without RomM at hand can still use the backup."""
-    from compression import zstd
-
     postgres = database.dialect.name == "postgresql"
     if not shutil.which("psql" if postgres else "mysql"):
         pytest.skip("The server's command-line client is not installed")
@@ -165,18 +165,119 @@ def test_the_script_also_loads_with_the_servers_own_client(
     assert snapshot.differences(engine.snapshot()) == []
 
 
-def test_pruning_keeps_the_newest_and_the_protected(engine: Engine, tmp_path: Path):
+def _stored(store: Store, content: bytes = b"x") -> str:
+    folder = store.new_folder()
+    (folder / "database.sql.zst").write_bytes(content)
+    sha256 = hashlib.sha256(b"x").hexdigest()
+    return store.finish(folder, Backup(folder, "", [], None, "x", sha256)).id
+
+
+def test_pruning_keeps_the_newest(tmp_path: Path):
     store = Store(tmp_path / "backups")
     store.prepare()
-    ids = []
-    for _ in range(4):
-        folder = store.new_folder()
-        (folder / "database.sql.zst").write_bytes(b"x")
-        ids.append(store.finish(folder, Backup(folder, "", [], None, "x", "x")).id)
+    ids = [_stored(store) for _ in range(4)]
+    assert store.prune(1, set()) == 3
+    assert [backup.id for backup in store.backups()] == ids[3:]
 
+
+def test_pruning_spares_a_backup_that_is_still_needed(tmp_path: Path):
+    store = Store(tmp_path / "backups")
+    store.prepare()
+    ids = [_stored(store) for _ in range(3)]
     store.prune(1, {ids[0]})
+    assert [backup.id for backup in store.backups()] == [ids[0], ids[2]]
 
-    assert [backup.id for backup in store.backups()] == [ids[0], ids[3]]
+
+def test_pruning_never_leaves_only_damaged_backups(tmp_path: Path):
+    store = Store(tmp_path / "backups")
+    store.prepare()
+    _stored(store)
+    _stored(store, b"damaged")
+    assert store.prune(1, set()) == 0
+
+
+def test_what_another_app_built_on_our_tables_survives(engine: Engine, tmp_path: Path):
+    postgres = engine.engine.dialect.name == "postgresql"
+    path = tmp_path / "database.sql.zst"
+    snapshot = engine.dump(path)
+    statements = [
+        "CREATE TABLE their_notes (id INTEGER PRIMARY KEY, rom_id INTEGER, "
+        "CONSTRAINT their_key FOREIGN KEY (rom_id) REFERENCES roms (id))",
+        "INSERT INTO their_notes VALUES (1, 1)",
+        "CREATE VIEW their_view AS SELECT name FROM roms",
+    ]
+    if postgres:
+        statements += [
+            "CREATE FUNCTION all_users() RETURNS SETOF users LANGUAGE sql "
+            "AS 'SELECT * FROM users'",
+            "CREATE TABLE their_ids (id INTEGER GENERATED ALWAYS AS IDENTITY, r role)",
+            "INSERT INTO their_ids (r) VALUES ('ADMIN')",
+            "CREATE TABLE parts (id INTEGER GENERATED ALWAYS AS IDENTITY) "
+            "PARTITION BY RANGE (id)",
+            "CREATE TABLE part PARTITION OF parts FOR VALUES FROM (0) TO (9)",
+            "INSERT INTO parts DEFAULT VALUES",
+        ]
+    with engine.engine.begin() as conn:
+        for statement in statements:
+            conn.execute(sa.text(statement))
+        conn.execute(sa.text("UPDATE roms SET name = 'changed'"))
+
+    engine.restore(path, snapshot)
+
+    assert snapshot.differences(engine.snapshot(frozenset(snapshot.tables))) == []
+    counts = {"their_view": 5, "their_notes": 1}
+    counts |= {"all_users()": 2, "their_ids": 1, "parts": 1} if postgres else {}
+    for name, count in counts.items():
+        assert engine.scalar(f"SELECT COUNT(*) FROM {name}") == count
+    assert sa.inspect(engine.engine).get_foreign_keys("their_notes")
+
+
+def test_a_backup_the_server_cannot_take_back_drops_nothing(
+    engine: Engine, tmp_path: Path
+):
+    if engine.engine.dialect.name == "postgresql":
+        pytest.skip("PostgreSQL rolls back instead")
+    before = _everything(engine.engine)
+    path = tmp_path / "database.sql.zst"
+    snapshot = engine.dump(path)
+    # As from a server with collations this one does not have.
+    script = re.sub(
+        rb"COLLATE=\w+",
+        b"COLLATE=utf8mb4_from_later",
+        zstd.decompress(path.read_bytes()),
+    )
+    path.write_bytes(zstd.compress(script))
+    with pytest.raises(BackupError, match="can't take the backup back"):
+        engine.restore(path, snapshot)
+    assert _everything(engine.engine) == before
+
+
+def test_bit_columns_come_back(engine: Engine, tmp_path: Path):
+    if engine.engine.dialect.name == "postgresql":
+        pytest.skip("MariaDB and MySQL only")
+    with engine.engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE odd (id INTEGER PRIMARY KEY, b BIT(64))"))
+        conn.execute(
+            sa.text("INSERT INTO odd VALUES (1, b'101'), (2, NULL), (3, ~0), (4, 0)")
+        )
+    path = tmp_path / "database.sql.zst"
+    snapshot = engine.dump(path)
+    engine.restore(path, snapshot)
+    assert snapshot.differences(engine.snapshot()) == []
+    assert engine.scalar("SELECT COUNT(*) FROM odd WHERE b = 5") == 1
+    assert engine.scalar("SELECT COUNT(*) FROM odd WHERE b = ~0") == 1
+
+
+def test_an_undo_removes_an_extension_the_upgrade_added(engine: Engine, tmp_path: Path):
+    if engine.engine.dialect.name != "postgresql":
+        pytest.skip("Only PostgreSQL has extensions")
+    path = tmp_path / "database.sql.zst"
+    before = engine.dump(path)
+    with engine.engine.begin() as conn:
+        conn.execute(sa.text("CREATE EXTENSION pg_trgm"))
+        conn.execute(sa.text("CREATE INDEX trgm ON roms USING gin (name gin_trgm_ops)"))
+    engine.restore(path, before)
+    assert before.ddl_differences(engine.snapshot()) == []
 
 
 def test_every_table_a_revision_makes_is_known_to_the_undo():

@@ -8,16 +8,19 @@ import json
 import os
 import shutil
 from collections.abc import Iterable
+from dataclasses import dataclass
+from filecmp import cmp
 from pathlib import Path
 from typing import Final
 
 from logger.logger import log
-from upgrade.archive import fsync_dir
+from upgrade.archive import ArchiveCorruptError, BackupError, fsync_dir, make_private
 
 # Set by the runner for the migration process.
 JOURNAL_ENV: Final = "ROMM_UPGRADE_FILE_JOURNAL"
 JOURNAL_NAME: Final = "files.jsonl"
 HOLDING_PREFIX: Final = ".romm-upgrade-"
+PARTIAL_NAME: Final = ".romm-upgrade-copy"
 
 
 def _journal() -> Path | None:
@@ -37,7 +40,7 @@ def move_all(moves: Iterable[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
     """Rename each source to its destination, returning the moves that were made.
 
     A missing source or an occupied destination is left alone, so a second run over
-    the same list only finishes what the first one did not.
+    the same list only finishes what the first one did not. A move that fails raises.
     """
     wanted = [
         (source, target)
@@ -49,14 +52,11 @@ def move_all(moves: Iterable[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
         _write_down(journal, ({"from": str(s), "to": str(t)} for s, t in wanted))
     done = []
     for source, target in wanted:
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.exists():
-                continue
-            source.rename(target)
-            done.append((source, target))
-        except OSError as exc:
-            log.error(f"Could not move {source} to {target}: {exc}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            continue
+        source.rename(target)
+        done.append((source, target))
     return done
 
 
@@ -65,13 +65,15 @@ def copy_all(copies: Iterable[tuple[Path, Path]]) -> None:
     wanted = [(s, t) for s, t in copies if s.is_file() and not t.exists()]
     journal = _journal()
     if journal and wanted:
-        _write_down(journal, ({"made": str(target)} for _, target in wanted))
+        _write_down(journal, ({"copied": str(s), "to": str(t)} for s, t in wanted))
     for source, target in wanted:
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-        except OSError as exc:
-            log.error(f"Could not copy {source} to {target}: {exc}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Under another name until it is whole, as a file that exists is not copied again.
+        partial = target.with_name(PARTIAL_NAME)
+        shutil.copy2(source, partial)
+        with partial.open("rb") as stream:
+            os.fsync(stream.fileno())
+        partial.rename(target)
 
 
 def remove(path: Path, root: Path) -> None:
@@ -87,32 +89,48 @@ def remove(path: Path, root: Path) -> None:
     move_all([(path, holding / f"{number:06d}-{path.name}")])
 
 
-def _entries(journal: Path) -> list[tuple[Path | None, Path]]:
-    """What was written down: a move's two ends, or None and the copy that was made."""
+@dataclass(frozen=True)
+class Entry:
+    source: Path
+    target: Path
+    is_copy: bool
+
+
+def entries(journal: Path) -> list[Entry]:
+    """The moves and copies that were written down, oldest first."""
     if not journal.exists():
         return []
-    entries: list[tuple[Path | None, Path]] = []
+    found = []
     with journal.open(encoding="utf-8", errors="surrogateescape") as stream:
         for line in stream:
             # Only the last line can be cut short, and its move had not started.
             if not line.endswith("\n"):
                 break
-            entry = json.loads(line)
-            if "made" in entry:
-                entries.append((None, Path(entry["made"])))
-            else:
-                entries.append((Path(entry["from"]), Path(entry["to"])))
-    return entries
+            try:
+                entry = json.loads(line)
+                is_copy = "copied" in entry
+                source = Path(entry["copied" if is_copy else "from"])
+                found.append(Entry(source, Path(entry["to"]), is_copy))
+            except (ValueError, KeyError, TypeError) as exc:
+                raise ArchiveCorruptError(f"{journal} is damaged") from exc
+    return found
 
 
 def undo(journal: Path) -> list[str]:
-    """Put every moved file back, newest move first, and list what could not go back."""
+    """Put every moved file back, newest move first, and list those in a newer one's way.
+
+    Raises when the disk refuses, with the rest still to be done by another call.
+    """
     problems = []
-    for source, target in reversed(_entries(journal)):
-        if not target.exists():
+    for entry in reversed(entries(journal)):
+        source, target = entry.source, entry.target
+        if entry.is_copy:
+            target.with_name(PARTIAL_NAME).unlink(missing_ok=True)
+            # One that differs was written to since, and stays.
+            if source.is_file() and target.is_file() and cmp(source, target, False):
+                target.unlink()
             continue
-        if source is None:
-            target.unlink()
+        if not target.exists():
             continue
         if source.exists():
             # An empty folder may have been made again in its place.
@@ -125,7 +143,7 @@ def undo(journal: Path) -> list[str]:
             source.parent.mkdir(parents=True, exist_ok=True)
             target.rename(source)
         except OSError as exc:
-            problems.append(f"{target} could not go back to {source}: {exc}")
+            raise BackupError(f"{target} could not go back to {source}: {exc}") from exc
     _drop_holding(journal, only_empty=True)
     return problems
 
@@ -137,7 +155,8 @@ def commit(journal: Path) -> None:
 
 def _drop_holding(journal: Path, *, only_empty: bool) -> None:
     name = f"{HOLDING_PREFIX}{journal.parent.name}"
-    folders = {t.parent for _, t in _entries(journal) if t.parent.name == name}
+    parents = {entry.target.parent for entry in entries(journal)}
+    folders = {folder for folder in parents if folder.name == name}
     for folder in folders:
         try:
             folder.rmdir() if only_empty else shutil.rmtree(folder)
@@ -150,7 +169,7 @@ def write_json(path: Path, data: object) -> None:
     """Replace `path` in one step, so a crash leaves the old or the new content."""
     temporary = path.with_name(f"{path.name}.tmp")
     with temporary.open("w", encoding="utf-8") as stream:
-        os.fchmod(stream.fileno(), 0o600)
+        make_private(stream.fileno(), 0o600)
         json.dump(data, stream, indent=2)
         stream.flush()
         os.fsync(stream.fileno())

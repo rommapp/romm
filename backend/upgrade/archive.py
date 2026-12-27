@@ -8,6 +8,7 @@ import hashlib
 import os
 from collections.abc import Iterable, Iterator
 from compression import zstd
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -55,7 +56,7 @@ class Statement:
 class ArchiveWriter:
     def __init__(self, path: Path) -> None:
         self._raw = path.open("xb")
-        os.fchmod(self._raw.fileno(), 0o600)
+        make_private(self._raw.fileno(), 0o600)
         self._out = zstd.ZstdFile(self._raw, "wb", level=3)
 
     def __enter__(self) -> Self:
@@ -144,9 +145,17 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def make_private(path: Path | int, mode: int) -> None:
+    """Close a file or folder to others, where the disk and its owner allow it."""
+    with suppress(OSError):
+        os.chmod(path, mode)
+
+
 def fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    """Make a rename last. Network shares often refuse, and then nothing can be done."""
+    with suppress(OSError):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
