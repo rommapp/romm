@@ -264,6 +264,13 @@ async def test_an_unreadable_file_leaves_the_others_stored(
     assert group_sizes == [2]
 
 
+def add_unstorable_file(folder: Path) -> None:
+    """Add a file whose name isn't valid UTF-8 next to a plain one."""
+    folder.mkdir(parents=True)
+    (folder / "good.gba").write_bytes(b"good")
+    Path(os.fsdecode(os.fsencode(folder) + b"/b\xc3x.gba")).write_bytes(b"odd")
+
+
 @pytest.fixture
 def no_log(monkeypatch: pytest.MonkeyPatch) -> None:
     """pytest-xdist can't send a captured log holding a name that isn't UTF-8."""
@@ -275,11 +282,7 @@ def no_log(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_files_the_database_refuses_leave_their_rom_stored(
     platform: Platform, tmp_path: Path, add_files, sources: list[str]
 ):
-    """A file name that isn't valid UTF-8 can't be stored."""
-    folder = roms_folder(tmp_path, SLUG) / "Folder" / "nested"
-    folder.mkdir(parents=True)
-    (folder / "good.gba").write_bytes(b"good")
-    Path(os.fsdecode(os.fsencode(folder) + b"/b\xc3x.gba")).write_bytes(b"odd")
+    add_unstorable_file(roms_folder(tmp_path, SLUG) / "Folder" / "nested")
     add_files("A.gba", "B.gba")
 
     await run_scan(sources)
@@ -296,9 +299,7 @@ async def test_files_the_database_refuses_leave_their_rom_stored(
 async def test_a_folder_with_an_unstorable_name_at_its_top_is_not_stored(
     platform: Platform, tmp_path: Path, add_files
 ):
-    folder = roms_folder(tmp_path, SLUG) / "Folder"
-    folder.mkdir()
-    Path(os.fsdecode(os.fsencode(folder) + b"/b\xc3x.gba")).write_bytes(b"odd")
+    add_unstorable_file(roms_folder(tmp_path, SLUG) / "Folder")
     add_files("A.gba")
 
     await run_scan()

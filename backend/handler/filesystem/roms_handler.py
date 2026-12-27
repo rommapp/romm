@@ -891,12 +891,13 @@ class FSRomsHandler(FSHandler):
     ) -> bool:
         """Whether refreshing this ROM would write nothing, judged by names, sizes and mtimes.
 
-        Must stay at least as strict as `get_rom_files`: False when unsure,
-        since the refresh that follows then decides.
-
         Args:
             files: Every row stored for the ROM.
+
+        Returns:
+            False when unsure, since the refresh that follows then decides.
         """
+        # Must stay at least as strict as `get_rom_files`.
         rows = {rom_file_key(f): f for f in files}
         if not rows or len(rows) != len(files):
             return False

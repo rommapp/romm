@@ -215,11 +215,7 @@ class DBPlatformsHandler(DBBaseHandler):
         fs_platforms_to_keep: list[str],
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Platform]:
-        """Flag every platform without a folder, and its ROMs, as missing.
-
-        Rows already flagged are left alone, so `updated_at` keeps telling
-        clients what changed.
-        """
+        """Flag every platform without a folder, and its ROMs, as missing."""
         missing_platforms = (
             session.scalars(
                 select(Platform)
@@ -238,6 +234,7 @@ class DBPlatformsHandler(DBBaseHandler):
             return missing_platforms
 
         ids = [platform.id for platform in missing_platforms]
+        # Skipping flagged rows keeps `updated_at` usable as an incremental signal.
         session.execute(
             update(Platform)
             .where(Platform.id.in_(ids), Platform.missing_from_fs.is_(False))

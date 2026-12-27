@@ -2919,7 +2919,7 @@ class DBRomsHandler(DBBaseHandler):
                 Rom.missing_from_fs.is_(False),
                 not_(rom_without_file()),
             )
-        )
+        ).all()
         return [QuickScanRom(*row) for row in rows]
 
     @begin_session
@@ -4422,7 +4422,7 @@ class DBRomsHandler(DBBaseHandler):
             select(
                 Rom.crc_hash, Rom.md5_hash, Rom.sha1_hash, Rom.title_id, Rom.fs_name
             ).where(is_missing)
-        ):
+        ).all():
             if crc and md5 and sha1:
                 found.hashes.add((crc, md5, sha1))
             if title_id:
@@ -4439,7 +4439,7 @@ class DBRomsHandler(DBBaseHandler):
                         RomFile.file_path == func.concat(Rom.fs_path, "/", Rom.fs_name),
                     ),
                 )
-            )
+            ).all()
         )
         return found
 
