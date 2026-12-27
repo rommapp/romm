@@ -59,7 +59,7 @@ class BoundedPacket(Packet):  # type: ignore[misc]
 
 
 class BoundedSocketServer(socketio.AsyncServer):  # type: ignore[misc]
-    """A Socket.IO server that disconnects a client sending an invalid packet."""
+    """A Socket.IO server that disconnects a client sending an invalid packet, and one told to go while it connects."""
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(
@@ -67,6 +67,32 @@ class BoundedSocketServer(socketio.AsyncServer):  # type: ignore[misc]
             max_http_buffer_size=MAX_SOCKET_MESSAGE_BYTES,
             **kwargs,
         )
+        # Connections told to disconnect while their connect handler runs.
+        self._closing: set[tuple[str, str]] = set()
+
+    async def disconnect(
+        self, sid: str, namespace: str | None = None, ignore_queue: bool = False
+    ) -> None:
+        namespace = namespace or "/"
+        # The base class ignores a socket whose connect handler is still running.
+        if self.manager.is_pre_connected(sid, namespace):
+            eio_sid = self.manager.eio_sid_from_sid(sid, namespace)
+            self._closing.add((eio_sid, namespace))
+            return
+        await super().disconnect(sid, namespace=namespace, ignore_queue=ignore_queue)
+
+    async def _handle_connect(
+        self, eio_sid: str, namespace: str | None, data: Any
+    ) -> None:
+        connection = (eio_sid, namespace or "/")
+        try:
+            await super()._handle_connect(eio_sid, namespace, data)
+        finally:
+            closing = connection in self._closing
+            self._closing.discard(connection)
+        sid = self.manager.sid_from_eio_sid(*connection)
+        if closing and sid:
+            await self.disconnect(sid, namespace=namespace)
 
     async def _handle_eio_message(self, eio_sid: str, data: Any) -> None:
         try:

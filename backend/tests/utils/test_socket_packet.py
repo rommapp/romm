@@ -1,5 +1,6 @@
 """What a client may send in one Socket.IO packet."""
 
+import asyncio
 import json
 from typing import Any
 from unittest.mock import AsyncMock
@@ -11,6 +12,7 @@ from handler.socket_handler import netplay_socket_handler, socket_handler
 from utils.socket_packet import (
     MAX_ATTACHMENTS,
     BoundedPacket,
+    BoundedSocketServer,
     InvalidPacketError,
 )
 
@@ -67,3 +69,26 @@ async def test_a_server_drops_and_disconnects_an_invalid_packet(mocker, handler)
 
     disconnect.assert_awaited_once_with("eio-1")
     assert "eio-1" not in server._binary_packet
+
+
+async def test_a_second_connect_packet_does_not_save_a_socket_told_to_go(mocker):
+    server = BoundedSocketServer(async_mode="asgi")
+    mocker.patch.object(server, "_send_packet", AsyncMock())
+    told, proceed = asyncio.Event(), asyncio.Event()
+
+    @server.on("connect")
+    async def connect(sid: str, environ: dict[str, Any], auth: Any = None) -> None:
+        await server.disconnect(sid)
+        told.set()
+        await proceed.wait()
+
+    server.environ["eio"] = {}
+    connecting = asyncio.create_task(server._handle_connect("eio", "/", None))
+    await told.wait()
+    await server._handle_connect("eio", "/", None)
+    assert server.manager.sid_from_eio_sid("eio", "/")
+    proceed.set()
+    await connecting
+
+    assert server.manager.sid_from_eio_sid("eio", "/") is None
+    assert not server._closing
