@@ -54,7 +54,7 @@ node netcores/linktest.mjs                  # or: rewind, online, again, probe, 
 
 ## Nintendo 64
 
-`mupen64plus_next` is Mupen64Plus-Next with GLideN64, the high-level RSP and the cached interpreter. No commercial game has been tested, so the room dialog calls it experimental.
+`mupen64plus_next` is Mupen64Plus-Next with GLideN64, the high-level RSP and the cached interpreter. No commercial game has been tested on it yet.
 
 What a page does differently for this core:
 

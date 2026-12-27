@@ -62,6 +62,7 @@ import {
   RAlert,
   RButton,
   RCard,
+  RChip,
   RIcon,
   RSelect,
   RSegmentedControl,
@@ -804,6 +805,9 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
           @click="onPlayOnline"
         >
           {{ t("netplay.play-online") }}
+          <template #append>
+            <RChip size="x-small" color="primary">{{ t("common.beta") }}</RChip>
+          </template>
         </RButton>
         <div class="r-ejs__hero-links">
           <RButton

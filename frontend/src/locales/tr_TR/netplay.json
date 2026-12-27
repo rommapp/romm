@@ -1,4 +1,5 @@
 {
+  "beta-notice": "Çevrimiçi oyun beta aşamasında. Bazı oyunlar yavaş çalışabilir veya birbirinden kopabilir.",
   "cancel-ready": "Henüz hazır değil",
   "controls": "Ekran kontrolleri",
   "create-room": "Oda oluştur",
@@ -25,7 +26,6 @@
   "error-password": "Yanlış parola.",
   "error-their-game": "Diğer oyuncunun oyununu bu sunucuda açamazsınız.",
   "error-unknown": "Odaya girilemedi.",
-  "experimental": "Çevrimiçi oyun bu konsol için yeni. Bazı oyunlar yavaş çalışabilir veya birbirinden kopabilir.",
   "game-menu": "Oyun menüsü",
   "hint": "Herkes oyunu kendi cihazında çalıştırır, bu yüzden tuşlarınız tek başına oynarken olduğu kadar hızlı yanıt verir.",
   "host": "Ev sahibi",

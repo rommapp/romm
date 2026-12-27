@@ -1,4 +1,5 @@
 {
+  "beta-notice": "線上遊戲目前為測試版。部分遊戲可能執行緩慢或不同步。",
   "cancel-ready": "取消準備",
   "controls": "螢幕按鍵",
   "create-room": "建立房間",
@@ -25,7 +26,6 @@
   "error-password": "密碼錯誤。",
   "error-their-game": "你無法在此伺服器上開啟對方的遊戲。",
   "error-unknown": "無法進入房間。",
-  "experimental": "此主機的線上遊戲是新功能。部分遊戲可能執行緩慢或不同步。",
   "game-menu": "遊戲選單",
   "hint": "每個人都在自己的裝置上執行遊戲，因此你的按鍵反應與單人遊玩一樣快。",
   "host": "房主",

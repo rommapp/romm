@@ -11,7 +11,7 @@ import {
   type EntryError,
 } from "@/islands/netplay/composables/useOnlinePlay";
 import type { SaveChoice } from "@/islands/netplay/saves";
-import { RAlert, RDialog, RSpinner } from "@/lib";
+import { RAlert, RChip, RDialog, RSpinner } from "@/lib";
 import storeAuth from "@/stores/auth";
 import type { DetailedRom } from "@/stores/roms";
 import OnlineStage from "./OnlineStage.vue";
@@ -104,7 +104,12 @@ onBeforeRouteLeave(() => play.leave());
     :width="560"
     scroll-content
   >
-    <template #header>{{ title }}</template>
+    <template #header>
+      <span class="online-play__title">
+        {{ title }}
+        <RChip size="x-small" color="primary">{{ t("common.beta") }}</RChip>
+      </span>
+    </template>
     <template #content>
       <div class="online-play">
         <RAlert
@@ -116,11 +121,10 @@ onBeforeRouteLeave(() => play.leave());
         <template v-if="step === 'browse'">
           <p class="online-play__hint">{{ t("netplay.hint") }}</p>
           <RAlert
-            v-if="play.experimental.value"
             type="warning"
             density="compact"
             icon="mdi-flask-outline"
-            :text="t('netplay.experimental')"
+            :text="t('netplay.beta-notice')"
           />
           <RoomBrowser
             :rooms="rooms"
@@ -157,6 +161,11 @@ onBeforeRouteLeave(() => play.leave());
 </template>
 
 <style scoped>
+.online-play__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .online-play {
   display: flex;
   flex-direction: column;

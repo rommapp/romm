@@ -1,4 +1,5 @@
 {
+  "beta-notice": "在线游戏目前为测试版。部分游戏可能运行缓慢或不同步。",
   "cancel-ready": "取消准备",
   "controls": "屏幕按键",
   "create-room": "创建房间",
@@ -25,7 +26,6 @@
   "error-password": "密码错误。",
   "error-their-game": "你无法在此服务器上打开对方的游戏。",
   "error-unknown": "无法进入房间。",
-  "experimental": "此主机的在线游戏是新功能。部分游戏可能运行缓慢或不同步。",
   "game-menu": "游戏菜单",
   "hint": "每个人都在自己的设备上运行游戏，因此你的按键响应与单人游玩一样快。",
   "host": "房主",

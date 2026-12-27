@@ -1,4 +1,5 @@
 {
+  "beta-notice": "Jocul online este în versiune beta. Unele jocuri pot merge greu sau se pot desincroniza.",
   "cancel-ready": "Încă nu sunt gata",
   "controls": "Comenzi pe ecran",
   "create-room": "Creează o cameră",
@@ -25,7 +26,6 @@
   "error-password": "Parolă greșită.",
   "error-their-game": "Nu poți deschide jocul celuilalt jucător pe acest server.",
   "error-unknown": "Nu s-a putut intra în cameră.",
-  "experimental": "Jocul online este nou pentru această consolă. Unele jocuri pot merge greu sau se pot desincroniza.",
   "game-menu": "Meniul jocului",
   "hint": "Fiecare rulează jocul pe propriul dispozitiv, așa că butoanele tale răspund la fel de repede ca atunci când joci singur.",
   "host": "Gazdă",

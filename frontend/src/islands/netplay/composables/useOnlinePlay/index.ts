@@ -25,7 +25,6 @@ import {
   type TouchState,
 } from "@/islands/netplay/controls";
 import {
-  EXPERIMENTAL_CORES,
   maxPlayersFor,
   loadCore,
   type LoadedCore,
@@ -740,7 +739,6 @@ export function useOnlinePlay(input: OnlinePlayInput) {
     linkAvailable: computed(() => linkCore.value !== null),
     soloAvailable: computed(() => core.value !== null),
     maxPlayers: computed(() => maxPlayersFor(core.value)),
-    experimental: computed(() => EXPERIMENTAL_CORES.has(core.value ?? "")),
     rooms,
     loadingRooms,
     step,

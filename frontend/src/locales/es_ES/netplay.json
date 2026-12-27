@@ -1,4 +1,5 @@
 {
+  "beta-notice": "El juego en línea está en fase beta. Algunos juegos pueden ir lentos o desincronizarse.",
   "cancel-ready": "Aún no estoy listo",
   "controls": "Controles en pantalla",
   "create-room": "Crear una sala",
@@ -25,7 +26,6 @@
   "error-password": "Contraseña incorrecta.",
   "error-their-game": "No puedes abrir el juego del otro jugador en este servidor.",
   "error-unknown": "No se pudo entrar en la sala.",
-  "experimental": "El juego en línea es nuevo para esta consola. Algunos juegos pueden ir lentos o desincronizarse.",
   "game-menu": "Menú del juego",
   "hint": "Cada uno ejecuta el juego en su propio dispositivo, así que tus botones responden tan rápido como al jugar solo.",
   "host": "Anfitrión",

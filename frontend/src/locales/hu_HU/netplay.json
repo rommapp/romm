@@ -1,4 +1,5 @@
 {
+  "beta-notice": "Az online játék béta állapotban van. Egyes játékok lassan futhatnak, vagy eltérhetnek egymástól.",
   "cancel-ready": "Mégsem kész",
   "controls": "Képernyős vezérlők",
   "create-room": "Szoba létrehozása",
@@ -25,7 +26,6 @@
   "error-password": "Hibás jelszó.",
   "error-their-game": "A másik játékos játékát nem nyithatod meg ezen a kiszolgálón.",
   "error-unknown": "Nem sikerült belépni a szobába.",
-  "experimental": "Az online játék ezen a konzolon még új. Egyes játékok lassan futhatnak, vagy eltérhetnek egymástól.",
   "game-menu": "Játékmenü",
   "hint": "Mindenki a saját eszközén futtatja a játékot, így a gombjaid olyan gyorsan reagálnak, mint amikor egyedül játszol.",
   "host": "Házigazda",
