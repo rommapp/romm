@@ -618,6 +618,24 @@ watch(inGame, (running, prev) => {
   if (prev && !running) endSession();
 });
 
+/** Picks up the save an online game stored, so the next game starts from it. */
+async function refreshSaves() {
+  if (!rom.value) return;
+  const known = new Set(rom.value.user_saves.map(({ id }) => id));
+  const { data } = await romApi.getRom({ romId });
+  rom.value = data;
+  const [stored] = data.user_saves
+    .filter(({ id }) => !known.has(id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  if (stored) selectSave(stored);
+}
+watch(onlineRunning, (running) => {
+  if (running) return;
+  refreshSaves().catch((error: unknown) => {
+    console.error("Refreshing the saves after online play failed", error);
+  });
+});
+
 // Y toggles the saves/states tab, view-local binding wired through
 // the `gamepad:buttondown` window event dispatched by useGamepad.
 function onGamepadButton(e: CustomEvent<{ name?: string }>) {

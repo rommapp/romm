@@ -480,4 +480,20 @@ describe("EmulatorJS boot", () => {
     expect(mocks.loadScript).not.toHaveBeenCalled();
     wrapper.unmount();
   });
+
+  it("takes up the save an online game stored", async () => {
+    mocks.config.EJS_NETPLAY_ENABLED = true;
+    mocks.cores = mocks.onlineCores = ["fceumm"];
+    const wrapper = await play(".r-ejs__online");
+    const online = wrapper.findComponent({ name: "OnlinePlay" });
+    online.vm.$emit("update:running", true);
+    await flushPromises();
+    const stored = saveFixture({ id: 77 });
+    mocks.getRom.mockResolvedValue({ data: { ...ROM, user_saves: [stored] } });
+    online.vm.$emit("update:running", false);
+    await flushPromises();
+    // The shallow stub of an async component declares no props.
+    expect(online.vm.$attrs["save-choice"]).toMatchObject({ save: { id: 77 } });
+    wrapper.unmount();
+  });
 });
