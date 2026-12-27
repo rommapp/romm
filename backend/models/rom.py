@@ -4,7 +4,7 @@ import enum
 import hashlib
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache, cached_property
@@ -1797,11 +1797,19 @@ def rom_search_titles(rom: Rom) -> str:
     )
 
 
+# (column, the columns it is computed from, how) for the columns the mapper events
+# keep in sync, which a bulk UPDATE has to recompute itself.
+DERIVED_ROM_COLUMNS: tuple[
+    tuple[str, tuple[str, ...], Callable[[Mapping[str, Any]], Any]], ...
+] = (
+    ("min_age", MIN_AGE_SOURCE_COLUMNS, compute_min_age),
+    ("release_types", RELEASE_TYPE_SOURCE_COLUMNS, compute_release_types),
+    ("genre_source", GENRE_INPUT_COLUMNS, compute_genre_source),
+)
+
 DERIVED_SOURCE_COLUMNS = (
     *SEARCH_TITLE_COLUMNS,
-    *MIN_AGE_SOURCE_COLUMNS,
-    *RELEASE_TYPE_SOURCE_COLUMNS,
-    *GENRE_INPUT_COLUMNS,
+    *(column for _, sources, _ in DERIVED_ROM_COLUMNS for column in sources),
 )
 
 
@@ -1815,9 +1823,7 @@ def compute_derived_columns(values: Mapping[str, Any]) -> dict[str, Any]:
         "search_titles": compute_search_titles(
             values.get("name"), values, fs_name=values.get("fs_name")
         ),
-        "min_age": compute_min_age(values),
-        "release_types": compute_release_types(values),
-        "genre_source": compute_genre_source(values),
+        **{target: compute(values) for target, _, compute in DERIVED_ROM_COLUMNS},
     }
 
 
@@ -1837,46 +1843,12 @@ def _refresh_search_titles(_mapper: Any, _connection: Any, rom: Rom) -> None:
         rom.search_titles = rom_search_titles(rom)
 
 
-def rom_min_age(rom: Rom) -> int | None:
-    """`compute_min_age` over the ROM's current metadata."""
-    return compute_min_age(
-        {column: getattr(rom, column) for column in MIN_AGE_SOURCE_COLUMNS}
-    )
-
-
 @event.listens_for(Rom, "before_update")
-def _refresh_min_age(_mapper: Any, _connection: Any, rom: Rom) -> None:
+def _refresh_derived_columns(_mapper: Any, _connection: Any, rom: Rom) -> None:
     state = inspect(rom)
-    if any(
-        state.attrs[column].history.has_changes() for column in MIN_AGE_SOURCE_COLUMNS
-    ):
-        rom.min_age = rom_min_age(rom)
-
-
-def rom_release_types(rom: Rom) -> list[str]:
-    """Run `compute_release_types` over the ROM's manual metadata, tags and regions."""
-    return compute_release_types(
-        {column: getattr(rom, column) for column in RELEASE_TYPE_SOURCE_COLUMNS}
-    )
-
-
-@event.listens_for(Rom, "before_update")
-def _refresh_release_types(_mapper: Any, _connection: Any, rom: Rom) -> None:
-    state = inspect(rom)
-    if any(
-        state.attrs[column].history.has_changes()
-        for column in RELEASE_TYPE_SOURCE_COLUMNS
-    ):
-        rom.release_types = rom_release_types(rom)
-
-
-@event.listens_for(Rom, "before_update")
-def _refresh_genre_source(_mapper: Any, _connection: Any, rom: Rom) -> None:
-    state = inspect(rom)
-    if any(state.attrs[column].history.has_changes() for column in GENRE_INPUT_COLUMNS):
-        rom.genre_source = compute_genre_source(
-            {column: getattr(rom, column) for column in GENRE_INPUT_COLUMNS}
-        )
+    for target, sources, compute in DERIVED_ROM_COLUMNS:
+        if any(state.attrs[column].history.has_changes() for column in sources):
+            setattr(rom, target, compute({c: getattr(rom, c) for c in sources}))
 
 
 class HasFileOnDiskFilters(TypedDict):
