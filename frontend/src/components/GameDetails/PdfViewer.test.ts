@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
   setPage: vi.fn(),
   setDocument: vi.fn(),
+  printPdf: vi.fn(),
   update: vi.fn(),
   updateScale: vi.fn(),
   listeners: new Map<string, (payload: unknown) => void>(),
@@ -69,6 +70,7 @@ vi.mock("@/utils/pdfjs", () => ({
   },
   openPdf: mocks.openPdf,
 }));
+vi.mock("@/utils/printPdf", () => ({ printPdf: mocks.printPdf }));
 vi.mock("@/composables/useReadingProgress", () => ({
   useReadingProgress: () => ({
     progress: ref(0),
@@ -343,6 +345,40 @@ describe("PdfViewer", () => {
 
     expect(wrapper.find(".r-pdfv__find").exists()).toBe(false);
     expect(press(wrapper.element, "Escape")).toBe(false);
+  });
+
+  it("counts the pages while printing, and stops when asked", async () => {
+    let signal: AbortSignal | undefined;
+    mocks.printPdf.mockImplementation(
+      (_pdf, onPage: (drawn: number) => void, stop: AbortSignal) => {
+        signal = stop;
+        onPage(4);
+        return new Promise<void>((resolve) =>
+          stop.addEventListener("abort", () => resolve()),
+        );
+      },
+    );
+    const wrapper = await openViewer();
+
+    await wrapper.get("[aria-label='common.print']").trigger("click");
+    expect(wrapper.text()).toContain("4 / 12");
+
+    await wrapper.get("[aria-label='common.cancel']").trigger("click");
+    await flushPromises();
+    expect(signal?.aborted).toBe(true);
+    expect(wrapper.find("[aria-label='common.print']").exists()).toBe(true);
+  });
+
+  it("stops printing when the viewer goes away", async () => {
+    mocks.printPdf.mockReturnValue(new Promise(() => undefined));
+    const wrapper = await openViewer();
+    await wrapper.get("[aria-label='common.print']").trigger("click");
+
+    wrapper.unmount();
+
+    expect((mocks.printPdf.mock.lastCall![2] as AbortSignal).aborted).toBe(
+      true,
+    );
   });
 
   it("offers the file under its own name", async () => {

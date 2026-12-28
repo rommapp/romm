@@ -16,6 +16,7 @@ import PdfPageStrip from "@/components/GameDetails/PdfPageStrip.vue";
 import PdfPasswordDialog from "@/components/GameDetails/PdfPasswordDialog.vue";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useReadingProgress } from "@/composables/useReadingProgress";
+import { useSnackbar } from "@/composables/useSnackbar";
 import {
   RButton,
   REmptyState,
@@ -40,6 +41,7 @@ import {
   type PDFDocumentProxy,
   type PDFPageView,
 } from "@/utils/pdfjs";
+import { printPdf } from "@/utils/printPdf";
 import { ARROW_DIRECTIONS } from "@/utils/spatialNav";
 
 const props = defineProps<{
@@ -67,6 +69,7 @@ const emit = defineEmits<{
 const MAX_PAGES = 10_000;
 
 const { t } = useI18n();
+const snackbar = useSnackbar();
 const alive = useIsAlive();
 
 const rootEl = useTemplateRef<HTMLDivElement>("root");
@@ -195,6 +198,7 @@ useResizeObserver(containerEl, ([entry]) => {
 });
 
 onBeforeUnmount(() => {
+  printJob?.abort();
   viewer?.setDocument(null);
   opened?.close();
 });
@@ -302,6 +306,53 @@ useEventListener(
   { passive: false },
 );
 
+// Only with the focus in here, so the browser's own zoom works everywhere else.
+useEventListener(rootEl, "keydown", (event: KeyboardEvent) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  if (event.altKey || !pdfDocument.value || !viewer) return;
+  // The plus shares its key with the equals sign on many layouts.
+  if (event.key === "+" || event.key === "=") zoom(1);
+  else if (event.key === "-") zoom(-1);
+  else if (event.key === "0") viewer.currentScaleValue = "auto";
+  else return;
+  event.preventDefault();
+});
+
+// ---------- Printing ----------
+const printedPages = ref<number | null>(null);
+const printLabel = computed(() =>
+  printedPages.value === null ? t("common.print") : t("common.cancel"),
+);
+let printJob: AbortController | null = null;
+
+/** Print the document, or stop while its pages are still being drawn. */
+async function togglePrint() {
+  if (printJob) {
+    printJob.abort();
+    return;
+  }
+  if (!pdfDocument.value) return;
+  const job = new AbortController();
+  printJob = job;
+  printedPages.value = 0;
+  try {
+    await printPdf(
+      pdfDocument.value,
+      (drawn) => {
+        printedPages.value = drawn;
+      },
+      job.signal,
+    );
+  } catch (error) {
+    if (job.signal.aborted) return;
+    console.error("Failed to print a PDF", error);
+    snackbar.error(t("rom.pdf-print-failed"));
+  } finally {
+    printJob = null;
+    printedPages.value = null;
+  }
+}
+
 // ---------- Sidebar ----------
 const sidebarOpen = ref(false);
 
@@ -313,6 +364,8 @@ interface MatchesCount {
 
 const findOpen = ref(false);
 const query = ref("");
+const matchCase = ref(false);
+const wholeWords = ref(false);
 const matches = ref<MatchesCount>({ current: 0, total: 0 });
 const notFound = ref(false);
 const findInput = useTemplateRef<HTMLInputElement>("findInput");
@@ -335,15 +388,15 @@ function find(again: boolean, findPrevious = false) {
     source: null,
     type: again ? "again" : "",
     query: query.value,
-    caseSensitive: false,
-    entireWord: false,
+    caseSensitive: matchCase.value,
+    entireWord: wholeWords.value,
     highlightAll: true,
     findPrevious,
     matchDiacritics: false,
   });
 }
 
-watch(query, () => find(false));
+watch([query, matchCase, wholeWords], () => find(false));
 
 async function openFind() {
   findOpen.value = true;
@@ -373,11 +426,14 @@ function toggleFind() {
 
 useEventListener(window, "keydown", (event: KeyboardEvent) => {
   if (!event.ctrlKey && !event.metaKey) return;
-  if (event.altKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
-  // A viewer in a hidden subtab leaves the browser's own search alone.
+  if (event.altKey || event.shiftKey) return;
+  // A viewer in a hidden subtab leaves the browser's own search and print alone.
   if (!pdfDocument.value || !containerEl.value?.clientWidth) return;
+  const key = event.key.toLowerCase();
+  if (key === "f") void openFind();
+  else if (key === "p" && !printJob) void togglePrint();
+  else if (key !== "p") return;
   event.preventDefault();
-  void openFind();
 });
 
 // ---------- Reading progress ----------
@@ -566,6 +622,32 @@ async function restorePage(pdfViewer: PDFViewer) {
           </template>
         </RTooltip>
 
+        <RTooltip :text="printLabel">
+          <template #activator="{ props: activator }">
+            <button
+              v-bind="activator"
+              type="button"
+              :aria-label="printLabel"
+              class="r-pdfv__btn"
+              @click="togglePrint"
+            >
+              <RIcon
+                :icon="
+                  printedPages === null ? 'mdi-printer-outline' : 'mdi-close'
+                "
+                size="18"
+              />
+            </button>
+          </template>
+        </RTooltip>
+        <span
+          v-if="printedPages !== null"
+          class="r-pdfv__page-total"
+          role="status"
+        >
+          {{ printedPages }} / {{ pagesCount }}
+        </span>
+
         <RTooltip v-if="redownloadable" :text="t('rom.redownload')">
           <template #activator="{ props: activator }">
             <button
@@ -615,6 +697,36 @@ async function restorePage(pdfViewer: PDFViewer) {
         :placeholder="t('common.search')"
         @keydown.enter.prevent="find(true, $event.shiftKey)"
       />
+      <RTooltip :text="t('rom.pdf-match-case')">
+        <template #activator="{ props: activator }">
+          <button
+            v-bind="activator"
+            type="button"
+            class="r-pdfv__btn"
+            :class="{ 'r-pdfv__btn--on': matchCase }"
+            :aria-label="t('rom.pdf-match-case')"
+            :aria-pressed="matchCase"
+            @click="matchCase = !matchCase"
+          >
+            <RIcon icon="mdi-format-letter-case" size="18" />
+          </button>
+        </template>
+      </RTooltip>
+      <RTooltip :text="t('rom.pdf-whole-words')">
+        <template #activator="{ props: activator }">
+          <button
+            v-bind="activator"
+            type="button"
+            class="r-pdfv__btn"
+            :class="{ 'r-pdfv__btn--on': wholeWords }"
+            :aria-label="t('rom.pdf-whole-words')"
+            :aria-pressed="wholeWords"
+            @click="wholeWords = !wholeWords"
+          >
+            <RIcon icon="mdi-format-letter-matches" size="18" />
+          </button>
+        </template>
+      </RTooltip>
       <span class="r-pdfv__find-count" role="status">
         <template v-if="query && notFound">{{
           t("common.no-results")
@@ -751,6 +863,13 @@ html[data-bp~="xs"] .r-pdfv__spacer--center {
 }
 .r-pdfv__btn:hover {
   background: var(--r-color-surface-hover);
+  color: var(--r-color-fg);
+}
+
+/* A search option that is on. */
+.r-pdfv__btn--on,
+.r-pdfv__btn--on:hover {
+  background: color-mix(in srgb, var(--r-color-brand-primary) 24%, transparent);
   color: var(--r-color-fg);
 }
 

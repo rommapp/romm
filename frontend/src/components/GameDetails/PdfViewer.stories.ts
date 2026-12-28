@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { LOCKED_PDF } from "./PdfViewer.fixtures";
 import PdfViewer from "./PdfViewer.vue";
 
@@ -78,6 +78,66 @@ export const Paging: Story = {
   },
 };
 
+export const SearchOptions: Story = {
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(12)}` },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("/ 12", {}, SLOW);
+    await userEvent.click(canvas.getByRole("button", { name: "Search" }));
+
+    // Pages 1, 10, 11 and 12 start with these letters; only page 1 has the word.
+    await userEvent.type(canvas.getByRole("textbox"), "page 1");
+    await canvas.findByText("1 / 4", {}, SLOW);
+    const wholeWords = canvas.getByRole("button", { name: "Whole words" });
+    await userEvent.click(wholeWords);
+    await canvas.findByText("1 / 1", {}, SLOW);
+    await expect(wholeWords).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.clear(canvas.getByRole("textbox"));
+    await userEvent.type(canvas.getByRole("textbox"), "MANUAL");
+    await canvas.findByText("1 / 12", {}, SLOW);
+    await userEvent.click(canvas.getByRole("button", { name: "Match case" }));
+    await canvas.findByText("No results", {}, SLOW);
+  },
+};
+
+export const ZoomKeys: Story = {
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(1)}` },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(isDrawn(canvasElement)).toBe(true), SLOW);
+    const width = () =>
+      canvasElement.querySelector(".page")!.getBoundingClientRect().width;
+    const fitted = width();
+
+    canvasElement.querySelector<HTMLElement>(".r-pdfv__pages")!.focus();
+    await userEvent.keyboard("{Control>}={/Control}");
+    await waitFor(() => expect(width()).toBeGreaterThan(fitted));
+    await userEvent.keyboard("{Control>}0{/Control}");
+    await waitFor(() => expect(width()).toBe(fitted));
+    await userEvent.keyboard("{Control>}-{/Control}");
+    await waitFor(() => expect(width()).toBeLessThan(fitted));
+    await expect(canvas.getByRole("spinbutton")).toHaveValue(1);
+  },
+};
+
+export const Printing: Story = {
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(3)}` },
+  play: async ({ canvasElement }) => {
+    const print = spyOn(window, "print").mockImplementation(() => {});
+    const canvas = within(canvasElement);
+    await canvas.findByText("/ 3", {}, SLOW);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Print" }));
+    await waitFor(() => expect(print).toHaveBeenCalledOnce(), SLOW);
+    await expect(document.querySelectorAll(".r-pdf-print img")).toHaveLength(3);
+
+    window.dispatchEvent(new Event("afterprint"));
+    await expect(document.querySelector(".r-pdf-print")).toBeNull();
+    await canvas.findByRole("button", { name: "Print" });
+  },
+};
+
 export const PageStrip: Story = {
   args: { pdfUrl: `data:application/pdf;base64,${textPdf(1200)}` },
   play: async ({ canvasElement }) => {
@@ -114,7 +174,7 @@ export const PhoneToolbar: Story = {
     await canvas.findByText("/ 1", {}, SLOW);
 
     // The tools that act on the document share a row.
-    const rows = ["Zoom in", "Download", "Delete"].map((name) => {
+    const rows = ["Zoom in", "Print", "Download", "Delete"].map((name) => {
       const tool =
         canvas.queryByRole("button", { name }) ??
         canvas.getByRole("link", { name });
