@@ -3,12 +3,12 @@ import hashlib
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Final
 
 import bcrypt
 from fastapi import HTTPException, status
 from joserfc import jwt
-from joserfc.errors import BadSignatureError, DecodeError
+from joserfc.errors import JoseError
 from joserfc.jwk import OctKey
 from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
@@ -32,10 +32,12 @@ from config import (
 )
 from decorators.auth import oauth
 from exceptions.auth_exceptions import OAuthCredentialsException, UserDisabledException
+from exceptions.database_exceptions import LastAdminError
 from handler.auth.constants import (
     ALGORITHM,
     CLIENT_TOKEN_PREFIX,
     DEFAULT_OAUTH_TOKEN_EXPIRY,
+    Scope,
     TokenPurpose,
 )
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
@@ -53,6 +55,10 @@ oct_key = OctKey.import_key(ROMM_AUTH_SECRET_KEY)
 # Anyone who knows a username can ask for its reset link, so its inbox gets at
 # most one a minute.
 RESET_EMAIL_COOLDOWN_SECONDS = 60
+PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: Final = 10
+# The longest lifetime the web UI offers for an invite; a longer configured
+# default is kept.
+MAX_INVITE_EXPIRY_SECONDS: Final = max(30 * 24 * 60 * 60, INVITE_TOKEN_EXPIRY_SECONDS)
 
 
 def reset_link_base_url() -> str | None:
@@ -108,14 +114,26 @@ def _invite_token_spent() -> HTTPException:
     )
 
 
-# Outlives every OAuth token, so a revoked one can't come back once the key expires.
+# Outlives every OAuth token and reset link, so a revoked one can't come back
+# once the key expires.
 OAUTH_REVOCATION_TTL_SECONDS = max(
-    OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS, OAUTH_REFRESH_TOKEN_EXPIRE_SECONDS
+    OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS,
+    OAUTH_REFRESH_TOKEN_EXPIRE_SECONDS,
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES * 60,
 )
 
 
 def _oauth_revoked_before_key(username: str) -> str:
     return f"oauth-revoked-before:{username}"
+
+
+def _issued_after(claims: dict[str, Any], revoked_before: str | bytes | None) -> bool:
+    """Whether a token was issued after the user's last revocation, if any."""
+    if revoked_before is None:
+        return True
+    # A token without `iat` predates revocation support, so it counts as old.
+    issued_at = claims.get("iat")
+    return isinstance(issued_at, int | float) and issued_at > float(revoked_before)
 
 
 # bcrypt only reads the first 72 bytes and raises on longer secrets.
@@ -133,7 +151,7 @@ def _dummy_password_hash() -> str:
 
 class AuthHandler:
     def __init__(self) -> None:
-        self.reset_passwd_token_expires_in_minutes = 10
+        self.reset_passwd_token_expires_in_minutes = PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
 
     @staticmethod
     def generate_client_token() -> str:
@@ -217,9 +235,11 @@ class AuthHandler:
 
         to_encode = {
             "sub": user.username,
+            "uid": user.id,
             "email": user.email,
             "type": TokenPurpose.RESET,
-            "iat": int(now.timestamp()),
+            # Sub-second, so a link requested right after a revocation outlives it.
+            "iat": now.timestamp(),
             "exp": int(
                 (
                     now + timedelta(minutes=self.reset_passwd_token_expires_in_minutes)
@@ -293,20 +313,22 @@ class AuthHandler:
             HTTPException: If the token is missing or malformed.
             HTTPException: If the user is not found.
             HTTPException: If the token is not for password reset.
+            HTTPException: If the user's credentials changed after it was issued.
         """
         from handler.database import db_user_handler
 
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid token") from exc
 
         if payload.claims.get("type") != TokenPurpose.RESET:
             raise HTTPException(status_code=400, detail="Invalid token purpose")
 
         username = payload.claims.get("sub")
+        user_id = payload.claims.get("uid")
         jti = payload.claims.get("jti")
-        if not username or not jti:
+        if not username or not user_id or not jti:
             raise HTTPException(status_code=400, detail="Invalid token payload")
 
         # One atomic read-and-delete, so two workers can't both redeem the token.
@@ -315,9 +337,17 @@ class AuthHandler:
                 status_code=400, detail="This token has already been used or is invalid"
             )
 
-        user = db_user_handler.get_user_by_username(username)
+        user = db_user_handler.get_user(user_id)
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
+
+        # Revocations are keyed by username, so a renamed user's are not under `sub`.
+        if user.username != username or not _issued_after(
+            payload.claims, sync_cache.get(_oauth_revoked_before_key(username))
+        ):
+            raise HTTPException(
+                status_code=400, detail="This token has already been used or is invalid"
+            )
 
         now = datetime.now(timezone.utc).timestamp()
         if now > payload.claims.get("exp", 0.0):
@@ -340,25 +370,22 @@ class AuthHandler:
             data (dict[str, Any]): The fields to write.
             revoke_sessions_for (str | None): Username the sessions and tokens
                 are keyed by, or None to write without revoking.
-            keep_an_admin (bool): Refuse, with LastAdminError, a role change
-                that would leave no admin.
+            keep_an_admin (bool): Refuse, with LastAdminError, an update
+                that would leave no enabled admin.
         """
         from handler.database import db_user_handler
-        from handler.database.base_handler import sync_session
 
-        with sync_session.begin() as session:
-            # First, so a refused update hasn't already logged the account out.
-            if keep_an_admin:
-                db_user_handler.refuse_removing_the_last_admin(
-                    user_id, data, session=session
-                )
+        # First, so a refused update hasn't already logged the account out. The
+        # locks go before the await: a second request would block the event loop.
+        if keep_an_admin:
+            db_user_handler.refuse_removing_the_last_admin(user_id, data)
 
-            if revoke_sessions_for:
-                # Ahead of the write: an unreachable Redis then aborts the change
-                # rather than committing it with the account's sessions left live.
-                await self._revoke_user_credentials(revoke_sessions_for)
+        if revoke_sessions_for:
+            # Ahead of the write: an unreachable Redis then aborts the change
+            # rather than committing it with the account's sessions left live.
+            await self._revoke_user_credentials(revoke_sessions_for)
 
-            db_user_handler.update_user(user_id, data, session=session)
+        db_user_handler.update_user(user_id, data, keep_an_admin=keep_an_admin)
 
         if revoke_sessions_for:
             # After it, for a login the old password was still good for.
@@ -417,6 +444,7 @@ class AuthHandler:
 
         to_encode = {
             "sub": user.username,
+            "uid": user.id,
             "type": TokenPurpose.INVITE,
             "role": role.upper(),
             "iat": int(now.timestamp()),
@@ -466,10 +494,11 @@ class AuthHandler:
         return role
 
     def _decode_invite_link_token(self, token: str) -> tuple[str, str]:
-        """Decode an invite link token and return its `(jti, role)`."""
+        """Decode an invite link token and return its `(jti, role)`, refusing one
+        whose inviter could no longer create it."""
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise HTTPException(status_code=400, detail="Invalid token") from exc
 
         if payload.claims.get("type") != TokenPurpose.INVITE:
@@ -480,10 +509,29 @@ class AuthHandler:
 
         jti = payload.claims.get("jti")
         role = payload.claims.get("role", "USER").upper()
-        if not jti:
+        if not jti or not self._inviter_may_grant(payload.claims, role):
             raise _invite_token_spent()
 
         return jti, role
+
+    @staticmethod
+    def _inviter_may_grant(claims: dict[str, Any], role: str) -> bool:
+        """Whether the account that created an invite may still invite this role."""
+        from handler.database import db_user_handler
+
+        # Links created before `uid` was added only name the inviter.
+        user_id = claims.get("uid")
+        inviter = (
+            db_user_handler.get_user(user_id)
+            if user_id is not None
+            else db_user_handler.get_user_by_username(claims.get("sub") or "")
+        )
+        if inviter is None or not inviter.enabled:
+            return False
+        admin = models.user.Role.ADMIN
+        if models.user.Role.coerce(role) == admin and inviter.role != admin:
+            return False
+        return Scope.USERS_WRITE in inviter.oauth_scopes
 
 
 class OAuthHandler:
@@ -501,12 +549,9 @@ class OAuthHandler:
 
     @staticmethod
     async def _assert_not_revoked(username: str, claims: dict[str, Any]) -> None:
-        revoked_before = await async_cache.get(_oauth_revoked_before_key(username))
-        if revoked_before is None:
-            return
-        # A token without `iat` predates revocation support, so it counts as old.
-        issued_at = claims.get("iat")
-        if not isinstance(issued_at, int | float) or issued_at <= float(revoked_before):
+        if not _issued_after(
+            claims, await async_cache.get(_oauth_revoked_before_key(username))
+        ):
             raise OAuthCredentialsException
 
     def _create_oauth_token(
@@ -568,7 +613,7 @@ class OAuthHandler:
 
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise OAuthCredentialsException from exc
 
         now = datetime.now(timezone.utc).timestamp()
@@ -607,7 +652,7 @@ class OAuthHandler:
 
         try:
             payload = jwt.decode(token, oct_key, algorithms=[ALGORITHM])
-        except (BadSignatureError, DecodeError, ValueError) as exc:
+        except (JoseError, ValueError) as exc:
             raise OAuthCredentialsException from exc
 
         now = datetime.now(timezone.utc).timestamp()
@@ -678,6 +723,7 @@ class OpenIDHandler:
         self, token: Any
     ) -> UserWithClaims | tuple[None, None]:
         from handler.audit_handler import SYSTEM_ACTOR, AuditActor, AuditTarget, record
+        from handler.auth.permission_events import apply_role_change
         from handler.database import db_user_handler
         from models.audit_event import AuditAction
         from models.user import Role, User
@@ -705,15 +751,14 @@ class OpenIDHandler:
 
         metadata = await oauth.openid.load_server_metadata()
         claims_supported = metadata.get("claims_supported")
-        is_email_verified = userinfo.get("email_verified", None)
+        email_verified = userinfo.get("email_verified")
 
-        # Fail if email is explicitly unverified, or `email_verified` is a supported claim and
-        # email is not explicitly verified.
-        if is_email_verified is False or (
-            claims_supported
-            and "email_verified" in claims_supported
-            and is_email_verified is not True
-        ):
+        # A provider that never mentions the claim is trusted. Some send it as
+        # text, so only a value that reads as true counts as verified.
+        claim_expected = email_verified is not None or (
+            claims_supported and "email_verified" in claims_supported
+        )
+        if claim_expected and str(email_verified).lower() != "true":
             log.error("Email is not verified.")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -787,11 +832,16 @@ class OpenIDHandler:
                 )
             # A password account's owner can set its email to someone else's,
             # so only a password-less account's email identifies its owner.
-            if user is not None and user.has_password:
+            # MariaDB and MySQL also match an address that differs in accents or
+            # trailing spaces, which can be someone else's mailbox.
+            if user is not None and (
+                user.has_password or (user.email or "").lower() != email.lower()
+            ):
                 log.error(
-                    "Not linking OIDC sign-in for '%s' to %s: the account has a password",
+                    "Not linking OIDC sign-in for '%s' to %s: the account has %s",
                     hl(email, color=CYAN),
                     hl(user.username, color=CYAN),
+                    "a password" if user.has_password else "a different email",
                 )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -848,10 +898,19 @@ class OpenIDHandler:
             if claims_provided and user.role != role:
                 updates["role"] = role
 
-            if updates:
-                previous_role = user.role
+            previous_role = user.role
+            while updates:
                 try:
-                    user = db_user_handler.update_user(user.id, updates)
+                    user = db_user_handler.update_user(
+                        user.id, updates, keep_an_admin=True
+                    )
+                    break
+                except LastAdminError:
+                    log.warning(
+                        "Keeping %s an admin although the OIDC provider says otherwise: no other admin is left",
+                        hl(user.username, color=CYAN),
+                    )
+                    del updates["role"]
                 except IntegrityError:
                     # Another account claimed the email since the check above
                     if "email" not in updates:
@@ -862,19 +921,20 @@ class OpenIDHandler:
                         hl(email, color=CYAN),
                     )
                     del updates["email"]
-                    if updates:
-                        user = db_user_handler.update_user(user.id, updates)
-                changed = [f for f in ("email", "role") if f in updates]
-                if changed:
-                    data: dict[str, Any] = {"changed": changed, "via": "oidc"}
-                    if "role" in updates:
-                        data["role"] = {"from": previous_role, "to": role}
-                    record(
-                        AuditAction.USER_EDIT,
-                        SYSTEM_ACTOR,
-                        AuditTarget.of_user(user),
-                        data,
-                    )
+
+            changed = [f for f in ("email", "role") if f in updates]
+            if changed:
+                data: dict[str, Any] = {"changed": changed, "via": "oidc"}
+                if "role" in updates:
+                    data["role"] = {"from": previous_role, "to": role}
+                record(
+                    AuditAction.USER_EDIT,
+                    SYSTEM_ACTOR,
+                    AuditTarget.of_user(user),
+                    data,
+                )
+            if "role" in updates:
+                await apply_role_change(user)
 
         log.info("User successfully authenticated: %s", hl(email, color=CYAN))
         return user, userinfo

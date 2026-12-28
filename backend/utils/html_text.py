@@ -77,7 +77,7 @@ _KNOWN_TAGS: Final = (
 )
 
 _LINE_ENDING = re.compile(r"\r\n?")
-_TRAILING_SPACE = re.compile(r"[ \t]+\n")
+_TRAILING_SPACE = re.compile(r"(?<![ \t])[ \t]+\n")
 _LEADING_SPACE = re.compile(r"\n[ \t]+")
 _EXTRA_BLANK_LINES = re.compile(r"\n{3,}")
 

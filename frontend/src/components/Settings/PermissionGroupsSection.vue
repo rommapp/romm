@@ -23,6 +23,7 @@ import {
 import permissionsApi from "@/services/api/permissions";
 import storePermissionGroups from "@/stores/permissionGroups";
 import type { Events } from "@/types/emitter";
+import { errorMessage } from "@/utils/errorMessage";
 import { groupColor } from "@/utils/groupColor";
 
 defineOptions({ inheritAttrs: false });
@@ -122,14 +123,9 @@ async function deleteGroup(group: PermissionGroupSchema) {
     });
     groupsStore.remove(group.id);
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.group-delete-failed", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

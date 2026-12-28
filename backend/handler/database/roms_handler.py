@@ -3,7 +3,12 @@ import json
 import re
 import secrets
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from datetime import datetime
 from itertools import batched
 from typing import Any, Literal, NamedTuple
@@ -147,6 +152,7 @@ from utils.sql_dialect import (
 )
 from utils.title_folding import SEARCH_TITLE_SEPARATOR, fold_search_title, is_unspaced
 
+from . import shared_folders
 from .base_handler import DBBaseHandler, affected_rows, sync_engine
 from .roms import sibling_groups
 from .roms.gallery_buckets import (
@@ -333,13 +339,15 @@ def _search_rank(terms: Sequence[str]) -> ColumnElement[int]:
     """2 when the name, an alias or the filename equals a term, 1 when the name starts with one, else 0."""
     sep = SEARCH_TITLE_SEPARATOR
     folded = [title for term in terms if (title := fold_search_title(term))]
+    # A term of only punctuation folds to nothing, and `or_` needs a condition.
     exact = or_(
+        false(),
         *(
             SEARCH_TITLES.contains(f"{sep} {title}{sep}", autoescape=True)
             for title in folded
-        )
+        ),
     )
-    prefix = or_(*(_name_starts_with(title) for title in folded))
+    prefix = or_(false(), *(_name_starts_with(title) for title in folded))
     return _of_this_rom(case((exact, 2), (prefix, 1), else_=0))
 
 
@@ -460,6 +468,14 @@ def _copy_scanned_columns(
             continue
         if getattr(target, column) != value:
             setattr(target, column, value)
+
+
+class RomLocation(NamedTuple):
+    id: int
+    platform_id: int
+    min_age: int | None
+    fs_path: str
+    fs_name: str
 
 
 class ScannedRom(NamedTuple):
@@ -988,18 +1004,23 @@ class DBRomsHandler(DBBaseHandler):
     def add_rom(
         self,
         rom: Rom,
+        *,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom:
+        """Insert or update a ROM, hiding a new one wherever its file already is."""
         rom = session.merge(rom)
         state = sa_inspect(rom)
-        identity_changed = state.pending or any(
+        is_new = state.pending
+        identity_changed = is_new or any(
             state.attrs[column].history.has_changes()
             for column in IDENTITY_KEY_SOURCE_COLUMNS
         )
         session.flush()
         if identity_changed:
             sibling_groups.regroup(session, [rom.id])
+        if is_new:
+            shared_folders.take_over_hides(session, rom.platform_id, [rom])
 
         return session.scalars(query.filter_by(id=rom.id).limit(1)).one()
 
@@ -1009,7 +1030,7 @@ class DBRomsHandler(DBBaseHandler):
         scanned: Sequence[ScannedRom],
         session: Session = INJECTED_SESSION,
     ) -> list[StoredRom]:
-        """Insert new ROMs with their files, all in one transaction.
+        """Insert new ROMs with their files and hides, all in one transaction.
 
         Args:
             scanned: ROMs of one platform that have no row yet. They carry no match
@@ -1027,6 +1048,7 @@ class DBRomsHandler(DBBaseHandler):
         roms = [Rom(**attrs) for attrs, _ in scanned]
         session.add_all(roms)
         session.flush()
+        shared_folders.take_over_hides(session, roms[0].platform_id, roms)
 
         stored: list[StoredRom] = []
         file_keys: dict[int, list[FileKey]] = {}
@@ -1111,14 +1133,16 @@ class DBRomsHandler(DBBaseHandler):
         return RomInstallTarget(**row._mapping) if row else None
 
     @begin_session
-    def get_rom_deletion_target(
+    def get_rom_deletion_targets(
         self,
-        id: int,
+        ids: Sequence[int],
         *,
         session: Session = INJECTED_SESSION,
-    ) -> RomDeletionTarget | None:
-        """The columns the bulk-delete route reads off one rom, and no relations."""
-        row = session.execute(
+    ) -> dict[int, RomDeletionTarget]:
+        """The columns the bulk-delete route reads off each rom, by id, and no relations."""
+        if not ids:
+            return {}
+        rows = session.execute(
             select(
                 *ROM_VISIBILITY_COLUMNS,
                 Rom.name,
@@ -1129,9 +1153,9 @@ class DBRomsHandler(DBBaseHandler):
                 Platform.custom_name.label("platform_custom_name"),
             )
             .join(Platform, Rom.platform_id == Platform.id)
-            .where(Rom.id == id)
-        ).one_or_none()
-        return RomDeletionTarget(**row._mapping) if row else None
+            .where(Rom.id.in_(ids))
+        ).all()
+        return {row.id: RomDeletionTarget(**row._mapping) for row in rows}
 
     @begin_session
     @with_simple_details
@@ -1504,6 +1528,7 @@ class DBRomsHandler(DBBaseHandler):
         session: Session,
         smart_collection_id: int,
         user_id: int | None,
+        visibility: RomVisibilityFilter,
     ) -> S:
         from . import db_collection_handler
 
@@ -1526,6 +1551,7 @@ class DBRomsHandler(DBBaseHandler):
                     query=member_ids,
                     smart_collection=smart_collection,
                     user_id=user_id,
+                    visibility=visibility,
                     session=session,
                 )
             )
@@ -1548,6 +1574,7 @@ class DBRomsHandler(DBBaseHandler):
         smart_collection: SmartCollection,
         rom_ids: Iterable[int],
         user_id: int | None,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> set[int]:
         """Which of `rom_ids` currently match the collection's criteria.
@@ -1564,6 +1591,7 @@ class DBRomsHandler(DBBaseHandler):
                     query=query,
                     smart_collection=smart_collection,
                     user_id=user_id,
+                    visibility=visibility,
                     session=session,
                 )
             ).all()
@@ -1705,10 +1733,10 @@ class DBRomsHandler(DBBaseHandler):
         return query.filter(predicate)
 
     def _filter_by_duplicate[S: Select[*tuple[Any, ...]]](
-        self, query: S, value: bool
+        self, query: S, value: bool, visibility: RomVisibilityFilter
     ) -> S:
-        """Filter based on whether the rom has duplicates."""
-        predicate = Rom.sibling_roms.any()
+        """Filter based on whether the rom has duplicates the caller can see."""
+        predicate = Rom.sibling_roms.any(and_(true(), *visibility.clauses()))
         if not value:
             predicate = not_(predicate)
         return query.filter(predicate)
@@ -1992,7 +2020,7 @@ class DBRomsHandler(DBBaseHandler):
 
         if filters.smart_collection_id:
             query = self._filter_by_smart_collection_id(
-                query, session, filters.smart_collection_id, user_id
+                query, session, filters.smart_collection_id, user_id, visibility
             )
 
         if filters.search_term:
@@ -2007,7 +2035,9 @@ class DBRomsHandler(DBBaseHandler):
             )
 
         if filters.duplicate is not None:
-            query = self._filter_by_duplicate(query, value=filters.duplicate)
+            query = self._filter_by_duplicate(
+                query, value=filters.duplicate, visibility=visibility
+            )
 
         if filters.last_played is not None:
             query = self._filter_by_last_played(
@@ -2899,6 +2929,22 @@ class DBRomsHandler(DBBaseHandler):
         )
 
         return {rom.full_path: rom for rom in roms}
+
+    @begin_session
+    def get_rom_locations(
+        self,
+        platform_id: int,
+        session: Session = INJECTED_SESSION,
+    ) -> list[RomLocation]:
+        """Where each of a platform's ROMs is stored, with its visibility columns."""
+        return [
+            RomLocation(*row)
+            for row in session.execute(
+                select(
+                    Rom.id, Rom.platform_id, Rom.min_age, Rom.fs_path, Rom.fs_name
+                ).where(Rom.platform_id == platform_id)
+            ).all()
+        ]
 
     @begin_session
     def get_quick_scan_roms(
@@ -4265,13 +4311,14 @@ class DBRomsHandler(DBBaseHandler):
         sha1_hash: str | None = None,
         ra_hash: str | None = None,
         *,
+        visibility: RomVisibilityFilter,
         query: RomSelect = INJECTED_ROM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Rom | None:
         """
         Get a ROM by calculated hash value.
 
-        Returns the first ROM that matches any of the provided hash values.
+        Returns the first visible ROM that matches any of the provided hash values.
         """
         # Build filters for non-nil IDs
         filters = [
@@ -4293,7 +4340,11 @@ class DBRomsHandler(DBBaseHandler):
             return None
 
         # Return the first ROM matching any of the provided hash values
-        return session.scalar(query.outerjoin(Rom.files).filter(or_(*filters)).limit(1))
+        return session.scalar(
+            query.outerjoin(Rom.files)
+            .filter(or_(*filters), *visibility.clauses())
+            .limit(1)
+        )
 
     @begin_session
     def get_matching_missing_rom(

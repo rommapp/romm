@@ -1,6 +1,5 @@
 import asyncio
 import html
-import json
 import secrets
 from typing import Annotated, Any, Final
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -15,7 +14,6 @@ from adapters.services.steam import SteamOpenIDService
 from config import STEAM_API_KEY
 from decorators.auth import protected_route
 from endpoints.forms.identity import UserForm
-from endpoints.permissions import emit_permissions_changed
 from endpoints.responses import TaskExecutionResponse
 from endpoints.responses.base import BaseModel
 from endpoints.responses.identity import (
@@ -33,10 +31,12 @@ from handler.audit_handler import (
     client_ip,
     record,
 )
-from handler.auth.base_handler import auth_handler
+from handler.auth.base_handler import MAX_INVITE_EXPIRY_SECONDS, auth_handler
 from handler.auth.constants import Scope
 from handler.auth.dependencies import assert_admin_for_admin
 from handler.auth.oidc_avatar import discard_oidc_avatar
+from handler.auth.permission_events import apply_role_change
+from handler.auth.sign_in_failures import record_login_failure
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -60,6 +60,7 @@ from handler.steam_library.account import (
 )
 from handler.steam_library.client import STEAM_API_KEY_REQUIRED, SteamLibraryError
 from islands.streaming.containers import ra_login
+from islands.streaming.sessions.revocation import enforce_access
 from logger.logger import log
 from models.audit_event import AuditAction
 from models.notification import NotificationKind, NotificationLevel
@@ -69,6 +70,8 @@ from tasks.registry import (
     SYNC_STEAM_LIBRARIES_TASK,
     enqueue_task,
 )
+from utils.background_tasks import fire_and_forget
+from utils.json_module import loads_strict
 from utils.rate_limit import enforce_rate_limit
 from utils.router import APIRouter
 from utils.urls import get_public_base_url
@@ -142,6 +145,7 @@ async def _verify_account_holder(
         if not await asyncio.to_thread(
             auth_handler.verify_password, current_password, db_user.hashed_password
         ):
+            record_login_failure(request, db_user.username, "confirm", "credentials")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Current password is incorrect",
@@ -256,17 +260,14 @@ def add_user(
 @protected_route(
     router.post,
     "/invite-link",
-    [],
+    [Scope.USERS_WRITE],
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The role is not valid, or the expiration is not a positive number."
+            "description": "The role is not valid, or the expiration is not positive or is too long."
         },
         status.HTTP_403_FORBIDDEN: {
-            "description": (
-                "An admin exists and the caller lacks the `users.write` scope, or"
-                " the link is for an admin and the caller is not one."
-            )
+            "description": "The link is for an admin, and the caller is not one."
         },
     },
 )
@@ -277,7 +278,7 @@ def create_invite_link(
         Query(
             description=(
                 "The role of the invited user: `user` or `admin`. Only an admin"
-                " can invite an admin, unless no admin exists yet."
+                " can invite an admin."
             )
         ),
     ],
@@ -286,20 +287,13 @@ def create_invite_link(
         Query(
             description=(
                 "The lifetime of the link, in seconds. Defaults to"
-                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed."
+                " `INVITE_TOKEN_EXPIRY_SECONDS`, which is 600 unless changed. The"
+                " maximum is 30 days, or that default if it is longer."
             )
         ),
     ] = None,
 ) -> InviteLinkSchema:
-    """Create an invite link that lets someone register a user with the given role."""
-
-    admins_exist = len(db_user_handler.get_admin_users()) > 0
-
-    if Scope.USERS_WRITE not in request.auth.scopes and admins_exist:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden",
-        )
+    """Create an invite link that lets someone register a user with the given role. It stops working if the caller loses the right to create it."""
 
     if role not in [r.value for r in Role]:
         msg = f"Role {role} is not valid"
@@ -309,12 +303,11 @@ def create_invite_link(
             detail=msg,
         )
 
-    if admins_exist:
-        assert_admin_for_admin(
-            request,
-            Role.coerce(role),
-            "Only an administrator can create admin invite links",
-        )
+    assert_admin_for_admin(
+        request,
+        Role.coerce(role),
+        "Only an administrator can create admin invite links",
+    )
 
     if expiration is not None and expiration <= 0:
         msg = "Invite link expiration must be a positive integer"
@@ -322,6 +315,12 @@ def create_invite_link(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=msg,
+        )
+
+    if expiration is not None and expiration > MAX_INVITE_EXPIRY_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invite link expiration must be at most {MAX_INVITE_EXPIRY_SECONDS} seconds",
         )
 
     token = auth_handler.generate_invite_link_token(
@@ -485,7 +484,7 @@ def get_user_avatar(
     [Scope.ME_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "A field is invalid or already taken, the current password is missing, or the change would demote the last admin."
+            "description": "A field is invalid or already taken, the current password is missing, or the change would demote or disable the last enabled admin."
         },
         status.HTTP_403_FORBIDDEN: {
             "description": "The caller cannot manage this user, the current password is wrong, or the email is managed by the identity provider."
@@ -615,16 +614,16 @@ async def update_user(
 
     if form_data.ui_settings is not None:
         try:
-            ui_settings = json.loads(form_data.ui_settings)
+            ui_settings = loads_strict(form_data.ui_settings)
             if not isinstance(ui_settings, dict):
-                msg = f"Invalid ui_settings JSON: {ui_settings}"
+                msg = "Invalid ui_settings JSON: not an object"
                 log.error(msg)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=msg,
                 )
             cleaned_data["ui_settings"] = ui_settings
-        except (json.JSONDecodeError, ValueError) as exc:
+        except ValueError as exc:
             msg = f"Invalid ui_settings JSON: {str(exc)}"
             log.error(msg)
             raise HTTPException(
@@ -651,18 +650,21 @@ async def update_user(
         creds_updated = cleaned_data.get("username") or cleaned_data.get(
             "hashed_password"
         )
+        disabled = cleaned_data.get("enabled") is False
 
         try:
             await auth_handler.apply_user_update(
                 id,
                 cleaned_data,
-                revoke_sessions_for=previous_username if creds_updated else None,
+                revoke_sessions_for=(
+                    previous_username if creds_updated or disabled else None
+                ),
                 keep_an_admin=True,
             )
         except LastAdminError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="You cannot demote the last admin user",
+                detail="You cannot demote or disable the last enabled admin",
             ) from exc
 
         if "avatar_path" in cleaned_data:
@@ -680,7 +682,8 @@ async def update_user(
 
         # A role change alters the user's effective permissions; tell their UI.
         if "role" in cleaned_data:
-            await emit_permissions_changed(id)
+            if changed_user := db_user_handler.get_user(id):
+                await apply_role_change(changed_user)
             if cleaned_data["role"] != db_user.role:
                 await notify(
                     id,
@@ -690,10 +693,11 @@ async def update_user(
                     actor_id=request.user.id,
                 )
 
-        if cleaned_data.get("enabled") is False:
+        if disabled:
             await close_client_token_sockets(
                 db_client_token_handler.get_token_ids_by_users([id])
             )
+            fire_and_forget(enforce_access([id]))
 
     before = db_user
     db_user = db_user_handler.get_user(id)
@@ -712,7 +716,7 @@ async def update_user(
     [Scope.USERS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The user is the caller, or the last admin."
+            "description": "The user is the caller, or the last enabled admin."
         },
         status.HTTP_403_FORBIDDEN: {
             "description": "The user is an admin, and the caller is not one."
@@ -742,11 +746,12 @@ async def delete_user(
         db_user_handler.delete_user(id, keep_an_admin=True)
     except LastAdminError as exc:
         raise HTTPException(
-            status_code=400, detail="You cannot delete the last admin user"
+            status_code=400, detail="You cannot delete the last enabled admin"
         ) from exc
     await close_client_token_sockets(token_ids)
     # Keyed by username, so they would otherwise pass for whoever takes it next.
     await auth_handler.revoke_committed_credentials(user.username)
+    fire_and_forget(enforce_access([id]))
     for device_id in device_ids:
         await device_install_handler.discard_for_device(device_id)
     record(

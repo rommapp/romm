@@ -2,6 +2,7 @@
 
 import asyncio
 import enum
+import os
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from handler.assets.store import (
     AssetContent,
+    claim_screenshot_name,
     remove_asset_file,
     reserve_version_name,
 )
@@ -304,8 +306,7 @@ def _rom_hidden(write: SnapshotWrite, rom_id: int | None) -> bool:
 
 
 def _check_visible(channel: Channel, write: SnapshotWrite) -> None:
-    owned = channel.user_id == write.author.id
-    if not (owned or channel.is_public) or _rom_hidden(write, channel.rom_id):
+    if not channel.readable_by(write.author.id) or _rom_hidden(write, channel.rom_id):
         raise NotVisible("channel")
 
 
@@ -578,7 +579,8 @@ async def _store_screenshot(
     upload_name: str | None,
     written: list[str],
 ) -> Screenshot:
-    """Write a screenshot named after the content row it belongs to."""
+    """Write a screenshot named after the content row it belongs to, or under a
+    name of its own when the owner has one by that name."""
     stem = file_name.rsplit(".", 1)[0]
     extension = (upload_name or "screenshot.png").rsplit(".", 1)[-1]
     shot_name = sanitize_asset_filename(f"{stem}.{extension}", "screenshot")
@@ -587,6 +589,10 @@ async def _store_screenshot(
         platform_fs_slug=write.rom.platform_slug,
         rom_id=write.rom.id,
     )
+    if not await claim_screenshot_name(
+        plan.owner.id, write.rom.id, shot_folder, shot_name
+    ):
+        shot_name = f"{uuid.uuid4().hex}{os.path.splitext(shot_name)[1]}"
     await fs_asset_handler.write_file(
         file=content, path=shot_folder, filename=shot_name
     )
@@ -904,5 +910,5 @@ async def _write(write: SnapshotWrite, match_current: bool) -> WriteResult:
         for path in plan.written_paths:
             await remove_asset_file(path, "Snapshot content")
     if result.outcome == Outcome.CREATED and result.snapshot.channel_id:
-        await retention.prune(result.snapshot.channel_id)
+        await retention.prune(result.snapshot.channel_id, write.author.id)
     return result

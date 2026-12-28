@@ -7,8 +7,18 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import event
+from tests.auth_helpers import hide
+from tests.factories import make_rom
 from tests.islands.streaming.stubs import exit_pulls_spawned_inline
 
+from handler.auth import permission_events
+from handler.auth.permission_events import (
+    close_unplayable_games,
+    emit_permissions_changed,
+)
+from handler.database import db_permission_handler, db_rom_handler, db_user_handler
+from handler.database.base_handler import sync_engine
 from handler.redis_handler import STREAMING_QUEUE_NAME, async_cache
 from islands.streaming import session_store
 from islands.streaming.config import (
@@ -19,12 +29,18 @@ from islands.streaming.config import (
     streaming_enabled,
 )
 from islands.streaming.containers import commands
+from islands.streaming.sessions import game_swap, lifecycle, revocation
 from islands.streaming.tasks import (
     ReapStreamingSessionsTask,
     reap_streaming_sessions_task,
 )
+from models.permission import PermAction, PermEntity
+from models.platform import Platform
+from models.rom import Rom
+from models.user import KIOSK_USER_ID, User
 from tasks.registry import REAP_STREAMING_SESSIONS_SPEC, SCHEDULED_TASKS
 from tasks.tasks import run_task_by_name
+from utils.background_tasks import wait_for_background_tasks
 
 N64 = {
     "platform": "n64",
@@ -330,3 +346,290 @@ async def test_overlapping_runs_tear_a_session_down_once():
 
     assert stops == 1
     assert await _stored(N64) is None
+
+
+def _revoke(user: User, action: PermAction) -> None:
+    db_permission_handler.replace_user_overrides(
+        user.id, [(PermEntity.STREAMING, action, False, False)]
+    )
+
+
+def _rate(rom: Rom, pegi: str) -> None:
+    db_rom_handler.update_rom(
+        rom.id,
+        {
+            "igdb_metadata": {
+                "age_ratings": [{"category": "PEGI", "rating": pegi}],
+            }
+        },
+    )
+
+
+class TestAccessChange:
+    """A stream, or a seat in one, lasts only while its user may still have it."""
+
+    @pytest.fixture
+    def stop(self, mocker):
+        return mocker.patch.object(lifecycle, "_stop_and_collect", AsyncMock())
+
+    async def _change_permissions(self, user: User) -> None:
+        await emit_permissions_changed(user.id)
+        await wait_for_background_tasks()
+
+    async def test_ends_the_stream_and_leaves_a_notice(
+        self, stop, rom: Rom, viewer_user: User, editor_user: User
+    ):
+        with _streaming(N64, PSX):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+            await _hold(PSX, idle_seconds=0, rom_id=rom.id, user_id=editor_user.id)
+
+            hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+            await self._change_permissions(viewer_user)
+
+            assert await _stored(N64) is None
+            assert await _stored(PSX) is not None
+            stop.assert_awaited_once()
+            assert await session_store.get_termination(
+                _resolved(N64).key, viewer_user.id
+            )
+
+    async def test_a_visible_game_and_a_desktop_keep_running(
+        self, stop, rom: Rom, viewer_user: User, platform: Platform
+    ):
+        hide(PermEntity.ROMS, make_rom(platform, "other").id, user_id=viewer_user.id)
+        with _streaming(N64, PSX):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+            await _hold(PSX, idle_seconds=0, user_id=viewer_user.id)
+
+            await self._change_permissions(viewer_user)
+
+        stop.assert_not_awaited()
+
+    @pytest.mark.parametrize("action", [PermAction.READ, PermAction.WRITE])
+    async def test_losing_a_streaming_grant_ends_the_stream(
+        self, stop, rom: Rom, viewer_user: User, action: PermAction
+    ):
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+
+            _revoke(viewer_user, action)
+            await self._change_permissions(viewer_user)
+
+            assert await _stored(N64) is None
+        stop.assert_awaited_once()
+
+    async def test_a_desktop_ends_with_the_admin_role(self, stop, viewer_user: User):
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, desktop=True, user_id=viewer_user.id)
+
+            await self._change_permissions(viewer_user)
+
+            assert await _stored(N64) is None
+
+    @pytest.mark.parametrize("deleted", [False, True])
+    async def test_a_disabled_or_deleted_player_loses_the_stream(
+        self, stop, rom: Rom, viewer_user: User, deleted: bool
+    ):
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+
+            if deleted:
+                db_user_handler.delete_user(viewer_user.id)
+            else:
+                db_user_handler.update_user(viewer_user.id, {"enabled": False})
+            await revocation.enforce_access([viewer_user.id])
+
+            assert await _stored(N64) is None
+        stop.assert_awaited_once()
+
+    async def test_a_lowered_age_limit_ends_the_stream(
+        self, stop, rom: Rom, viewer_user: User
+    ):
+        _rate(rom, "16")
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+
+            db_user_handler.update_user(viewer_user.id, {"age_limit": 16})
+            await self._change_permissions(viewer_user)
+            assert await _stored(N64) is not None
+
+            db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
+            await self._change_permissions(viewer_user)
+            assert await _stored(N64) is None
+
+    async def test_a_raised_rating_ends_the_streams_it_hides(
+        self, stop, rom: Rom, viewer_user: User, editor_user: User
+    ):
+        db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
+        with _streaming(N64, PSX):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+            await _hold(PSX, idle_seconds=0, rom_id=rom.id, user_id=editor_user.id)
+
+            _rate(rom, "18")
+            await close_unplayable_games([rom.id])
+
+            assert await _stored(N64) is None
+            assert await _stored(PSX) is not None
+
+    async def test_many_rated_games_cost_no_query_when_none_is_played(
+        self, stop, rom: Rom, viewer_user: User
+    ):
+        with _streaming(N64):
+            await _hold(N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id)
+
+            statements: list[str] = []
+
+            def record(_conn, _cursor, statement, *_args) -> None:
+                statements.append(statement)
+
+            event.listen(sync_engine, "before_cursor_execute", record)
+            try:
+                await close_unplayable_games(range(rom.id + 1, rom.id + 5000))
+            finally:
+                event.remove(sync_engine, "before_cursor_execute", record)
+
+        assert statements == []
+
+    async def test_a_scans_rating_changes_are_checked_together(self, mocker):
+        mocker.patch.object(permission_events, "RATING_CHECK_DELAY_SECONDS", 0.01)
+        close = mocker.patch.object(
+            permission_events, "close_unplayable_games", AsyncMock()
+        )
+        changes = permission_events.RatingChanges()
+        for rom_id in range(500):
+            changes.add(rom_id)
+        await wait_for_background_tasks()
+        changes.add(500)
+        await wait_for_background_tasks()
+
+        assert [call.args[0] for call in close.await_args_list] == [
+            set(range(500)),
+            {500},
+        ]
+
+    async def test_a_swap_under_way_is_checked_once_it_ends(
+        self, mocker, stop, rom: Rom, viewer_user: User, platform: Platform
+    ):
+        mocker.patch.object(revocation, "_ROOM_POLL_SECONDS", 0.01)
+        hidden = make_rom(platform, "other")
+        hide(PermEntity.ROMS, hidden.id, user_id=viewer_user.id)
+        with _streaming(N64):
+            session = await _hold(
+                N64, idle_seconds=0, rom_id=rom.id, user_id=viewer_user.id
+            )
+            key = _resolved(N64).key
+            async with game_swap.swap_lock(key):
+                await emit_permissions_changed(viewer_user.id)
+                await asyncio.sleep(0.05)
+                stop.assert_not_awaited()
+                await async_cache.set(
+                    session_store.session_redis_key(key),
+                    json.dumps({**session, "rom_id": hidden.id}),
+                )
+            await wait_for_background_tasks()
+
+            assert await _stored(N64) is None
+
+
+class TestGuestAccessChange:
+    """A guest leaves a room they may no longer watch, and everyone else stays."""
+
+    @pytest.fixture
+    def broker(self, mocker, viewer_user: User, editor_user: User) -> MagicMock:
+        """A room with both users as guests, whose seats the broker lists."""
+        mocker.patch.object(revocation, "_UNSEAT_RETRY_SECONDS", 0)
+        broker: MagicMock = mocker.patch.object(revocation, "webstation", autospec=True)
+        broker.session_status.return_value = {
+            "active": True,
+            "viewers": [
+                {"user_id": user.id, "username": user.username}
+                for user in (viewer_user, editor_user)
+            ]
+            + [{"user_id": None, "username": "User-123"}],
+        }
+        broker.unseat.return_value = True
+        return broker
+
+    async def _change(self, host: User, rom: Rom, guest: User, **fields: Any) -> None:
+        with _streaming(N64):
+            await _hold(
+                N64,
+                idle_seconds=0,
+                rom_id=rom.id,
+                user_id=host.id,
+                **{"multiplayer": True, **fields},
+            )
+            await revocation.enforce_access([guest.id])
+            assert await _stored(N64) is not None
+
+    def _assert_unseated(self, broker: MagicMock, user: User) -> None:
+        assert [call.args[1:] for call in broker.unseat.call_args_list] == [
+            (user.id, user.username)
+        ]
+
+    async def test_a_hidden_game_unseats_only_that_guest(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+        await self._change(admin_user, rom, viewer_user)
+        self._assert_unseated(broker, viewer_user)
+
+    async def test_a_raised_rating_unseats_only_the_guests_it_hides(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        db_user_handler.update_user(viewer_user.id, {"age_limit": 12})
+        _rate(rom, "18")
+        with _streaming(N64):
+            await _hold(
+                N64,
+                idle_seconds=0,
+                rom_id=rom.id,
+                user_id=admin_user.id,
+                multiplayer=True,
+            )
+            await revocation.enforce_on_games([rom.id])
+            assert await _stored(N64) is not None
+        self._assert_unseated(broker, viewer_user)
+
+    async def test_a_lost_streaming_grant_unseats_the_guest(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        _revoke(viewer_user, PermAction.READ)
+        await self._change(admin_user, rom, viewer_user)
+        self._assert_unseated(broker, viewer_user)
+
+    async def test_a_disabled_guest_is_unseated(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        db_user_handler.update_user(viewer_user.id, {"enabled": False})
+        await self._change(admin_user, rom, viewer_user)
+        self._assert_unseated(broker, viewer_user)
+
+    async def test_a_guest_who_kept_access_stays(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        await self._change(admin_user, rom, viewer_user)
+        broker.unseat.assert_not_called()
+
+    async def test_a_busy_broker_is_asked_again(
+        self, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        broker.unseat.side_effect = [False, True]
+        hide(PermEntity.ROMS, rom.id, user_id=viewer_user.id)
+        await self._change(admin_user, rom, viewer_user)
+        assert broker.unseat.call_count == 2
+
+    async def test_a_kiosk_visitor_follows_the_default_group(
+        self, mocker, broker, rom: Rom, admin_user: User, viewer_user: User
+    ):
+        mocker.patch.object(revocation, "KIOSK_MODE", True)
+        broker.session_status.return_value["viewers"] = [
+            {"user_id": KIOSK_USER_ID, "username": "kiosk"}
+        ]
+        hide(
+            PermEntity.ROMS,
+            rom.id,
+            group_id=db_permission_handler.get_default_group_id(),
+        )
+        await self._change(admin_user, rom, viewer_user)
+        assert broker.unseat.call_args.args[1:] == (KIOSK_USER_ID, "kiosk")

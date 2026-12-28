@@ -13,12 +13,17 @@ class CleanupNetplayTask(PeriodicTask):
             return
 
         netplay_rooms = await netplay_handler.get_all()
-        rooms_to_delete = [
-            sid for sid, r in netplay_rooms.items() if len(r.get("players", {})) == 0
-        ]
-        if rooms_to_delete:
-            log.info(f"Cleaning up {len(rooms_to_delete)} empty netplay rooms")
-            await netplay_handler.delete(rooms_to_delete)
+        deleted = 0
+        for room_id, listed in netplay_rooms.items():
+            if listed.get("players"):
+                continue
+            async with netplay_handler.lock(room_id):
+                room = await netplay_handler.get(room_id)
+                if room and not room.get("players"):
+                    await netplay_handler.delete([room_id])
+                    deleted += 1
+        if deleted:
+            log.info(f"Cleaned up {deleted} empty netplay rooms")
 
 
 cleanup_netplay_task = CleanupNetplayTask()

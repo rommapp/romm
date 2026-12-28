@@ -1,7 +1,9 @@
 import json
+import math
 import sys
 from datetime import date
-from typing import Any, Sequence
+from decimal import Decimal
+from typing import Any, Final, Sequence
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -278,6 +280,36 @@ def is_binlog_trigger_privilege_error(exc: BaseException) -> bool:
 STATEMENT_TIMEOUT_ERRNOS = frozenset({1969, 3024})
 # PostgreSQL's query_canceled, which statement_timeout raises.
 STATEMENT_TIMEOUT_SQLSTATE = "57014"
+
+
+# Inserting a wider number crashes the MariaDB driver.
+_INT_MIN: Final = -(2**63)
+_INT_MAX: Final = 2**64 - 1
+
+
+def is_storable(value: Any) -> bool:
+    """Whether a driver can send a bound value, whatever JSON or list nests inside it."""
+    if isinstance(value, int):
+        return _INT_MIN <= value <= _INT_MAX
+
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if not item.isascii():
+                try:
+                    item.encode()
+                except UnicodeEncodeError:
+                    return False
+        elif isinstance(item, (float, Decimal)):
+            if not math.isfinite(item):
+                return False
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            pending.extend(item)
+    return True
 
 
 def is_statement_timeout(exc: BaseException) -> bool:

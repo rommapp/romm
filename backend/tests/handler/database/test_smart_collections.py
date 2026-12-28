@@ -228,7 +228,7 @@ def test_unusable_criteria_match_nothing_rather_than_everything(
     )
 
     members = db_collection_handler.get_smart_collection_members(
-        smart_collection, user_id=admin_user.id
+        smart_collection, user_id=admin_user.id, visibility=UNRESTRICTED
     )
 
     assert list(members) == []

@@ -21,6 +21,8 @@ import type {
   SimilarRomSchema,
   SimpleRomSchema,
   SoundtrackTrackMetaSchema,
+  RomNoteCreatePayload,
+  RomNoteUpdatePayload,
   UploadTargetPayload,
   UserNoteSchema,
   RomFiltersDict,
@@ -31,6 +33,7 @@ import socket from "@/services/socket";
 import type { PlatformFilterLogic } from "@/stores/galleryFilter";
 import storeUpload from "@/stores/upload";
 import { getDownloadPath } from "@/utils/downloadPath";
+import { errorMessage } from "@/utils/errorMessage";
 import { buildFormInput, type FormInputField } from "@/utils/formData";
 import { newYearUtcOffsetMinutes } from "@/utils/time";
 import { toError } from "@/utils/toError";
@@ -169,10 +172,7 @@ async function uploadRoms({
     return uploadRomChunked({ platformId, file, romId, folder, overwrite })
       .then(() => null as null)
       .catch((error) => {
-        uploadStore.fail(
-          file.name,
-          error.response?.data?.detail ?? error.message,
-        );
+        uploadStore.fail(file.name, errorMessage(error));
         return Promise.reject(toError(error));
       });
   });
@@ -867,7 +867,7 @@ async function uploadManuals({
         })
         .then(resolve)
         .catch((error) => {
-          uploadStore.fail(file.name, error.response?.data?.detail);
+          uploadStore.fail(file.name, errorMessage(error));
           reject(toError(error));
         });
     });
@@ -969,7 +969,7 @@ async function uploadSoundtracks({
         })
         .then(resolve)
         .catch((error) => {
-          uploadStore.fail(file.name, error.response?.data?.detail);
+          uploadStore.fail(file.name, errorMessage(error));
           reject(toError(error));
         });
     });
@@ -1039,7 +1039,7 @@ async function uploadManualFiles({
         })
         .then(resolve)
         .catch((error) => {
-          uploadStore.fail(file.name, error.response?.data?.detail);
+          uploadStore.fail(file.name, errorMessage(error));
           reject(toError(error));
         });
     });
@@ -1184,12 +1184,7 @@ async function createRomNote({
   noteData,
 }: {
   romId: number;
-  noteData: {
-    title: string;
-    content?: string;
-    is_public?: boolean;
-    tags?: string[];
-  };
+  noteData: RomNoteCreatePayload;
 }) {
   return api.post<UserNoteSchema>(`/roms/${romId}/notes`, noteData);
 }
@@ -1201,12 +1196,7 @@ async function updateRomNote({
 }: {
   romId: number;
   noteId: number;
-  noteData: {
-    title?: string;
-    content?: string;
-    is_public?: boolean;
-    tags?: string[];
-  };
+  noteData: RomNoteUpdatePayload;
 }) {
   return api.put<UserNoteSchema>(`/roms/${romId}/notes/${noteId}`, noteData);
 }

@@ -6,6 +6,7 @@ import type {
 } from "@/__generated__";
 import api from "@/services/api";
 import storeUpload from "@/stores/upload";
+import { errorMessage } from "@/utils/errorMessage";
 import { buildFormInput } from "@/utils/formData";
 import { toError } from "@/utils/toError";
 
@@ -74,7 +75,7 @@ async function uploadGalleryScreenshots({
         })
         .then(({ data }) => resolve(data))
         .catch((error) => {
-          uploadStore.fail(file.name, error.response?.data?.detail);
+          uploadStore.fail(file.name, errorMessage(error));
           reject(toError(error));
         });
     });

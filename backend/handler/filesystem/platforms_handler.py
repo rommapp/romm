@@ -5,6 +5,8 @@ from config import LIBRARY_BASE_PATH
 from config.config_manager import config_manager as cm
 from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from logger.logger import log
+from models.platform import PLATFORM_SLUG_MAX_LENGTH
+from utils.filesystem import check_folder_name, spelled_on_disk
 
 from .base_handler import FSHandler
 
@@ -43,12 +45,41 @@ class FSPlatformsHandler(FSHandler):
     def get_platform_fs_structure(self, fs_slug: str) -> str:
         return cm.get_config().default_structure.games_dir(fs_slug)
 
+    async def resolve_folder(self, fs_slug: str) -> str:
+        """The platform folder `fs_slug` names, as spelled on disk when it exists.
+
+        Raises:
+            ValueError: It isn't the name of one folder.
+        """
+        if len(fs_slug) > PLATFORM_SLUG_MAX_LENGTH:
+            raise ValueError(
+                f"Longer than the limit of {PLATFORM_SLUG_MAX_LENGTH} characters"
+            )
+        platforms_dir = self.get_platforms_directory()
+        try:
+            folders = await self.list_directories(path=platforms_dir)
+        except FileNotFoundError:
+            folders = []
+        if fs_slug in folders:
+            return fs_slug
+
+        check_folder_name(fs_slug)
+        # Network shares can read a backslash as a separator.
+        if "\\" in fs_slug:
+            raise ValueError("Not a folder name")
+        parent = self.validate_path(platforms_dir)
+        return spelled_on_disk(parent, fs_slug, folders) or fs_slug
+
     async def add_platform(self, fs_slug: str) -> None:
         """Adds platform to the filesystem
 
         Args:
             fs_slug: platform slug
+
+        Raises:
+            ValueError: `fs_slug` isn't the name of one folder.
         """
+        fs_slug = await self.resolve_folder(fs_slug)
         platform_path = self.get_platform_fs_structure(fs_slug)
 
         try:

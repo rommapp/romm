@@ -1,3 +1,4 @@
+import time
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -951,3 +952,31 @@ def test_build_media_file_index_only_lists_media_of_the_folders_kind(
 
     assert index["manual_url"] == {}
     assert index["box2d_url"] == {}
+
+
+@pytest.mark.parametrize(
+    "repeated",
+    ["<alternativeEmulator>", "<alternativeEmulator", "<alternativeEmulator/ "],
+    ids=["unclosed", "cut", "slash"],
+)
+def test_unclosed_emulator_tags_take_linear_time(tmp_path: Path, repeated: str):
+    gamelist = tmp_path / "gamelist.xml"
+    gamelist.write_text(repeated * 60_000, encoding="utf-8")
+
+    start = time.monotonic()
+    with pytest.raises(ET.ParseError):
+        list(GamelistHandler()._iter_game_elements(gamelist))
+    assert time.monotonic() - start < 3
+
+
+def test_every_emulator_element_is_stripped_wherever_it_sits(tmp_path: Path):
+    gamelist = tmp_path / "gamelist.xml"
+    gamelist.write_text(
+        "<alternativeEmulator/>\n<alternativeEmulator><label>A & B</label>"
+        "</alternativeEmulator>\n<gameList><game><path>./a.bin</path></game></gameList>"
+        '\n<alternativeEmulator name="x" />',
+        encoding="utf-8",
+    )
+
+    games = list(GamelistHandler()._iter_game_elements(gamelist))
+    assert [game.findtext("path") for game in games] == ["./a.bin"]

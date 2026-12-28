@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 import zlib
 from collections.abc import Callable, Container, Iterable, Sequence
 from io import BytesIO
@@ -38,10 +39,13 @@ from utils.images import (
 )
 from utils.media_types import ALLOWED_COMIC_ARCHIVE_EXTENSIONS, IMAGE_EXT_BY_MIME_TYPE
 from utils.rate_limiter import ConcurrencyLimiter
+from utils.urls import LOCAL_SCHEMES
 
 from .base_handler import CoverSize, FSHandler
 
-LOCAL_FILE_SCHEMES = ("file://", "launchbox-file://")
+# A URL a provider or an older version stored may not be one a client can send to.
+_FETCH_ERRORS: Final = (httpx2.TransportError, httpx2.InvalidURL)
+LOCAL_FILE_SCHEMES = tuple(f"{scheme}://" for scheme in LOCAL_SCHEMES)
 
 ALLOWED_MANUAL_EXTENSIONS = (
     frozenset({".pdf", ".md", ".txt"}) | ALLOWED_COMIC_ARCHIVE_EXTENSIONS
@@ -51,6 +55,10 @@ ALLOWED_MANUAL_EXTENSIONS = (
 # time across every scan rather than all at once.
 ACHIEVEMENT_IMAGE_MAX_CONCURRENCY: Final[int] = 8
 _achievement_image_limiter = ConcurrencyLimiter(ACHIEVEMENT_IMAGE_MAX_CONCURRENCY)
+
+# Each upload holds a decoded cover in memory, so only this many run at a time.
+ARTWORK_MAX_CONCURRENCY: Final[int] = 2
+_artwork_slots = ConcurrencyLimiter(ARTWORK_MAX_CONCURRENCY)
 
 
 def _resolve_local_file_uri(uri: str) -> Path | None:
@@ -192,7 +200,7 @@ def _is_oversized_image(image_path: Path) -> bool:
 def small_cover_size(width: int, height: int) -> tuple[int, int]:
     """The small cover's size for a big cover of `width` x `height`."""
     ratio = 0.2 if height >= 1000 else 0.4
-    return int(width * ratio), int(height * ratio)
+    return max(int(width * ratio), 1), max(int(height * ratio), 1)
 
 
 class RecordedMedia(NamedTuple):
@@ -511,7 +519,7 @@ class FSResourcesHandler(FSHandler):
                                 decode_gzip=True,
                             )
                             downloaded = True
-            except httpx2.TransportError as exc:
+            except _FETCH_ERRORS as exc:
                 log.error(f"Unable to fetch cover at {url_cover}: {str(exc)}")
                 return None
             except OSError as exc:
@@ -660,6 +668,26 @@ class FSResourcesHandler(FSHandler):
 
         return path_cover_l, path_cover_s
 
+    def _write_artwork(
+        self, artwork: BytesIO, path_cover_l: Path, path_cover_s: Path
+    ) -> None:
+        """Write an uploaded cover and its copies; blocking, so run in a thread.
+
+        Raises:
+            Image.DecompressionBombError: the image holds more pixels than a cover may.
+        """
+        with Image.open(artwork) as img:
+            if is_oversized_cover(img):
+                raise Image.DecompressionBombError(f"{img.size} is too large")
+            if is_animated(img):
+                # Kept as uploaded: re-encoding composited frames loses quality
+                artwork.seek(0)
+                with path_cover_l.open("wb") as cover_file:
+                    shutil.copyfileobj(artwork, cover_file)
+            else:
+                img.save(path_cover_l)
+        self._write_derived_covers(path_cover_l, path_cover_s)
+
     async def store_artwork(
         self, entity: Rom | Collection, artwork: BytesIO, file_ext: str
     ) -> tuple[str | None, str | None]:
@@ -667,21 +695,10 @@ class FSResourcesHandler(FSHandler):
         path_cover_l, path_cover_s = await self._build_artwork_path(entity, file_ext)
 
         try:
-            with Image.open(artwork) as img:
-                if is_oversized_cover(img):
-                    raise Image.DecompressionBombError(f"{img.size} is too large")
-                if is_animated(img):
-                    # Kept as uploaded: re-encoding composited frames loses quality
-                    await self.write_file(
-                        artwork,
-                        path=f"{entity.fs_resources_path}/cover",
-                        filename=path_cover_l.name,
-                    )
-                else:
-                    img.save(path_cover_l)
-            await asyncio.to_thread(
-                self._write_derived_covers, path_cover_l, path_cover_s
-            )
+            async with _artwork_slots:
+                await asyncio.to_thread(
+                    self._write_artwork, artwork, path_cover_l, path_cover_s
+                )
         except Image.DecompressionBombError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -692,7 +709,7 @@ class FSResourcesHandler(FSHandler):
                 f"Unable to identify image for {entity.fs_resources_path}: {str(exc)}"
             )
             return None, None
-        except OSError as exc:
+        except IMAGE_DECODE_ERRORS as exc:
             log.error(
                 f"Unable to write artwork for {entity.fs_resources_path}: {str(exc)}"
             )
@@ -757,7 +774,7 @@ class FSResourcesHandler(FSHandler):
                             response, screenshot_path, f"{idx}.jpg", decode_gzip=True
                         )
                         downloaded = True
-            except httpx2.TransportError as exc:
+            except _FETCH_ERRORS as exc:
                 log.error(f"Unable to fetch screenshot at {url_screenhot}: {str(exc)}")
                 return False
             except OSError as exc:
@@ -889,7 +906,7 @@ class FSResourcesHandler(FSHandler):
                         await self._write_response(
                             response, manual_path, f"{rom.id}.pdf", decode_gzip=True
                         )
-            except httpx2.TransportError as exc:
+            except _FETCH_ERRORS as exc:
                 log.error(f"Unable to fetch manual at {url_manual}: {str(exc)}")
                 return None
             except OSError as exc:
@@ -953,7 +970,7 @@ class FSResourcesHandler(FSHandler):
 
                     await self._write_response(response, directory, filename)
                     downloaded = True
-        except httpx2.TransportError as exc:
+        except _FETCH_ERRORS as exc:
             log.error(f"Unable to fetch achievement image at {url}: {str(exc)}")
         except OSError as exc:
             log.error(f"Unable to write achievement image for {url}: {str(exc)}")
@@ -1064,7 +1081,7 @@ class FSResourcesHandler(FSHandler):
                             await self._write_response(
                                 response, directory, filename, decode_gzip=True
                             )
-                except httpx2.TransportError as exc:
+                except _FETCH_ERRORS as exc:
                     log.error(f"Unable to fetch media file at {url_media}: {str(exc)}")
                     return False
                 except OSError as exc:

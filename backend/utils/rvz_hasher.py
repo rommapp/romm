@@ -25,6 +25,7 @@ import hashlib
 import lzma
 import os
 import struct
+import time
 from compression import zstd
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
@@ -65,6 +66,15 @@ _GC_BASE_HEADER_SIZE = 0x2440
 _MAX_GC_HEADER_SIZE = 1024 * 1024
 _MAX_WII_CLUSTERS = 1024
 _HASH_CHUNK_SIZE = 1024 * 1024
+
+# A dual layer Wii disc holds 8.5 GB, the largest either console reads.
+_MAX_ISO_SIZE = 9 * 1000 * 1000 * 1000
+# main.dol is loaded into memory, of which a GameCube has 24 MB.
+_MAX_DOL_BYTES = 64 * 1024 * 1024
+# A retail Wii disc has a few partitions, and a compilation a few dozen.
+_MAX_WII_PARTITIONS = 128
+# Seconds to hash one image; a disc of many partitions takes well under a minute.
+_HASH_TIMEOUT = 300
 
 # Real encoders use 32 KiB - 2 MiB chunks; the cap blocks crafted headers
 # that would force multi-GB per-group allocations.
@@ -154,8 +164,14 @@ class _LaggedFibonacci:
         return bytes(out)
 
 
-def _decode_lzma_filters(lzma2: bool, compr_data: bytes) -> list[dict[str, Any]]:
-    """Convert the 7-Zip-SDK properties stored in the header to lzma filters."""
+def _decode_lzma_filters(
+    lzma2: bool, compr_data: bytes, max_output: int
+) -> list[dict[str, Any]]:
+    """Convert the 7-Zip-SDK properties stored in the header to lzma filters.
+
+    A dictionary larger than the output is never used, so it isn't allocated.
+    """
+    dict_limit = max(max_output, 1 << 12)
     if lzma2:
         if len(compr_data) < 1:
             raise RvzHashError("missing LZMA2 properties")
@@ -163,7 +179,12 @@ def _decode_lzma_filters(lzma2: bool, compr_data: bytes) -> list[dict[str, Any]]
         if prop > 40:
             raise RvzHashError("invalid LZMA2 dictionary size")
         dict_size = 0xFFFFFFFF if prop == 40 else (2 | (prop & 1)) << (prop // 2 + 11)
-        return [{"id": lzma.FILTER_LZMA2, "dict_size": max(dict_size, 1 << 12)}]
+        return [
+            {
+                "id": lzma.FILTER_LZMA2,
+                "dict_size": min(max(dict_size, 1 << 12), dict_limit),
+            }
+        ]
 
     if len(compr_data) < 5:
         raise RvzHashError("missing LZMA properties")
@@ -178,7 +199,7 @@ def _decode_lzma_filters(lzma2: bool, compr_data: bytes) -> list[dict[str, Any]]
     return [
         {
             "id": lzma.FILTER_LZMA1,
-            "dict_size": max(dict_size, 1 << 12),
+            "dict_size": min(max(dict_size, 1 << 12), dict_limit),
             "lc": lc,
             "lp": lp,
             "pb": pb,
@@ -211,6 +232,8 @@ class _RvzReader:
 
     def __init__(self, fh: BinaryIO) -> None:
         self._fh = fh
+        self._file_size = os.fstat(fh.fileno()).st_size
+        self._deadline = time.monotonic() + _HASH_TIMEOUT
         header_1 = fh.read(0x48)
         if len(header_1) < 0x48:
             raise RvzHashError("truncated file header")
@@ -221,6 +244,8 @@ class _RvzReader:
 
         header_2_size = struct.unpack_from(">I", header_1, 0x0C)[0]
         self.iso_size = struct.unpack_from(">Q", header_1, 0x24)[0]
+        if self.iso_size > _MAX_ISO_SIZE:
+            raise RvzHashError("image holds more than a disc can")
         if not 0xDC <= header_2_size <= 0x400:
             raise RvzHashError("invalid disc header size")
         header_2 = fh.read(header_2_size)
@@ -263,10 +288,7 @@ class _RvzReader:
         if n_part:
             if part_t_size > 0x400:
                 raise RvzHashError("invalid partition entry size")
-            fh.seek(part_off)
-            blob = fh.read(n_part * part_t_size)
-            if len(blob) < n_part * part_t_size:
-                raise RvzHashError("truncated partition entries")
+            blob = self._read_stored(part_off, n_part * part_t_size)
             for i in range(n_part):
                 entry = blob[i * part_t_size : (i + 1) * part_t_size].ljust(
                     0x30, b"\x00"
@@ -327,6 +349,17 @@ class _RvzReader:
 
     # -- container plumbing -------------------------------------------------
 
+    def _read_stored(self, offset: int, size: int) -> bytes:
+        """Read exactly ``size`` stored bytes, checked against the file first."""
+        if offset + size > self._file_size:
+            raise RvzHashError("container data extends past the end of the file")
+        self._fh.seek(offset)
+        return self._fh.read(size)
+
+    def _check_deadline(self) -> None:
+        if time.monotonic() > self._deadline:
+            raise RvzHashError(f"hashing took over {_HASH_TIMEOUT}s")
+
     def _decompress(self, blob: bytes, max_output: int) -> bytes:
         """Decompress at most ``max_output`` bytes; extra output is discarded.
 
@@ -338,7 +371,7 @@ class _RvzReader:
             return bz2.BZ2Decompressor().decompress(blob, max_length=max_output)
         if self.compression in (_COMPRESSION_LZMA, _COMPRESSION_LZMA2):
             filters = _decode_lzma_filters(
-                self.compression == _COMPRESSION_LZMA2, self._compr_data
+                self.compression == _COMPRESSION_LZMA2, self._compr_data, max_output
             )
             return lzma.LZMADecompressor(
                 format=lzma.FORMAT_RAW, filters=filters
@@ -346,10 +379,7 @@ class _RvzReader:
         return zstd.ZstdDecompressor().decompress(blob, max_length=max_output)
 
     def _decompress_blob(self, offset: int, size: int, expected: int) -> bytes:
-        self._fh.seek(offset)
-        blob = self._fh.read(size)
-        if len(blob) < size:
-            raise RvzHashError("truncated entry table")
+        blob = self._read_stored(offset, size)
         out = self._decompress(blob, expected)
         if len(out) < expected:
             raise RvzHashError("entry table shorter than expected")
@@ -415,6 +445,7 @@ class _RvzReader:
         self, index: int, expected: int, data_offset: int, with_exceptions: bool
     ) -> tuple[bytes, list[tuple[int, int, bytes]]]:
         """Decode one group into (data, hash exceptions), zero-padded/cached."""
+        self._check_deadline()
         cache_key = (index, expected, data_offset, with_exceptions)
         cached = self._group_cache.get(cache_key)
         if cached is not None:
@@ -434,11 +465,7 @@ class _RvzReader:
         if stored_size == 0:
             result = (b"\x00" * expected, [])
         else:
-            self._fh.seek(data_off4 << 2)
-            blob = self._fh.read(stored_size)
-            if len(blob) < stored_size:
-                raise RvzHashError("truncated group data")
-
+            blob = self._read_stored(data_off4 << 2, stored_size)
             if self.is_rvz and packed_size:
                 payload_cap = min(packed_size, expected + _RVZ_PACK_STREAM_SLACK)
             else:
@@ -654,6 +681,7 @@ class _RvzReader:
 
     def read_at(self, offset: int, length: int) -> bytes:
         """Reconstructed disc bytes at [offset, offset+length), zero-filled."""
+        self._check_deadline()
         out = bytearray(length)
         self._read_raw_into(out, offset, length)
         for i in range(len(self.partitions)):
@@ -700,6 +728,7 @@ def _hash_nintendo_disc_partition(
 
     dol_offset = _be32(reader.read_at(part_offset + 0x420, 4)) << wii_shift
     dol_header = reader.read_at(part_offset + dol_offset, 0xD8)
+    dol_size = 0
     for ix in range(18):
         seg_offset = _be32(dol_header, ix * 4) << wii_shift
         seg_size = _be32(dol_header, 0x90 + ix * 4) << wii_shift
@@ -708,6 +737,9 @@ def _hash_nintendo_disc_partition(
             # every segment inside the image.
             if part_offset + seg_offset + seg_size > reader.iso_size:
                 raise RvzHashError("main.dol segment extends past the disc end")
+            dol_size += seg_size
+            if dol_size > _MAX_DOL_BYTES:
+                raise RvzHashError("main.dol is larger than the console's memory")
             # rcheevos seeks these relative to the partition, not the DOL.
             _hash_chunked(md5, reader, part_offset + seg_offset, seg_size)
 
@@ -721,7 +753,7 @@ def calculate_gamecube_ra_hash(file_path: str) -> str:
     """
     try:
         reader = _open_reader(file_path)
-    except (OSError, RvzHashError) as exc:
+    except (RvzHashError, *_PARSE_ERRORS) as exc:
         log.warning(
             f"Could not open RVZ/WIA container {hl(file_path)} for native "
             f"{hl('RA', color=LIGHTMAGENTA)} hashing: {exc}"
@@ -765,6 +797,8 @@ def _hash_wii_disc(md5: HASH, reader: _RvzReader) -> None:
         for i in range(count):
             entry = reader.read_at((table_off4 << 2) + i * 8, 8)
             partitions.append(struct.unpack(">II", entry))
+            if len(partitions) > _MAX_WII_PARTITIONS:
+                raise RvzHashError("implausible partition count")
     if not partitions:
         raise RvzHashError("no partitions found")
 
@@ -804,7 +838,7 @@ def calculate_wii_ra_hash(file_path: str) -> str:
     """
     try:
         reader = _open_reader(file_path)
-    except (OSError, RvzHashError) as exc:
+    except (RvzHashError, *_PARSE_ERRORS) as exc:
         log.warning(
             f"Could not open RVZ/WIA container {hl(file_path)} for native "
             f"{hl('RA', color=LIGHTMAGENTA)} hashing: {exc}"

@@ -46,7 +46,8 @@ class AudioTags(TypedDict, total=False):
 
 
 _YEAR_RE = re.compile(r"\d{4}")
-_LEADING_INT_RE = re.compile(r"\s*(\d+)")
+# Longer runs of digits are past _SMALLINT_MAX whatever they hold.
+_LEADING_INT_RE = re.compile(r"\s*0*(\d{1,6})")
 _SMALLINT_MAX = 32767
 
 

@@ -31,6 +31,16 @@ def test_lookup_returns_the_exactly_named_folder_when_one_exists():
     assert found.id == exact.id
 
 
+def test_a_folder_with_two_rows_always_resolves_to_the_first():
+    first = make_platform("gba")
+    make_platform("gba")
+
+    for fs_slug in ("gba", "GBA"):
+        found = db_platform_handler.get_platform_by_fs_slug(fs_slug)
+        assert found is not None
+        assert found.id == first.id
+
+
 def test_rescan_preserves_user_authored_fields(platform):
     """A rescan merges a freshly built Platform over the existing row.
 

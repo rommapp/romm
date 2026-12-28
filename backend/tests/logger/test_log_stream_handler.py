@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 from collections.abc import Iterator
 
@@ -50,3 +51,12 @@ def test_stdout_only_record_skips_the_buffer(
 
     assert redis.lrange(LOG_BUFFER_KEY, 0, -1) == []
     assert "secret link" in stdout.getvalue()
+
+
+def test_buffered_message_keeps_newlines_and_escapes_other_controls(
+    redis: FakeRedis, logger: logging.Logger
+) -> None:
+    logger.info("first\nsecond \x1b[33mname\x1b[0m \x07")
+
+    entry = json.loads(redis.lrange(LOG_BUFFER_KEY, 0, -1)[0])
+    assert entry["message"] == "first\nsecond name \\x07"

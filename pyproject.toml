@@ -7,7 +7,7 @@ authors = [
   { name = "Arcane", email = "arcane@romm.app" },
   { name = "Adamantike", email = "adamantike@romm.app" },
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.14.8"
 readme = "README.md"
 license = "AGPL-3.0-only"
 dependencies = [
@@ -49,7 +49,7 @@ dependencies = [
   "redis ~= 8.1",
   "rq ~=3.0",
   "sentry-sdk ~=3.0",
-  "starlette ~=1.10.0",
+  "starlette ~=1.11.2",
   "streaming-form-data ~=2.1",
   "ua-parser ~= 1.0",
   "strsimpy ~= 0.2",
@@ -65,7 +65,7 @@ dev = [
   "ipdb ~= 0.13",
   "ipykernel ~=7.3",
   "memray ~= 1.15",
-  "mypy ~=2.4.0",
+  "mypy ~=2.5.0",
   "pyinstrument ~= 5.0",
   "types-authlib ~=1.9.6",
   "types-colorama ~= 0.4",
@@ -122,7 +122,6 @@ DEP002 = [ # DEP002 rule: Project should not contain unused dependencies
   # Packages used within the server initialization script.
   "gunicorn",
   "uvicorn-worker",
-  "watchfiles",
   # OpenTelemetry packages are used via auto-instrumentation.
   "opentelemetry-exporter-otlp",
   "opentelemetry-instrumentation-fastapi",

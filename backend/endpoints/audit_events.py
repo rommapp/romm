@@ -13,6 +13,7 @@ from handler.database import db_audit_event_handler
 from handler.database.audit_events_handler import AuditEventFilters
 from models.audit_event import AuditCategory
 from utils.router import APIRouter, as_query_dependency
+from utils.validation import QueryValues
 
 router = APIRouter(prefix="/audit-events", tags=["audit"])
 
@@ -37,16 +38,16 @@ def get_audit_events(
     request: Request,
     params: Annotated[AuditPageParams, Depends(AUDIT_PAGE_QUERY)],
     actor_id: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description="Only these users' events; ignored unless the caller is an admin."
         ),
     ] = None,
     action: Annotated[
-        list[str] | None, Query(description="Only these actions.")
+        QueryValues[str], Query(description="Only these actions.")
     ] = None,
     category: Annotated[
-        list[AuditCategory] | None, Query(description="Only actions in these groups.")
+        QueryValues[AuditCategory], Query(description="Only actions in these groups.")
     ] = None,
     target_type: Annotated[
         str | None,

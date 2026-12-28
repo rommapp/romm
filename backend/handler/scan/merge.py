@@ -27,6 +27,7 @@ from handler.scan.sources import (
     ScanType,
     get_priority_ordered_metadata_sources,
     kept_claims,
+    usable_answer,
 )
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -224,7 +225,7 @@ async def follow_demozoo_link(
         )
         return
     if followed.get(id_field):
-        handler_roms[source] = followed
+        handler_roms[source] = usable_answer(source, followed)
 
 
 def splice_scene_summaries(handler_roms: dict[MetadataSource, Any]) -> None:

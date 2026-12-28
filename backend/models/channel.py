@@ -57,3 +57,8 @@ class Channel(BaseModel):
     )
     is_hardcore: Mapped[bool] = mapped_column(default=False)
     is_public: Mapped[bool] = mapped_column(default=False)
+
+    def readable_by(self, user_id: int) -> bool:
+        """Whether a user may read this channel: their own, or a shared one still
+        on a ROM, since only the ROM tells who may see it."""
+        return self.user_id == user_id or (self.is_public and self.rom_id is not None)

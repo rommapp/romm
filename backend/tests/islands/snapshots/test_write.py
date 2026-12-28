@@ -790,7 +790,7 @@ async def test_a_parent_pruned_while_the_push_writes_is_not_visible(
 
     async def move_on_and_prune():
         await push_save(admin_user, rom, hashed_file, first, b"race")
-        db_snapshot_handler.prune_channel(channel_id, keep=0)
+        db_snapshot_handler.prune_channel(channel_id, keep=0, author_id=admin_user.id)
 
     _race_store_parts(monkeypatch, move_on_and_prune)
 
@@ -810,7 +810,7 @@ async def test_content_pruned_while_the_push_writes_is_missing(
 
     async def move_on_and_prune():
         await push_save(admin_user, rom, hashed_file, first, b"race")
-        db_snapshot_handler.prune_channel(channel_id, keep=0)
+        db_snapshot_handler.prune_channel(channel_id, keep=0, author_id=admin_user.id)
 
     _race_store_parts(monkeypatch, move_on_and_prune)
 
@@ -1240,3 +1240,42 @@ async def test_a_screenshot_part_is_linked_to_its_row(
         )
     assert shot is not None
     assert shot.file_name.endswith(".png")
+
+
+async def test_a_pushed_screenshot_never_replaces_one_the_owner_has(
+    admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
+):
+    first = await first_push(admin_user, rom, hashed_file)
+    channel_id = first.snapshot.channel_id
+    assert channel_id is not None
+    db_snapshot_handler.update_channel(channel_id, {"is_public": True})
+    content = db_snapshot_handler.get_stored_content(first.snapshot)
+    assert content.save is not None
+    owned = await asset_store.store_screenshot(
+        admin_user, rom, b"owner shot", f"{content.save.file_name_no_ext}.png"
+    )
+
+    await write_snapshot(
+        push(
+            editor_user,
+            rom,
+            hashed_file,
+            Manifest(save=save_entry(), states={"snes9x": {"auto": md5(STATE_A)}}),
+            expected=first.snapshot.id,
+            channel_id=channel_id,
+            parts={
+                SAVE_PART: UploadPart(
+                    content=None,
+                    file_name="game.srm",
+                    screenshot=b"guest shot",
+                    screenshot_name="s.png",
+                )
+            },
+        )
+    )
+
+    save_shots, _ = db_snapshot_handler.get_thumbnails([content.save.id], [])
+    attached = save_shots[content.save.id]
+    assert stored_bytes(owned.full_path) == b"owner shot"
+    assert attached.id != owned.id
+    assert stored_bytes(attached.full_path) == b"guest shot"

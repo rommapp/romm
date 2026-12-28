@@ -90,8 +90,8 @@ function panelAttrs(id: Subtab): Record<string, string> {
   };
 }
 
-// vue3-pdf-app drives one global pdf.js app, so only the last shown PDF subtab
-// mounts a PdfViewer.
+// Only the last shown PDF subtab mounts a PdfViewer, so a hidden subtab never
+// loads a document nobody is reading.
 const pdfSubtab = ref<"manual" | "walkthrough" | null>(null);
 watch(
   subTab,

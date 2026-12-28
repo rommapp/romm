@@ -1,21 +1,20 @@
 """Sync folder watcher for File Transfer mode.
 
-This module is invoked by watchfiles when changes are detected in the sync
+This module is invoked by run_on_change.py when changes are detected in the sync
 folder. It processes incoming save files from devices that use file_transfer
 sync mode.
 
-The watcher is configured to run as a separate watchfiles process monitoring
-the sync base path. When files appear in a device's incoming/ directory, they
+The watcher is configured to run as a separate process monitoring the sync
+base path. When files appear in a device's incoming/ directory, they
 are matched to ROMs and processed as save uploads.
 """
 
 import asyncio
-import json
 import os
-import shutil
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import cast
+
+from run_on_change import read_changes
 
 from config import ENABLE_SYNC_FOLDER_WATCHER
 from handler.auth.rom_visibility import UNRESTRICTED
@@ -28,6 +27,7 @@ from handler.database import (
     db_sync_session_handler,
 )
 from handler.filesystem import fs_asset_handler, get_fs_sync_handler
+from handler.filesystem.assets_handler import hash_save_content
 from handler.sync.comparison import compare_save_state, for_held_save
 from logger.formatter import highlight as hl
 from logger.logger import log
@@ -59,16 +59,6 @@ def _extract_device_and_platform(path: str) -> tuple[str, str, str] | None:
         return None
 
 
-def _ensure_conflicts_dir(device_id: str, platform_slug: str) -> str:
-    fs_sync_handler = get_fs_sync_handler()
-    conflicts_dir = str(
-        fs_sync_handler.base_path
-        / fs_sync_handler.build_conflicts_path(device_id, platform_slug)
-    )
-    os.makedirs(conflicts_dir, exist_ok=True)
-    return conflicts_dir
-
-
 def process_sync_changes(changes: Sequence[Change]) -> None:
     """Process file changes detected in the sync folder."""
     if not ENABLE_SYNC_FOLDER_WATCHER:
@@ -81,12 +71,12 @@ def process_sync_changes(changes: Sequence[Change]) -> None:
     for _event_type, change_path in changes:
         src_path = os.fsdecode(change_path)
 
-        # Only process files (not directories)
-        if not os.path.isfile(src_path):
-            continue
-
         parsed = _extract_device_and_platform(src_path)
         if not parsed:
+            continue
+
+        # Only process files (not directories)
+        if not get_fs_sync_handler().is_incoming_file(src_path):
             continue
 
         device_id, platform_slug, filename = parsed
@@ -219,9 +209,11 @@ def _process_incoming_file(
         return
 
     # Compute hash of incoming file
-    file_hash = fs_sync_handler.compute_file_hash(full_path)
-    file_size = os.path.getsize(full_path)
-    file_mtime = datetime.fromtimestamp(os.path.getmtime(full_path), tz=timezone.utc)
+    with fs_sync_handler.open_incoming_file(full_path) as incoming:
+        file_stat = os.fstat(incoming.fileno())
+        file_hash = hash_save_content(incoming)
+    file_size = file_stat.st_size
+    file_mtime = datetime.fromtimestamp(file_stat.st_mtime, tz=timezone.utc)
 
     # Try to find matching saves on this platform for this user. Only
     # slot-bound saves participate in sync; null-slot saves are web-UI /
@@ -282,8 +274,8 @@ def _process_incoming_file(
             log.info(
                 f"Sync watcher: updating save {hl(filename)} from device {device.id}"
             )
-            with open(full_path, "rb") as f:
-                file_data = f.read()
+            with fs_sync_handler.open_incoming_file(full_path) as incoming:
+                file_data = incoming.read()
             replaced_hash = asyncio.run(fs_asset_handler.unrecorded_hash(matched_save))
             asyncio.run(
                 fs_asset_handler.write_file(
@@ -315,9 +307,9 @@ def _process_incoming_file(
                 f"on device {device.id}: {reason}"
             )
             # Move conflicting file to conflicts directory
-            conflicts_dir = _ensure_conflicts_dir(device.id, platform_slug)
-            conflict_path = os.path.join(conflicts_dir, filename)
-            shutil.move(full_path, conflict_path)
+            conflict_path = fs_sync_handler.move_to_conflicts(
+                device.id, platform_slug, full_path
+            )
             log.info(f"Sync watcher: moved conflicting file to {conflict_path}")
 
             # Emit socket notification for conflict
@@ -365,6 +357,4 @@ def _process_incoming_file(
 
 
 if __name__ == "__main__":
-    changes = cast(list[Change], json.loads(os.getenv("WATCHFILES_CHANGES", "[]")))
-    if changes:
-        process_sync_changes(changes)
+    process_sync_changes(read_changes())

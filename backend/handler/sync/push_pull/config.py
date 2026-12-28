@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from models.assets import EMULATOR_MAX_LENGTH
 
 SaveUnit = Literal["file", "folder"]
+# More than one for every platform RomM knows.
+MAX_SAVE_DIRECTORIES: Final = 1000
 
 
 class SaveDirectory(BaseModel):
@@ -49,7 +51,9 @@ class SshSyncConfig(BaseModel):
     ssh_port: Annotated[int, Field(ge=1, le=65535)] = 22
     ssh_username: Annotated[str, Field(min_length=1, max_length=255)] = "root"
     ssh_password: str | None = None
-    save_directories: Annotated[list[SaveDirectory], Field(min_length=1)]
+    save_directories: Annotated[
+        list[SaveDirectory], Field(min_length=1, max_length=MAX_SAVE_DIRECTORIES)
+    ]
 
 
 def _error_messages(exc: ValidationError) -> str:

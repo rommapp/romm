@@ -9,14 +9,7 @@ import MdPreview from "@/components/shared/markdownPreview";
 import { useFetchState } from "@/composables/useFetchState";
 import { useReadingProgress } from "@/composables/useReadingProgress";
 import { useThemeMode } from "@/composables/useThemeMode";
-import {
-  RButton,
-  REmptyState,
-  RIcon,
-  RProgressLinear,
-  RSpinner,
-  RTooltip,
-} from "@/lib";
+import { RButton, REmptyState, RProgressLinear, RSpinner } from "@/lib";
 
 const props = defineProps<{
   url: string;
@@ -103,47 +96,38 @@ watch(
 
       <span class="r-mdv__spacer" />
 
-      <RTooltip :text="t('common.download')">
-        <template #activator="{ props: activator }">
-          <a
-            v-bind="activator"
-            :href="url"
-            :download="fileName"
-            :aria-label="t('common.download')"
-            class="r-mdv__btn"
-          >
-            <RIcon icon="mdi-download" size="18" />
-          </a>
-        </template>
-      </RTooltip>
+      <RButton
+        :href="url"
+        :download="fileName"
+        variant="text"
+        size="small"
+        icon="mdi-download"
+        :tooltip="t('common.download')"
+        :aria-label="t('common.download')"
+      />
 
-      <RTooltip v-if="redownloadable" :text="t('rom.redownload')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            class="r-mdv__btn"
-            :class="{ 'r-mdv__btn--loading': redownloading }"
-            :disabled="redownloading"
-            @click="emit('redownload')"
-          >
-            <RIcon icon="mdi-cloud-download-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+      <RButton
+        v-if="redownloadable"
+        variant="text"
+        size="small"
+        icon="mdi-cloud-download-outline"
+        :tooltip="t('rom.redownload')"
+        :aria-label="t('rom.redownload')"
+        :loading="redownloading"
+        :disabled="redownloading"
+        @click="emit('redownload')"
+      />
 
-      <RTooltip v-if="deletable" :text="t('common.delete')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            class="r-mdv__btn r-mdv__btn--danger"
-            @click="emit('delete')"
-          >
-            <RIcon icon="mdi-delete-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+      <RButton
+        v-if="deletable"
+        variant="text"
+        size="small"
+        color="danger"
+        icon="mdi-delete-outline"
+        :tooltip="t('common.delete')"
+        :aria-label="t('common.delete')"
+        @click="emit('delete')"
+      />
     </div>
 
     <RProgressLinear
@@ -206,42 +190,6 @@ watch(
 }
 .r-mdv__spacer {
   flex: 1;
-}
-
-.r-mdv__btn {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--r-radius-md);
-  color: var(--r-color-fg-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: inherit;
-  transition:
-    background var(--r-motion-fast) var(--r-motion-ease-out),
-    color var(--r-motion-fast) var(--r-motion-ease-out);
-}
-.r-mdv__btn:hover {
-  background: var(--r-color-surface-hover);
-  color: var(--r-color-fg);
-}
-.r-mdv__btn--danger {
-  color: var(--r-color-danger);
-}
-.r-mdv__btn--danger:hover {
-  background: color-mix(in srgb, var(--r-color-danger) 14%, transparent);
-  color: var(--r-color-danger);
-}
-.r-mdv__btn--loading {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-.r-mdv__btn--loading:hover {
-  background: transparent;
-  color: var(--r-color-fg-secondary);
 }
 
 .r-mdv__progress {

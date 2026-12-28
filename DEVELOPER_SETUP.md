@@ -134,7 +134,7 @@ uv run python3 main.py
 
 #### - Run the task workers
 
-A manual task run is refused, and a scheduled job stays queued, until an RQ worker listens on its queue; scans and streaming teardowns each have a worker of their own. Each command is a foreground process, so run them in separate terminals. `-c config` reads the Redis connection from the same `REDIS_*` settings in `.env` the backend uses.
+A manual task run is refused, and a scheduled job stays queued, until an RQ worker listens on its queue; scans, push-pull syncs and streaming teardowns each have a worker of their own. Each command is a foreground process, so run them in separate terminals. `-c config` reads the Redis connection from the same `REDIS_*` settings in `.env` the backend uses.
 
 ```sh
 cd backend
@@ -144,6 +144,11 @@ uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-
 ```sh
 cd backend
 uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler scans
+```
+
+```sh
+cd backend
+uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler sync
 ```
 
 ```sh

@@ -2,12 +2,16 @@
 cache, every stored media path, and the entries and failures a parse skips."""
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 from xml.etree.ElementTree import Element
 
 import pytest
+from tests.auth_helpers import hide
+from tests.factories import make_rom
 
 from config.config_manager import MetadataMediaType
+from handler.database import db_user_handler
 from handler.filesystem import fs_platform_handler
 from handler.metadata import gamelist_handler
 from handler.metadata.gamelist_handler import (
@@ -17,6 +21,7 @@ from handler.metadata.gamelist_handler import (
     get_preferred_media_types,
     populate_rom_specific_paths,
 )
+from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
 
@@ -226,3 +231,99 @@ class TestHandler:
             side_effect=KeyError("thumbnail"),
         ):
             assert GamelistHandler()._parse_gamelist_xml(gamelist, platform) == {}
+
+
+class TestMediaOfOtherRoms:
+    """A rom's media is shown to all who see it, so it can't be another rom's file."""
+
+    MEDIA = (
+        "<{tag}><path>./{entry}</path><name>Mine</name>"
+        "<manual>./{path}.pdf</manual><cover>./{path}.png</cover>"
+        "<screenshot>./{path}.png</screenshot><video>./{path}.mp4</video></{tag}>"
+    )
+
+    @pytest.fixture
+    def folder(self, platform: Platform) -> str:
+        return fs_platform_handler.get_platform_fs_structure(platform.fs_slug)
+
+    async def _match(
+        self,
+        library: Path,
+        platform: Platform,
+        rom: Rom,
+        path: str,
+        entry: str = "mine.zip",
+    ) -> list[str]:
+        """The media files the rom takes from a gamelist entry pointing at `path`."""
+        _gamelist(
+            library,
+            platform,
+            self.MEDIA.format(tag="game", entry=entry, path=path),
+        )
+        with patch(
+            "handler.metadata.gamelist_handler.get_preferred_media_types",
+            return_value=list(MetadataMediaType),
+        ):
+            matched = await GamelistHandler().get_rom(rom.fs_name, platform, rom)
+        assert matched.get("name") == "Mine"
+        metadata: Any = matched.get("gamelist_metadata") or {}
+        assert bool(metadata.get("video_path")) is bool(metadata.get("video_url"))
+        return [
+            str(uri)
+            for uri in (
+                matched.get("url_cover"),
+                matched.get("url_manual"),
+                *matched.get("url_screenshots", []),
+                metadata.get("video_url"),
+                metadata.get("manual_url"),
+                metadata.get("box2d_url"),
+            )
+            if uri
+        ]
+
+    @pytest.mark.parametrize("path", ["Secret/art", "SECRET/art", "Secret/deep/art"])
+    @pytest.mark.parametrize("entry", ["mine.zip", "Secret/mine.zip"])
+    async def test_a_hidden_roms_folder_supplies_no_media(
+        self, library, platform, folder, editor_user, path, entry
+    ):
+        mine = make_rom(platform, "mine", fs_path=folder)
+        secret = make_rom(platform, "Secret", fs_extension="", fs_path=folder)
+        hide(PermEntity.ROMS, secret.id, user_id=editor_user.id)
+
+        assert await self._match(library, platform, mine, path, entry) == []
+
+    async def test_a_rom_above_an_age_limit_supplies_no_media(
+        self, library, platform, folder, editor_user
+    ):
+        mine = make_rom(platform, "mine", fs_path=folder)
+        make_rom(
+            platform,
+            "Adult",
+            fs_extension="",
+            fs_path=folder,
+            igdb_metadata={"age_ratings": [{"category": "PEGI", "rating": "18"}]},
+        )
+        db_user_handler.update_user(editor_user.id, {"age_limit": 12})
+
+        assert await self._match(library, platform, mine, "Adult/art") == []
+
+    @pytest.mark.parametrize("path", ["Shared/art", "Imgs/art", "images/art"])
+    async def test_other_folders_supply_media(
+        self, library, platform, folder, editor_user, path
+    ):
+        mine = make_rom(platform, "mine", fs_path=folder)
+        make_rom(platform, "Imgs", fs_extension="", fs_path=folder)
+        secret = make_rom(platform, "Secret", fs_extension="", fs_path=folder)
+        hide(PermEntity.ROMS, secret.id, user_id=editor_user.id)
+
+        assert len(await self._match(library, platform, mine, path)) == 6
+
+    async def test_a_hidden_rom_keeps_the_media_in_its_own_folder(
+        self, library, platform, folder, editor_user
+    ):
+        secret = make_rom(platform, "Secret", fs_extension="", fs_path=folder)
+        hide(PermEntity.ROMS, secret.id, user_id=editor_user.id)
+
+        found = await self._match(library, platform, secret, "Secret/art", "Secret")
+
+        assert len(found) == 6

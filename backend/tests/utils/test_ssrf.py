@@ -15,9 +15,11 @@ from utils.ssrf import (
     SSRFProtectedAsyncBackend,
     SSRFProtectedSyncBackend,
     is_forbidden_ip,
+    is_internal_origin_url,
     parse_ip_literal,
     parse_origin,
     validate_url_for_http_request,
+    validate_url_syntax,
 )
 from utils.validation import ValidationError
 
@@ -155,7 +157,9 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("nat64.rebind.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -169,7 +173,9 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("127.0.0.1.nip.io", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -183,7 +189,9 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("mixed.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -239,15 +247,40 @@ class TestSSRFProtectedAsyncBackend:
 
         monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
 
-        with pytest.raises(httpcore2.ConnectError, match="DNS resolution failed"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp("nonexistent.invalid", 80)
         inner.connect_tcp.assert_not_called()
+
+    async def test_the_error_does_not_tell_whether_a_name_exists(self, monkeypatch):
+        """The message reaches the user who chose the name, so it gives no detail."""
+
+        async def message(resolve) -> str:
+            monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+            backend = SSRFProtectedAsyncBackend(inner=_stub_async_inner([]))
+            with pytest.raises(httpcore2.ConnectError) as caught:
+                await backend.connect_tcp("db", 80)
+            return str(caught.value)
+
+        async def private(host, port, *args, **kwargs):
+            return _addr_info("172.18.0.5", port)
+
+        async def missing(*args, **kwargs):
+            raise socket.gaierror("Name or service not known")
+
+        private_message = await message(private)
+
+        assert "172.18.0.5" not in private_message
+        assert private_message == await message(missing)
 
     async def test_overlong_label_propagates_as_connect_error(self):
         inner = _stub_async_inner([])
         backend = SSRFProtectedAsyncBackend(inner=inner)
 
-        with pytest.raises(httpcore2.ConnectError, match="DNS resolution failed"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             await backend.connect_tcp(f"{'a' * 64}.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -257,7 +290,9 @@ class TestSSRFProtectedSyncBackend:
         inner = _stub_sync_inner([])
         backend = SSRFProtectedSyncBackend(inner=inner)
 
-        with pytest.raises(httpcore2.ConnectError, match="DNS resolution failed"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             backend.connect_tcp(f"{'a' * 64}.example.com", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -283,7 +318,9 @@ class TestSSRFProtectedSyncBackend:
             "getaddrinfo",
             lambda host, port, *a, **kw: _addr_info("127.0.0.1", port),
         )
-        with pytest.raises(httpcore2.ConnectError, match="forbidden IP"):
+        with pytest.raises(
+            httpcore2.ConnectError, match="does not resolve to a public"
+        ):
             backend.connect_tcp("127.0.0.1.nip.io", 80)
         inner.connect_tcp.assert_not_called()
 
@@ -514,6 +551,23 @@ class TestValidateUrlForHttpRequest:
             validate_url_for_http_request("", "test_url")
         assert "cannot be empty" in exc_info.value.message
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "\thttps://example.com",
+            "https://example.com/\n",
+            "https://example.com:port/",
+            "https://example.com:99999/",
+            "https://[::1",
+            "https://ex\udc00.com/",
+        ],
+    )
+    def test_a_url_no_client_can_request(self, url: str):
+        with pytest.raises(ValidationError):
+            validate_url_syntax(url)
+        with pytest.raises(ValidationError):
+            validate_url_for_http_request(url)
+
     def test_invalid_scheme(self):
         for url in (
             "ftp://example.com",
@@ -667,3 +721,44 @@ class TestValidateUrlProperties:
             validate_url_for_http_request(url)
         except ValidationError:
             pass
+
+
+@pytest.mark.parametrize(
+    "url,ip,expected",
+    [
+        ("http://hasheous:8080/any/path", "172.18.0.4", True),
+        ("http://user@HASHEOUS:8080/", "172.18.0.4", True),
+        ("http://192.168.1.50:8000/any/path", None, True),
+        ("http://hasheous:8080/any/path", "93.184.216.34", False),
+        ("http://hasheous:9090/any/path", None, False),
+        ("https://cdn.example.com/cover.png", None, False),
+        ("http://[bad", None, False),
+    ],
+)
+async def test_only_a_private_configured_origin_is_internal(
+    monkeypatch: pytest.MonkeyPatch, url: str, ip: str | None, expected: bool
+):
+    monkeypatch.setattr(
+        "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST",
+        frozenset({("hasheous", 8080), ("192.168.1.50", 8000)}),
+    )
+    resolve = AsyncMock(return_value=_addr_info(ip, 8080) if ip else None)
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+
+    assert await is_internal_origin_url(url) is expected
+    assert resolve.await_count == (1 if ip else 0)
+
+
+async def test_an_origin_that_does_not_resolve_is_not_internal(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST", frozenset({("hasheous", 8080)})
+    )
+    monkeypatch.setattr(
+        asyncio.get_running_loop(),
+        "getaddrinfo",
+        AsyncMock(side_effect=socket.gaierror),
+    )
+
+    assert not await is_internal_origin_url("http://hasheous:8080/cover.png")

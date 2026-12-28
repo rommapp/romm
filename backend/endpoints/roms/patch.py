@@ -157,7 +157,8 @@ async def patch_rom(
         else:
             resolved_output_name = f"{rom_base} (patched-{patch_base}){rom_ext}"
 
-        output_path = Path(tmp_dir) / resolved_output_name
+        # Never the requested name, which a disk may be unable to hold.
+        output_path = Path(tmp_dir) / f"patched{rom_ext}"
 
         log.info(
             f"User {hl(current_username, color=BLUE)} is patching "

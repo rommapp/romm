@@ -6,6 +6,7 @@ import pytest
 from tests.factories import make_rom
 
 from adapters.services.retroachievements_types import RAUserCompletionProgressKind
+from handler.auth.constants import Scope
 from handler.database import db_rom_handler, db_user_handler
 from handler.database.roms_handler import DBRomsHandler
 from handler.database.users_handler import DBUsersHandler
@@ -390,4 +391,6 @@ class TestSyncUserProgressJob:
 
         await _sync_and_report(3, refresh_all=False)
 
-        emit.assert_awaited_once_with(3, RA_SYNCED_EVENT, {"ok": not fails})
+        emit.assert_awaited_once_with(
+            3, RA_SYNCED_EVENT, {"ok": not fails}, scope=Scope.ME_READ
+        )

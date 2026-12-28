@@ -2,6 +2,7 @@ import bz2
 import hashlib
 import lzma
 import struct
+import time
 from compression import zstd
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,8 +11,10 @@ from typing import cast
 import pytest
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from utils import rvz_hasher
 from utils.rvz_hasher import (
     RVZ_NATIVE_HASH_EXTENSIONS,
+    _decode_lzma_filters,
     _LaggedFibonacci,
     _RvzReader,
     calculate_gamecube_ra_hash,
@@ -787,6 +790,42 @@ class TestCalculateGamecubeRaHash:
         path.write_bytes(RvzBuilder(bytes(disc), disc_type=1).build())
 
         assert calculate_gamecube_ra_hash(str(path)) == ""
+
+    def test_returns_empty_for_a_main_dol_larger_than_memory(self, tmp_path):
+        """Segments may each fit the disc yet repeat it many times over."""
+        disc = build_gamecube_disc()
+        path = tmp_path / "game.rvz"
+        for i in range(18):
+            struct.pack_into(">I", disc, 0x10000 + i * 4, 0)
+            struct.pack_into(">I", disc, 0x10000 + 0x90 + i * 4, 0x03000000)
+        rvz = bytearray(RvzBuilder(bytes(disc), disc_type=1).build())
+        struct.pack_into(">Q", rvz, 0x24, 0x04000000)
+        path.write_bytes(bytes(rvz))
+
+        start = time.monotonic()
+        assert calculate_gamecube_ra_hash(str(path)) == ""
+        assert time.monotonic() - start < 5
+
+    @pytest.mark.parametrize("iso_size", [1 << 60, 9_000_000_001])
+    def test_returns_empty_for_an_image_larger_than_a_disc(self, tmp_path, iso_size):
+        rvz = bytearray(RvzBuilder(bytes(build_gamecube_disc()), disc_type=1).build())
+        struct.pack_into(">Q", rvz, 0x24, iso_size)
+        path = tmp_path / "game.rvz"
+        path.write_bytes(bytes(rvz))
+
+        assert calculate_gamecube_ra_hash(str(path)) == ""
+
+    def test_returns_empty_once_the_deadline_passes(self, tmp_path, monkeypatch):
+        path = tmp_path / "game.rvz"
+        path.write_bytes(RvzBuilder(bytes(build_gamecube_disc()), disc_type=1).build())
+        assert calculate_gamecube_ra_hash(str(path))
+
+        monkeypatch.setattr(rvz_hasher, "_HASH_TIMEOUT", -1)
+        assert calculate_gamecube_ra_hash(str(path)) == ""
+
+    def test_the_lzma_dictionary_is_no_larger_than_a_group(self):
+        filters = _decode_lzma_filters(True, bytes([40]), 2 * 1024 * 1024)
+        assert filters[0]["dict_size"] == 2 * 1024 * 1024
 
 
 # ---------------------------------------------------------------------------

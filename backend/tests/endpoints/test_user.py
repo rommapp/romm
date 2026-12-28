@@ -1,7 +1,9 @@
+import asyncio
 import base64
 import io
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import status
@@ -410,7 +412,7 @@ def test_deleting_the_last_admin_is_refused(
     response = client.delete(f"/api/users/{other.id}", headers=bearer(access_token))
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json()["detail"] == "You cannot delete the last admin user"
+    assert response.json()["detail"] == "You cannot delete the last enabled admin"
     assert db_user_handler.get_user(other.id) is not None
 
 
@@ -466,7 +468,10 @@ def test_a_demotion_that_would_leave_no_admin_is_refused(
     )
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert response.json()["detail"] == "You cannot demote the last admin user"
+    assert (
+        response.json()["detail"]
+        == "You cannot demote or disable the last enabled admin"
+    )
     unchanged = db_user_handler.get_user(other.id)
     assert unchanged and unchanged.role == Role.ADMIN
 
@@ -496,6 +501,35 @@ def test_a_refused_demotion_does_not_log_the_admin_out(
     clear_sessions.assert_not_awaited()
     unchanged = db_user_handler.get_user(other.id)
     assert unchanged and unchanged.hashed_password == "x"
+
+
+async def test_two_admins_disabling_each_other_leave_one(admin_user: User, mocker):
+    other = db_user_handler.add_user(
+        User(username="other_admin", hashed_password="x", role=Role.ADMIN)
+    )
+
+    async def let_the_other_request_run(username: str) -> None:
+        await asyncio.sleep(0)
+
+    mocker.patch.object(
+        auth_handler, "_revoke_user_credentials", side_effect=let_the_other_request_run
+    )
+
+    results = await asyncio.gather(
+        *(
+            auth_handler.apply_user_update(
+                user.id,
+                {"enabled": False},
+                revoke_sessions_for=user.username,
+                keep_an_admin=True,
+            )
+            for user in (admin_user, other)
+        ),
+        return_exceptions=True,
+    )
+
+    assert [type(r) for r in results if r is not None] == [LastAdminError]
+    assert sum(user.enabled for user in db_user_handler.get_admin_users()) == 1
 
 
 def _password_matches(user_id: int, password: str) -> bool:
@@ -778,3 +812,56 @@ def test_uploading_an_avatar_removes_the_synced_oidc_one(
     assert response.json()["avatar_path"] == f"{avatar_dir}/avatar.png"
     assert not synced.exists()
     assert (tmp_path / avatar_dir / "avatar.png").exists()
+
+
+@pytest.mark.parametrize(
+    "ui_settings",
+    [
+        '{"a": NaN}',
+        '{"a": 1e999}',
+        '{"a": ' + "9" * 5000 + "}",
+        '{"a":' + "[" * 50_000,
+        '{"a":' + "[" * 32 + "]" * 32 + "}",
+    ],
+    ids=["nan", "infinity", "digits", "nested", "deep"],
+)
+def test_ui_settings_a_json_column_cannot_hold_are_rejected(
+    client, access_token: str, viewer_user: User, ui_settings: str
+):
+    response = client.put(
+        f"/api/users/{viewer_user.id}",
+        data={"ui_settings": ui_settings},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_ui_settings_as_deep_as_accepted_are_stored(
+    client, access_token: str, viewer_user: User
+):
+    response = client.put(
+        f"/api/users/{viewer_user.id}",
+        data={"ui_settings": '{"a":' + "[" * 29 + "]" * 29 + "}"},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_disabling_or_deleting_an_account_ends_its_streams(
+    mocker, client, access_token: str, viewer_user: User, deleted: bool
+):
+    end_streams = mocker.patch("endpoints.user.enforce_access", AsyncMock())
+    url = f"/api/users/{viewer_user.id}"
+
+    if deleted:
+        response = client.delete(url, headers=bearer(access_token))
+    else:
+        response = client.put(
+            url, data={"enabled": "false"}, headers=bearer(access_token)
+        )
+
+    assert response.is_success
+    end_streams.assert_called_once_with([viewer_user.id])

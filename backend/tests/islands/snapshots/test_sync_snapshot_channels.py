@@ -10,7 +10,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests._zipfile_shim import reload_zipfile
-from tests.factories import make_metadata_only_rom, make_physical_rom
+from tests.factories import make_metadata_only_rom, make_physical_rom, make_save
 from tests.islands.snapshots.pushes import (
     md5,
     part,
@@ -983,3 +983,90 @@ async def test_a_legacy_state_upload_records_its_core(
         "0.10",
     )
     assert state.content_hash == md5(b"state")
+
+
+async def test_negotiating_many_slots_takes_as_many_queries_as_a_few(
+    client: TestClient,
+    headers: dict[str, str],
+    admin_user: User,
+    rom: Rom,
+    game_file: RomFile,
+    executed_statements: list[str],
+):
+    device = db_device_handler.add_device(
+        Device(id="many-slots", user_id=admin_user.id, sync_enabled=True)
+    )
+    for label in ("Run A", "Run B"):
+        await write_snapshot(
+            push(
+                admin_user,
+                rom,
+                game_file,
+                Manifest(save=save_entry(label.encode(), SaveFormat.NATIVE)),
+                expected=None,
+                label=label,
+                parts={SAVE_PART: part(label.encode())},
+            )
+        )
+
+    counts = []
+    # The first request also fills per-process caches.
+    for extra in (1, 1, 40):
+        slots = ["run a", "Run B", *(f"unknown {n}" for n in range(extra))]
+        executed_statements.clear()
+        response = client.post(
+            "/api/sync/negotiate",
+            json={
+                "device_id": device.id,
+                "saves": [
+                    {
+                        "rom_id": rom.id,
+                        "file_name": "game.srm",
+                        "slot": slot,
+                        "updated_at": "2026-01-01T00:00:00Z",
+                        "file_size_bytes": 1,
+                    }
+                    for slot in slots
+                ],
+            },
+            headers=headers,
+        )
+        counts.append(len(executed_statements))
+        paired = {op["slot"] for op in response.json()["operations"] if op["save_id"]}
+        assert {"run a", "Run B"} <= paired
+
+    assert counts[1] == counts[2]
+
+
+def test_a_negotiation_records_a_repeated_save_once(
+    client: TestClient,
+    headers: dict[str, str],
+    admin_user: User,
+    rom: Rom,
+    executed_statements: list[str],
+):
+    device = db_device_handler.add_device(
+        Device(id="repeated", user_id=admin_user.id, sync_enabled=True)
+    )
+    make_save(rom, admin_user, "game.srm", slot="autosave", content_hash="a" * 32)
+    entry = {
+        "rom_id": rom.id,
+        "file_name": "game.srm",
+        "slot": "autosave",
+        "content_hash": "a" * 32,
+        "updated_at": "2026-01-01T00:00:00Z",
+        "file_size_bytes": 1,
+    }
+
+    counts = []
+    for repeats in (1, 1, 40):
+        executed_statements.clear()
+        response = client.post(
+            "/api/sync/negotiate",
+            json={"device_id": device.id, "saves": [entry] * repeats},
+            headers=headers,
+        )
+        assert response.json()["total_no_op"] == repeats
+        counts.append(len(executed_statements))
+
+    assert counts[1] == counts[2]

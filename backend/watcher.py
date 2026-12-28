@@ -1,13 +1,12 @@
 import enum
 import fnmatch
-import json
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import cast
 
 from opentelemetry import trace
+from run_on_change import read_changes
 
 from config import (
     ENABLE_RESCAN_ON_FILESYSTEM_CHANGE,
@@ -218,6 +217,4 @@ def process_changes(changes: Sequence[Change]) -> None:
 
 
 if __name__ == "__main__":
-    changes = cast(list[Change], json.loads(os.getenv("WATCHFILES_CHANGES", "[]")))
-    if changes:
-        process_changes(changes)
+    process_changes(read_changes())

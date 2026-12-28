@@ -217,6 +217,15 @@ def test_a_window_by_ra_id_keeps_the_order_given(
     assert _ids(page) == [second.id, first.id]
 
 
+def test_an_ra_id_no_rom_has_answers_an_empty_window(
+    client: TestClient, headers: dict[str, str], platform: Platform
+):
+    code, page = _get(client, headers, ra_ids=[999])
+
+    assert code == status.HTTP_200_OK
+    assert _ids(page) == []
+
+
 def test_a_hidden_rom_is_left_out_of_a_window_by_ra_id(
     client: TestClient, viewer_user: User, platform: Platform
 ):

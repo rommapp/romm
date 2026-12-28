@@ -392,7 +392,7 @@ class DBRecommendationsHandler(DBBaseHandler):
             UserAffinityRow(
                 rom_id=row[0],
                 rating=row[1],
-                status=row[2].value if hasattr(row[2], "value") else row[2],
+                status=row[2].value if row[2] else None,
                 last_played=row[3],
                 now_playing=bool(row[4]),
                 hidden=bool(row[5]),

@@ -14,7 +14,7 @@ from typing import IO, Any
 
 from redis.exceptions import RedisError
 
-from config import MAX_SAVES_PER_SLOT, SYNC_PUSH_PULL_TIMEOUT
+from config import MAX_SAVES_PER_SLOT
 from handler.assets.store import prune_save_slot, reserve_version_name
 from handler.auth.rom_visibility import RomVisibilityFilter
 from handler.database import (
@@ -39,7 +39,9 @@ from handler.sync.push_pull.locations import (
     is_safe_name,
 )
 from handler.sync.push_pull.remote import (
+    DEVICE_SYNC_SECONDS,
     RemoteEntry,
+    RemoteFileTooLarge,
     RemoteFs,
     RemoteNotFound,
     RemoteUnreachable,
@@ -57,14 +59,17 @@ from models.sync_session import SyncSession, SyncSessionStatus
 from models.user import User
 from utils.datetime import to_utc
 from utils.filesystem import check_filename_length
+from utils.zip_bounds import uses_deflate64
 
 CACHE_PREFIX = "romm:push_pull"
 
 # A save past this spills from memory to a temporary file.
 _SPOOL_MAX_BYTES = 16 * 1024 * 1024
 _FINGERPRINT_TTL_SECONDS = 30 * 24 * 60 * 60
-# Outlives the push-pull job's timeout, so a killed job never holds it for good.
-_LOCK_TTL_SECONDS = SYNC_PUSH_PULL_TIMEOUT + 10 * 60
+# Outlives the longest sync, so a killed job never holds it for good.
+_LOCK_TTL_SECONDS = DEVICE_SYNC_SECONDS + 10 * 60
+# The saves one sync takes from all of a device's directories together.
+_MAX_SYNC_ENTRIES = 50_000
 
 # A slot's versions on the server: (rom id, slot, lineage).
 SlotKey = tuple[int, str, SaveLineage]
@@ -142,6 +147,8 @@ def _stored_members(
         raise SaveInvalid(f"{path} exceeds the save limits")
     names = set()
     for info in infos:
+        if uses_deflate64(info):
+            raise SaveInvalid(f"{path} uses Deflate64 compression")
         parent, _, name = info.filename.rpartition("/")
         if parent not in ("", folder) or not is_safe_name(name):
             raise SaveInvalid(f"{path} holds {info.filename}")
@@ -174,6 +181,7 @@ class _PushPullSync:
 
     async def run(self) -> SyncCounts:
         listed: list[tuple[SaveLocation, list[RemoteEntry]]] = []
+        total = 0
         for location in self.locations:
             try:
                 await self._recover_interrupted_pushes(location)
@@ -183,13 +191,21 @@ class _PushPullSync:
                     f"Push-pull: {location.path} is missing on device {self.device.id}"
                 )
                 continue
-            listed.append((location, [e for e in entries if location.holds(e)]))
+            held = [e for e in entries if location.holds(e)]
+            total += len(held)
+            if total > _MAX_SYNC_ENTRIES:
+                raise RemoteFileTooLarge(
+                    f"The device holds over {_MAX_SYNC_ENTRIES} saves"
+                )
+            listed.append((location, held))
 
         self._plan(sum(len(entries) for _, entries in listed))
         for location, entries in listed:
             for entry in entries:
                 try:
                     await self._sync_unit(location, entry)
+                except RemoteUnreachable:
+                    raise
                 except Exception:
                     log.error(
                         f"Push-pull: failed to sync {hl(entry.name)} "
@@ -745,6 +761,8 @@ class _PushPullSync:
             try:
                 if await self._push(location, head, slot, expected=None):
                     self.counts.pushed += 1
+            except RemoteUnreachable:
+                raise
             except Exception:
                 log.error(
                     f"Push-pull: failed to push {hl(slot)} to device {self.device.id}",
@@ -825,10 +843,12 @@ async def sync_device(device: Device, session_id: int | None = None) -> dict[str
             return {"device_id": device.id, "status": "busy"}
         return await fail("Another sync of this device is running", "busy")
 
+    deadline = asyncio.get_running_loop().time() + DEVICE_SYNC_SECONDS
     try:
         try:
-            remote = await target.connect()
-        except RemoteUnreachable as exc:
+            async with asyncio.timeout_at(deadline):
+                remote = await target.connect()
+        except (RemoteUnreachable, TimeoutError) as exc:
             if sync_session is None:
                 log.debug(f"Push-pull: device {device.id} is not reachable: {exc}")
                 return {"device_id": device.id, "status": "offline"}
@@ -848,9 +868,17 @@ async def sync_device(device: Device, session_id: int | None = None) -> dict[str
                 session_id=sync_session.id,
                 sync_mode="push_pull",
             )
-            counts = await _PushPullSync(
-                device, remote, target.locations, sync_session.id, visibility
-            ).run()
+            async with asyncio.timeout_at(deadline):
+                counts = await _PushPullSync(
+                    device, remote, target.locations, sync_session.id, visibility
+                ).run()
+        except TimeoutError:
+            log.warning(f"Push-pull: stopped the sync of device {device.id}, too slow")
+            return await fail(
+                f"Stopped after {DEVICE_SYNC_SECONDS // 60} minutes."
+                " The next sync continues from there.",
+                "failed",
+            )
         except Exception as exc:
             log.error(f"Push-pull sync failed for device {device.id}", exc_info=True)
             return await fail(str(exc), "failed")

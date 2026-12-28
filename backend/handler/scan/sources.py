@@ -40,6 +40,7 @@ from handler.metadata.ss_handler import SCREENSAVER_PLATFORM_LIST
 from models.platform import Platform
 from models.rom import Rom
 from utils.platform_slugs import PC_PLATFORMS
+from utils.urls import LOCAL_SCHEMES, WEB_SCHEMES, keep_url_schemes
 
 LOGGER_MODULE_NAME = {"module_name": "scan"}
 
@@ -87,6 +88,22 @@ class MetadataSource(enum.StrEnum):
 SCENE_METADATA_SOURCES = frozenset(
     {MetadataSource.DEMOZOO, MetadataSource.POUET, MetadataSource.CSDB}
 )
+
+
+# The sources that point at media an admin placed on the server.
+_LOCAL_MEDIA_SOURCES: Final = frozenset(
+    {MetadataSource.GAMELIST, MetadataSource.LAUNCHBOX}
+)
+
+
+def usable_answer(source: MetadataSource, answer: Any) -> Any:
+    """A source's answer with only the URLs that source may give.
+
+    A `file://` address is copied out of the library, so an online source can't name one.
+    """
+    if source in _LOCAL_MEDIA_SOURCES:
+        return keep_url_schemes(answer, WEB_SCHEMES | LOCAL_SCHEMES)
+    return keep_url_schemes(answer, WEB_SCHEMES)
 
 
 # Sources that report the dump a hash matched rather than the title. Their tags

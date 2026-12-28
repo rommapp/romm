@@ -111,6 +111,14 @@ class SSHSyncHandler:
             "username": username,
             "known_hosts": known_hosts,
             "connect_timeout": CONNECT_TIMEOUT_SECONDS,
+            # Device owners pick the host, so the server account's own SSH config,
+            # keys, agent and tickets are never offered, only what is set below.
+            "config": None,
+            "client_keys": None,
+            "agent_path": None,
+            "host_based_auth": False,
+            "gss_kex": False,
+            "gss_auth": False,
         }
 
         if sync_config.get("ssh_key_path"):

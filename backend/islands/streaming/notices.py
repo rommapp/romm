@@ -7,6 +7,7 @@ database, which the streaming worker's parent must not hold.
 from datetime import datetime, timezone
 from typing import Any
 
+from handler.auth.constants import Scope
 from handler.notification_handler import notify
 from handler.socket_handler import socket_handler
 from islands.streaming.session_store import (
@@ -70,4 +71,6 @@ async def push_to_user(user_id: Any, event: str, payload: dict[str, Any]) -> Non
     so a dropped socket costs latency rather than correctness.
     """
     if isinstance(user_id, int):
-        await socket_handler.emit_to_user(user_id, event, payload)
+        await socket_handler.emit_to_user(
+            user_id, event, payload, scope=Scope.ROMS_READ
+        )

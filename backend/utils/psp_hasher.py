@@ -38,7 +38,10 @@ _EBOOT_BIN_PATH = "PSP_GAME/SYSDIR/EBOOT.BIN"
 _MAX_HASH_BYTES = 64 * 1024 * 1024
 
 # Real containers use 2 KiB to 64 KiB blocks; the header value is attacker-controlled.
+_MIN_BLOCK_SIZE = 2048
 _MAX_BLOCK_SIZE = 1024 * 1024
+# A UMD holds 1.8 GB.
+_MAX_DISC_BYTES = 4 * 1024 * 1024 * 1024
 # PSP directories span a few sectors; the record's declared size is not trusted.
 _MAX_DIR_BYTES = 1024 * 1024
 
@@ -52,6 +55,15 @@ _CISO_POSITION_MASK = 0x7FFFFFFF
 
 class PspHashError(Exception):
     """Raised when a PSP container can't be parsed for native RA hashing."""
+
+
+def _read_stored(fh: BinaryIO, position: int, size: int) -> bytes:
+    """Read a block where the container says it is, never past the file's end."""
+    file_size = os.fstat(fh.fileno()).st_size
+    if position > file_size:
+        raise PspHashError("block starts past the end of the file")
+    fh.seek(position)
+    return fh.read(min(size, file_size - position))
 
 
 def _inflate(raw: bytes, max_size: int) -> bytes:
@@ -190,8 +202,10 @@ class _CisoDiscImage(_BlockDiscImage):
         total_bytes = struct.unpack_from("<Q", header, 8)[0]
         block_size = struct.unpack_from("<I", header, 16)[0]
         align = header[21]
-        if not 0 < block_size <= _MAX_BLOCK_SIZE:
+        if not _MIN_BLOCK_SIZE <= block_size <= _MAX_BLOCK_SIZE:
             raise PspHashError("invalid CISO/ZISO block size")
+        if total_bytes > _MAX_DISC_BYTES:
+            raise PspHashError("CISO/ZISO holds more than a disc can")
 
         num_blocks = (total_bytes + block_size - 1) // block_size
         if (num_blocks + 1) * 4 > os.fstat(fh.fileno()).st_size:
@@ -213,8 +227,7 @@ class _CisoDiscImage(_BlockDiscImage):
         if next_pos < pos:
             raise PspHashError("CISO/ZISO index entries are out of order")
 
-        self._fh.seek(pos)
-        raw = self._fh.read(next_pos - pos)
+        raw = _read_stored(self._fh, pos, next_pos - pos)
         if entry & _CISO_PLAIN_FLAG:
             return raw[: self._block_size]
         if self._lz4:
@@ -250,16 +263,19 @@ class _DaxDiscImage(_BlockDiscImage):
 
         self._plain_blocks: set[int] = set()
         if version >= 1 and nc_areas:
-            nc_raw = fh.read(nc_areas * 8)
-            for k in range(0, len(nc_raw) - 7, 8):
-                start, count = struct.unpack_from("<II", nc_raw, k)
-                self._plain_blocks.update(range(start, start + count))
+            nc_raw = _read_stored(fh, fh.tell(), nc_areas * 8)
+            areas = sorted(struct.iter_unpack("<II", nc_raw[: len(nc_raw) // 8 * 8]))
+            covered = 0
+            for start, count in areas:
+                # Areas can overlap and run past the last block.
+                end = min(start + count, num_blocks)
+                self._plain_blocks.update(range(max(start, covered), end))
+                covered = max(covered, end)
 
         super().__init__(fh, uncompressed_size, self._DAX_BLOCK_SIZE)
 
     def _decode_block(self, index: int) -> bytes:
-        self._fh.seek(self._offsets[index])
-        raw = self._fh.read(self._sizes[index])
+        raw = _read_stored(self._fh, self._offsets[index], self._sizes[index])
         if index in self._plain_blocks:
             return raw[: self._block_size]
         return _inflate(raw, self._block_size)

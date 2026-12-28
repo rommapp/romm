@@ -1,5 +1,5 @@
+import asyncio
 import binascii
-import json
 import posixpath
 import re
 from base64 import b64encode
@@ -83,6 +83,7 @@ from handler.auth.dependencies import (
     visible_platform_or_404,
     visible_rom_or_404,
 )
+from handler.auth.permission_events import close_unplayable_games
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_collection_handler,
@@ -141,6 +142,7 @@ from handler.scan.sources import (
     SCAN_CLAIMS_KEY,
     MetadataSource,
     ScanType,
+    usable_answer,
 )
 from handler.scan_handler import (
     MEDIA_PROVIDERS,
@@ -183,6 +185,8 @@ from models.rom import (
     PINNED_MEDIA_KEY_PATTERN,
     PINNED_MEDIA_MAX_ITEMS,
     PROVIDER_METADATA_COLUMNS,
+    ROM_NAME_MAX_LENGTH,
+    UPC_MAX_LENGTH,
     LockableField,
     Rom,
     RomFile,
@@ -197,6 +201,7 @@ from utils.background_tasks import fire_and_forget
 from utils.database import is_statement_timeout
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.hashing import crc32_to_hex
+from utils.json_module import loads_strict
 from utils.m3u import generate_m3u_content, needs_generated_playlist
 from utils.nginx import (
     FileRedirectResponse,
@@ -206,11 +211,15 @@ from utils.nginx import (
 )
 from utils.router import APIRouter, OrderDirQuery, RomIdPath, as_query_dependency
 from utils.screenshots import continue_playing_screenshot
+from utils.ssrf import is_internal_origin_url, validate_url_syntax
 from utils.uploads import check_asset_upload_size
 from utils.validation import (
     MAX_ROM_IDS_PER_QUERY,
+    BulkIds,
+    QueryValues,
     RomIdScope,
     ValidationError,
+    ValueList,
     dedupe_in_order,
     parse_comma_separated_ids,
 )
@@ -412,6 +421,12 @@ class RomUpdateForm(BaseModel):
 
 
 MANUAL_METADATA_ADAPTER: Final = TypeAdapter(ManualMetadata)
+# Each provider's blob as a rom's response declares it.
+PROVIDER_METADATA_ADAPTERS: Final[dict[str, TypeAdapter[Any]]] = {
+    column: TypeAdapter(field.annotation)
+    for column in PROVIDER_METADATA_COLUMNS
+    if (field := DetailedRomSchema.model_fields.get(column)) and field.annotation
+}
 LOCKED_FIELDS_ADAPTER: Final = TypeAdapter(list[LockableField])
 
 # The columns each lock keeps when a rom is unmatched. A locked manual keeps
@@ -547,8 +562,8 @@ def parse_raw_metadata(
         return None
 
     try:
-        metadata = json.loads(str(raw_json))
-    except json.JSONDecodeError as e:
+        metadata = loads_strict(str(raw_json))
+    except ValueError as e:
         log.warning(f"Invalid JSON for {form_key}: {e}")
         return None
 
@@ -580,16 +595,30 @@ def _is_stored_media_path(path: object, folder: str) -> bool:
     )
 
 
-def reject_local_file_url(field: str, url: str | None, stored: str | None) -> None:
-    """Refuse a client-supplied local-file URI, which only scans may record.
+async def check_media_url(field: str, url: str | None, stored: str | None) -> None:
+    """Refuse a client-supplied URL that can't be fetched, or a local-file URI or
+    internal-origin URL, which only the server may record.
 
     Args:
         stored: The value already saved, which the client may echo back unchanged.
     """
-    if url and url != stored and url.lower().startswith(LOCAL_FILE_SCHEMES):
+    if not url or url == stored:
+        return
+    if url.lower().startswith(LOCAL_FILE_SCHEMES):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid {field}: local file URLs are not accepted",
+        )
+    try:
+        validate_url_syntax(url, field)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+        ) from exc
+    if await is_internal_origin_url(url):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid {field}: internal addresses are not accepted",
         )
 
 
@@ -813,7 +842,7 @@ def get_roms(
         ),
     ] = None,
     released_days: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Query(
             description=(
                 "Days of the year the rom was released on, as 'M-D' (e.g. '9-8'),"
@@ -951,7 +980,7 @@ def get_roms(
             return CustomLimitOffsetPage(
                 items=_hydrate(session, rom_ids),
                 total=None,
-                limit=len(rom_ids),
+                limit=max(len(rom_ids), 1),
                 offset=0,
                 char_index={},
                 rom_id_index=[],
@@ -1125,7 +1154,7 @@ def get_rom_identifiers(
 def get_random_rom(
     request: Request,
     platform_ids: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "Platform internal ids. Multiple values are allowed by repeating the"
@@ -1504,6 +1533,7 @@ def get_rom_by_hash(
         md5_hash=md5_hash,
         sha1_hash=sha1_hash,
         ra_hash=ra_hash,
+        visibility=get_rom_visibility_filter(request),
     )
     rom = visible_rom_or_404(
         request, rom, "No ROM or file found with given hash values"
@@ -1630,6 +1660,9 @@ CONTENT_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     status.HTTP_202_ACCEPTED: {
         "description": "The requested format is converting; retry after Retry-After."
     },
+    status.HTTP_400_BAD_REQUEST: {
+        "description": "`file_ids` is not a comma-separated list of integers."
+    },
     status.HTTP_404_NOT_FOUND: {
         "description": "No rom the caller can see has this ID, or the rom has no file to serve."
     },
@@ -1705,6 +1738,17 @@ async def _negotiate_format(
     )
 
 
+def _files_with_ids(files: list[RomFile], file_ids: str) -> list[RomFile]:
+    """The files whose ids are in a comma-separated list, or a 400 if it isn't one."""
+    try:
+        wanted = parse_comma_separated_ids(file_ids, "file ID")
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+        ) from exc
+    return [file for file in files if file.id in wanted]
+
+
 @protected_route(
     router.head,
     "/{id}/content/{file_name}",
@@ -1729,8 +1773,7 @@ async def head_rom_content(
 
     files = rom.files
     if file_ids:
-        file_id_values = {int(f.strip()) for f in file_ids.split(",") if f.strip()}
-        files = [f for f in files if f.id in file_id_values]
+        files = _files_with_ids(files, file_ids)
     files.sort(key=lambda x: x.file_name)
 
     if not files:
@@ -1847,8 +1890,7 @@ async def get_rom_content(
 
     files = rom.files
     if file_ids:
-        file_id_values = {int(f.strip()) for f in file_ids.split(",") if f.strip()}
-        files = [f for f in files if f.id in file_id_values]
+        files = _files_with_ids(files, file_ids)
     files.sort(key=lambda x: x.file_name)
 
     if not files:
@@ -2034,11 +2076,11 @@ async def get_rom_content(
 class PhysicalRomCreateForm(BaseModel):
     platform_id: int = Field(..., ge=1)
     """Platform the game belongs to."""
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=ROM_NAME_MAX_LENGTH)
     """Game name to match metadata against."""
-    upc: str | None = None
+    upc: str | None = Field(default=None, max_length=UPC_MAX_LENGTH)
     """UPC/EAN/barcode of the physical copy."""
-    metadata_sources: list[str] | None = None
+    metadata_sources: ValueList[str] | None = None
     """Metadata providers to match against; defaults to all enabled."""
 
 
@@ -2281,7 +2323,7 @@ async def _refetch_changed_matches(
             continue
         new_id = cleaned_data[refetch.id_field]
         if new_id:
-            fetched = await refetch.fetch(rom, new_id)
+            fetched = usable_answer(refetch.source, await refetch.fetch(rom, new_id))
             if fetched.get(refetch.id_field):
                 cleaned_data.update(fetched)
             elif refetch.metadata_field:
@@ -2398,7 +2440,7 @@ async def update_rom(
         ),
     ] = None,
     remove_media: Annotated[
-        list[MetadataMediaType] | None,
+        QueryValues[MetadataMediaType],
         Query(
             description="The kinds of artwork whose files to delete from the rom's platform media folder, so the metadata providers' show again. The kinds `media_type` refuses are refused here too."
         ),
@@ -2460,6 +2502,8 @@ async def update_rom(
         refreshed = db_rom_handler.get_rom(id)
         if not refreshed:
             raise RomNotFoundInDatabaseException(id)
+        if refreshed.min_age != rom.min_age:
+            fire_and_forget(close_unplayable_games([id]))
         rom = refreshed
 
         db_rom_handler.invalidate_filter_values_cache()
@@ -2487,8 +2531,8 @@ async def update_rom(
             assert_name_free(rom, new_fs_name)
         except RomAlreadyExistsException as exc:
             raise _rename_conflict(new_fs_name) from exc
-    reject_local_file_url("url_cover", form_data.url_cover, rom.url_cover)
-    reject_local_file_url("url_manual", form_data.url_manual, rom.url_manual)
+    await check_media_url("url_cover", form_data.url_cover, rom.url_cover)
+    await check_media_url("url_manual", form_data.url_manual, rom.url_manual)
     to_lock = parse_lock_change(form_data, "lock_fields")
     to_unlock = parse_lock_change(form_data, "unlock_fields")
 
@@ -2517,6 +2561,16 @@ async def update_rom(
                 confine_provider_media(
                     raw_metadata, getattr(rom, f"{provider}_metadata"), rom, form_key
                 )
+            # The rom's responses validate the stored blob, so it has to fit them.
+            try:
+                PROVIDER_METADATA_ADAPTERS[f"{provider}_metadata"].validate_python(
+                    raw_metadata
+                )
+            except PydanticValidationError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Invalid {form_key}: {exc}",
+                ) from exc
             stored = getattr(rom, f"{provider}_metadata")
             # The scan's claims are hidden from the editor, so they outlive an edit
             # for as long as the match stands.
@@ -2750,7 +2804,7 @@ async def update_rom(
             )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update ROM {id}: {exc}",
+            detail=f"Failed to update ROM {id}",
         ) from exc
 
     if url_screenshots:
@@ -2778,6 +2832,8 @@ async def update_rom(
         refreshed = db_rom_handler.get_rom(id)
         if not refreshed:
             raise RomNotFoundInDatabaseException(id)
+    if refreshed.min_age != rom.min_age:
+        fire_and_forget(close_unplayable_games([id]))
     _record_rom_update(request, rom, refreshed, artwork=edits_media)
     rom = refreshed
 
@@ -2836,14 +2892,14 @@ async def convert_rom_to_folder(
 async def delete_roms(
     request: Request,
     roms: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of rom ids to delete from database.",
             embed=True,
         ),
     ],
     delete_from_fs: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of rom ids to delete from filesystem.",
             default_factory=list,
@@ -2862,8 +2918,11 @@ async def delete_roms(
     actor = AuditActor.from_request(request)
     audit_drafts: list[AuditDraft] = []
 
+    targets = await asyncio.to_thread(db_rom_handler.get_rom_deletion_targets, roms)
+    ids_on_disk = set(delete_from_fs)
+
     for id in roms:
-        rom = db_rom_handler.get_rom_deletion_target(id)
+        rom = targets.get(id)
 
         # Hidden roms are masked as not-found rather than reported deletable.
         if not rom or not perms.can_see_rom(rom):
@@ -2873,7 +2932,7 @@ async def delete_roms(
 
         removed = False
         try:
-            if id in delete_from_fs:
+            if id in ids_on_disk:
                 log.info(f"Deleting {hl(rom.fs_name)} from filesystem")
                 try:
                     rom_path = f"{rom.fs_path}/{rom.fs_name}"
@@ -2907,7 +2966,7 @@ async def delete_roms(
             log.info(
                 f"Deleting {hl(str(rom.name or 'ROM'), color=BLUE)} [{hl(rom.fs_name)}] from database"
             )
-            db_rom_handler.delete_rom(id)
+            await asyncio.to_thread(db_rom_handler.delete_rom, id)
             # Recorded as soon as the row is gone, whatever becomes of its resources.
             audit_drafts.append(
                 AuditDraft(
@@ -2930,14 +2989,15 @@ async def delete_roms(
 
             deleted_ids.append(id)
         except Exception as e:
+            log.error(f"Failed to delete ROM {id}: {e}", exc_info=True)
             failed_ids.append(id)
-            errors.append(f"Failed to delete ROM {id}: {str(e)}")
+            errors.append(f"Failed to delete ROM {id}")
 
-    record_many(audit_drafts)
+    await asyncio.to_thread(record_many, audit_drafts)
     if deleted_ids:
         # Deleted ROMs would otherwise linger in the cached smart collection
         # membership until the next scan.
-        refresh_affected_smart_collections(deleted_ids)
+        await asyncio.to_thread(refresh_affected_smart_collections, deleted_ids)
 
     return {
         "successful_items": len(deleted_ids),
@@ -2947,14 +3007,14 @@ async def delete_roms(
 
 
 class RomLocksScope(BaseModel):
-    rom_ids: list[int] | None = None
+    rom_ids: BulkIds | None = None
     """The roms covered. With neither this nor `platform_id`, every rom in the library is covered."""
     platform_id: int | None = None
     """The platform whose roms are covered."""
 
 
 class RomLocksUpdate(RomLocksScope):
-    fields: list[LockableField] = Field(min_length=1)
+    fields: ValueList[LockableField] = Field(min_length=1)
     """The fields to lock or unlock."""
     locked: bool
     """True locks the fields, false unlocks them."""
@@ -2989,7 +3049,7 @@ _LOCKS_PLATFORM_NOT_FOUND: Final[dict[int | str, dict[str, Any]]] = {
     [Scope.ROMS_READ],
     responses=_LOCKS_PLATFORM_NOT_FOUND,
 )
-async def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocksSummary:
+def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocksSummary:
     """Count how many of the listed roms, a platform's roms, or the whole library lock each field."""
     _locks_platform(request, body.platform_id)
     total, counts = db_rom_handler.count_locked_fields(
@@ -3008,9 +3068,7 @@ async def summarize_rom_locks(request: Request, body: RomLocksScope) -> RomLocks
     [Scope.ROMS_WRITE],
     responses=_LOCKS_PLATFORM_NOT_FOUND,
 )
-async def update_rom_locks(
-    request: Request, body: RomLocksUpdate
-) -> BulkOperationResponse:
+def update_rom_locks(request: Request, body: RomLocksUpdate) -> BulkOperationResponse:
     """Lock or unlock fields on the listed roms, a platform's roms, or the whole library.
 
     A locked field keeps its value through scans and rematches.

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from endpoints.responses.notification import NotificationSchema
+from handler.auth.constants import Scope
 from handler.database import db_notification_handler, db_user_handler
 from handler.socket_handler import socket_handler
 from islands.notification_channels.delivery.jobs import enqueue_channel_deliveries
@@ -28,7 +29,10 @@ async def deliver(notifications: Sequence[Notification]) -> list[NotificationSch
     # One after another: concurrent publishes would each open a Redis connection.
     for user_id, schema in stored:
         await socket_handler.emit_to_user(
-            user_id, NOTIFICATIONS_NEW_EVENT, schema.model_dump(mode="json")
+            user_id,
+            NOTIFICATIONS_NEW_EVENT,
+            schema.model_dump(mode="json"),
+            scope=Scope.ME_READ,
         )
     enqueue_channel_deliveries(stored)
     return [schema for _, schema in stored]

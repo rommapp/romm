@@ -390,9 +390,11 @@ async def record_play_session(session: StreamingSession) -> None:
 
     try:
         user = db_user_handler.get_user(user_id)
+        if user is None:
+            return
         ingest_play_sessions(
             user_id=user_id,
-            username=user.username if user else str(user_id),
+            username=user.username,
             entries=[
                 {
                     "rom_id": rom_id,
@@ -461,8 +463,8 @@ async def teardown_released_session(
     platform: str,
     *,
     token: str | None,
-    acting_user_id: int,
-    acting_username: str,
+    acting_user_id: int | None,
+    acting_username: str | None,
     reason: str | None,
     save: bool = True,
 ) -> None:
@@ -475,6 +477,7 @@ async def teardown_released_session(
     Args:
         token: the drain marker `drain_for_teardown` took, None when it could
             not mark the claim.
+        acting_user_id: who ended the session, None when RomM did.
     """
     keepalive = _hold_reservation(session_key, token, session)
     pull_mark: saves.SavePullMark | None = None

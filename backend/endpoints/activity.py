@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import HTTPException, Query, Request, status
 from pydantic import Field
 
@@ -8,6 +10,7 @@ from handler.activity_handler import ActivityEntry, activity_handler
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions
 from handler.database import db_device_handler, db_rom_handler
+from models.device import DEVICE_ID_MAX_LENGTH
 from utils.auth import require_device, require_token_device
 from utils.router import APIRouter, RomIdPath
 
@@ -38,9 +41,12 @@ def _is_hidden(request: Request, rom_id: int) -> bool:
     return rom_id in db_rom_handler.get_hidden_rom_ids_among([rom_id], visibility)
 
 
+ActivityDeviceId = Annotated[str, Field(min_length=1, max_length=DEVICE_ID_MAX_LENGTH)]
+
+
 class DeviceHeartbeatPayload(BaseModel):
     rom_id: int = Field(ge=1)
-    device_id: str = Field(min_length=1, max_length=255)
+    device_id: ActivityDeviceId
 
 
 @protected_route(router.get, "", [Scope.ROMS_USER_READ])

@@ -14,6 +14,7 @@ from models.notification import (
     NotificationKind,
     NotificationLevel,
 )
+from utils.validation import BulkIds
 
 from .base import BaseModel, UTCDatetime
 
@@ -65,7 +66,7 @@ class NotificationCreatePayload(BaseModel):
     )
     """A Material Design Icons name, such as `mdi-sync`."""
     data: dict[str, Any] = Field(default_factory=dict)
-    recipients: list[int] | Literal["admins", "all"] | None = None
+    recipients: BulkIds | Literal["admins", "all"] | None = None
     """Who to notify: a list of user IDs, `admins` or `all`. Null notifies only the caller. Only an admin can notify other users."""
 
     @field_validator("kind")

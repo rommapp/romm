@@ -31,6 +31,29 @@ from models.rom import Rom, RomFile, RomMetadata, TrackMeta
 from utils.sql_dialect import json_array_contains_value, nulls_last
 
 
+def _insert_free(
+    session: Session,
+    model: type[MusicPlaylistTrack | MusicFavoriteTrack],
+    rows: list[dict[str, Any]],
+) -> int:
+    """Insert `rows`, skipping any a concurrent request added first, and return how many went in."""
+    try:
+        with session.begin_nested():
+            session.execute(insert(model), rows)
+        return len(rows)
+    except IntegrityError:
+        pass
+    added = 0
+    for row in rows:
+        try:
+            with session.begin_nested():
+                session.execute(insert(model), [row])
+        except IntegrityError:
+            continue
+        added += 1
+    return added
+
+
 def _track_text_match(search: str) -> ColumnElement[bool]:
     return or_(
         TrackMeta.title.icontains(search, autoescape=True),
@@ -187,20 +210,18 @@ class DBMusicHandler(DBBaseHandler):
             )
             or 0
         ) + 1
-        added = 0
-        for rom_file_id in new_entries:
-            try:
-                with session.begin_nested():
-                    session.execute(
-                        insert(MusicPlaylistTrack).values(
-                            playlist_id=playlist_id,
-                            rom_file_id=rom_file_id,
-                            position=next_position + added,
-                        )
-                    )
-            except IntegrityError:
-                continue
-            added += 1
+        added = _insert_free(
+            session,
+            MusicPlaylistTrack,
+            [
+                {
+                    "playlist_id": playlist_id,
+                    "rom_file_id": rom_file_id,
+                    "position": next_position + offset,
+                }
+                for offset, rom_file_id in enumerate(new_entries)
+            ],
+        )
         if added:
             self._touch(playlist_id, session)
         return added
@@ -268,19 +289,14 @@ class DBMusicHandler(DBBaseHandler):
         new_entries = [e for e in candidates if e not in existing]
         if not new_entries:
             return 0
-        added = 0
-        for rom_file_id in new_entries:
-            try:
-                with session.begin_nested():
-                    session.execute(
-                        insert(MusicFavoriteTrack).values(
-                            user_id=user_id, rom_file_id=rom_file_id
-                        )
-                    )
-            except IntegrityError:
-                continue
-            added += 1
-        return added
+        return _insert_free(
+            session,
+            MusicFavoriteTrack,
+            [
+                {"user_id": user_id, "rom_file_id": rom_file_id}
+                for rom_file_id in new_entries
+            ],
+        )
 
     @begin_session
     def remove_favorite_tracks(

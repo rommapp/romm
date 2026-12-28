@@ -28,6 +28,19 @@ map $request_uri $coop_header {
     ~^/rom/.*/(ejs|jsdos)(\?|$) "same-origin";
 }
 
+# What a js-dos or Ruffle page may run and load, since a game is someone else's
+# program. Scripts need this request's nonce, or a script that has it to load them.
+map $request_uri $player_script_csp {
+    default "'wasm-unsafe-eval'";
+    ~*^[^?]*/jsdos/?(\?|$) "'unsafe-eval'";
+}
+# The CDNs serve images that ship no emulators. A DOS bundle can also mount a disk
+# image from another server.
+map $request_uri $player_connect_csp {
+    default "https://unpkg.com/@ruffle-rs/";
+    ~*^[^?]*/jsdos/?(\?|$) "https: http:";
+}
+
 # The EasyRPG web player fetches each file of a game from games/<rom id>-<user id>/
 # beside itself. Built from the raw $request_uri, so names keep the client's encoding.
 map $request_uri $easyrpg_backend_uri {
@@ -107,6 +120,21 @@ server {
         add_header Access-Control-Allow-Headers *;
         add_header Cross-Origin-Embedder-Policy $coep_header;
         add_header Cross-Origin-Opener-Policy $coop_header;
+    }
+
+    # The pages of players with a content policy. Never cached, since the body and the
+    # header must carry the same nonce, nor sent precompressed, as sub_filter needs
+    # the text. frontend/src/utils/playerDocument.ts loads these as new documents.
+    location ~* ^/rom/[^/]+/(jsdos|ruffle)/?$ {
+        etag off;
+        if_modified_since off;
+        try_files /index.html =404;
+        sub_filter "<script " '<script nonce="$request_id" ';
+        sub_filter_once off;
+        add_header Cache-Control "no-store";
+        add_header Cross-Origin-Embedder-Policy $coep_header;
+        add_header Cross-Origin-Opener-Policy $coop_header;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'nonce-$request_id' 'strict-dynamic' $player_script_csp; connect-src 'self' blob: data: $player_connect_csp; style-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net/npm/; img-src * blob: data:; font-src 'self' data:; media-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
     }
 
     # Freeze content-hashed frontend bundles (fingerprinted files under /assets)

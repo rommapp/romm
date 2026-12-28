@@ -1,11 +1,12 @@
 """Tests for SyncPushPullTask and the device loop it runs."""
 
 from dataclasses import replace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from handler.database import db_device_handler
+from handler.sync.push_pull.remote import DEVICE_SYNC_SECONDS
 from models.device import Device, SyncMode
 from models.user import User
 from tasks import sync_push_pull_task as push_pull
@@ -131,3 +132,27 @@ class TestRunPushPullSyncDevices:
         call = sync_device.await_args
         assert call is not None
         assert (call.args[0].id, call.kwargs["session_id"]) == ("deck", 7)
+
+    async def test_one_users_slow_devices_leave_time_for_the_rest(
+        self,
+        admin_user: User,
+        viewer_user: User,
+        sync_device: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        for name in ("slow-1", "slow-2", "slow-3"):
+            self._device(admin_user, name, enabled=True)
+        self._device(viewer_user, "zz-last", enabled=True)
+        clock = MagicMock(return_value=0.0)
+        monkeypatch.setattr("tasks.sync_push_pull_task.time.monotonic", clock)
+
+        async def take_the_longest(device: Device, **_kwargs: object) -> dict[str, str]:
+            clock.return_value += DEVICE_SYNC_SECONDS
+            return {"device_id": device.id, "status": "failed"}
+
+        sync_device.side_effect = take_the_longest
+
+        await run_push_pull_sync(force=True)
+
+        synced = [c.args[0].user_id for c in sync_device.await_args_list]
+        assert sorted(synced) == sorted([admin_user.id, viewer_user.id])

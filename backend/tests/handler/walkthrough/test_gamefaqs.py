@@ -57,6 +57,8 @@ def test_parse_no_guide_text_returns_empty():
         "https://evil.example.com/x",  # wrong host
         "ftp://gamefaqs.com/x",  # wrong scheme
         "https://notgamefaqs.com/x",  # lookalike host
+        "https://gamefaqs.com:port/x",
+        "https://gamefaqs.com/x\ty",
         "https://gamefaqs.com/../../web/2020id_/https://evil.example.com/x",
     ],
 )

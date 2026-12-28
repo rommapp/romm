@@ -392,6 +392,19 @@ class DBSavesHandler(DBBaseHandler):
         return session.get(Save, id)
 
     @begin_session
+    def get_saves_by_ids(
+        self,
+        user_id: int,
+        ids: Collection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, Save]:
+        """The user's saves among `ids`, by id."""
+        if not ids:
+            return {}
+        query = select(Save).where(Save.user_id == user_id, Save.id.in_(ids))
+        return {save.id: save for save in session.scalars(query).all()}
+
+    @begin_session
     def get_rom_shared_saves(
         self,
         rom_id: int,

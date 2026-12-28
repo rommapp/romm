@@ -20,9 +20,11 @@ from models.permission import (
     SystemGroupKey,
     UserPermissionOverride,
 )
+from models.rom import Rom
 from models.user import Role, User
 
 from .base_handler import DBBaseHandler
+from .shared_folders import same_name_rom_ids, twin_platform_ids
 
 # (entity, action, own_only)
 GrantTuple = tuple[PermEntity, PermAction, bool]
@@ -111,25 +113,25 @@ class DBPermissionsHandler(DBBaseHandler):
         user_ids: Collection[int] | None = None,
         *,
         rom: VisibilityColumns | None = None,
+        include_disabled: bool = False,
         session: Session = INJECTED_SESSION,
     ) -> dict[int, RomVisibilityFilter]:
-        """Each enabled user's ROM visibility, in four queries.
+        """Each user's ROM visibility, in four queries.
 
         Args:
             user_ids: Only these users, when given.
             rom: Read only the hides bearing on this ROM, for a caller checking no other.
+            include_disabled: Also answer for disabled users.
         """
-        users_query = (
-            select(
-                User.id,
-                User.role,
-                User.permission_group_id,
-                User.age_limit,
-                User.hide_unrated_roms,
-            )
-            .where(User.enabled.is_(True))
-            .order_by(User.id)
-        )
+        users_query = select(
+            User.id,
+            User.role,
+            User.permission_group_id,
+            User.age_limit,
+            User.hide_unrated_roms,
+        ).order_by(User.id)
+        if not include_disabled:
+            users_query = users_query.where(User.enabled.is_(True))
         if user_ids is not None:
             users_query = users_query.where(User.id.in_(user_ids))
         users = session.execute(users_query).all()
@@ -498,6 +500,39 @@ class DBPermissionsHandler(DBBaseHandler):
             query = query.filter_by(group_id=group_id)
         return session.scalars(query).all()
 
+    def _ids_on_shared_folder(
+        self, entity: PermEntity, entity_id: int, *, session: Session
+    ) -> set[int]:
+        """The id, plus the ids of the other rows for the same platform folder or the
+        same ROM in it, since hiding one row alone leaves the files reachable."""
+        if entity != PermEntity.ROMS:
+            return {entity_id, *twin_platform_ids(session, entity_id)}
+        rom = session.execute(
+            select(Rom.platform_id, Rom.fs_name).where(Rom.id == entity_id)
+        ).one_or_none()
+        if rom is None:
+            return {entity_id}
+        twins = twin_platform_ids(session, rom.platform_id)
+        return {entity_id, *same_name_rom_ids(session, rom.fs_name, twins)}
+
+    @begin_session
+    def get_twin_platform_ids(
+        self, platform_id: int, session: Session = INJECTED_SESSION
+    ) -> set[int]:
+        """The other platform rows on this platform's folder."""
+        return twin_platform_ids(session, platform_id)
+
+    @begin_session
+    def is_rom_hidden(self, rom_id: int, session: Session = INJECTED_SESSION) -> bool:
+        """Whether the ROM itself is hidden from anyone."""
+        return bool(
+            session.scalar(
+                select(HiddenEntity.id)
+                .filter_by(entity=PermEntity.ROMS, entity_id=rom_id)
+                .limit(1)
+            )
+        )
+
     @begin_session
     def add_hidden_entity(
         self,
@@ -508,22 +543,19 @@ class DBPermissionsHandler(DBBaseHandler):
         group_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> None:
+        """Hide an entity, on every row that shares its folder."""
+        entity_ids = self._ids_on_shared_folder(entity, entity_id, session=session)
         # Idempotent: a repeated hide is a no-op rather than a unique violation.
-        existing = session.scalar(
-            select(HiddenEntity)
-            .filter_by(
-                entity=entity,
-                entity_id=entity_id,
-                user_id=user_id,
-                group_id=group_id,
-            )
-            .limit(1)
+        hidden = session.scalars(
+            select(HiddenEntity.entity_id)
+            .filter_by(entity=entity, user_id=user_id, group_id=group_id)
+            .where(HiddenEntity.entity_id.in_(entity_ids))
         )
-        if existing is None:
+        for missing_id in sorted(entity_ids.difference(hidden)):
             session.add(
                 HiddenEntity(
                     entity=entity,
-                    entity_id=entity_id,
+                    entity_id=missing_id,
                     user_id=user_id,
                     group_id=group_id,
                 )
@@ -539,11 +571,13 @@ class DBPermissionsHandler(DBBaseHandler):
         group_id: int | None = None,
         session: Session = INJECTED_SESSION,
     ) -> None:
+        """Show an entity again, on every row that shares its folder."""
+        entity_ids = self._ids_on_shared_folder(entity, entity_id, session=session)
         session.execute(
             delete(HiddenEntity).where(
                 and_(
                     HiddenEntity.entity == entity,
-                    HiddenEntity.entity_id == entity_id,
+                    HiddenEntity.entity_id.in_(entity_ids),
                     HiddenEntity.user_id == user_id,
                     HiddenEntity.group_id == group_id,
                 )

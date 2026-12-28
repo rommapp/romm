@@ -4,10 +4,12 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
-from tests.factories import make_pkg_header, make_rom
+from tests.auth_helpers import bearer
+from tests.factories import make_pkg_header, make_platform, make_rom
 from tests.timezones import local_timezone
 
 from endpoints.feeds import format_release_date
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_rom_handler
 from models.platform import Platform
@@ -795,3 +797,80 @@ def test_a_release_date_is_formatted_in_utc():
     # Release dates are stored as UTC midnight; west of UTC that is the day before.
     with local_timezone("America/Los_Angeles"):
         assert format_release_date(1110758400000) == "03-14-2005"
+
+
+LINE_BREAKING = "a\tb\r\nc\x0bd\x85e\u2028f"
+
+
+def _lines_of(client: TestClient, token: str, path: str) -> list[str]:
+    response = client.get(f"/api/feeds/{path}", headers=bearer(token))
+    assert response.status_code == status.HTTP_200_OK
+    return response.text.splitlines()
+
+
+@pytest.mark.parametrize("name", [LINE_BREAKING, "\x01\t\n"])
+def test_a_kekatsu_entry_is_one_line_of_nine_fields(
+    client: TestClient, access_token: str, name: str
+):
+    platform = make_platform(UPS.NDS)
+    make_rom(
+        platform,
+        "Game",
+        fs_stem=LINE_BREAKING,
+        fs_extension="nds",
+        regions=[LINE_BREAKING],
+        revision=LINE_BREAKING,
+        path_cover_s="cover.png",
+    )
+    rom = db_rom_handler.get_roms_scalar(
+        platform_ids=[platform.id], visibility=UNRESTRICTED
+    )[0]
+    db_rom_handler.update_rom(rom.id, {"name": name})
+
+    # The version, then the delimiter on a line of its own.
+    version, delimiter, *entries = _lines_of(client, access_token, "kekatsu/nds")
+
+    assert (version, delimiter, len(entries)) == ("1", "\t", 1)
+    assert len(entries[0].split("\t")) == 9
+    assert entries[0].split("\t")[1] == UPS.NDS
+
+
+@pytest.mark.parametrize(
+    ("slug", "path", "category", "header_lines"),
+    [
+        (UPS.PS3, "pkgi/ps3/game", RomFileCategory.GAME, 0),
+        (UPS.PSVITA, "pkgi/psvita/game", RomFileCategory.GAME, 0),
+        (UPS.PSP, "pkgi/psp/game", RomFileCategory.GAME, 0),
+        (UPS.PSP, "pkgj/psp/games", RomFileCategory.GAME, 1),
+        (UPS.PSP, "pkgj/psp/dlc", RomFileCategory.DLC, 1),
+        (UPS.PSVITA, "pkgj/psvita/games", RomFileCategory.GAME, 1),
+        (UPS.PSVITA, "pkgj/psvita/dlc", RomFileCategory.DLC, 1),
+        (UPS.PSX, "pkgj/psx/games", RomFileCategory.GAME, 1),
+    ],
+)
+def test_a_package_feed_entry_is_one_line(
+    client: TestClient,
+    access_token: str,
+    slug: str,
+    path: str,
+    category: RomFileCategory,
+    header_lines: int,
+):
+    rom = make_rom(
+        make_platform(slug),
+        "Game",
+        fs_stem=LINE_BREAKING,
+        fs_extension="pkg",
+        regions=[LINE_BREAKING],
+    )
+    db_rom_handler.add_rom_file(
+        RomFile(
+            rom_id=rom.id,
+            file_name=f"{LINE_BREAKING}.pkg",
+            file_path=rom.fs_path,
+            file_size_bytes=1,
+            category=category,
+        )
+    )
+
+    assert len(_lines_of(client, access_token, path)) == header_lines + 1

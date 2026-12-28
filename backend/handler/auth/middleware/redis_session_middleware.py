@@ -83,14 +83,17 @@ class RedisSessionMiddleware:
                 user_id = scope["session"].get("sub")
 
                 if scope["session"]:
-                    existing_id = scope["session"].pop("session_id", None)
+                    # Popped from a copy: a polled socket reads its login session
+                    # from the scope only after its handshake was answered.
+                    record = dict(scope["session"])
+                    existing_id = record.pop("session_id", None)
                     # A new identity gets a new id, so an id planted in the
                     # browser before login never becomes the user's session.
                     if existing_id and user_id != initial_user_id:
                         await self._delete_session(existing_id, initial_user_id)
                         existing_id = None
                     session_id = existing_id or str(uuid.uuid4())
-                    session_data_json = json.dumps(scope["session"])
+                    session_data_json = json.dumps(record)
                     # Refreshed only while its record is still there, so a
                     # session revoked mid-request is not written back.
                     stored = await async_cache.set(

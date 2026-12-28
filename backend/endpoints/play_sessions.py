@@ -53,7 +53,10 @@ class PlaySessionEntry(BaseModel):
 
 class PlaySessionIngestPayload(BaseModel):
     device_id: str | None = None
-    sessions: list[PlaySessionEntry]
+    # Checked in the route, which answers an oversized batch with a 400.
+    sessions: list[PlaySessionEntry] = Field(
+        json_schema_extra={"maxItems": MAX_BATCH_SIZE}
+    )
 
 
 @protected_route(

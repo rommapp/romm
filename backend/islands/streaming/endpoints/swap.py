@@ -41,10 +41,12 @@ from islands.streaming.session_store import (
     same_claim,
 )
 from islands.streaming.sessions import access, game_swap, launch
+from islands.streaming.sessions.revocation import enforce_on_games
 from islands.streaming.sync import states
 from logger.logger import log
 from models.collection import Collection
 from models.rom import Rom
+from utils.background_tasks import fire_and_forget
 from utils.router import APIRouter
 
 router = APIRouter()
@@ -285,6 +287,8 @@ async def swap_game(
         platform,
         game_swap.SwapPick(rom, req.slot, resume_state, plan, resume_foreign),
     )
+    # Access to the new game can change while the old one is still saving.
+    fire_and_forget(enforce_on_games([rom.id]))
     return SwapGameResponse(
         status="ok",
         platform=rom.platform_slug,
