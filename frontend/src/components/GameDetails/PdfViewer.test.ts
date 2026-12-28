@@ -118,11 +118,17 @@ function mountViewer() {
   });
 }
 
-async function openViewer() {
+/** Mount the viewer and lay it out, which starts loading the document. */
+async function mountOnScreen() {
   const wrapper = mountViewer();
   await nextTick();
   resize?.([{ contentRect: { width: 640 } }]);
   await flushPromises();
+  return wrapper;
+}
+
+async function openViewer() {
+  const wrapper = await mountOnScreen();
   mocks.listeners.get("pagesinit")?.({});
   mocks.listeners.get("pagesloaded")?.({});
   await flushPromises();
@@ -131,10 +137,7 @@ async function openViewer() {
 
 describe("PdfViewer", () => {
   it("shows the page count once PDF.js can turn pages", async () => {
-    const wrapper = mountViewer();
-    await nextTick();
-    resize?.([{ contentRect: { width: 640 } }]);
-    await flushPromises();
+    const wrapper = await mountOnScreen();
     expect(mocks.setDocument).toHaveBeenCalled();
     expect(wrapper.find(".r-pdfv__page-total").text()).toBe("/ 0");
 
@@ -180,10 +183,7 @@ describe("PdfViewer", () => {
 
   it("returns to the saved page only once the pages are sized and on screen", async () => {
     mocks.restore.mockResolvedValue({ lastPage: 7 });
-    mountViewer();
-    await nextTick();
-    resize?.([{ contentRect: { width: 640 } }]);
-    await flushPromises();
+    await mountOnScreen();
     mocks.listeners.get("pagesinit")?.({});
     await flushPromises();
     expect(mocks.viewer?.currentPageNumber).toBe(1);
@@ -308,10 +308,7 @@ describe("PdfViewer", () => {
   it("leaves copying to the browser where the Clipboard API is missing", async () => {
     const markerAfterOpening = async (isSecureContext: boolean) => {
       vi.stubGlobal("isSecureContext", isSecureContext);
-      const wrapper = mountViewer();
-      await nextTick();
-      resize?.([{ contentRect: { width: 640 } }]);
-      await flushPromises();
+      const wrapper = await mountOnScreen();
       const marker = document.createElement("div");
       marker.id = "hiddenCopyElement";
       wrapper.get(".r-pdfv__pages").element.append(marker);
