@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// PdfViewer (v2): PDF.js inside v2 chrome. A single bg-elevated panel hosts the
-// toolbar and the pages, with no divider, so the pane reads as one surface.
+// PdfViewer (v2): shows a PDF with PDF.js, under RomM's own toolbar.
 import { until, useEventListener, useResizeObserver } from "@vueuse/core";
 import {
   computed,

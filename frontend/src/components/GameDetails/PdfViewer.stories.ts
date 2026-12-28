@@ -207,5 +207,8 @@ export const Password: Story = {
     await waitFor(() =>
       expect(page.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+    await expect(
+      canvas.queryByRole("button", { name: "Unlock" }),
+    ).not.toBeInTheDocument();
   },
 };

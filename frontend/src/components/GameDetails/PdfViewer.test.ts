@@ -2,17 +2,12 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import { hasOpenEscapable } from "@/lib/overlays/RDialog/escapeStack";
-import type { AskPdfPassword } from "@/utils/pdfjs";
-import PdfPasswordDialog from "./PdfPasswordDialog.vue";
 import PdfViewer from "./PdfViewer.vue";
 
 const mocks = vi.hoisted(() => ({
   openPdf:
     vi.fn<
-      (
-        url: string,
-        askPassword: AskPdfPassword,
-      ) => { document: Promise<{ numPages: number }>; close: () => void }
+      () => { document: Promise<{ numPages: number }>; close: () => void }
     >(),
   close: vi.fn(),
   restore: vi.fn(),
@@ -387,55 +382,6 @@ describe("PdfViewer", () => {
     expect(wrapper.get("a[download]").attributes("download")).toBe(
       "My manual.pdf",
     );
-  });
-
-  it("asks for the password of a protected document until one opens it", async () => {
-    let open: ((document: { numPages: number }) => void) | undefined;
-    mocks.openPdf.mockReturnValue({
-      document: new Promise((resolve) => {
-        open = resolve;
-      }),
-      close: mocks.close,
-    });
-    const wrapper = await openViewer();
-    const ask = mocks.openPdf.mock.calls[0]![1];
-    const dialog = wrapper.getComponent(PdfPasswordDialog);
-    const tried = vi.fn();
-
-    ask(tried, false);
-    await nextTick();
-    expect(dialog.props()).toMatchObject({ modelValue: true, wrong: false });
-
-    dialog.vm.$emit("submit", "first");
-    ask(tried, true);
-    await nextTick();
-    expect(tried).toHaveBeenLastCalledWith("first");
-    expect(dialog.props()).toMatchObject({ modelValue: true, wrong: true });
-
-    dialog.vm.$emit("submit", "second");
-    open?.({ numPages: 3 });
-    await flushPromises();
-    expect(dialog.props("modelValue")).toBe(false);
-    expect(wrapper.text()).not.toContain("rom.pdf-password-needed");
-  });
-
-  it("offers to ask again after the password was cancelled", async () => {
-    mocks.openPdf.mockReturnValue({
-      document: new Promise(() => undefined),
-      close: mocks.close,
-    });
-    const wrapper = await openViewer();
-    const ask = mocks.openPdf.mock.calls[0]![1];
-    const dialog = wrapper.getComponent(PdfPasswordDialog);
-    ask(vi.fn(), false);
-    await nextTick();
-
-    dialog.vm.$emit("update:modelValue", false);
-    await nextTick();
-    expect(wrapper.text()).toContain("rom.pdf-password-needed");
-
-    await wrapper.get(".r-pdfv__overlay button").trigger("click");
-    expect(dialog.props("modelValue")).toBe(true);
   });
 
   it("says so when the document cannot be loaded", async () => {

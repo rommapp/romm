@@ -7,7 +7,7 @@ import { RVirtualScroller } from "@/lib";
 import type { PDFDocumentProxy } from "@/utils/pdfjs";
 
 const props = defineProps<{
-  document: PDFDocumentProxy;
+  document: Pick<PDFDocumentProxy, "numPages" | "getPage">;
   page: number;
 }>();
 

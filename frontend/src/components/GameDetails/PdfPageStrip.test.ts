@@ -13,7 +13,10 @@ beforeEach(() => {
 
 function mountStrip(numPages: number, page = 1) {
   return mount(PdfPageStrip, {
-    props: { document: { numPages } as PDFDocumentProxy, page },
+    props: {
+      document: { numPages, getPage: vi.fn<PDFDocumentProxy["getPage"]>() },
+      page,
+    },
   });
 }
 

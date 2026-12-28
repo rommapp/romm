@@ -7,7 +7,7 @@ import { useIsAlive } from "@/composables/useIsAlive";
 import type { PDFDocumentProxy } from "@/utils/pdfjs";
 
 const props = defineProps<{
-  document: PDFDocumentProxy;
+  document: Pick<PDFDocumentProxy, "getPage">;
   pageNumber: number;
   active: boolean;
 }>();
