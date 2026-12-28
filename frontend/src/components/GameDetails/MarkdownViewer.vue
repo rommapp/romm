@@ -174,7 +174,7 @@ watch(
 }
 
 /* Toolbar inherits the parent's bg-elevated: no separate background or
-   divider so the surface reads as one continuous panel (mirrors PdfViewer). */
+   divider so the surface reads as one continuous panel (mirrors RPdfViewer). */
 .r-mdv__toolbar {
   display: flex;
   align-items: center;

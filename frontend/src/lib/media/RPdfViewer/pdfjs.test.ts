@@ -31,7 +31,7 @@ vi.mock("pdfjs-dist/legacy/build/pdf.worker.mjs?worker", () => ({
 
 describe("openPdf", () => {
   it("fails when its worker cannot start", async () => {
-    const { document } = openPdf("/manual.pdf", vi.fn());
+    const { document } = openPdf("/manual.pdf", "/pdfjs", vi.fn());
 
     mocks.worker?.dispatchEvent(new Event("error"));
 

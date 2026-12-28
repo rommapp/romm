@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// PdfThumbnail: one page of the PdfViewer sidebar, drawn once it is in view.
+// PdfThumbnail: one page of the RPdfViewer sidebar, drawn once it is in view.
 import { useIntersectionObserver } from "@vueuse/core";
 import { onBeforeUnmount, useTemplateRef } from "vue";
-import { useI18n } from "vue-i18n";
-import { useIsAlive } from "@/composables/useIsAlive";
-import type { PDFDocumentProxy } from "@/utils/pdfjs";
+import { useChromeLabels } from "@/lib/a11y/chromeLabels";
+import type { PDFDocumentProxy } from "./pdfjs";
 
 const props = defineProps<{
   document: Pick<PDFDocumentProxy, "getPage">;
@@ -16,16 +15,15 @@ const emit = defineEmits<{ select: [pageNumber: number] }>();
 
 const THUMBNAIL_WIDTH_PX = 96;
 
-const { t } = useI18n();
+const labels = useChromeLabels();
 const root = useTemplateRef<HTMLButtonElement>("root");
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
-const alive = useIsAlive();
 let cancelDrawing: (() => void) | null = null;
 
 async function draw() {
   try {
     const page = await props.document.getPage(props.pageNumber);
-    if (!alive.value || !canvas.value || !root.value) return;
+    if (!canvas.value || !root.value) return;
     const { width, height } = page.getViewport({ scale: 1 });
     // Without the height limit, a tall, narrow page would need a huge canvas.
     const fit = Math.min(
@@ -39,7 +37,8 @@ async function draw() {
     cancelDrawing = () => task.cancel();
     await task.promise;
   } catch (error) {
-    if (alive.value) console.error("Failed to draw a PDF thumbnail", error);
+    // Leaving the view cancels the drawing.
+    if (root.value) console.error("Failed to draw a PDF thumbnail", error);
   }
 }
 
@@ -58,7 +57,7 @@ onBeforeUnmount(() => cancelDrawing?.());
     type="button"
     class="r-pdft"
     :class="{ 'r-pdft--active': active }"
-    :aria-label="`${t('common.page')} ${pageNumber}`"
+    :aria-label="`${labels.page} ${pageNumber}`"
     :aria-current="active ? 'page' : undefined"
     @click="emit('select', pageNumber)"
   >

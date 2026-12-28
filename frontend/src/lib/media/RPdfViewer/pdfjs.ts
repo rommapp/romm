@@ -1,5 +1,5 @@
 // Sets up PDF.js: the legacy build (for browsers a few years old), one worker
-// per document, and the runtime files scripts/pdfjsAssets.ts ships.
+// per document, and the runtime files it loads as a document needs them.
 import {
   AnnotationMode,
   getDocument,
@@ -19,10 +19,8 @@ export {
   PDFViewer,
 } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 
-const ASSETS = "/assets/pdfjs";
-
 /** Where PDF.js loads the icons for a document's notes. */
-export const IMAGES_URL = `${ASSETS}/images/`;
+export const imagesUrl = (assetsUrl: string) => `${assetsUrl}/images/`;
 
 export { AnnotationMode };
 export type { PDFDocumentProxy };
@@ -40,16 +38,20 @@ export type AskPdfPassword = (
   wrong: boolean,
 ) => void;
 
-export function openPdf(url: string, askPassword: AskPdfPassword): OpenPdf {
+export function openPdf(
+  url: string,
+  assetsUrl: string,
+  askPassword: AskPdfPassword,
+): OpenPdf {
   const port = new PdfjsWorker();
   const worker = PDFWorker.create({ port });
   const task = getDocument({
     url,
     worker,
-    cMapUrl: `${ASSETS}/cmaps/`,
-    iccUrl: `${ASSETS}/iccs/`,
-    standardFontDataUrl: `${ASSETS}/standard_fonts/`,
-    wasmUrl: `${ASSETS}/wasm/`,
+    cMapUrl: `${assetsUrl}/cmaps/`,
+    iccUrl: `${assetsUrl}/iccs/`,
+    standardFontDataUrl: `${assetsUrl}/standard_fonts/`,
+    wasmUrl: `${assetsUrl}/wasm/`,
   });
 
   task.onPassword = (unlock: (password: string) => void, reason: number) =>

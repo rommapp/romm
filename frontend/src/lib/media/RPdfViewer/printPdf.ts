@@ -1,6 +1,6 @@
-// Prints a PDF from RomM's page: each page is drawn as an image, and a print sheet
+// Prints a PDF from the app's page: each page is drawn as an image, and a print sheet
 // shows those images in place of the app.
-import type { PDFDocumentProxy } from "@/utils/pdfjs";
+import type { PDFDocumentProxy } from "./pdfjs";
 
 const PRINT_DPI = 150;
 const PDF_POINTS_PER_INCH = 72;

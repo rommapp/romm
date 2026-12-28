@@ -1,11 +1,10 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import type { PDFDocumentProxy } from "@/utils/pdfjs";
 import PdfPageStrip from "./PdfPageStrip.vue";
+import type { PDFDocumentProxy } from "./pdfjs";
 
-vi.mock("vue-i18n");
-vi.mock("@/utils/pdfjs", () => ({}));
+vi.mock("./pdfjs", () => ({}));
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
