@@ -41,7 +41,6 @@ from handler.auth.constants import (
     TokenPurpose,
 )
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
-from handler.auth.password_attempts import PasswordAttempts, fold_username
 from handler.email_handler import EmailError, send_email
 from handler.redis_handler import async_cache, redis_client, sync_cache
 from logger.formatter import CYAN, STDOUT_ONLY
@@ -178,47 +177,20 @@ class AuthHandler:
         return bcrypt.hashpw(_bcrypt_secret(password), bcrypt.gensalt()).decode()
 
     def authenticate_user(
-        self, username: str, password: str, address: str | None = None
+        self, username: str, password: str
     ) -> models.user.User | None:
-        """The user these credentials belong to, enabled or not.
-
-        Raises:
-            TooManyPasswordAttemptsException: If the address used up its attempts.
-        """
         from handler.database import db_user_handler
 
         user = db_user_handler.get_user_by_username(username)
-        # A database may match more spellings of a name than `fold_username` does.
-        # Those find nobody, or the limit would tell which names have an account.
-        if user and fold_username(user.username) != fold_username(username):
-            user = None
-        matches = self.check_password_attempt(
-            username,
-            password,
-            # Without a user it still hashes, so the response time can't tell
-            # whether the user exists.
-            user.hashed_password if user else None,
-            address,
-        )
-        return user if matches else None
+        if not user:
+            # Still hash so the response time can't tell whether the user exists.
+            self.verify_password(password, None)
+            return None
 
-    def check_password_attempt(
-        self,
-        username: str,
-        password: str,
-        hashed_password: str | None,
-        address: str | None,
-    ) -> bool:
-        """Verify a password someone supplied, counting it against the address unless it is right.
+        if not self.verify_password(password, user.hashed_password):
+            return None
 
-        Raises:
-            TooManyPasswordAttemptsException: If the address used up its attempts.
-        """
-        attempts = PasswordAttempts(username, address)
-        attempts.reserve(password)
-        matches = self.verify_password(password, hashed_password)
-        attempts.settle(password, correct=matches)
-        return matches
+        return user
 
     async def get_current_active_user_from_session(
         self, conn: HTTPConnection

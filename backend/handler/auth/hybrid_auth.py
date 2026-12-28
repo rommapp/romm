@@ -9,9 +9,7 @@ from starlette.requests import HTTPConnection
 
 from config import KIOSK_MODE
 from exceptions.database_exceptions import UnstorableValueError
-from handler.audit_handler import client_ip
 from handler.auth.base_handler import auth_handler, oauth_handler
-from handler.auth.password_attempts import TooManyPasswordAttemptsException
 from handler.auth.sign_in_failures import record_basic_failure
 from handler.database import (
     db_client_token_handler,
@@ -69,11 +67,8 @@ def _live_identity(client_token: ClientToken | None) -> ClientTokenIdentity | No
 def _basic_auth_user(conn: HTTPConnection, username: str, password: str) -> User | None:
     """The enabled user these credentials belong to, marked active."""
     try:
-        user = auth_handler.authenticate_user(username, password, client_ip(conn))
+        user = auth_handler.authenticate_user(username, password)
     except UnstorableValueError:
-        return None
-    except TooManyPasswordAttemptsException:
-        # Not recorded, as the attempts that used up the limit already were.
         return None
     if user is None or not user.enabled:
         record_basic_failure(

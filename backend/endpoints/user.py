@@ -39,7 +39,6 @@ from handler.auth.dependencies import (
     get_permissions,
 )
 from handler.auth.oidc_avatar import discard_oidc_avatar
-from handler.auth.password_attempts import TooManyPasswordAttemptsException
 from handler.auth.permission_events import apply_role_change
 from handler.auth.sign_in_failures import record_login_failure
 from handler.database import (
@@ -148,18 +147,9 @@ async def _verify_account_holder(
                 detail="Your current password is required to change your username, password or email",
             )
         # bcrypt takes ~250ms, which would stall the event loop.
-        try:
-            matches = await asyncio.to_thread(
-                auth_handler.check_password_attempt,
-                db_user.username,
-                current_password,
-                db_user.hashed_password,
-                client_ip(request),
-            )
-        except TooManyPasswordAttemptsException:
-            record_login_failure(request, db_user.username, "confirm", "limited")
-            raise  # route-errors: raises 429
-        if not matches:
+        if not await asyncio.to_thread(
+            auth_handler.verify_password, current_password, db_user.hashed_password
+        ):
             record_login_failure(request, db_user.username, "confirm", "credentials")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -505,9 +495,6 @@ def get_user_avatar(
             "description": "The caller cannot manage this user, the current password is wrong, or the email is managed by the identity provider."
         },
         status.HTTP_404_NOT_FOUND: {"description": "No user has this ID."},
-        status.HTTP_429_TOO_MANY_REQUESTS: {
-            "description": "This address tried too many wrong passwords for the user recently."
-        },
     },
 )
 async def update_user(

@@ -37,7 +37,6 @@ from handler.audit_handler import (
 )
 from handler.auth.base_handler import auth_handler, oauth_handler, oidc_handler
 from handler.auth.oidc_avatar import sync_oidc_avatar
-from handler.auth.password_attempts import TooManyPasswordAttemptsException
 from handler.auth.sign_in_failures import LoginMethod, record_login_failure
 from handler.database import db_user_handler
 from logger.formatter import CYAN
@@ -84,10 +83,7 @@ def _record_password_reset_request(ip_address: str | None, user: User) -> None:
     responses={
         status.HTTP_401_UNAUTHORIZED: {
             "description": "The username and password are not valid, or the user is disabled."
-        },
-        status.HTTP_429_TOO_MANY_REQUESTS: {
-            "description": "This address tried too many wrong passwords for the user recently."
-        },
+        }
     },
 )
 def login(
@@ -96,13 +92,7 @@ def login(
 ) -> None:
     """Sign in with HTTP Basic credentials and start a session."""
 
-    try:
-        user = auth_handler.authenticate_user(
-            credentials.username, credentials.password, client_ip(request)
-        )
-    except TooManyPasswordAttemptsException:
-        record_login_failure(request, credentials.username, "password", "limited")
-        raise  # route-errors: raises 429
+    user = auth_handler.authenticate_user(credentials.username, credentials.password)
     if not user:
         record_login_failure(request, credentials.username, "password", "credentials")
         raise AuthCredentialsException
@@ -163,9 +153,6 @@ async def logout(request: Request) -> Optional[OIDCLogoutResponse]:
         },
         status.HTTP_403_FORBIDDEN: {
             "description": "The account is disabled, or the requested scopes are not granted to it."
-        },
-        status.HTTP_429_TOO_MANY_REQUESTS: {
-            "description": "This address tried too many wrong passwords for the user recently."
         },
     },
 )
@@ -233,16 +220,9 @@ async def token(
                 detail="Missing username or password",
             )
 
-        try:
-            user = await asyncio.to_thread(
-                auth_handler.authenticate_user,
-                form_data.username,
-                form_data.password,
-                client_ip(request),
-            )
-        except TooManyPasswordAttemptsException:
-            record_login_failure(request, form_data.username, "token", "limited")
-            raise  # route-errors: raises 429
+        user = await asyncio.to_thread(
+            auth_handler.authenticate_user, form_data.username, form_data.password
+        )
         if not user:
             record_login_failure(request, form_data.username, "token", "credentials")
             raise HTTPException(

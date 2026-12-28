@@ -7,7 +7,7 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests.audit_events import recorded_events
-from tests.auth_helpers import bearer
+from tests.auth_helpers import bearer, user_headers
 
 from endpoints import permissions as permission_endpoints
 from handler.auth import sign_in_failures
@@ -117,6 +117,46 @@ class TestLogin:
 
         [line] = [c.args[0] for c in log.warning.call_args_list]
         assert line.startswith("auth.login_failed method=token reason=credentials ")
+
+    def test_a_basic_failure_is_logged_once_for_the_same_credentials(
+        self, client: TestClient, admin_user: User, mocker
+    ):
+        log = mocker.patch.object(sign_in_failures, "log")
+
+        for password in ("outdated", "outdated", "outdated", "other"):
+            client.get("/api/users/me", headers=_basic("test_admin", password))
+
+        line = (
+            "auth.login_failed method=basic reason=credentials "
+            "username=test_admin ip=testclient"
+        )
+        assert [c.args[0] for c in log.warning.call_args_list] == [line, line]
+        [event] = recorded_events()
+        assert event.action == "auth.login_failed"
+
+    def test_a_working_basic_client_records_nothing(
+        self, client: TestClient, admin_user: User
+    ):
+        response = client.get(
+            "/api/users/me", headers=_basic("test_admin", "test_admin_password")
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert recorded_events() == []
+
+    def test_a_wrong_current_password_is_recorded(
+        self, client: TestClient, admin_user: User
+    ):
+        response = client.put(
+            f"/api/users/{admin_user.id}",
+            data={"password": "a_new_password", "current_password": "wrong"},
+            headers=user_headers(admin_user),
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        [event] = recorded_events()
+        assert event.action == "auth.login_failed"
+        assert event.data["method"] == "confirm"
 
     def test_log_safe_keeps_a_name_on_one_token(self):
         assert sign_in_failures._log_safe("a b\nc\x1bd") == "a\\x20b\\x0ac\\x1bd"

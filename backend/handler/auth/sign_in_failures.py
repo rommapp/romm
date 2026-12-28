@@ -1,9 +1,12 @@
 """Failed sign-ins, logged for tools like fail2ban and kept in the audit log."""
 
+import hashlib
+import hmac
 from typing import Final, Literal
 
 from starlette.requests import HTTPConnection
 
+from config import ROMM_AUTH_SECRET_KEY
 from handler.audit_handler import (
     AuditActor,
     claim_once,
@@ -11,11 +14,6 @@ from handler.audit_handler import (
     record,
     release_claim,
     within_budget,
-)
-from handler.auth.password_attempts import (
-    PASSWORD_ATTEMPT_WINDOW_SECONDS,
-    keyed_digest,
-    password_digest,
 )
 from handler.database import db_user_handler
 from logger.logger import log
@@ -28,11 +26,19 @@ LOGIN_FAILURE_WINDOW_SECONDS: Final = 60
 # client cycling usernames can't flood the log.
 LOGIN_FAILURES_PER_ADDRESS: Final = 20
 LOGIN_FAILURE_ADDRESS_WINDOW_SECONDS: Final = 10 * 60
+# The same refused Basic credentials from one address within this window are one failure.
+BASIC_FAILURE_WINDOW_SECONDS: Final = 5 * 60
 
 # "basic" is a password sent with a request to any route, and "confirm" the
 # current password an account edit asks for.
 LoginMethod = Literal["password", "token", "oidc", "basic", "confirm"]
-LoginFailureReason = Literal["credentials", "disabled", "limited"]
+LoginFailureReason = Literal["credentials", "disabled"]
+
+
+def _keyed_digest(text: str, length: int) -> str:
+    """The start of a hash only this server can compute, so guesses can't be checked against it."""
+    digest = hmac.new(ROMM_AUTH_SECRET_KEY.encode(), text.encode(), hashlib.sha256)
+    return digest.hexdigest()[:length]
 
 
 def _log_safe(value: str) -> str:
@@ -55,7 +61,7 @@ def _log_login_failure(
     if user:
         name = _log_safe(user.username)
     elif username:
-        name = f"unknown:{keyed_digest(username)[:12]}"
+        name = f"unknown:{_keyed_digest(username, 12)}"
     else:
         name = "-"
     log.warning(
@@ -105,9 +111,10 @@ def record_basic_failure(
     reason: LoginFailureReason,
 ) -> None:
     """Record a refused Basic credential, once per window for the same one."""
-    # These clients send it with every request, so each would log a line.
+    # These clients send it with every request, so each would log a line. The
+    # password's digest is too short to recover it from.
     if claim_once(
-        f"basic_failed:{client_ip(conn)}:{username}:{password_digest(password)}",
-        PASSWORD_ATTEMPT_WINDOW_SECONDS,
+        f"basic_failed:{client_ip(conn)}:{username}:{_keyed_digest(password, 8)}",
+        BASIC_FAILURE_WINDOW_SECONDS,
     ):
         record_login_failure(conn, username, "basic", reason)
