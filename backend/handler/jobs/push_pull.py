@@ -1,7 +1,9 @@
 """Queueing the push-pull syncs users ask for."""
 
+from collections.abc import Iterable
 from typing import Final
 
+from rq import Queue
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
 from rq.registry import StartedJobRegistry
@@ -51,12 +53,12 @@ def _get_job(device_id: str) -> Job | None:
         return None
 
 
-def _count_active(user_id: int) -> int:
+def _count_active(user_id: int, queues: Iterable[Queue]) -> int:
     # Read from the queues rather than the user's devices, as a sync outlives a
     # device deleted under it.
     job_ids = {
         job_id
-        for queue in _QUEUES
+        for queue in queues
         for job_id in (
             *queue.get_job_ids(),
             *StartedJobRegistry(queue=queue).get_job_ids(cleanup=False),
@@ -92,22 +94,24 @@ async def enqueue_push_pull(device: Device) -> SyncSession:
 
 
 def _enqueue(device: Device) -> SyncSession:
+    # The sync worker is optional, and a sync left on its queue never runs without it.
+    queues = _QUEUES if has_live_worker(sync_queue) else (high_prio_queue,)
     job = _get_job(device.id)
     if job is not None:
-        waiting = get_job_status(job) in _ACTIVE_STATUSES
+        waiting = get_job_status(job) in _ACTIVE_STATUSES and job.origin in {
+            queue.name for queue in queues
+        }
         if waiting and (active := _active_session(job, device.user_id)):
             return active
-        # The finished job holds the id the new one takes.
+        # The finished or stranded job holds the id the new one takes.
         job.delete()
-    if _count_active(device.user_id) >= MAX_ACTIVE_SYNCS_PER_USER:
+    if _count_active(device.user_id, queues) >= MAX_ACTIVE_SYNCS_PER_USER:
         raise TooManySyncs
 
     sync_session = db_sync_session_handler.create_session(
         device_id=device.id, user_id=device.user_id
     )
-    # A deployment that runs its own workers may have none on the sync queue.
-    queue = sync_queue if has_live_worker(sync_queue) else high_prio_queue
-    queue.enqueue(
+    queues[0].enqueue(
         PUSH_PULL_FUNC,
         device_id=device.id,
         session_id=sync_session.id,

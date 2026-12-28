@@ -96,3 +96,19 @@ async def test_without_a_sync_worker_the_general_one_takes_it(
     await enqueue_push_pull(make_push_pull_device(admin_user, "deck"))
 
     assert (len(queues["sync"]), len(queues["high"])) == (0, 1)
+
+
+async def test_a_sync_left_without_its_worker_is_queued_again(
+    admin_user: User, queues: dict[str, Queue], monkeypatch: pytest.MonkeyPatch
+):
+    devices = [
+        make_push_pull_device(admin_user, f"deck-{index}")
+        for index in range(MAX_ACTIVE_SYNCS_PER_USER)
+    ]
+    stranded = [await enqueue_push_pull(device) for device in devices]
+    monkeypatch.setattr(push_pull, "has_live_worker", lambda _queue: False)
+
+    again = await enqueue_push_pull(devices[0])
+
+    assert again.id != stranded[0].id
+    assert len(queues["high"]) == 1

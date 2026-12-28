@@ -137,8 +137,14 @@ echo "Starting RQ scan worker..."
 start_rq_worker rq_scan_worker RomMWorker scans
 
 # Push-pull syncs get a worker of their own, see SYNC_QUEUE_NAME.
-echo "Starting RQ sync worker..."
-start_rq_worker rq_sync_worker RomMWorker sync
+# Without it, the ones users start run on the general worker.
+case "${ENABLE_SYNC_PUSH_PULL-}" in
+1 | [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn])
+	echo "Starting RQ sync worker..."
+	start_rq_worker rq_sync_worker RomMWorker sync
+	;;
+*) ;;
+esac
 
 # Streaming teardowns get a worker of their own, see STREAMING_QUEUE_NAME. It
 # preloads the reaper, which runs every minute when streaming is on.

@@ -15,7 +15,7 @@ romm-init            oneshot   banner, OTEL detection, ROMM_AUTH_SECRET_KEY, syn
                   │       └── romm-nginx           longrun   reverse proxy on ROMM_PORT
                   ├── romm-rq-worker       longrun   high, default and low queues
                   ├── romm-rq-scan-worker  longrun   scans queue
-                  ├── romm-rq-sync-worker  longrun   sync queue
+                  ├── romm-rq-sync-worker  longrun   sync queue (ENABLE_SYNC_PUSH_PULL)
                   ├── romm-rq-streaming-worker  longrun   streaming queue (only with streaming enabled)
                   ├── romm-rq-cron         longrun   periodic tasks from tasks/cron_config.py
                   ├── romm-watcher         longrun   (ENABLE_RESCAN_ON_FILESYSTEM_CHANGE)
