@@ -22,6 +22,7 @@ from typing import IO, Final, Protocol, Self
 
 import magic
 
+import utils.zip_bounds  # noqa: F401  # adds Deflate64 to zipfile
 from config import SEVEN_ZIP_TIMEOUT
 from logger.logger import log
 from utils.filesystem import (
@@ -30,8 +31,9 @@ from utils.filesystem import (
     FILE_NAME_MAX_BYTES,
     ArchiveFormat,
 )
-from utils.tar_bounds import open_tar
-from utils.zip_bounds import MAX_ARCHIVE_MEMBERS
+
+# Far above any real game set, for the formats an external tool lists.
+MAX_ARCHIVE_MEMBERS: Final = 200_000
 
 # 7zip archives are read through 7zz.
 SEVEN_ZIP_PATH = "/usr/bin/7zz"
@@ -181,14 +183,6 @@ def _read_deadline() -> float:
     return time.monotonic() + SEVEN_ZIP_TIMEOUT
 
 
-def _open_tar(
-    file_path: Path, deadline: float, *, stream: bool = True
-) -> tarfile.TarFile:
-    return open_tar(
-        file_path, lambda: _check_deadline(deadline, file_path), stream=stream
-    )
-
-
 def _check_deadline(deadline: float, file_path: Path) -> None:
     if time.monotonic() > deadline:
         raise ArchiveReadError(
@@ -249,16 +243,16 @@ def read_tar_file(file_path: Path) -> Iterator[Iterator[bytes]]:
     """Yield ever-larger tar members' chunks, raising `ArchiveReadError` if one can't be read."""
     deadline = _read_deadline()
     try:
-        tf = _open_tar(file_path, deadline)
+        tf = tarfile.open(file_path, "r|*")
     except _DECOMPRESS_ERRORS as e:
         raise ArchiveReadError(f"Error reading tar {file_path}: {e}") from e
     with tf:
         yield from _iter_tar_candidates(tf, file_path, deadline)
 
 
-def _open_tarball(file_path: Path, deadline: float) -> tarfile.TarFile | None:
+def _open_tarball(file_path: Path) -> tarfile.TarFile | None:
     try:
-        tf = _open_tar(file_path, deadline)
+        tf = tarfile.open(file_path, "r|*")
     except _DECOMPRESS_ERRORS:
         return None
     # tarfile opens a zero-filled first block as an empty archive, which a
@@ -319,7 +313,7 @@ def _read_compressed_stream(
 ) -> Iterator[Iterator[bytes]]:
     deadline = _read_deadline()
     # A tarball under a single-stream suffix (game.gb.gz) hashes like a .tar.gz.
-    tarball = _open_tarball(file_path, deadline)
+    tarball = _open_tarball(file_path)
     if tarball is not None:
         with tarball:
             yield from _iter_tar_candidates(tarball, file_path, deadline)
@@ -517,7 +511,7 @@ def read_tar_archive_files(
     """
     deadline = _read_deadline()
     try:
-        with _open_tar(file_path, deadline, stream=False) as tf:
+        with tarfile.open(file_path, "r:*") as tf:
             members = sorted(
                 (m for m in tf.getmembers() if m.isfile()),
                 key=lambda m: m.name,
@@ -853,7 +847,7 @@ def list_archive_members(file_path: Path) -> list[str]:
                     entry.filename for entry in archive.infolist() if not entry.is_dir()
                 ]
         if archive_format == "tar":
-            with _open_tar(file_path, _read_deadline()) as archive:
+            with tarfile.open(file_path, "r|*") as archive:
                 return [entry.name for entry in archive if not entry.isdir()]
         if archive_format in ("7z", "rar"):
             entries = _list_archive_file_members(file_path)
@@ -876,7 +870,7 @@ def _iter_tar_stream(
     deadline = _read_deadline()
     total = 0
     try:
-        with _open_tar(file_path, deadline) as tf:
+        with tarfile.open(file_path, "r|*") as tf:
             for member in tf:
                 _check_deadline(deadline, file_path)
                 if member.issym() or member.islnk():
@@ -925,7 +919,7 @@ def open_archive(
     """
     archive_format = _format_by_suffix(file_path)
     if archive_format in ("gzip", "bz2", "xz"):
-        if tarball := _open_tarball(file_path, _read_deadline()):
+        if tarball := _open_tarball(file_path):
             tarball.close()
             archive_format = "tar"
         else:
@@ -960,7 +954,7 @@ def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
                 with archive.open(info) as reader:
                     data = reader.read(limit + 1)
         elif archive_format == "tar":
-            with _open_tar(file_path, _read_deadline(), stream=False) as tar_archive:
+            with tarfile.open(file_path, "r:*") as tar_archive:
                 entry = tar_archive.getmember(member)
                 if not entry.isfile():
                     raise ArchiveReadError(f"{member} in {file_path} is not a file")

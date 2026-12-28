@@ -617,6 +617,23 @@ def test_upload_with_corrupt_entry_data_is_rejected(
     assert db_memory_card_handler.get_versions(memory_card.id) == []
 
 
+def test_upload_with_a_deflate64_entry_is_rejected(
+    client, access_token: str, memory_card: MemoryCard
+):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", 9) as zf:
+        zf.writestr("Mcd001.ps2", b"card" * 100)
+
+    response = client.post(
+        f"/api/memory-cards/{memory_card.id}/versions",
+        files={"cardFile": ("card.zip", buf.getvalue(), "application/zip")},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert db_memory_card_handler.get_versions(memory_card.id) == []
+
+
 def test_upload_with_too_many_entries_is_rejected(
     client, access_token: str, memory_card: MemoryCard
 ):

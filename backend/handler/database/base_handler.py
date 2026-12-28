@@ -50,7 +50,7 @@ class _CheckedValuesContext(DefaultExecutionContext):
         )
         for row in rows:
             values = row.values() if isinstance(row, dict) else row
-            if not all(is_storable(value, self.dialect) for value in values):
+            if not all(is_storable(value) for value in values):
                 raise UnstorableValueError
         return super().create_cursor()
 

@@ -688,6 +688,9 @@ def _zip(members: dict[str, bytes]) -> zipfile.ZipFile:
     return zipfile.ZipFile(io.BytesIO(buffer.getvalue()))
 
 
+_DEFLATE64 = 9
+
+
 class TestCheckZip:
     @pytest.mark.parametrize(
         "name",
@@ -719,6 +722,17 @@ class TestCheckZip:
 
         with pytest.raises(assets_handler.UnsafeArchive):
             assets_handler.check_zip(_zip({"a": b"123", "b": b"456"}))
+
+    def test_a_deflate64_entry_is_refused_and_not_hashed(self, tmp_path: Path):
+        reload_zipfile()
+        path = tmp_path / "save.zip"
+        with zipfile.ZipFile(path, "w", _DEFLATE64) as zf:
+            zf.writestr("save.srm", b"data" * 100)
+
+        with zipfile.ZipFile(path) as zf:
+            with pytest.raises(assets_handler.UnsafeArchive, match="Deflate64"):
+                assets_handler.check_zip(zf)
+        assert hash_save_file(path) is None
 
     def test_a_safe_archive_lists_its_files(self):
         archive = _zip({"SAVE01/": b"", "SAVE01/data.bin": b"d", "icon.png": b"i"})

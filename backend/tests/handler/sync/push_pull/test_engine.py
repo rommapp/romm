@@ -4,6 +4,7 @@ import zipfile
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -624,6 +625,15 @@ class TestWritesDuringSync:
 
         assert counts.failed == 1
         assert slot_versions(admin_user, zelda) == []
+
+
+def test_a_stored_deflate64_save_is_not_sent(psp: Platform, tmp_path: Path):
+    path = tmp_path / "save.zip"
+    with zipfile.ZipFile(path, "w", 9) as zf:
+        zf.writestr(f"{FOLDER}/DATA.BIN", b"data" * 100)
+
+    with pytest.raises(engine.SaveInvalid, match="Deflate64"):
+        engine._stored_members(str(path), FOLDER, psp_dir(psp))
 
 
 class TestFolders:

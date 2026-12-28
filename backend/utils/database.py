@@ -282,25 +282,20 @@ STATEMENT_TIMEOUT_ERRNOS = frozenset({1969, 3024})
 STATEMENT_TIMEOUT_SQLSTATE = "57014"
 
 
-# MySQL and MariaDB read a number up to an unsigned BIGINT, PostgreSQL a signed one.
+# Inserting a wider number crashes the MariaDB driver.
 _INT_MIN: Final = -(2**63)
 _INT_MAX: Final = 2**64 - 1
-_INT_MAX_POSTGRESQL: Final = 2**63 - 1
 
 
-def is_storable(value: Any, dialect: sa.Dialect) -> bool:
-    """Whether the database can take a bound value, whatever JSON or list nests inside it."""
-    postgresql = dialect.name == "postgresql"
+def is_storable(value: Any) -> bool:
+    """Whether a driver can send a bound value, whatever JSON or list nests inside it."""
     if isinstance(value, int):
-        return _INT_MIN <= value <= (_INT_MAX_POSTGRESQL if postgresql else _INT_MAX)
+        return _INT_MIN <= value <= _INT_MAX
 
     pending = [value]
     while pending:
         item = pending.pop()
         if isinstance(item, str):
-            # PostgreSQL has no NUL character in text or in JSON.
-            if postgresql and "\0" in item:
-                return False
             if not item.isascii():
                 try:
                     item.encode()

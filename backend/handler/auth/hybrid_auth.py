@@ -4,6 +4,7 @@ from typing import Final, NamedTuple
 
 from fastapi import HTTPException
 from fastapi.security.http import HTTPBasic
+from sqlalchemy.exc import DataError
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.requests import HTTPConnection
 
@@ -68,7 +69,7 @@ def _basic_auth_user(conn: HTTPConnection, username: str, password: str) -> User
     """The enabled user these credentials belong to, marked active."""
     try:
         user = auth_handler.authenticate_user(username, password)
-    except UnstorableValueError:
+    except (UnstorableValueError, DataError):
         return None
     if user is None or not user.enabled:
         record_basic_failure(

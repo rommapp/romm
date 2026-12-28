@@ -22,7 +22,11 @@ from logger.logger import log
 from models.assets import MemoryCard, MemoryCardVersion
 from models.user import User
 from utils.filesystem import fit_filename, sanitize_filename
-from utils.zip_bounds import ZIP_MEMBER_ERRORS, ArchiveTooLarge, holds_more_members
+from utils.zip_bounds import (
+    ZIP_MEMBER_ERRORS,
+    ArchiveTooLarge,
+    holds_more_members,
+)
 
 # The broker caps card transfers at the same figure. Raising one side alone
 # just moves where the transfer fails.

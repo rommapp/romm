@@ -25,7 +25,12 @@ from utils.media_types import (
     CONVERTED_IMAGE_EXT_BY_MIME_TYPE,
     IMAGE_EXT_BY_MIME_TYPE,
 )
-from utils.zip_bounds import ZIP_MEMBER_ERRORS, ArchiveTooLarge, holds_more_members
+from utils.zip_bounds import (
+    ZIP_MEMBER_ERRORS,
+    ArchiveTooLarge,
+    holds_more_members,
+    uses_deflate64,
+)
 
 from .base_handler import FSHandler
 
@@ -118,7 +123,7 @@ def check_zip(zf: zipfile.ZipFile) -> list[str]:
     the save folder and the whole expands within the limits.
 
     Raises:
-        UnsafeArchive: an entry escapes, or the archive is too large.
+        UnsafeArchive: an entry escapes or is Deflate64, or the archive is too large.
     """
     infos = zf.infolist()
     if len(infos) > MAX_ARCHIVE_ENTRIES:
@@ -130,6 +135,8 @@ def check_zip(zf: zipfile.ZipFile) -> list[str]:
         name = info.filename
         if leaves_save_folder(name) or is_symlink_entry(info):
             raise UnsafeArchive(f"entry {name!r} leaves the save folder")
+        if uses_deflate64(info):
+            raise UnsafeArchive(f"entry {name!r} uses Deflate64 compression")
         expanded += info.file_size
         if expanded > MAX_ARCHIVE_EXPANDED_BYTES:
             raise UnsafeArchive("the archive expands past the size limit")
@@ -227,9 +234,17 @@ def iter_zip_entry(
     budget: int,
     chunk_size: int = _ZIP_READ_CHUNK_BYTES,
 ) -> Iterator[bytes]:
-    """Stream one entry's decompressed bytes, raising ArchiveTooLarge past ``budget``."""
+    """Stream one entry's decompressed bytes.
+
+    Raises:
+        ArchiveTooLarge: the entry goes past ``budget``.
+        NotImplementedError: the entry is Deflate64.
+    """
+    info = zf.getinfo(entry) if isinstance(entry, str) else entry
+    if uses_deflate64(info):
+        raise NotImplementedError("Deflate64 is not supported in a save")
     read = 0
-    with zf.open(entry, "r") as stream:
+    with zf.open(info, "r") as stream:
         while chunk := stream.read(chunk_size):
             read += len(chunk)
             if read > budget:

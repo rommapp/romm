@@ -6321,6 +6321,16 @@ def test_extract_state_screenshot_non_pcsx2_returns_none():
     assert states.extract_state_screenshot("dolphin", _p2s_bytes()) is None
 
 
+def test_a_deflate64_member_is_not_unpacked():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", 9) as zf:
+        zf.writestr("Screenshot.png", _PNG)
+
+    assert states.extract_state_screenshot("pcsx2", buf.getvalue()) is None
+    with zipfile.ZipFile(buf) as zf, pytest.raises(zipfile.BadZipFile):
+        read_member(zf, zf.getinfo("Screenshot.png"))
+
+
 def test_extract_state_screenshot_missing_entry_returns_none():
     assert states.extract_state_screenshot("pcsx2", _p2s_bytes(None)) is None
 

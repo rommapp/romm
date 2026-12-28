@@ -59,6 +59,7 @@ from models.sync_session import SyncSession, SyncSessionStatus
 from models.user import User
 from utils.datetime import to_utc
 from utils.filesystem import check_filename_length
+from utils.zip_bounds import uses_deflate64
 
 CACHE_PREFIX = "romm:push_pull"
 
@@ -146,6 +147,8 @@ def _stored_members(
         raise SaveInvalid(f"{path} exceeds the save limits")
     names = set()
     for info in infos:
+        if uses_deflate64(info):
+            raise SaveInvalid(f"{path} uses Deflate64 compression")
         parent, _, name = info.filename.rpartition("/")
         if parent not in ("", folder) or not is_safe_name(name):
             raise SaveInvalid(f"{path} holds {info.filename}")

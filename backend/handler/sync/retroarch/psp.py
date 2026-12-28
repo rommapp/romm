@@ -40,6 +40,7 @@ from models.rom import Rom
 from models.user import User
 from utils.memory_cards import content_hash_of_bytes
 from utils.uploads import apply_datetime_tag
+from utils.zip_bounds import uses_deflate64
 
 _IGNORED_CATEGORY = "SYSTEM"
 _SAVEDATA_CATEGORY = "SAVEDATA"
@@ -289,6 +290,8 @@ def _checked_bundle_infos(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     infos = zf.infolist()
     if _exceeds_bundle_limits([info.file_size for info in infos]):
         raise zipfile.BadZipFile("PSP bundle exceeds the size limits")
+    if any(uses_deflate64(info) for info in infos):
+        raise zipfile.BadZipFile("PSP bundle uses Deflate64 compression")
     return infos
 
 

@@ -21,7 +21,6 @@ import pytest
 from logger.logger import log
 from utils import archives
 from utils.archives import list_archive_members, read_archive_member
-from utils.tar_bounds import open_tar
 
 CHUNK = archives.FILE_READ_CHUNK_SIZE
 
@@ -998,7 +997,7 @@ class TestReadTarFile:
             )
         )
 
-        with patch.object(archives, "open_tar", wraps=open_tar) as tar_open:
+        with patch.object(tarfile, "open", wraps=tarfile.open) as tar_open:
             candidates = [b"".join(chunks) for chunks in archives.read_tar_file(path)]
 
         assert candidates == [b"A" * 16, b"B" * 64]

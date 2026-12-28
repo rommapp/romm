@@ -3,12 +3,9 @@ from __future__ import annotations
 import mimetypes
 import os
 import re
-import threading
-import zlib
 from typing import Any, TypedDict, cast
 
 import mutagen
-import mutagen.id3._frames
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, ID3
 from mutagen.mp4 import MP4
@@ -31,9 +28,6 @@ SOUNDTRACK_EXTENSIONS = ALLOWED_AUDIO_EXTENSIONS | CHIPTUNE_EXTENSIONS
 # Skip parsing anything larger than this; mutagen mmaps the file and can
 # consume substantial memory on pathological inputs (e.g. a mislabeled 4GB WAV).
 MAX_AUDIO_PARSE_BYTES = 512 * 1024 * 1024  # 512 MiB
-
-# What one file's compressed ID3 frames may inflate to; covers are the largest.
-MAX_ID3_INFLATED_BYTES = 64 * 1024 * 1024
 
 
 class AudioTags(TypedDict, total=False):
@@ -228,37 +222,6 @@ def _has_embedded_cover(audio: mutagen.FileType) -> bool:
     return False
 
 
-class _BoundedZlib:
-    """Stands in for `zlib` in mutagen's ID3 frames, which inflate without a limit.
-
-    Every frame of a file inflates against one budget, `MAX_ID3_INFLATED_BYTES`.
-    """
-
-    error = zlib.error
-
-    def __init__(self) -> None:
-        # Scans parse files on several threads at once.
-        self._local = threading.local()
-
-    def start_file(self) -> None:
-        self._local.budget = MAX_ID3_INFLATED_BYTES
-
-    def decompress(self, data: bytes) -> bytes:
-        budget: int = getattr(self._local, "budget", MAX_ID3_INFLATED_BYTES)
-        inflater = zlib.decompressobj()
-        inflated = inflater.decompress(data, budget + 1)
-        self._local.budget = max(budget - len(inflated), 0)
-        if len(inflated) > budget:
-            raise zlib.error("the tag's frames inflate past the limit")
-        if not inflater.eof:
-            raise zlib.error("incomplete or truncated stream")
-        return inflated
-
-
-_id3_zlib = _BoundedZlib()
-mutagen.id3._frames.zlib = _id3_zlib  # type: ignore[assignment]
-
-
 def _open_mutagen(full_path: str) -> mutagen.FileType | None:
     """Open an audio file via mutagen with a size cap. Returns None on failure."""
     try:
@@ -274,7 +237,6 @@ def _open_mutagen(full_path: str) -> mutagen.FileType | None:
         )
         return None
 
-    _id3_zlib.start_file()
     try:
         return cast(mutagen.FileType | None, mutagen.File(full_path))
     except Exception as exc:
