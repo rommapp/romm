@@ -30,6 +30,7 @@ import storeAuth from "@/stores/auth";
 import storeHeartbeat from "@/stores/heartbeat";
 import storeRoms from "@/stores/roms";
 import type { User } from "@/stores/users";
+import { changePlayerDocument } from "@/utils/playerDocument";
 
 export { isAuthExemptRoute, ROUTES };
 
@@ -508,6 +509,14 @@ router.beforeEach((to, from, next) => {
     next({ name: ROUTES.LOGIN });
   }
 });
+
+// After the guard above, so its redirects are settled first. Aborting would have the
+// router undo a Back, which cancels the page load, so the navigation stays pending.
+router.beforeEach((to) =>
+  changePlayerDocument(to.path, to.fullPath)
+    ? new Promise<boolean>(() => {})
+    : true,
+);
 
 // The stored language is applied when the app mounts, after the first
 // navigation has already resolved the title in the default locale. Routes

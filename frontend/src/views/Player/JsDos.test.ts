@@ -2,13 +2,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { saveSyncMocks } from "@/test-utils/deviceSaveSync";
+import type { JsDosOptions, JsDosProps } from "@/types/js-dos";
 import JsDos from "./JsDos.vue";
-import {
-  JSDOS_SANDBOX,
-  type JsDosHost,
-  type JsDosLaunch,
-  type JsDosPlayer,
-} from "./jsDosFrame";
 
 const mocks = vi.hoisted(() => ({
   flushPlaySession: vi.fn(),
@@ -24,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   routeLeaveGuard: null as ((to: { fullPath: string }) => unknown) | null,
   setPlaying: vi.fn(),
   setStageActive: vi.fn(),
-  startJsDos: vi.fn(),
   snackbarError: vi.fn(),
   userId: 7,
 }));
@@ -107,14 +101,10 @@ vi.mock("@/stores/galleryRoms", () => ({
 // The sync logic has its own suite.
 vi.mock("@/utils/saveSync", () => import("@/test-utils/deviceSaveSync"));
 
-// The runtime and what runs in the frame have suites of their own.
+// The runtime is a document-level singleton with its own suite; here it only
+// has to say which base the emulator payloads follow.
 vi.mock("./jsDosRuntime", () => ({
   loadJsDosRuntime: mocks.loadRuntime,
-}));
-
-vi.mock("./jsDosFrame", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./jsDosFrame")>()),
-  startJsDos: mocks.startJsDos,
 }));
 
 const rom = {
@@ -126,7 +116,9 @@ const rom = {
   rom_user: { status: null },
 };
 
-const RUNTIME = { "js-dos.js": new Blob(["js-dos"]) };
+// The runtime is mocked, so any base will do as long as the payloads follow it.
+const LOCAL_BASE = "/assets/jsdos";
+const CDN_BASE = "https://cdn.example/js-dos/dist";
 
 // The launch needs SharedArrayBuffer for the threaded DOSBox-X build, and a
 // document that has it is one the reload no longer has to produce.
@@ -144,11 +136,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   sessionStorage.clear();
   setIsolated(true);
-  mocks.loadRuntime.mockResolvedValue(RUNTIME);
-  mocks.startJsDos.mockReset();
-  vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue(
-    window,
-  );
+  mocks.loadRuntime.mockResolvedValue(LOCAL_BASE);
   mocks.galleryRom = null;
   mocks.jsDosBundleFileIds.mockReset().mockReturnValue([]);
   mocks.routeLeaveGuard = null;
@@ -159,11 +147,11 @@ beforeEach(() => {
   saveSyncMocks.capture.mockReset().mockResolvedValue(undefined);
   saveSyncMocks.push.mockReset().mockResolvedValue(true);
   saveSyncMocks.pushOnUnload.mockReset();
+  delete window.Dos;
 });
 
 function mountView(): VueWrapper {
   return mount(JsDos, {
-    attachTo: document.body,
     global: {
       stubs: {
         RButton: {
@@ -180,34 +168,28 @@ function mountView(): VueWrapper {
   });
 }
 
-async function mountPlayer(handle: JsDosPlayer): Promise<VueWrapper> {
-  mocks.startJsDos.mockReturnValue(handle);
+// The runtime script defines `Dos` once it has loaded, so the stub lands
+// after the mount has injected it.
+async function mountPlayer(handle: JsDosProps): Promise<VueWrapper> {
   const wrapper = mountView();
   await flushPromises();
+  window.Dos = vi.fn(
+    (_element: HTMLDivElement, _options: Partial<JsDosOptions>) => handle,
+  );
   await wrapper.get(".r-player__play").trigger("click");
-  await frameLoaded();
+  await flushPromises();
   return wrapper;
 }
 
-async function frameLoaded() {
-  await vi.waitFor(() => expect(mocks.startJsDos).toHaveBeenCalled());
-  await flushPromises();
-}
-
-function launchOf(): JsDosLaunch {
-  return mocks.startJsDos.mock.calls.at(-1)![1];
-}
-
-function hostOf(): JsDosHost {
-  return mocks.startJsDos.mock.calls.at(-1)![2];
+function optionsOf(): Partial<JsDosOptions> {
+  return vi.mocked(window.Dos!).mock.calls[0]![1];
 }
 
 function makeHandle(saveResult = true) {
   return {
     save: vi.fn().mockResolvedValue(saveResult),
-    stop: vi.fn(),
-    fullscreenChanged: vi.fn(),
-    close: vi.fn(),
+    setNoCloud: vi.fn(),
+    stop: vi.fn(() => new Promise<void>(() => undefined)),
   };
 }
 
@@ -219,25 +201,11 @@ describe("JsDos runtime loading", () => {
     expect(mocks.loadRuntime).toHaveBeenCalled();
   });
 
-  it("runs js-dos in a frame with an origin of its own", async () => {
+  it("points the emulator payloads at whichever base served the runtime", async () => {
+    mocks.loadRuntime.mockResolvedValue(CDN_BASE);
     const wrapper = await mountPlayer(makeHandle());
 
-    const frame = wrapper.get("iframe");
-    expect(frame.attributes("sandbox")).toBe(JSDOS_SANDBOX);
-    expect(frame.attributes("allow")).toContain("cross-origin-isolated");
-    expect(launchOf().runtime).toBe(RUNTIME);
-    wrapper.unmount();
-  });
-
-  it("starts the game once, and gives up on a frame that shows another page", async () => {
-    const handle = makeHandle();
-    const wrapper = await mountPlayer(handle);
-    expect(handle.close).not.toHaveBeenCalled();
-
-    await wrapper.get("iframe").trigger("load");
-
-    expect(mocks.startJsDos).toHaveBeenCalledOnce();
-    expect(handle.close).toHaveBeenCalledOnce();
+    expect(optionsOf().pathPrefix).toBe(`${CDN_BASE}/emulators/`);
     wrapper.unmount();
   });
 
@@ -246,7 +214,7 @@ describe("JsDos runtime loading", () => {
     const wrapper = await mountPlayer(makeHandle());
 
     expect(mocks.jsDosBundleFileIds).toHaveBeenCalledWith(rom);
-    expect(launchOf().bundleUrl).toContain("file_ids=42");
+    expect(optionsOf().url).toContain("file_ids=42");
     wrapper.unmount();
   });
 
@@ -264,23 +232,6 @@ describe("JsDos runtime loading", () => {
     expect(mocks.setPlaying).not.toHaveBeenCalledWith(true);
     wrapper.unmount();
   });
-
-  it("returns to the launch view when js-dos could not start", async () => {
-    const handle = makeHandle();
-    const wrapper = await mountPlayer(handle);
-
-    hostOf().failed("no factory");
-    await flushPromises();
-
-    expect(mocks.snackbarError).toHaveBeenCalledWith(
-      "play.stream-error-generic",
-    );
-    expect(handle.close).toHaveBeenCalled();
-    expect(mocks.playSessionStart).not.toHaveBeenCalled();
-    expect(wrapper.find("iframe").exists()).toBe(false);
-    expect(wrapper.find(".r-player__play").exists()).toBe(true);
-    wrapper.unmount();
-  });
 });
 
 // Threaded DOSBox-X needs SharedArrayBuffer, which only a cross-origin
@@ -296,11 +247,12 @@ describe("JsDos isolated launch", () => {
     setSecureContext(true);
     const wrapper = mountView();
     await flushPromises();
+    window.Dos = vi.fn();
 
     await wrapper.get(".r-player__play").trigger("click");
     await flushPromises();
 
-    expect(wrapper.find("iframe").exists()).toBe(false);
+    expect(window.Dos).not.toHaveBeenCalled();
     expect(mocks.locationReload).toHaveBeenCalledOnce();
     expect(sessionStorage.getItem("player:1:jsdos:launch")).toBe("true");
     wrapper.unmount();
@@ -308,13 +260,13 @@ describe("JsDos isolated launch", () => {
 
   it("boots straight away on the other side of the reload", async () => {
     sessionStorage.setItem("player:1:jsdos:launch", "true");
-    mocks.startJsDos.mockReturnValue(makeHandle());
+    const handle = makeHandle();
+    const factory = vi.fn(() => handle);
+    window.Dos = factory;
     const wrapper = mountView();
-    await frameLoaded();
+    await flushPromises();
 
-    expect(mocks.startJsDos).toHaveBeenCalledOnce();
-    expect(mocks.playSessionStart).not.toHaveBeenCalled();
-    hostOf().started();
+    expect(factory).toHaveBeenCalledOnce();
     expect(mocks.playSessionStart).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
@@ -324,6 +276,7 @@ describe("JsDos isolated launch", () => {
     setSecureContext(false);
     const wrapper = mountView();
     await flushPromises();
+    window.Dos = vi.fn();
 
     await wrapper.get(".r-player__play").trigger("click");
     await flushPromises();
@@ -335,6 +288,20 @@ describe("JsDos isolated launch", () => {
 });
 
 describe("JsDos player exit", () => {
+  it("reports when the runtime defined no factory", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.get(".r-player__play").trigger("click");
+    await flushPromises();
+
+    expect(mocks.snackbarError).toHaveBeenCalledWith(
+      "play.stream-error-generic",
+    );
+    expect(mocks.setPlaying).not.toHaveBeenCalledWith(true);
+    wrapper.unmount();
+  });
+
   it("uses the gallery seed for back navigation while the ROM loads", async () => {
     mocks.galleryRom = rom;
     mocks.getRom.mockReturnValue(new Promise(() => undefined));
@@ -538,11 +505,26 @@ describe("JsDos player exit", () => {
     wrapper.unmount();
   });
 
-  it("scopes the save key to the RomM user", async () => {
-    const wrapper = await mountPlayer(makeHandle());
+  it("uses a stable browser-local save key scoped to the RomM user", async () => {
+    const firstHandle = makeHandle();
+    const firstWrapper = await mountPlayer(firstHandle);
+    const firstOptions = vi.mocked(window.Dos!).mock.calls[0]![1];
+    const firstKey = await firstOptions.fsChanges?.urlToKey?.(
+      "/api/roms/1/content/renamed.jsdos",
+    );
+    firstWrapper.unmount();
 
-    expect(launchOf().changesKey).toBe("romm-user-7-rom-1.changes");
-    wrapper.unmount();
+    mocks.userId = 8;
+    const secondHandle = makeHandle();
+    const secondWrapper = await mountPlayer(secondHandle);
+    const secondOptions = vi.mocked(window.Dos!).mock.calls[0]![1];
+    const secondKey = await secondOptions.fsChanges?.urlToKey?.(
+      "/api/roms/1/content/renamed-again.jsdos",
+    );
+
+    expect(firstKey).toBe("romm-user-7-rom-1.changes");
+    expect(secondKey).toBe("romm-user-8-rom-1.changes");
+    secondWrapper.unmount();
   });
 });
 
@@ -556,14 +538,16 @@ describe("JsDos save sync", () => {
 
     expect(saveSyncMocks.args).toEqual([rom, 7, "jsdos"]);
     expect(saveSyncMocks.prepare).toHaveBeenCalledWith([]);
-    expect(hostOf().pullChanges()).toBe(changes);
+    const { fsChanges } = optionsOf();
+    expect(fsChanges?.local).toBe(false);
+    await expect(fsChanges?.pull?.("key")).resolves.toBe(changes);
     wrapper.unmount();
   });
 
   it("starts fresh when nothing was saved", async () => {
     const wrapper = await mountPlayer(makeHandle());
 
-    expect(hostOf().pullChanges()).toBeNull();
+    await expect(optionsOf().fsChanges?.pull?.("key")).resolves.toBeNull();
     wrapper.unmount();
   });
 
@@ -571,7 +555,7 @@ describe("JsDos save sync", () => {
     const wrapper = await mountPlayer(makeHandle());
     const bytes = new Uint8Array([1, 2]);
 
-    await hostOf().pushChanges(bytes);
+    await optionsOf().fsChanges?.push?.("key", bytes);
 
     expect(saveSyncMocks.capture).toHaveBeenCalledWith([
       expect.objectContaining({
@@ -581,7 +565,7 @@ describe("JsDos save sync", () => {
       }),
     ]);
     expect(saveSyncMocks.push).toHaveBeenCalled();
-    expect(hostOf().pullChanges()).toBe(bytes);
+    await expect(optionsOf().fsChanges?.pull?.("key")).resolves.toBe(bytes);
     wrapper.unmount();
   });
 
@@ -589,7 +573,9 @@ describe("JsDos save sync", () => {
     saveSyncMocks.push.mockResolvedValue(false);
     const wrapper = await mountPlayer(makeHandle());
 
-    await expect(hostOf().pushChanges(new Uint8Array([1]))).rejects.toThrow();
+    await expect(
+      optionsOf().fsChanges?.push?.("key", new Uint8Array([1])),
+    ).rejects.toThrow();
     wrapper.unmount();
   });
 

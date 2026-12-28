@@ -1,44 +1,48 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // Re-imported per case below, but the bases are the same strings either way.
-import {
-  CDN_BASE as CDN,
-  LOCAL_BASE as LOCAL,
-  RUNTIME_FILES,
-} from "./jsDosRuntime";
+import { CDN_BASE as CDN, LOCAL_BASE as LOCAL } from "./jsDosRuntime";
 
 const mocks = vi.hoisted(() => ({
   isJsResource: vi.fn(),
-  fetch: vi.fn(),
+  loadScript: vi.fn(),
 }));
 
-vi.mock("@/utils/scriptLoader", () => ({ isJsResource: mocks.isJsResource }));
+vi.mock("@/utils/scriptLoader", () => ({
+  isJsResource: mocks.isJsResource,
+  loadScript: mocks.loadScript,
+}));
 
-// The loader is a module-level singleton, so each case starts from one that has
-// never loaded.
+// The loader is a module-level singleton, so each case starts from a document
+// that has never loaded it.
 async function loadFresh() {
   vi.resetModules();
   return import("./jsDosRuntime");
 }
 
+// Intercepted rather than inserted: a real <link> would have the test
+// environment go out and fetch the stylesheet.
+beforeEach(() => {
+  vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+});
+
+function stylesheets(): string[] {
+  return vi
+    .mocked(document.head.appendChild)
+    .mock.calls.map(([node]) => (node as Element).getAttribute("href") ?? "");
+}
+
 beforeEach(() => {
   mocks.isJsResource.mockResolvedValue(true);
-  mocks.fetch.mockReset();
-  mocks.fetch.mockImplementation((url: string) =>
-    Promise.resolve(new Response(url)),
-  );
-  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.loadScript.mockResolvedValue(undefined);
 });
 
 describe("loadJsDosRuntime", () => {
-  it("serves every file from the local assets when they are present", async () => {
+  it("serves the runtime from the local assets when they are present", async () => {
     const { loadJsDosRuntime } = await loadFresh();
 
-    const runtime = await loadJsDosRuntime();
-
-    expect(Object.keys(runtime)).toEqual([...RUNTIME_FILES]);
-    await expect(runtime["js-dos.js"].text()).resolves.toBe(
-      `${LOCAL}/js-dos.js`,
-    );
+    await expect(loadJsDosRuntime()).resolves.toBe(LOCAL);
+    expect(mocks.loadScript).toHaveBeenCalledWith(`${LOCAL}/js-dos.js`);
+    expect(stylesheets()).toContain(`${LOCAL}/js-dos.css`);
   });
 
   // Slim images and the Vite dev server ship no local copy, and both answer a
@@ -47,31 +51,33 @@ describe("loadJsDosRuntime", () => {
     mocks.isJsResource.mockResolvedValue(false);
     const { loadJsDosRuntime } = await loadFresh();
 
-    const runtime = await loadJsDosRuntime();
-
-    for (const path of RUNTIME_FILES) {
-      await expect(runtime[path].text()).resolves.toBe(`${CDN}/${path}`);
-    }
+    await expect(loadJsDosRuntime()).resolves.toBe(CDN);
+    expect(mocks.loadScript).toHaveBeenCalledWith(`${CDN}/js-dos.js`);
+    expect(stylesheets()).toContain(`${CDN}/js-dos.css`);
   });
 
-  it("loads once however many views ask", async () => {
+  // Views can mount in the same document either side of the first load
+  // resolving, and neither order may inject a second runtime.
+  it("injects once however many views ask", async () => {
     const { loadJsDosRuntime } = await loadFresh();
 
-    const [first, second] = await Promise.all([
+    const concurrent = await Promise.all([
       loadJsDosRuntime(),
       loadJsDosRuntime(),
     ]);
-    await expect(loadJsDosRuntime()).resolves.toBe(first);
+    await expect(loadJsDosRuntime()).resolves.toBe(LOCAL);
 
-    expect(second).toBe(first);
-    expect(mocks.fetch).toHaveBeenCalledTimes(RUNTIME_FILES.length);
+    expect(concurrent).toEqual([LOCAL, LOCAL]);
+    expect(mocks.loadScript).toHaveBeenCalledOnce();
   });
 
   it("lets a later view retry after a failed load", async () => {
-    mocks.fetch.mockResolvedValueOnce(new Response(null, { status: 502 }));
+    mocks.loadScript.mockRejectedValueOnce(new Error("network"));
     const { loadJsDosRuntime } = await loadFresh();
 
-    await expect(loadJsDosRuntime()).rejects.toThrow("Failed loading");
-    await expect(loadJsDosRuntime()).resolves.toHaveProperty("js-dos.js");
+    await expect(loadJsDosRuntime()).rejects.toThrow("network");
+    await expect(loadJsDosRuntime()).resolves.toBe(LOCAL);
+
+    expect(mocks.loadScript).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,18 +1,12 @@
 <script setup lang="ts">
 import { useEventListener } from "@vueuse/core";
-import {
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-} from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import PlayerShell from "@/components/Player/PlayerShell.vue";
 import { useConfirm } from "@/composables/useConfirm";
 import { useDeviceSaveSync } from "@/composables/useDeviceSaveSync";
+import { useFullscreenFallback } from "@/composables/useFullscreenFallback";
 import { useFullscreenPref } from "@/composables/useFullscreenPref";
 import { useIsAlive } from "@/composables/useIsAlive";
 import {
@@ -22,7 +16,6 @@ import {
 } from "@/composables/useIsolatedLaunch";
 import { usePlaySession } from "@/composables/usePlaySession";
 import { usePlayerExit } from "@/composables/usePlayerExit";
-import { usePlayerFullscreen } from "@/composables/usePlayerFullscreen";
 import { usePlayerHero } from "@/composables/usePlayerHero";
 import { useSnackbar } from "@/composables/useSnackbar";
 import { usePlayingWhile } from "@/composables/useStageActive";
@@ -32,52 +25,32 @@ import romApi from "@/services/api/rom";
 import { AUTOSAVE_SLOT } from "@/services/api/save";
 import storeAuth from "@/stores/auth";
 import type { DetailedRom } from "@/stores/roms";
+import type { JsDosProps } from "@/types/js-dos";
 import { getDownloadPath, jsDosBundleFileIds } from "@/utils";
-import { focusFromInput } from "@/utils/autofocus";
-import {
-  JSDOS_ALLOW,
-  JSDOS_SANDBOX,
-  jsDosDocument,
-  startJsDos,
-  type JsDosLaunch,
-  type JsDosPlayer,
-} from "./jsDosFrame";
-import { loadJsDosRuntime, type JsDosRuntime } from "./jsDosRuntime";
-import {
-  forgetLegacyChanges,
-  jsDosChangesKey,
-  openBundle,
-  readJsDosSettings,
-  readLegacyChanges,
-  writeJsDosSetting,
-} from "./jsDosStorage";
+import type { PlayerSaveFile } from "@/utils/saveSync";
+import { loadJsDosRuntime } from "./jsDosRuntime";
 
 const { t } = useI18n();
 const authStore = storeAuth();
 const { fullscreenOnPlay } = useFullscreenPref();
+useFullscreenFallback();
 const playSession = usePlaySession();
 const snackbar = useSnackbar();
 const confirm = useConfirm();
 const alive = useIsAlive();
-const exit = usePlayerExit();
+// An isolated document cannot host the rest of the app, so a player that ran
+// hands the tab back a fresh one.
+let runtimeBound = false;
+const exit = usePlayerExit(() => runtimeBound);
 
 const rom = shallowRef<DetailedRom | null>(null);
 const gameRunning = ref(false);
 usePlayingWhile(gameRunning);
 const quitting = ref(false);
 const preparing = ref(false);
-const frame = ref<HTMLIFrameElement | null>(null);
-// Set once at launch: a new value would reload the frame and lose the game.
-const frameDocument = ref("");
-const {
-  isFullscreen,
-  enter: enterFullscreen,
-  exit: exitFullscreen,
-} = usePlayerFullscreen(frame);
+const stage = ref<HTMLDivElement | null>(null);
 
-let launch: JsDosLaunch | null = null;
-let changes: Uint8Array | null = null;
-let dos: JsDosPlayer | null = null;
+let dos: JsDosProps | null = null;
 const saveSync = useDeviceSaveSync({ emulator: "jsdos" });
 
 const { romId, heroRom, title, platformLabel } = usePlayerHero(rom);
@@ -89,13 +62,46 @@ const {
   relaunch: relaunchIsolated,
 } = useIsolatedLaunch<true>("jsdos", romId, isRelaunchMarker);
 
-// Only the top document can keep these keys from the browser, Escape included,
-// while a game is in fullscreen.
-interface KeyboardLock {
-  lock?: (keys: string[]) => Promise<void>;
-  unlock?: () => void;
+// The browser storage js-dos kept saves in before they synced; js-dos itself
+// would share them between accounts, hence the user in the key.
+function legacyChangesKey(userId: number, id: number): string {
+  return `romm-user-${userId}-rom-${id}.changes`;
 }
-const { keyboard } = navigator as { keyboard?: KeyboardLock };
+
+async function legacyChangesDir(): Promise<FileSystemDirectoryHandle> {
+  const root = await navigator.storage.getDirectory();
+  const jsdos = await root.getDirectoryHandle("jsdos");
+  return jsdos.getDirectoryHandle("saves");
+}
+
+async function readLegacyChanges(
+  key: string,
+  fileName: string,
+): Promise<PlayerSaveFile[]> {
+  try {
+    const handle = await (await legacyChangesDir()).getFileHandle(key);
+    const file = await handle.getFile();
+    return [
+      {
+        slot: AUTOSAVE_SLOT,
+        fileName,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        updatedAt: file.lastModified,
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+// Once carried into the synced copy it would only overwrite newer progress.
+async function forgetLegacyChanges(key: string) {
+  try {
+    await (await legacyChangesDir()).removeEntry(key);
+  } catch {
+    // Nothing was kept there.
+  }
+}
 
 async function onPlay() {
   const currentRom = rom.value;
@@ -107,17 +113,25 @@ async function onPlay() {
     return;
   }
 
-  // Resolves at once when the mount-time load already landed.
-  let runtime: JsDosRuntime;
+  // Resolves at once when the mount-time load already landed, and waits for it
+  // otherwise, so the emulator payloads always follow the base it served from.
+  let assetBase: string;
   try {
-    runtime = await loadJsDosRuntime();
+    assetBase = await loadJsDosRuntime();
   } catch {
     snackbar.error(t("play.stream-error-generic"));
     return;
   }
+  // Preserve narrowing across nextTick().
+  const dosFactory = window.Dos;
+  if (!dosFactory) {
+    snackbar.error(t("play.stream-error-generic"));
+    return;
+  }
 
-  const key = jsDosChangesKey(userId, currentRom.id);
+  const key = legacyChangesKey(userId, currentRom.id);
   const fileName = `${currentRom.fs_name_no_ext}.changes`;
+  let changes: Uint8Array | null;
   preparing.value = true;
   try {
     const legacy = await readLegacyChanges(key, fileName);
@@ -134,94 +148,60 @@ async function onPlay() {
   if (!alive.value) return;
 
   saveSync.start();
-  launch = {
-    runtime,
-    bundleUrl: getDownloadPath({
+  gameRunning.value = true;
+
+  await nextTick();
+  if (!stage.value) {
+    gameRunning.value = false;
+    return;
+  }
+
+  // DOSBox-X provides Windows support.
+  runtimeBound = true;
+  dos = dosFactory(stage.value, {
+    url: getDownloadPath({
       rom: currentRom,
       fileIDs: jsDosBundleFileIds(currentRom),
       purpose: "play",
     }),
-    changesKey: key,
-    settings: readJsDosSettings(),
-  };
-  frameDocument.value = jsDosDocument();
-  gameRunning.value = true;
-
-  await nextTick();
-  // Asked for here, while the click on Play still allows it.
-  if (fullscreenOnPlay.value) void enterFullscreen();
-  // Denied where another player holds it, or outside fullscreen support.
-  void keyboard?.lock?.(["KeyW", "Escape"]).catch(() => undefined);
-}
-
-async function pushChanges(bytes: Uint8Array) {
-  const target = rom.value;
-  if (!target) return;
-  changes = bytes;
-  await saveSync.capture([
-    {
-      slot: AUTOSAVE_SLOT,
-      fileName: `${target.fs_name_no_ext}.changes`,
-      bytes,
-      updatedAt: Date.now(),
+    backend: "dosboxX",
+    backendLocked: true,
+    pathPrefix: `${assetBase}/emulators/`,
+    autoStart: true,
+    autoSave: true,
+    // js-dos calls exitFullscreen() unguarded when this is false, which
+    // rejects if the document was never fullscreen. Only ever opt in.
+    ...(fullscreenOnPlay.value ? { fullScreen: true } : {}),
+    // The changes live in RomM's synced copy, never in js-dos's own storage.
+    fsChanges: {
+      local: false,
+      urlToKey: () => Promise.resolve(key),
+      pull: () => Promise.resolve(changes),
+      push: async (_key, bytes) => {
+        changes = bytes;
+        await saveSync.capture([
+          { slot: AUTOSAVE_SLOT, fileName, bytes, updatedAt: Date.now() },
+        ]);
+        if (!(await saveSync.push())) throw new Error("Save upload failed");
+      },
     },
-  ]);
-  if (!(await saveSync.push())) throw new Error("Save upload failed");
-}
-
-async function setFullscreen(on: boolean): Promise<boolean> {
-  await (on ? enterFullscreen() : exitFullscreen());
-  return isFullscreen.value;
-}
-
-// Nothing is running, so give the launch view back for another try.
-function abortPlay(reason: string) {
-  console.error("[js-dos] Start failed", reason);
-  snackbar.error(t("play.stream-error-generic"));
-  stopDos();
-  saveSync.stop();
-  frameDocument.value = "";
-  gameRunning.value = false;
-}
-
-function onFrameLoad() {
-  const view = frame.value?.contentWindow;
-  const target = rom.value;
-  if (!view || !target) return;
-  if (!launch) {
-    // The page js-dos ran in is gone, and what it had not saved with it.
-    dos?.close();
-    return;
-  }
-
-  const { bundleUrl } = launch;
-  dos = startJsDos(view, launch, {
-    openBundle: () => openBundle(bundleUrl),
-    pullChanges: () => changes,
-    pushChanges,
-    setFullscreen,
-    writeSetting: writeJsDosSetting,
-    started: () => playSession.start(target),
-    failed: abortPlay,
   });
-  launch = null;
-  if (isFullscreen.value) dos.fullscreenChanged(true);
-  // Browsers deliver keyboard input only to the focused frame.
-  focusFromInput(frame.value);
-}
+  // Hide the dos.zone cloud integration.
+  dos.setNoCloud(true);
 
-watch(isFullscreen, (on) => dos?.fullscreenChanged(on));
+  playSession.start(currentRom);
+}
 
 function stopDos() {
   const handle = dos;
   dos = null;
   if (!handle) return;
-  handle.stop();
-  handle.close();
-  keyboard?.unlock?.();
+  void handle.stop().catch((error) => {
+    console.error("[js-dos] Stop failed", error);
+  });
 }
 
-async function saveQuietly(handle: JsDosPlayer) {
+async function saveQuietly(handle: JsDosProps) {
   try {
     return await handle.save();
   } catch (error) {
@@ -251,7 +231,6 @@ async function leavePlayer(destination: string) {
     });
     if (!discard) {
       quitting.value = false;
-      focusFromInput(frame.value);
       return;
     }
   }
@@ -308,25 +287,14 @@ onBeforeUnmount(teardown);
     </template>
 
     <template #stage>
-      <iframe
-        v-if="frameDocument"
-        ref="frame"
-        class="r-jsdos__stage"
-        :srcdoc="frameDocument"
-        :sandbox="JSDOS_SANDBOX"
-        :title="title"
-        :allow="JSDOS_ALLOW"
-        @load="onFrameLoad"
-      />
+      <div ref="stage" class="r-jsdos__stage" />
     </template>
   </PlayerShell>
 </template>
 
 <style scoped>
 .r-jsdos__stage {
-  display: block;
   width: 100%;
   height: 100%;
-  border: 0;
 }
 </style>

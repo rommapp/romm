@@ -1,18 +1,19 @@
 <script setup lang="ts">
-// Ruffle: v2 shell for Flash ROMs. The emulator runs in a frame of its own
-// (`utils/ruffleFrame`). No shared state with EJS: Flash has its own config.
+// Ruffle: v2 shell for Flash ROMs. The Ruffle injection (script loader,
+// createPlayer, fullscreen) is ported verbatim from
+// `src/views/Player/RuffleRS/Base.vue` so playback stays identical; only the
+// chrome is v2. No shared state with EJS: Flash has its own config.
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import PlayerShell from "@/components/Player/PlayerShell.vue";
 import { useDeviceSaveSync } from "@/composables/useDeviceSaveSync";
+import { useFullscreenFallback } from "@/composables/useFullscreenFallback";
 import { useFullscreenPref } from "@/composables/useFullscreenPref";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { usePlaySession } from "@/composables/usePlaySession";
 import { usePlayerExit } from "@/composables/usePlayerExit";
-import { usePlayerFullscreen } from "@/composables/usePlayerFullscreen";
 import { usePlayerHero } from "@/composables/usePlayerHero";
-import { useSnackbar } from "@/composables/useSnackbar";
 import { usePlayingWhile } from "@/composables/useStageActive";
 import { useUnloadGuard } from "@/composables/useUnloadGuard";
 import { userStorage } from "@/composables/useUserLocalStorage";
@@ -23,13 +24,6 @@ import type { DetailedRom } from "@/stores/roms";
 import { colorCanvas } from "@/tokens";
 import type { RuffleSourceAPI } from "@/types/ruffle";
 import { getDownloadPath } from "@/utils";
-import { focusFromInput } from "@/utils/autofocus";
-import {
-  openRuffle,
-  RUFFLE_SANDBOX,
-  ruffleDocument,
-  type RuffleWindow,
-} from "@/utils/ruffleFrame";
 import {
   readRuffleSaves,
   decodeRuffleStorage,
@@ -45,15 +39,16 @@ import {
 } from "@/utils/ruffleSaves";
 import type { PlayerSaveFile } from "@/utils/saveSync";
 
+const RUFFLE_VERSION = "0.2.0-nightly.2025.8.14";
 const DEFAULT_BACKGROUND_COLOR = colorCanvas.bgDeep;
 
 type RufflePlayer = ReturnType<RuffleSourceAPI["createPlayer"]>;
 
 const { t } = useI18n();
 const { fullscreenOnPlay } = useFullscreenPref();
+useFullscreenFallback();
 const playSession = usePlaySession();
 const exit = usePlayerExit();
-const snackbar = useSnackbar();
 const alive = useIsAlive();
 
 const rom = shallowRef<DetailedRom | null>(null);
@@ -65,23 +60,32 @@ const backgroundColor = ref<string>(DEFAULT_BACKGROUND_COLOR);
 
 useUnloadGuard(gameRunning);
 
+declare global {
+  interface Window {
+    RufflePlayer: {
+      version: string;
+      newestSourceName: () => string | null;
+      init: () => void;
+      newest: () => RuffleSourceAPI | null;
+      satisfying: (requirementString: string) => RuffleSourceAPI | null;
+      localCompatible: () => RuffleSourceAPI | null;
+      local: () => RuffleSourceAPI | null;
+      superseded: () => void;
+    };
+  }
+}
+
+window.RufflePlayer = window.RufflePlayer || {};
+
 const { romId, heroRom, title, platformLabel } = usePlayerHero(rom);
 
-let ruffle: RuffleSourceAPI | null = null;
 let player: RufflePlayer | null = null;
 let swfUrl = "";
-const frame = ref<HTMLIFrameElement | null>(null);
-// Set once at launch: a new value would reload the frame and lose the game.
-const frameDocument = ref("");
-const { enter: enterFullscreen } = usePlayerFullscreen(frame);
 const host = window.location.hostname;
 
 // Nothing is running, so drop the guard and the input mute the launch armed.
 function abortPlay() {
-  snackbar.error(t("play.parchment-load-failed"));
   gameRunning.value = false;
-  frameDocument.value = "";
-  ruffle = null;
 }
 
 function storedSaves(): RuffleSaves {
@@ -157,37 +161,37 @@ async function prepareSaves(target: DetailedRom) {
   }
 }
 
-// Browsers hand keys only to the focused frame, and Ruffle hands them to a game
-// only while its own element has the focus.
-async function focusGame() {
-  // Ruffle misses a focus that lands while it is still sending the event.
-  await nextTick();
-  if (quitting.value) return;
-  focusFromInput(frame.value);
-  focusFromInput(player);
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Ruffle sends the player's session along, so a game's requests to RomM go nowhere,
+// except for its own file. The page's content policy blocks other servers.
+function blockedRequests(): [RegExp, string][] {
+  const { origin, href } = new URL(swfUrl, window.location.href);
+  const own = escapeRegExp(href.slice(origin.length));
+  return [[new RegExp(`^${escapeRegExp(origin)}(?!${own}$)`), "data:,"]];
 }
 
 function mountPlayer(): boolean {
-  const container = frame.value?.contentDocument?.body;
+  const ruffle = window.RufflePlayer.newest();
+  const container = document.getElementById("r-ruffle-stage");
   if (!ruffle || !container) return false;
 
   const created = ruffle.createPlayer();
   container.appendChild(created);
-  // Behind Ruffle's splash screen the element takes no focus.
-  created.addEventListener("loadeddata", () => void focusGame(), {
-    once: true,
-  });
   void created.load({
     allowFullScreen: true,
+    allowScriptAccess: false,
     autoplay: "on",
     backgroundColor: backgroundColor.value,
     forceAlign: true,
     forceScale: true,
     letterbox: "on",
     openUrlMode: "confirm",
-    // A game's calls into the page would not be bound by the frame's policy.
-    allowScriptAccess: false,
+    publicPath: "/assets/ruffle/",
     url: swfUrl,
+    urlRewriteRules: blockedRequests(),
   });
   created.style.width = "100%";
   created.style.height = "100%";
@@ -211,28 +215,21 @@ async function onPlay() {
 
   await prepareSaves(target);
   if (!alive.value || !gameRunning.value) return;
-  frameDocument.value = ruffleDocument(swfUrl);
   await nextTick();
-  // Asked for here, while the click on Play still allows it.
-  if (fullscreenOnPlay.value) void enterFullscreen();
-}
 
-async function onFrameLoad() {
-  const view = frame.value?.contentWindow as RuffleWindow | null | undefined;
-  const target = rom.value;
-  // A link a game opens in its own frame loads that frame again.
-  if (!view || !target || ruffle || quitting.value) return;
-
-  ruffle = await openRuffle(view);
-  if (!alive.value || quitting.value) return;
   if (!mountPlayer()) {
     abortPlay();
     return;
   }
+
   // Start timing the session only once playback is actually under way, so a
   // failed player creation / load records nothing. The session is ingested
   // on unmount, which is what updates last_played / now_playing / status.
   playSession.start(target);
+
+  if (player?.fullscreenEnabled && fullscreenOnPlay.value) {
+    player.enterFullscreen();
+  }
 }
 
 async function leavePlayer(leave: () => void) {
@@ -244,8 +241,8 @@ async function leavePlayer(leave: () => void) {
   if (!(await saveSync.flush())) {
     if (!(await saveSync.confirmDiscard())) {
       // The player is gone, so staying restarts the game on its saves.
-      quitting.value = false;
       mountPlayer();
+      quitting.value = false;
       return;
     }
   }
@@ -290,6 +287,15 @@ onMounted(async () => {
     );
     if (storedColor) backgroundColor.value = storedColor;
   }
+
+  const script = document.createElement("script");
+  script.src = "/assets/ruffle/ruffle.js";
+  script.onerror = () => {
+    const fallback = document.createElement("script");
+    fallback.src = `https://unpkg.com/@ruffle-rs/ruffle@${RUFFLE_VERSION}/ruffle.js`;
+    document.body.appendChild(fallback);
+  };
+  document.body.appendChild(script);
 });
 
 onBeforeUnmount(() => {
@@ -341,16 +347,7 @@ onBeforeUnmount(() => {
     </template>
 
     <template #stage>
-      <iframe
-        v-if="frameDocument"
-        ref="frame"
-        class="r-ruffle__stage"
-        :srcdoc="frameDocument"
-        :sandbox="RUFFLE_SANDBOX"
-        :title="title"
-        allow="autoplay; fullscreen; gamepad"
-        @load="onFrameLoad"
-      />
+      <div id="r-ruffle-stage" class="r-ruffle__stage" />
     </template>
   </PlayerShell>
 </template>
@@ -410,9 +407,8 @@ onBeforeUnmount(() => {
 }
 
 .r-ruffle__stage {
-  display: block;
   width: 100%;
   height: 100%;
-  border: 0;
+  --splash-screen-background: none;
 }
 </style>
