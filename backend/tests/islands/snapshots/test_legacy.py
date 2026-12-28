@@ -1,12 +1,18 @@
+import weakref
+
 import pytest
-from tests.factories import make_save
+from sqlalchemy import event
+from tests.factories import make_rom, make_rom_file, make_save
 
 from handler.database import db_rom_handler, db_save_handler
+from handler.database.base_handler import sync_session
+from islands.snapshots import queries
 from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.legacy.slots import channel_label, may_load, sync_file
 from models.assets import Save
 from models.channel import Channel
+from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User
 
@@ -174,6 +180,41 @@ def test_a_channel_on_a_file_the_rom_no_longer_holds_is_not_the_slots(
     save = make_save(rom, admin_user, "a.srm", slot="autosave")
 
     assert save.channel_id is not None and save.channel_id != gone.id
+
+
+def test_slots_are_looked_up_without_holding_every_games_files(
+    platform: Platform, admin_user: User, monkeypatch: pytest.MonkeyPatch
+):
+    """An extracted game can have many thousands of files, and a sync names many games."""
+    monkeypatch.setattr(queries, "_FILE_BATCH_SIZE", 2)
+    games = [make_rom(platform, f"Game {n}") for n in range(6)]
+    channels = {}
+    for game in games:
+        files = [
+            make_rom_file(game, f"{n}.bin", sha1_hash=f"{game.id:039d}{n}")
+            for n in range(4)
+        ]
+        # Not the sync file, so its channel is only found by the game's other files.
+        channel = _channel(admin_user, game, FileKey.of_file(files[-1]))
+        channels[(game.id, "autosave")] = channel.id
+    alive: weakref.WeakSet[RomFile] = weakref.WeakSet()
+    most = 0
+
+    def loaded(file: RomFile, _: object) -> None:
+        nonlocal most
+        alive.add(file)
+        most = max(most, len(alive))
+
+    event.listen(RomFile, "load", loaded)
+    try:
+        with sync_session() as session:
+            found = queries.channels_for_slots(session, admin_user.id, channels)
+    finally:
+        event.remove(RomFile, "load", loaded)
+
+    assert found == channels
+    # One game's files, the last of the game before and a batch read ahead.
+    assert 0 < most <= 10
 
 
 def test_moving_a_save_out_of_its_slot_makes_it_a_backup(
