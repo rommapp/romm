@@ -251,3 +251,32 @@ def test_cores_decide_before_emulators_and_naming_nothing_loads(
     save = Save(core=core, emulator=emulator)
 
     assert may_load(save, emulators, cores) is loads
+
+
+def test_a_channels_file_is_found_without_reading_the_games_other_files(
+    rom: Rom, admin_user: User, game_file: RomFile
+):
+    for n in range(4):
+        make_rom_file(rom, f"{n}.bin")
+    by_hash = _channel(
+        admin_user, rom, FileKey(game_file.sha1_hash, "Old name.sfc", 1024)
+    )
+    by_name = _channel(
+        admin_user, rom, FileKey(None, game_file.file_name, game_file.file_size_bytes)
+    )
+    loaded: list[str] = []
+
+    def load(file: RomFile, _: object) -> None:
+        loaded.append(file.file_name)
+
+    event.listen(RomFile, "load", load)
+    try:
+        found = db_snapshot_handler.get_channel_files([by_hash, by_name])
+    finally:
+        event.remove(RomFile, "load", load)
+
+    assert {id: file.id for id, file in found.items()} == {
+        by_hash.id: game_file.id,
+        by_name.id: game_file.id,
+    }
+    assert loaded == [game_file.file_name]

@@ -638,9 +638,19 @@ class DBSnapshotsHandler(DBBaseHandler):
         rom_ids = {c.rom_id for c in channels if c.rom_id is not None}
         if not rom_ids:
             return {}
+        keys = [FileKey.of_channel(c) for c in channels]
         files_by_rom: dict[int, list[RomFile]] = {}
+        # Only the files that could match, as an extracted game can have many thousands.
         for rom_file in session.scalars(
-            select(RomFile).where(RomFile.rom_id.in_(rom_ids)).order_by(RomFile.id)
+            select(RomFile)
+            .where(
+                RomFile.rom_id.in_(rom_ids),
+                or_(
+                    RomFile.sha1_hash.in_({k.sha1 for k in keys if k.sha1}),
+                    RomFile.file_name.in_({k.name for k in keys}),
+                ),
+            )
+            .order_by(RomFile.id)
         ).all():
             files_by_rom.setdefault(rom_file.rom_id, []).append(rom_file)
         found: dict[uuid.UUID, RomFile] = {}
