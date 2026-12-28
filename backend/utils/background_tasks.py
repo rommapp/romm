@@ -8,7 +8,7 @@ from logger.logger import log
 _background_tasks: set[asyncio.Task[Any]] = set()
 
 
-def fire_and_forget(coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+def fire_and_forget[T](coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     """Schedule a coroutine without awaiting it."""
     task = asyncio.create_task(coro)
     _background_tasks.add(task)
