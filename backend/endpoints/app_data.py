@@ -25,6 +25,11 @@ router = APIRouter(
     prefix="/users/me/appdata",
     tags=["users"],
 )
+# Outside the prefix above, where `pinned` would read as a namespace.
+pinned_router = APIRouter(
+    prefix="/users/me/appdata-pinned",
+    tags=["users"],
+)
 
 NamespacePath = Annotated[
     str,
@@ -48,12 +53,10 @@ IfMatchHeader = Annotated[
         description="Act only if the stored value has this ETag. Send `*` to act if any value is stored."
     ),
 ]
-RevisionHashPath = Annotated[
-    str,
-    PathVar(
-        description="The revision's MD5 content hash.", pattern=APP_DATA_HASH_PATTERN
-    ),
-]
+
+OCTET_STREAM = {
+    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+}
 
 NOT_FOUND = {
     status.HTTP_404_NOT_FOUND: {
@@ -104,11 +107,7 @@ async def list_app_data(
     response_class=Response,
     responses={
         status.HTTP_200_OK: {
-            "content": {
-                "application/octet-stream": {
-                    "schema": {"type": "string", "format": "binary"}
-                }
-            },
+            "content": OCTET_STREAM,
             "description": "The stored bytes, with the ETag header set.",
         },
         status.HTTP_304_NOT_MODIFIED: {
@@ -143,67 +142,13 @@ async def get_app_data(
 
 
 @protected_route(
-    router.get,
-    "/{namespace}/{key}/revisions/{content_hash}",
-    [Scope.ME_READ],
-    response_class=Response,
-    responses={
-        status.HTTP_200_OK: {
-            "content": {
-                "application/octet-stream": {
-                    "schema": {"type": "string", "format": "binary"}
-                }
-            },
-            "description": "The archived revision's bytes, with the ETag header set.",
-        },
-        status.HTTP_304_NOT_MODIFIED: {
-            "description": "The archived revision's ETag matches `If-None-Match`."
-        },
-        status.HTTP_404_NOT_FOUND: {
-            "description": "No revision has this content hash for the namespace and key."
-        },
-    },
-)
-async def get_app_data_revision(
-    request: Request,
-    namespace: NamespacePath,
-    key: KeyPath,
-    content_hash: RevisionHashPath,
-    if_none_match: Annotated[
-        str | None,
-        Header(description="Skip the download if the archived revision has this ETag."),
-    ] = None,
-) -> Response:
-    """Download an archived app-data revision."""
-    loaded = await fs_app_data_handler.read_revision(
-        request.user, namespace, key, content_hash
-    )
-    if loaded is None:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            detail="No revision is stored under this namespace, key and content hash.",
-        )
-    data, entry = loaded
-    headers = {"ETag": _etag(entry.content_hash)}
-    if if_none_match is not None and etag_matches(if_none_match, entry.content_hash):
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-    return Response(
-        content=data, media_type="application/octet-stream", headers=headers
-    )
-
-
-@protected_route(
     router.put,
     "/{namespace}/{key}",
     [Scope.ME_WRITE],
     openapi_extra={
         "requestBody": {
             "required": True,
-            "content": {
-                "application/octet-stream": {
-                    "schema": {"type": "string", "format": "binary"}
-                }
-            },
+            "content": OCTET_STREAM,
         }
     },
     responses={
@@ -285,3 +230,54 @@ async def delete_app_data(
             status.HTTP_404_NOT_FOUND,
             detail="No value is stored under this namespace and key.",
         )
+
+
+@protected_route(
+    pinned_router.get,
+    "/{content_hash}",
+    [Scope.ME_READ],
+    response_class=Response,
+    responses={
+        status.HTTP_200_OK: {
+            "content": OCTET_STREAM,
+            "description": "The pinned bytes, with the ETag header set.",
+        },
+        status.HTTP_304_NOT_MODIFIED: {
+            "description": "The pinned value's ETag matches `If-None-Match`."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No pinned value has this content hash."
+        },
+    },
+)
+async def get_pinned_app_data(
+    request: Request,
+    content_hash: Annotated[
+        str,
+        PathVar(
+            description="The `appdata_hash` one of your saves records.",
+            pattern=APP_DATA_HASH_PATTERN,
+        ),
+    ],
+    if_none_match: Annotated[
+        str | None,
+        Header(description="Skip the download if you already hold this ETag."),
+    ] = None,
+) -> Response:
+    """Download the app data value a save was made with.
+
+    The server pins a value when a save records its hash, and keeps it after the
+    value's key is replaced or deleted, until none of your saves record the hash.
+    """
+    data = await fs_app_data_handler.read_pinned(request.user, content_hash)
+    if data is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="No pinned value has this content hash.",
+        )
+    headers = {"ETag": _etag(content_hash)}
+    if if_none_match is not None and etag_matches(if_none_match, content_hash):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(
+        content=data, media_type="application/octet-stream", headers=headers
+    )

@@ -23,7 +23,7 @@ from handler.database import (
 )
 from handler.database.base_handler import sync_session
 from handler.database.saves_handler import UnhashedVersions
-from handler.filesystem import fs_asset_handler
+from handler.filesystem import fs_app_data_handler, fs_asset_handler
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_screenshot, scan_state
 from islands.snapshots.db import db_snapshot_handler
@@ -241,6 +241,24 @@ async def remove_save(save: Save) -> None:
     )
     await remove_asset_file(save.full_path, "Save file")
     await release_thumbnail(screenshot)
+
+
+async def pin_app_data(user: User, content_hash: str) -> None:
+    """Keep the app data value a save was made with, so it outlives its key."""
+    if content_hash in await fs_app_data_handler.pinned_hashes(user):
+        return
+    await release_app_data_pins(user)
+    await fs_app_data_handler.pin(user, content_hash)
+
+
+async def release_app_data_pins(user: User) -> None:
+    """Drop the pinned app data values none of the user's saves record."""
+    # Listed before the saves are read, so a copy pinned meanwhile is not dropped.
+    pinned = await fs_app_data_handler.pinned_hashes(user)
+    if not pinned:
+        return
+    recorded = await asyncio.to_thread(db_save_handler.get_appdata_hashes, user.id)
+    await fs_app_data_handler.unpin(user, pinned.keys() - recorded)
 
 
 async def prune_save_slot(

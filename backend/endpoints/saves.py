@@ -41,7 +41,9 @@ from endpoints.roms import refresh_affected_smart_collections
 from handler.assets.store import (
     assert_backup,
     assert_backups,
+    pin_app_data,
     prune_save_slot,
+    release_app_data_pins,
     remove_save,
     rename_asset,
     reserve_version_name,
@@ -293,7 +295,10 @@ AppDataHashQuery = Annotated[
         description=(
             "The `content_hash` of the app data value the save was made with, such"
             " as the console identity at `identity/3ds`. If left out, the save"
-            " keeps its current value."
+            " keeps its current value. If one of your app data values has this"
+            " hash, the server keeps a copy of it at"
+            " `/api/users/me/appdata-pinned/{content_hash}` until none of your"
+            " saves record the hash."
         ),
     ),
 ]
@@ -575,6 +580,8 @@ async def add_save(
                 existing_by_hash = db_save_handler.update_save(
                     existing_by_hash.id, {"appdata_hash": appdata_hash}, touch=False
                 )
+            if appdata_hash is not None:
+                await pin_app_data(request.user, appdata_hash)
             # A retry still counts as an upload to the slot, so the cap applies.
             if keep is not None:
                 await prune_save_slot(
@@ -641,6 +648,9 @@ async def add_save(
         scanned_save.appdata_hash = appdata_hash
         scanned_save.origin_device_id = device.id if device else None
         db_save = db_save_handler.add_save(save=scanned_save)
+
+    if appdata_hash is not None:
+        await pin_app_data(request.user, appdata_hash)
 
     if device:
         _record_device_sync(device.id, db_save, request.user.id, content_hash)
@@ -1330,6 +1340,7 @@ async def update_save(
         db_save = db_save_handler.update_save(
             db_save.id, {"appdata_hash": appdata_hash}, touch=False
         )
+        await pin_app_data(request.user, appdata_hash)
 
     if screenshotFile and sanitized_screenshot_filename:
         await store_screenshot(
@@ -1540,6 +1551,9 @@ async def delete_saves(
             f"Deleting save {hl(save.file_name)} [{save.attached_rom.platform_slug}] from filesystem"
         )
         await remove_save(save)
+
+    if any(save.appdata_hash for save in owned):
+        await release_app_data_pins(request.user)
 
     refresh_affected_smart_collections(list(affected_rom_ids), membership_only=True)
 

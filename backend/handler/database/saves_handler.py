@@ -343,15 +343,15 @@ class DBSavesHandler(DBBaseHandler):
 
     @begin_session
     def get_appdata_hashes(
-        self, user_id: int, *, session: Session = INJECTED_SESSION
+        self, user_id: int, session: Session = INJECTED_SESSION
     ) -> set[str]:
-        """Return every app-data content hash referenced by the user's saves."""
+        """Return every app data hash the user's saves record."""
         query: Select[str | None] = (
             select(Save.appdata_hash)
             .where(Save.user_id == user_id, Save.appdata_hash.is_not(None))
             .distinct()
         )
-        return {value for value in session.scalars(query).all() if value is not None}
+        return {value for value in session.scalars(query) if value is not None}
 
     @begin_session
     def get_save_ids(
