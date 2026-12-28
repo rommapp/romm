@@ -6,7 +6,7 @@ import hashlib
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from tests.auth_helpers import bearer
 from tests.factories import make_save
 
@@ -309,7 +309,7 @@ def test_deleting_the_last_save_with_the_hash_releases_the_pin(
     _stamp(client, access_token, save, b"ONE")
     _stamp(client, access_token, other, b"ONE")
 
-    def delete(save_id: int) -> Response:
+    def delete(save_id: int):
         return client.post(
             "/api/saves/delete", json={"saves": [save_id]}, headers=bearer(access_token)
         )
