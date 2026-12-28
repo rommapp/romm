@@ -1,6 +1,6 @@
 #!/bin/bash
 # SessionStart hook for cloud sessions: runs dev-setup.sh, which also restarts
-# MariaDB since environment snapshots keep files but not running processes.
+# PostgreSQL since environment snapshots keep files but not running processes.
 
 if [[ ${CLAUDE_CODE_REMOTE-} != "true" ]]; then
 	exit 0

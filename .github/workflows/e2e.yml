@@ -55,16 +55,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
-      mariadb:
-        image: mariadb:13.1.2
+      postgresql:
+        image: postgres:19
         ports:
-          - 3306
+          - 5432
         env:
-          MYSQL_USER: romm_e2e
-          MYSQL_PASSWORD: passwd
-          MYSQL_DATABASE: romm_e2e
-          MYSQL_ROOT_PASSWORD: passwd
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
+          POSTGRES_USER: romm_e2e
+          POSTGRES_PASSWORD: passwd
+          POSTGRES_DB: romm_e2e
+        options: --health-cmd="pg_isready -h 127.0.0.1" --health-interval=5s --health-timeout=2s --health-retries=10
       valkey:
         image: valkey/valkey:9.0.9
         ports:
@@ -78,7 +77,7 @@ jobs:
       DB_NAME: romm_e2e
       DB_USER: romm_e2e
       DB_PASSWD: passwd
-      ROMM_DB_DRIVER: mariadb
+      ROMM_DB_DRIVER: postgresql
       REDIS_HOST: 127.0.0.1
       # Throwaway signing key for an ephemeral runner
       ROMM_AUTH_SECRET_KEY: "e2e0000000000000000000000000000000000000000000000000000000000000"
@@ -118,7 +117,7 @@ jobs:
       # than scanning it in place.
       - name: Stage the library fixture
         env:
-          MARIADB_PORT: ${{ job.services.mariadb.ports['3306'] }}
+          POSTGRES_PORT: ${{ job.services.postgresql.ports['5432'] }}
           VALKEY_PORT: ${{ job.services.valkey.ports['6379'] }}
         run: |
           mkdir -p "$RUNNER_TEMP/romm/resources" "$RUNNER_TEMP/romm/assets"
@@ -127,7 +126,7 @@ jobs:
           # config.yml declares.
           cp -R backend/romm_test/config "$RUNNER_TEMP/romm/config"
           echo "ROMM_BASE_PATH=$RUNNER_TEMP/romm" >> "$GITHUB_ENV"
-          echo "DB_PORT=$MARIADB_PORT" >> "$GITHUB_ENV"
+          echo "DB_PORT=$POSTGRES_PORT" >> "$GITHUB_ENV"
           echo "REDIS_PORT=$VALKEY_PORT" >> "$GITHUB_ENV"
 
       # A migration failure is its own red step rather than a confusing server-start failure.

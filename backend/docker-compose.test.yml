@@ -2,26 +2,16 @@
 # Usage: docker compose -f docker-compose.test.yml up -d
 #        uv run pytest
 services:
-  mariadb:
-    image: mariadb:13.1.2
+  postgresql:
+    image: postgres:19
     ports:
-      - "3306:3306"
+      - "5432:5432"
     environment:
-      MYSQL_USER: romm_test
-      MYSQL_PASSWORD: passwd
-      MYSQL_DATABASE: romm_test
-      MYSQL_ROOT_PASSWORD: passwd
+      POSTGRES_USER: romm_test
+      POSTGRES_PASSWORD: passwd
+      POSTGRES_DB: romm_test
     healthcheck:
-      test:
-        [
-          "CMD",
-          "mariadb-admin",
-          "ping",
-          "-h",
-          "127.0.0.1",
-          "-uroot",
-          "-ppasswd",
-        ]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "romm_test"]
       interval: 5s
       timeout: 2s
       retries: 10

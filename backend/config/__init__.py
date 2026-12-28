@@ -95,12 +95,15 @@ ROM_CONVERTO_CACHE_PATH: Final[str] = f"{CACHE_BASE_PATH}/converts"
 
 # DATABASE
 DB_HOST: Final[str | None] = _get_env("DB_HOST")
-DB_PORT: Final[int] = safe_int(_get_env("DB_PORT"), 3306)
 DB_USER: Final[str | None] = _get_env("DB_USER")
 DB_PASSWD: Final[str | None] = _get_env("DB_PASSWD")
 DB_NAME: Final[str] = _get_env("DB_NAME", "romm")
 DB_QUERY_JSON: Final[str | None] = _get_env("DB_QUERY_JSON")
+# An unset driver stays MariaDB, which installs that predate the setting run on.
 ROMM_DB_DRIVER: Final[str] = _get_env("ROMM_DB_DRIVER", "mariadb")
+DB_PORT: Final[int] = safe_int(
+    _get_env("DB_PORT"), 5432 if ROMM_DB_DRIVER == "postgresql" else 3306
+)
 # Kept under the idle `wait_timeout` a host may impose; -1 never recycles.
 DB_POOL_RECYCLE_SECONDS: Final[int] = safe_int(_get_env("DB_POOL_RECYCLE_SECONDS"), 300)
 

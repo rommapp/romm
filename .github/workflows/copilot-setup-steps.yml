@@ -11,13 +11,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
-      mariadb:
-        image: mariadb:13.1.2
+      postgresql:
+        image: postgres:19
         ports:
-          - 3306:3306
+          - 5432:5432
         env:
-          MYSQL_ROOT_PASSWORD: passwd
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
+          POSTGRES_PASSWORD: passwd
+        options: --health-cmd="pg_isready -h 127.0.0.1" --health-interval=5s --health-timeout=2s --health-retries=10
       valkey:
         image: valkey/valkey:9.0.9
         ports:
@@ -42,4 +42,6 @@ jobs:
         run: curl https://get.trunk.io -fsSL | bash -s -- -y
 
       - name: Set up test database
-        run: mysql --host 127.0.0.1 --port 3306 -uroot -ppasswd < backend/romm_test/setup.sql
+        env:
+          PGPASSWORD: passwd
+        run: psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f backend/romm_test/setup_postgresql.sql

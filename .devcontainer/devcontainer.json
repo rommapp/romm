@@ -4,7 +4,7 @@
   "service": "romm-dev",
   "workspaceFolder": "/app",
   "shutdownAction": "stopCompose",
-  "forwardPorts": [8443, 3000, 3306, 5000, 6379],
+  "forwardPorts": [8443, 3000, 5432, 5000, 6379],
   "portsAttributes": {
     "8443": {
       "label": "HTTPS Dev Server",
@@ -14,8 +14,8 @@
       "label": "Frontend Dev Server",
       "onAutoForward": "notify"
     },
-    "3306": {
-      "label": "MariaDB",
+    "5432": {
+      "label": "PostgreSQL",
       "onAutoForward": "silent"
     },
     "5000": {
