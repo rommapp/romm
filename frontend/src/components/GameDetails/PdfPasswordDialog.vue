@@ -7,7 +7,7 @@ import { RButton, RDialog, RForm, RTextField } from "@/lib";
 
 const props = defineProps<{
   modelValue: boolean;
-  /** The last password did not open the document. */
+  /** True when the last password did not open the document. */
   wrong: boolean;
   busy: boolean;
 }>();

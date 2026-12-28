@@ -21,7 +21,7 @@ const pageNumbers = computed(() =>
 
 const scroller = useTemplateRef("scroller");
 
-/** Scroll the current page's thumbnail to the middle, unless it shows already. */
+/** Scroll the current page's thumbnail to the middle, unless it is already visible. */
 function revealPage() {
   if (!scroller.value?.containerEl) return;
   const { containerEl, listStartPx, scrollStartPx, scrollTo } = scroller.value;

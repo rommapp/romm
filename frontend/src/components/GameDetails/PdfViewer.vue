@@ -118,7 +118,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   eventBus = bus;
   viewer = pdfViewer;
 
-  // PDF.js ignores a page change before this, so the controls wait for it.
+  // PDF.js ignores page changes before this event, so the controls wait for it.
   bus.on("pagesinit", () => {
     pdfDocument.value = pdfViewer.pdfDocument ?? null;
     // With this marker selected, PDF.js replaces the browser's copy with the
@@ -136,7 +136,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   bus.on("pagesloaded", () => {
     pagesSized.value = true;
   });
-  // The arrows and Tab move through the document, not from text to text.
+  // Keep text layers unfocusable, so Tab and the arrows don't stop at each one.
   bus.on("textlayerrendered", ({ source }: { source: PDFPageView }) => {
     const text = source.textLayer?.div;
     // PDF.js focuses the text a followed link leads to.
@@ -171,7 +171,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
 /** Fit the pages again, unless the reader has picked a zoom of their own. */
 function fitPages() {
   if (!alive.value || !viewer || !laidOut.value) return;
-  // Fitting scrolls to the last position it knows, so a page just turned to counts.
+  // Fitting scrolls to the last recorded position, so record the current one first.
   viewer.update();
   if (viewer.currentScaleValue === "auto") viewer.currentScaleValue = "auto";
   viewer.update();
@@ -234,7 +234,7 @@ function onPageInput(event: Event) {
 
 const ARROW_SCROLL_PX = 60;
 
-/** Scroll the pages; false when they are at that end already. */
+/** Scroll the pages. Returns false if they are already at that end. */
 function scrollPages(left: number, top: number): boolean {
   const container = containerEl.value;
   if (!container) return false;
@@ -252,8 +252,8 @@ function turnPage(pages: number): boolean {
   return true;
 }
 
-// The pad's arrows are synthetic, so the browser scrolls for none of them.
-// Zoomed in, a page pans to its edge before it turns.
+// The gamepad's arrow keys are synthetic, so the browser doesn't scroll for them.
+// When zoomed in, a page pans to its edge before it turns.
 function movePages(event: KeyboardEvent): boolean {
   switch (ARROW_DIRECTIONS[event.key]) {
     case "up":
@@ -271,7 +271,7 @@ function movePages(event: KeyboardEvent): boolean {
 
 useEventListener(containerEl, "keydown", (event: KeyboardEvent) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  // At the document's ends the key stays free to move the focus on.
+  // At either end of the document, the key is left free to move focus.
   if (pdfDocument.value && movePages(event)) event.preventDefault();
 });
 
@@ -711,7 +711,7 @@ async function restorePage(pdfViewer: PDFViewer) {
   gap: 2px;
   padding: 6px 10px;
 }
-/* Where one row is too narrow, the document's tools move to the next together. */
+/* When one row is too narrow, the document tools wrap to the next row together. */
 .r-pdfv__tools {
   display: flex;
   align-items: center;
@@ -754,7 +754,7 @@ html[data-bp~="xs"] .r-pdfv__spacer--center {
   color: var(--r-color-fg);
 }
 
-/* First and last page still cover the narrowest toolbar. */
+/* The narrowest toolbar has no room for previous and next, only first and last. */
 html[data-bp~="xs"] .r-pdfv__btn--step {
   display: none;
 }

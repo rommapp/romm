@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import sirv from "sirv";
 import type { Plugin } from "vite";
 
-// Each folder as served, and where the package keeps it.
+// Maps each served folder to its location in the package.
 const FOLDERS = {
   cmaps: "cmaps",
   iccs: "iccs",

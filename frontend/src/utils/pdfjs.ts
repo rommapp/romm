@@ -9,7 +9,7 @@ import {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import PdfjsWorker from "pdfjs-dist/legacy/build/pdf.worker.mjs?worker";
 
-// Reads the library above from a global as it loads, so it has to come second.
+// This module reads the library above from a global as it loads, so it comes second.
 export {
   EventBus,
   FindState,
@@ -21,7 +21,7 @@ export {
 
 const ASSETS = "/assets/pdfjs";
 
-/** Icons of the notes a document carries. */
+/** Where PDF.js loads the icons for a document's notes. */
 export const IMAGES_URL = `${ASSETS}/images/`;
 
 export { AnnotationMode };
@@ -34,7 +34,7 @@ export interface OpenPdf {
   close: () => void;
 }
 
-/** Asked again, with `wrong` set, until a password passed to `unlock` works. */
+/** Called when a PDF needs a password, then again with `wrong` set until one works. */
 export type AskPdfPassword = (
   unlock: (password: string) => void,
   wrong: boolean,
