@@ -1,5 +1,4 @@
-/* The parts of PDF.js's pdf_viewer.css that RomM's viewer shows: pages, the
-   selectable text over them, and links and notes. The full sheet also restyles
+/* The part of PDF.js's pdf_viewer.css in use, since the full sheet restyles
    :root for the whole app. The page is paper, so its colors ignore the theme. */
 
 .pdfViewer {

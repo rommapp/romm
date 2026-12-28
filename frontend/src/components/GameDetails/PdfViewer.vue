@@ -306,14 +306,19 @@ useEventListener(
 const sidebarOpen = ref(false);
 
 // ---------- Search ----------
+interface MatchesCount {
+  current: number;
+  total: number;
+}
+
 const findOpen = ref(false);
 const query = ref("");
-const matches = ref({ current: 0, total: 0 });
+const matches = ref<MatchesCount>({ current: 0, total: 0 });
 const notFound = ref(false);
 const findInput = useTemplateRef<HTMLInputElement>("findInput");
 
 interface FoundMatches {
-  matchesCount: { current: number; total: number };
+  matchesCount: MatchesCount;
 }
 
 function onMatchesCount({ matchesCount }: FoundMatches) {
@@ -811,7 +816,7 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
 .r-pdfv__find {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--r-space-1);
   padding: 6px 10px;
 }
 .r-pdfv__find-input {
@@ -824,7 +829,7 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
   color: var(--r-color-fg);
   font-family: inherit;
   font-size: var(--r-font-size-sm);
-  padding: 4px 8px;
+  padding: var(--r-space-1) var(--r-space-2);
 }
 .r-pdfv__find-input:focus {
   outline: none;
@@ -847,11 +852,11 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
 }
 .r-pdfv__sidebar {
   flex: 0 0 136px;
-  padding: 8px;
+  padding: var(--r-space-2);
 }
 html[data-bp~="xs"] .r-pdfv__sidebar {
   flex-basis: 112px;
-  padding: 4px;
+  padding: var(--r-space-1);
 }
 .r-pdfv__viewer {
   position: relative;

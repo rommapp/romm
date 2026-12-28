@@ -7,7 +7,13 @@ import PdfPasswordDialog from "./PdfPasswordDialog.vue";
 import PdfViewer from "./PdfViewer.vue";
 
 const mocks = vi.hoisted(() => ({
-  openPdf: vi.fn(),
+  openPdf:
+    vi.fn<
+      (
+        url: string,
+        askPassword: AskPdfPassword,
+      ) => { document: Promise<{ numPages: number }>; close: () => void }
+    >(),
   close: vi.fn(),
   restore: vi.fn(),
   setPage: vi.fn(),
@@ -359,7 +365,7 @@ describe("PdfViewer", () => {
       close: mocks.close,
     });
     const wrapper = await openViewer();
-    const ask = mocks.openPdf.mock.calls[0]![1] as AskPdfPassword;
+    const ask = mocks.openPdf.mock.calls[0]![1];
     const dialog = wrapper.getComponent(PdfPasswordDialog);
     const tried = vi.fn();
 
@@ -386,7 +392,7 @@ describe("PdfViewer", () => {
       close: mocks.close,
     });
     const wrapper = await openViewer();
-    const ask = mocks.openPdf.mock.calls[0]![1] as AskPdfPassword;
+    const ask = mocks.openPdf.mock.calls[0]![1];
     const dialog = wrapper.getComponent(PdfPasswordDialog);
     ask(vi.fn(), false);
     await nextTick();
