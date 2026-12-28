@@ -36,8 +36,8 @@ services:
         condition: service_healthy
         restart: true
 
-  # For new installs. If you already run RomM on MariaDB, keep your existing database service:
-  # PostgreSQL starts empty, and RomM does not copy your data across.
+  # For new installs. If you already run RomM on MariaDB, keep your existing Compose file, driver
+  # setting and database volume: PostgreSQL starts empty, and RomM does not copy your data across.
   romm-db:
     image: postgres:19
     container_name: romm-db
