@@ -27,7 +27,7 @@ async function draw() {
     const page = await props.document.getPage(props.pageNumber);
     if (!alive.value || !canvas.value || !root.value) return;
     const { width, height } = page.getViewport({ scale: 1 });
-    // A tall, narrow page would otherwise need a canvas of any height.
+    // Without the height limit, a tall, narrow page would need a huge canvas.
     const fit = Math.min(
       THUMBNAIL_WIDTH_PX / width,
       root.value.clientHeight / height,

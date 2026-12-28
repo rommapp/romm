@@ -121,8 +121,8 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   // PDF.js ignores page changes before this event, so the controls wait for it.
   bus.on("pagesinit", () => {
     pdfDocument.value = pdfViewer.pdfDocument ?? null;
-    // With this marker selected, PDF.js replaces the browser's copy with the
-    // Clipboard API, which plain HTTP lacks.
+    // When this marker is selected, PDF.js copies with the Clipboard API instead
+    // of the browser, and that API is missing on plain HTTP.
     if (!window.isSecureContext) {
       container.querySelector("#hiddenCopyElement")?.remove();
     }
@@ -279,7 +279,7 @@ function zoom(steps: number, origin?: [number, number]) {
   if (pdfDocument.value) viewer?.updateScale({ steps, origin });
 }
 
-// A trackpad pinch arrives as many small moves, which add up to each step.
+// A trackpad pinch arrives as many small wheel events, so they add up to a step.
 const WHEEL_STEP_PX = 10;
 let wheelPx = 0;
 
@@ -395,7 +395,7 @@ async function restorePage(pdfViewer: PDFViewer) {
   // so a page the user turned to in the meantime wins over the restore.
   const pageBeforeRestore = pdfViewer.currentPageNumber;
   const { lastPage } = await restore();
-  // Before this, a jump would land elsewhere, and that page would be saved.
+  // An earlier jump would land on the wrong page, which would then be saved.
   await until(() => laidOut.value && pagesSized.value).toBe(true);
   if (!alive.value) return;
   const userNavigated = pdfViewer.currentPageNumber !== pageBeforeRestore;

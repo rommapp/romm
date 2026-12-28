@@ -55,7 +55,7 @@ export function openPdf(url: string, askPassword: AskPdfPassword): OpenPdf {
   task.onPassword = (unlock: (password: string) => void, reason: number) =>
     askPassword(unlock, reason === PasswordResponses.INCORRECT_PASSWORD);
 
-  // PDF.js waits forever for a worker it was handed that never starts.
+  // If a worker passed to PDF.js never starts, PDF.js waits for it forever.
   const workerFailure = new Promise<never>((_, reject) => {
     port.addEventListener("error", ({ message }) =>
       reject(new Error(message || "The PDF.js worker did not start")),
