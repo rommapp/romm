@@ -81,10 +81,15 @@ class FSAppDataHandler:
     def __init__(self, assets: FSAssetsHandler) -> None:
         self._assets = assets
         self._locks: dict[int, asyncio.Lock] = {}
+        self._pin_locks: dict[int, asyncio.Lock] = {}
 
     # Serializes a user's writes within this process only; across workers they are best effort.
     def _lock(self, user: User) -> asyncio.Lock:
         return self._locks.setdefault(user.id, asyncio.Lock())
+
+    # Serializes a user's pins and releases, within this process only like writes.
+    def pin_lock(self, user: User) -> asyncio.Lock:
+        return self._pin_locks.setdefault(user.id, asyncio.Lock())
 
     def _root_path(self, user: User) -> str:
         return os.path.join(self._assets.user_folder_path(user), "appdata")
@@ -235,9 +240,11 @@ class FSAppDataHandler:
         async with self._lock(user):
             with suppress(FileNotFoundError):
                 await self._assets.remove_directory(self._root_path(user))
-        with suppress(FileNotFoundError):
-            await self._assets.remove_directory(self._pinned_root_path(user))
+        async with self.pin_lock(user):
+            with suppress(FileNotFoundError):
+                await self._assets.remove_directory(self._pinned_root_path(user))
         self._locks.pop(user.id, None)
+        self._pin_locks.pop(user.id, None)
 
     async def pinned_hashes(self, user: User) -> dict[str, int]:
         """Return the size in bytes of each pinned copy, by content hash."""

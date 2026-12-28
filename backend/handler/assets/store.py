@@ -245,15 +245,22 @@ async def remove_save(save: Save) -> None:
 
 async def pin_app_data(user: User, content_hash: str) -> None:
     """Keep the app data value a save was made with, so it outlives its key."""
-    if content_hash in await fs_app_data_handler.pinned_hashes(user):
-        return
-    await release_app_data_pins(user)
-    await fs_app_data_handler.pin(user, content_hash)
+    # Under the lock, so a release that read the saves before this one can't drop its copy.
+    async with fs_app_data_handler.pin_lock(user):
+        if content_hash in await fs_app_data_handler.pinned_hashes(user):
+            return
+        await _drop_unrecorded_pins(user)
+        await fs_app_data_handler.pin(user, content_hash)
 
 
 async def release_app_data_pins(user: User) -> None:
     """Drop the pinned app data values none of the user's saves record."""
-    # Listed before the saves are read, so a copy pinned meanwhile is not dropped.
+    async with fs_app_data_handler.pin_lock(user):
+        await _drop_unrecorded_pins(user)
+
+
+async def _drop_unrecorded_pins(user: User) -> None:
+    # Listed before the saves are read, so a copy another worker pins meanwhile is not dropped.
     pinned = await fs_app_data_handler.pinned_hashes(user)
     if not pinned:
         return

@@ -9,6 +9,8 @@ from tests.auth_helpers import bearer
 from tests.factories import make_save
 
 from config import APPDATA_MAX_USER_BYTES
+from handler.assets.store import pin_app_data, release_app_data_pins
+from handler.database import db_save_handler
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
 
@@ -349,6 +351,32 @@ def test_pins_past_the_limit_are_skipped(
         status.HTTP_404_NOT_FOUND
     )
     assert _pinned(client, access_token, b"123").content == b"123"
+
+
+async def test_a_save_stamped_during_a_release_keeps_its_pin(
+    admin_user, assets_dir, save, monkeypatch
+):
+    await fs_app_data_handler.write(admin_user, "argosy", "key", b"data")
+    assert await fs_app_data_handler.pin(admin_user, _md5(b"data"))
+    started, resume = asyncio.Event(), asyncio.Event()
+    unpin = fs_app_data_handler.unpin
+
+    async def slow_unpin(user, content_hashes):
+        started.set()
+        await resume.wait()
+        await unpin(user, content_hashes)
+
+    monkeypatch.setattr(fs_app_data_handler, "unpin", slow_unpin)
+    release = asyncio.create_task(release_app_data_pins(admin_user))
+    await started.wait()
+    db_save_handler.update_save(save.id, {"appdata_hash": _md5(b"data")}, touch=False)
+    pin = asyncio.create_task(pin_app_data(admin_user, _md5(b"data")))
+    # Long enough for an unserialized pin to see the copy the release is about to drop.
+    await asyncio.wait({pin}, timeout=0.2)
+    resume.set()
+    await asyncio.gather(release, pin)
+
+    assert await fs_app_data_handler.read_pinned(admin_user, _md5(b"data")) == b"data"
 
 
 async def test_delete_all_removes_the_users_pins(admin_user, assets_dir):
