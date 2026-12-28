@@ -247,7 +247,7 @@ async def pin_app_data(user: User, content_hash: str) -> None:
     """Keep the app data value a save was made with, so it outlives its key."""
     # Under the lock, so a release that read the saves before this one can't drop its copy.
     async with fs_app_data_handler.pin_lock(user):
-        if content_hash in await fs_app_data_handler.pinned_hashes(user):
+        if await fs_app_data_handler.is_pinned(user, content_hash):
             return
         await _drop_unrecorded_pins(user)
         await fs_app_data_handler.pin(user, content_hash)

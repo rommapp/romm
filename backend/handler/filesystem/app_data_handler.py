@@ -100,11 +100,13 @@ class FSAppDataHandler:
     def _pinned_root_path(self, user: User) -> str:
         return os.path.join(self._assets.user_folder_path(user), "appdata_pinned")
 
+    def _pinned_root(self, user: User) -> AnyioPath:
+        return AnyioPath(self._assets.validate_path(self._pinned_root_path(user)))
+
     def _pinned_file(self, user: User, content_hash: str) -> AnyioPath:
         if not _HASH_RE.fullmatch(content_hash):
             raise ValueError("The content hash is not an MD5.")
-        root = self._assets.validate_path(self._pinned_root_path(user))
-        return AnyioPath(root / content_hash)
+        return self._pinned_root(user) / content_hash
 
     def _file(self, user: User, namespace: str, key: str) -> Path:
         if not _is_name(namespace, APP_DATA_NAMESPACE_MAX_LENGTH) or not _is_name(
@@ -248,7 +250,7 @@ class FSAppDataHandler:
 
     async def pinned_hashes(self, user: User) -> dict[str, int]:
         """Return the size in bytes of each pinned copy, by content hash."""
-        root = self._pinned_file(user, "0" * 32).parent
+        root = self._pinned_root(user)
         sizes: dict[str, int] = {}
         if not await root.is_dir():
             return sizes
@@ -257,6 +259,9 @@ class FSAppDataHandler:
                 with suppress(FileNotFoundError):
                     sizes[file.name] = (await file.stat()).st_size
         return sizes
+
+    async def is_pinned(self, user: User, content_hash: str) -> bool:
+        return await self._pinned_file(user, content_hash).is_file()
 
     async def read_pinned(self, user: User, content_hash: str) -> bytes | None:
         try:

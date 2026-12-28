@@ -35,8 +35,12 @@ def _put(client, token, path="argosy/movable.sed", content=b"ONE", **headers):
     )
 
 
+def _md5(content: bytes) -> str:
+    return hashlib.md5(content).hexdigest()
+
+
 def _etag(content: bytes) -> str:
-    return f'"{hashlib.md5(content).hexdigest()}"'
+    return f'"{_md5(content)}"'
 
 
 def test_requires_auth(client):
@@ -207,10 +211,6 @@ async def test_delete_all_waits_for_a_write_in_progress(
 
 
 PINNED_URL = "/api/users/me/appdata-pinned"
-
-
-def _md5(content: bytes) -> str:
-    return hashlib.md5(content).hexdigest()
 
 
 def _stamp(client, token, save, content: bytes):
