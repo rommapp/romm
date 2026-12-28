@@ -23,7 +23,7 @@ from handler.database import (
 )
 from handler.database.base_handler import sync_session
 from handler.database.saves_handler import UnhashedVersions
-from handler.filesystem import fs_asset_handler
+from handler.filesystem import fs_app_data_handler, fs_asset_handler
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_screenshot, scan_state
 from islands.snapshots.db import db_snapshot_handler
@@ -275,6 +275,31 @@ async def remove_save(save: Save) -> None:
     )
     await remove_asset_file(save.full_path, "Save file")
     await release_thumbnail(screenshot)
+
+
+async def pin_app_data(user: User, content_hash: str) -> None:
+    """Keep a copy of the app data value with this hash for the saves that record it."""
+    # The lock keeps a release that read the saves before this one from deleting its copy.
+    async with fs_app_data_handler.pin_lock(user):
+        if await fs_app_data_handler.is_pinned(user, content_hash):
+            return
+        await _drop_unrecorded_pins(user)
+        await fs_app_data_handler.pin(user, content_hash)
+
+
+async def release_app_data_pins(user: User) -> None:
+    """Delete the pinned app data values that none of the user's saves record."""
+    async with fs_app_data_handler.pin_lock(user):
+        await _drop_unrecorded_pins(user)
+
+
+async def _drop_unrecorded_pins(user: User) -> None:
+    # List the copies before reading the saves, so a copy another worker pins in between is kept.
+    pinned = await fs_app_data_handler.pinned_sizes(user)
+    if not pinned:
+        return
+    recorded = await asyncio.to_thread(db_save_handler.get_appdata_hashes, user.id)
+    await fs_app_data_handler.unpin(user, pinned.keys() - recorded)
 
 
 async def prune_save_slot(

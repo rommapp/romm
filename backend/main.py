@@ -31,6 +31,7 @@ from config import (
     cors_allow_credentials,
 )
 from endpoints.activity import router as activity_router
+from endpoints.app_data import pinned_router as app_data_pinned_router
 from endpoints.app_data import router as app_data_router
 from endpoints.audit_events import router as audit_events_router
 from endpoints.auth import router as auth_router
@@ -252,6 +253,7 @@ app.include_router(activity_router, prefix="/api")
 app.include_router(audit_events_router, prefix="/api")
 app.include_router(user_router, prefix="/api")
 app.include_router(app_data_router, prefix="/api")
+app.include_router(app_data_pinned_router, prefix="/api")
 app.include_router(client_tokens_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(notification_channels_router, prefix="/api")
