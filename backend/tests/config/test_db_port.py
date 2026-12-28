@@ -24,6 +24,8 @@ def test_db_port_defaults_to_the_drivers_port(
     env = {
         k: v for k, v in os.environ.items() if k not in ("ROMM_DB_DRIVER", "DB_PORT")
     }
+    # Importing `config` would otherwise fill the unset variables from a local .env.
+    env["PYTHON_DOTENV_DISABLED"] = "1"
     if driver:
         env["ROMM_DB_DRIVER"] = driver
     if port:

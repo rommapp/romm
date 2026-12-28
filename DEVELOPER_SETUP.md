@@ -123,7 +123,7 @@ uv sync --all-extras --dev
 docker compose up -d
 ```
 
-The dev database is PostgreSQL. To develop against MariaDB instead, run your own server, set `ROMM_DB_DRIVER=mariadb`, `DB_HOST` and `DB_PORT=3306` in `.env`, and create the test database with `backend/romm_test/setup.sql`. If your `.env` still selects MariaDB from an earlier checkout, set `ROMM_DB_DRIVER=postgresql` and `DB_PORT=5432`.
+The dev database is PostgreSQL. To develop against MariaDB instead, run your own server, set `ROMM_DB_DRIVER=mariadb`, `DB_HOST` and `DB_PORT=3306` in `.env`, and create the test database with `backend/romm_test/setup.sql`. Tests default to PostgreSQL whatever `.env` says, so run them with `ROMM_DB_DRIVER=mariadb DB_PORT=3306 uv run pytest`. If your `.env` still selects MariaDB from an earlier checkout, set `ROMM_DB_DRIVER=postgresql` and `DB_PORT=5432`.
 
 #### - Run the backend
 
