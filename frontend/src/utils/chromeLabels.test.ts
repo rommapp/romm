@@ -45,7 +45,7 @@ describe("createChromeLabels", () => {
       const value = createChromeLabels()[key] as string;
       expect(value, key).toBeTruthy();
       // An unresolved key comes back as the key itself.
-      expect(value, key).not.toMatch(/^(common|login|rom)\./);
+      expect(value, key).not.toMatch(/^common\./);
       expect(value.trim(), key).toBe(value);
     });
 

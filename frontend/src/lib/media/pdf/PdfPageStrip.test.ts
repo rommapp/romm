@@ -15,6 +15,7 @@ function mountStrip(numPages: number, page = 1) {
     props: {
       document: { numPages, getPage: vi.fn<PDFDocumentProxy["getPage"]>() },
       page,
+      pageLabel: "Page",
     },
   });
 }

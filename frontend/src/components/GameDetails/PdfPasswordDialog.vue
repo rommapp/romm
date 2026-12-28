@@ -1,12 +1,9 @@
 <script setup lang="ts">
 // PdfPasswordDialog: asks for the password of a protected PDF, and stays open
-// while the RPdfViewer tries it.
+// while the PdfViewer tries it.
 import { ref, watch } from "vue";
-import { useChromeLabels } from "@/lib/a11y/chromeLabels";
-import { RForm } from "@/lib/forms/RForm";
-import { RTextField } from "@/lib/forms/RTextField";
-import { RDialog } from "@/lib/overlays/RDialog";
-import { RButton } from "@/lib/primitives/RButton";
+import { useI18n } from "vue-i18n";
+import { RButton, RDialog, RForm, RTextField } from "@/lib";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -20,7 +17,7 @@ const emit = defineEmits<{
   submit: [password: string];
 }>();
 
-const labels = useChromeLabels();
+const { t } = useI18n();
 const password = ref("");
 
 watch(
@@ -44,7 +41,7 @@ function submit() {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <template #header>
-      <span>{{ labels.passwordNeeded }}</span>
+      <span>{{ t("rom.pdf-password-needed") }}</span>
     </template>
 
     <template #content>
@@ -55,9 +52,9 @@ function submit() {
           type="password"
           name="pdf-password"
           autocomplete="off"
-          :label="labels.password"
+          :label="t('login.password')"
           prefix-label="stacked"
-          :error-messages="wrong ? labels.passwordWrong : undefined"
+          :error-messages="wrong ? t('rom.pdf-password-wrong') : undefined"
           autofocus
         />
         <!-- eslint-enable vuejs-accessibility/no-autofocus -->
@@ -73,7 +70,7 @@ function submit() {
         :disabled="!password"
         @click="submit"
       >
-        {{ labels.unlock }}
+        {{ t("rom.unlock") }}
       </RButton>
     </template>
   </RDialog>

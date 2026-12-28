@@ -60,66 +60,6 @@ export function createChromeLabels(): ChromeLabels {
     get noOptions() {
       return t("common.no-options");
     },
-    get page() {
-      return t("common.page");
-    },
-    get firstPage() {
-      return t("common.first-page");
-    },
-    get previousPage() {
-      return t("common.previous-page");
-    },
-    get nextPage() {
-      return t("common.next-page");
-    },
-    get lastPage() {
-      return t("common.last-page");
-    },
-    get zoomIn() {
-      return t("common.zoom-in");
-    },
-    get zoomOut() {
-      return t("common.zoom-out");
-    },
-    get download() {
-      return t("common.download");
-    },
-    get print() {
-      return t("common.print");
-    },
-    get toggleSidebar() {
-      return t("rom.pdf-toggle-sidebar");
-    },
-    get readingProgress() {
-      return t("rom.reading-progress");
-    },
-    get matchCase() {
-      return t("rom.pdf-match-case");
-    },
-    get wholeWords() {
-      return t("rom.pdf-whole-words");
-    },
-    get noResults() {
-      return t("common.no-results");
-    },
-    get password() {
-      return t("login.password");
-    },
-    get passwordNeeded() {
-      return t("rom.pdf-password-needed");
-    },
-    get passwordWrong() {
-      return t("rom.pdf-password-wrong");
-    },
-    get unlock() {
-      return t("rom.unlock");
-    },
-    get documentTooLong() {
-      return t("rom.manual-too-long");
-    },
-    get documentLoadFailed() {
-      return t("rom.manual-load-failed");
-    },
     step: (current, total) =>
       i18n.global.t("common.step-of", { current, total }),
   };

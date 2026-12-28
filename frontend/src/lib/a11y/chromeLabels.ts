@@ -37,30 +37,6 @@ export interface ChromeLabels {
   search: string;
   /** A select with nothing to list. */
   noOptions: string;
-  /** Document viewer: the page field, and each thumbnail's name before its number. */
-  page: string;
-  firstPage: string;
-  previousPage: string;
-  nextPage: string;
-  lastPage: string;
-  zoomIn: string;
-  zoomOut: string;
-  download: string;
-  print: string;
-  toggleSidebar: string;
-  readingProgress: string;
-  /** Document viewer: its search options and result. */
-  matchCase: string;
-  wholeWords: string;
-  noResults: string;
-  /** Document viewer: a protected document. */
-  password: string;
-  passwordNeeded: string;
-  passwordWrong: string;
-  unlock: string;
-  /** Document viewer: a document it cannot show. */
-  documentTooLong: string;
-  documentLoadFailed: string;
   /** Accessible name for a stepper, e.g. "Step 2 of 5". */
   step: (current: number, total: number) => string;
 }
@@ -82,27 +58,6 @@ export const DEFAULT_CHROME_LABELS: ChromeLabels = {
   required: "Required",
   search: "Search",
   noOptions: "No options",
-  page: "Page",
-  firstPage: "First page",
-  previousPage: "Previous page",
-  nextPage: "Next page",
-  lastPage: "Last page",
-  zoomIn: "Zoom in",
-  zoomOut: "Zoom out",
-  download: "Download",
-  print: "Print",
-  toggleSidebar: "Toggle sidebar",
-  readingProgress: "Reading progress",
-  matchCase: "Match case",
-  wholeWords: "Whole words",
-  noResults: "No results",
-  password: "Password",
-  passwordNeeded: "This document is protected by a password",
-  passwordWrong: "Wrong password. Try again.",
-  unlock: "Unlock",
-  documentTooLong:
-    "This document has too many pages to show here. Download it to read it.",
-  documentLoadFailed: "Unable to load document",
   step: (current, total) => `Step ${current} of ${total}`,
 };
 

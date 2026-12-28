@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// PdfThumbnail: one page of the RPdfViewer sidebar, drawn once it is in view.
+// PdfThumbnail: one page of a PdfPageStrip, drawn once it is in view.
 import { useIntersectionObserver } from "@vueuse/core";
 import { onBeforeUnmount, useTemplateRef } from "vue";
-import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import type { PDFDocumentProxy } from "./pdfjs";
 
 const props = defineProps<{
   document: Pick<PDFDocumentProxy, "getPage">;
   pageNumber: number;
+  pageLabel: string;
   active: boolean;
 }>();
 
@@ -15,7 +15,6 @@ const emit = defineEmits<{ select: [pageNumber: number] }>();
 
 const THUMBNAIL_WIDTH_PX = 96;
 
-const labels = useChromeLabels();
 const root = useTemplateRef<HTMLButtonElement>("root");
 const canvas = useTemplateRef<HTMLCanvasElement>("canvas");
 let cancelDrawing: (() => void) | null = null;
@@ -57,7 +56,7 @@ onBeforeUnmount(() => cancelDrawing?.());
     type="button"
     class="r-pdft"
     :class="{ 'r-pdft--active': active }"
-    :aria-label="`${labels.page} ${pageNumber}`"
+    :aria-label="`${pageLabel} ${pageNumber}`"
     :aria-current="active ? 'page' : undefined"
     @click="emit('select', pageNumber)"
   >

@@ -38,6 +38,7 @@ export type AskPdfPassword = (
   wrong: boolean,
 ) => void;
 
+/** `assetsUrl` is the folder that serves PDF.js's cmaps, iccs, fonts and wasm. */
 export function openPdf(
   url: string,
   assetsUrl: string,

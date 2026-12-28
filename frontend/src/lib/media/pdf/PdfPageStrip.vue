@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// PdfPageStrip: the RPdfViewer sidebar, a strip of thumbnails that mounts only
+// PdfPageStrip: a strip of thumbnails that mounts only
 // the ones near its view.
 import { computed, onMounted, useTemplateRef, watch } from "vue";
 import { RVirtualScroller } from "@/lib/structural/RVirtualScroller";
@@ -9,6 +9,8 @@ import type { PDFDocumentProxy } from "./pdfjs";
 const props = defineProps<{
   document: Pick<PDFDocumentProxy, "numPages" | "getPage">;
   page: number;
+  /** The word for a page, which names each thumbnail with its number. */
+  pageLabel: string;
 }>();
 
 const emit = defineEmits<{ select: [pageNumber: number] }>();
@@ -49,6 +51,7 @@ watch(() => props.page, revealPage, { flush: "post" });
       <PdfThumbnail
         :document="document"
         :page-number="pageNumber"
+        :page-label="pageLabel"
         :active="pageNumber === page"
         :style="{ height: `${THUMBNAIL_HEIGHT_PX}px` }"
         @select="emit('select', $event)"

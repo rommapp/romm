@@ -68,8 +68,6 @@ export * from "./data/RTable";
 
 // Media
 export * from "./media/RBox3D";
-// RPdfViewer is left out: it bundles PDF.js, so import it from its own folder,
-// in a lazy chunk.
 
 // (GameCard lives under components/GameCard/: it's a feature
 // composite that depends on stores + useGameActions, not a lib primitive.)

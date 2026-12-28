@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { RButton } from "@/lib/primitives/RButton";
-import { LOCKED_PDF } from "./RPdfViewer.fixtures";
-import RPdfViewer from "./RPdfViewer.vue";
+import { LOCKED_PDF } from "./PdfViewer.fixtures";
+import PdfViewer from "./PdfViewer.vue";
 
 /** A document of plain pages, each with its number as text. */
 function textPdf(pages: number): string {
@@ -43,23 +42,23 @@ function isDrawn(root: HTMLElement): boolean {
   );
 }
 
-const meta: Meta<typeof RPdfViewer> = {
-  title: "Media/RPdfViewer",
-  component: RPdfViewer,
-  args: { assetsUrl: "/assets/pdfjs" },
+const meta: Meta<typeof PdfViewer> = {
+  title: "GameDetails/PdfViewer",
+  component: PdfViewer,
   render: (args) => ({
-    components: { RPdfViewer },
+    components: { PdfViewer },
     setup: () => ({ args }),
-    template: `<div style="height: 600px; background: var(--r-color-bg-elevated)"><RPdfViewer v-bind="args" /></div>`,
+    template: `<div style="height: 600px; background: var(--r-color-bg-elevated)"><PdfViewer v-bind="args" /></div>`,
   }),
 };
 export default meta;
 
-type Story = StoryObj<typeof RPdfViewer>;
+type Story = StoryObj<typeof PdfViewer>;
 
 export const Paging: Story = {
   args: {
-    src: `data:application/pdf;base64,${textPdf(5)}`,
+    pdfUrl: `data:application/pdf;base64,${textPdf(5)}`,
+    deletable: true,
   },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(isDrawn(canvasElement)).toBe(true), SLOW);
@@ -80,7 +79,7 @@ export const Paging: Story = {
 };
 
 export const SearchOptions: Story = {
-  args: { src: `data:application/pdf;base64,${textPdf(12)}` },
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(12)}` },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("/ 12", {}, SLOW);
@@ -103,7 +102,7 @@ export const SearchOptions: Story = {
 };
 
 export const ZoomKeys: Story = {
-  args: { src: `data:application/pdf;base64,${textPdf(1)}` },
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(1)}` },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await waitFor(() => expect(isDrawn(canvasElement)).toBe(true), SLOW);
@@ -123,7 +122,7 @@ export const ZoomKeys: Story = {
 };
 
 export const Printing: Story = {
-  args: { src: `data:application/pdf;base64,${textPdf(3)}` },
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(3)}` },
   play: async ({ canvasElement }) => {
     const print = spyOn(window, "print").mockImplementation(() => {});
     const canvas = within(canvasElement);
@@ -140,7 +139,7 @@ export const Printing: Story = {
 };
 
 export const PageStrip: Story = {
-  args: { src: `data:application/pdf;base64,${textPdf(1200)}` },
+  args: { pdfUrl: `data:application/pdf;base64,${textPdf(1200)}` },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("/ 1200", {}, SLOW);
@@ -165,21 +164,11 @@ export const PageStrip: Story = {
 
 export const PhoneToolbar: Story = {
   args: {
-    src: `data:application/pdf;base64,${textPdf(1)}`,
+    pdfUrl: `data:application/pdf;base64,${textPdf(1)}`,
+    deletable: true,
+    redownloadable: true,
   },
   globals: { viewport: { value: "rommPhoneXs" } },
-  render: (args) => ({
-    components: { RButton, RPdfViewer },
-    setup: () => ({ args }),
-    template: `<div style="height: 600px; background: var(--r-color-bg-elevated)">
-      <RPdfViewer v-bind="args">
-        <template #actions>
-          <RButton variant="text" size="small" icon="mdi-cloud-download-outline" aria-label="Refresh" />
-          <RButton variant="text" size="small" color="danger" icon="mdi-delete-outline" aria-label="Delete" />
-        </template>
-      </RPdfViewer>
-    </div>`,
-  }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText("/ 1", {}, SLOW);
@@ -196,7 +185,7 @@ export const PhoneToolbar: Story = {
 };
 
 export const Password: Story = {
-  args: { src: `data:application/pdf;base64,${LOCKED_PDF}` },
+  args: { pdfUrl: `data:application/pdf;base64,${LOCKED_PDF}` },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const page = within(document.body);

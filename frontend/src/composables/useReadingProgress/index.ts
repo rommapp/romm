@@ -145,6 +145,14 @@ export function useReadingProgress(
     schedule(page);
   }
 
+  /** Suppress saves while a programmatic jump settles (PDF page restore). */
+  function suppressWhileRestoring() {
+    restoring.value = true;
+    requestAnimationFrame(() => {
+      restoring.value = false;
+    });
+  }
+
   // Re-restore whenever the tracked file changes (viewer reused across docs).
   watch(fileId, () => {
     cancelPendingSave();
@@ -160,5 +168,5 @@ export function useReadingProgress(
     flush();
   });
 
-  return { progress, restore, onScroll, setPage };
+  return { progress, restore, onScroll, setPage, suppressWhileRestoring };
 }
