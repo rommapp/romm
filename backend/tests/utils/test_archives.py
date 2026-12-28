@@ -1514,3 +1514,34 @@ def test_zip_writes_after_inflate64_patch(compression: int, tmp_path: Path) -> N
         assert z.read("a.txt") == b"hello"
         assert z.read("b.bin") == b"from disk"
         assert z.read("c.txt") == b"streamed"
+
+
+def _tar_header(name: str, kind: bytes, data: bytes = b"") -> bytes:
+    member = tarfile.TarInfo(name)
+    member.type = kind
+    member.size = len(data)
+    padding = bytes(-len(data) % tarfile.BLOCKSIZE)
+    return member.tobuf(tarfile.GNU_FORMAT) + data + padding
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param(
+            _tar_header("pax", tarfile.XHDTYPE) * 3000, id="headers chained too deep"
+        ),
+        pytest.param(
+            _tar_header("pax", tarfile.XHDTYPE, b"28 GNU.sparse.map=a,b,c,d,e\n")
+            + _tar_header("game.gb", tarfile.REGTYPE),
+            id="a sparse map that isn't numbers",
+        ),
+    ],
+)
+def test_a_tar_with_a_damaged_header_is_a_read_error(tmp_path: Path, header: bytes):
+    path = tmp_path / "game.tar"
+    path.write_bytes(header + bytes(2 * tarfile.BLOCKSIZE))
+
+    with pytest.raises(archives.ArchiveReadError):
+        list(archives.read_tar_file(path))
+    with pytest.raises(archives.ArchiveReadError):
+        list_archive_members(path)

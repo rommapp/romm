@@ -37,7 +37,8 @@ def _get_compressor(compress_type: int, compresslevel: int | None = None) -> obj
 def uses_deflate64(info: zipfile.ZipInfo) -> bool:
     """Whether a member is Deflate64, which inflates without a limit and so is
     only read from the library, never from a user's upload."""
-    return info.compress_type == zipfile.ZIP_DEFLATED64  # type: ignore[attr-defined]
+    deflate64: int = zipfile.ZIP_DEFLATED64  # type: ignore[attr-defined]
+    return info.compress_type == deflate64
 
 
 def holds_more_members(source: str | os.PathLike[str] | IO[bytes], limit: int) -> bool:

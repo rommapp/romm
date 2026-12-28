@@ -73,6 +73,10 @@ _DECOMPRESS_ERRORS: Final = (
     zlib.error,
     lzma.LZMAError,
     zstd.ZstdError,
+    # tarfile recurses into chained headers and lets a bad number through.
+    RecursionError,
+    ValueError,
+    OverflowError,
 )
 
 # zlib's window bits for gzip framing, and the magic that opens a gzip member.
