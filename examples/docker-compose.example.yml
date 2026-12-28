@@ -11,6 +11,7 @@ services:
     environment:
       - ROMM_DB_DRIVER=postgresql
       - DB_HOST=romm-db
+      - DB_PORT=5432
       - DB_NAME=romm # Should match POSTGRES_DB in romm-db
       - DB_USER=romm-user # Should match POSTGRES_USER in romm-db
       - DB_PASSWD= # Should match POSTGRES_PASSWORD in romm-db
