@@ -107,8 +107,8 @@ _ENTITY_ACTION_KEYS: dict[tuple[PermEntity, PermAction], tuple[ActionKey, ...]] 
     (PermEntity.USERS, PermAction.WRITE): (
         ActionKey.USER_CREATE,
         ActionKey.USER_EDIT,
+        ActionKey.USER_DELETE,
     ),
-    (PermEntity.USERS, PermAction.DELETE): (ActionKey.USER_DELETE,),
 }
 
 
