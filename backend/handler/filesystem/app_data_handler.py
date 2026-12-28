@@ -75,7 +75,7 @@ def etag_matches(header: str, content_hash: str | None) -> bool:
 class FSAppDataHandler:
     """Per-user app data, one file per key under the user's assets folder.
 
-    A value a save was made with is also kept as a pinned copy named by its hash.
+    A value whose hash a save records is also kept as a pinned copy named by that hash.
     """
 
     def __init__(self, assets: FSAssetsHandler) -> None:
@@ -249,7 +249,7 @@ class FSAppDataHandler:
         self._pin_locks.pop(user.id, None)
 
     async def pinned_sizes(self, user: User) -> dict[str, int]:
-        """Return the size in bytes of each pinned copy, by content hash."""
+        """Return the size in bytes of each pinned copy, keyed by content hash."""
         root = self._pinned_root(user)
         sizes: dict[str, int] = {}
         if not await root.is_dir():
@@ -274,7 +274,7 @@ class FSAppDataHandler:
         pinned = await self.pinned_sizes(user)
         if content_hash in pinned:
             return True
-        # Pinned copies get the same limits as current values, counted apart.
+        # Pinned copies get the same limits as current values, counted separately.
         if len(pinned) >= APP_DATA_MAX_USER_ENTRIES:
             return False
         async for file in self._files(user):

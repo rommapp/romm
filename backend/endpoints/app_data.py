@@ -25,7 +25,7 @@ router = APIRouter(
     prefix="/users/me/appdata",
     tags=["users"],
 )
-# Outside the prefix above, where `pinned` would read as a namespace.
+# Has its own prefix because `pinned` under the one above is a valid namespace.
 pinned_router = APIRouter(
     prefix="/users/me/appdata-pinned",
     tags=["users"],
@@ -255,19 +255,20 @@ async def get_pinned_app_data(
     content_hash: Annotated[
         str,
         PathVar(
-            description="The `appdata_hash` one of your saves records.",
+            description="The `appdata_hash` recorded on one of your saves.",
             pattern=APP_DATA_HASH_PATTERN,
         ),
     ],
     if_none_match: Annotated[
         str | None,
-        Header(description="Skip the download if you already hold this ETag."),
+        Header(description="Skip the download if the pinned value has this ETag."),
     ] = None,
 ) -> Response:
     """Download the app data value a save was made with.
 
-    The server pins a value when a save records its hash, and keeps it after the
-    value's key is replaced or deleted, until none of your saves record the hash.
+    The server keeps a copy of a value when a save records its hash. The copy stays
+    available after the value is replaced or deleted, until none of your saves
+    record the hash.
     """
     data = await fs_app_data_handler.read_pinned(request.user, content_hash)
     if data is None:
