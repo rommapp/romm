@@ -2,7 +2,7 @@
   "name": "romm",
   "language": ["python", "typescript"],
   "ignore": [
-    "node_modules",
+    "frontend/node_modules",
     "__pycache__",
     "frontend/src/__generated__",
     "frontend/assets",
