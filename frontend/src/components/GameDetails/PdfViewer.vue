@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // PdfViewer (v2): PDF.js inside v2 chrome. A single bg-elevated panel hosts the
 // toolbar and the pages, with no divider, so the pane reads as one surface.
-import { useEventListener, useResizeObserver } from "@vueuse/core";
+import { until, useEventListener, useResizeObserver } from "@vueuse/core";
 import {
   computed,
   nextTick,
@@ -77,6 +77,10 @@ const loading = ref(true);
 const failure = ref<string | null>(null);
 const page = ref(1);
 const pagesCount = ref(0);
+/** Whether the pages are on screen, rather than in a hidden subtab. */
+const laidOut = ref(false);
+/** Whether every page has its own size, rather than the first page's. */
+const pagesSized = ref(false);
 
 const fileName = computed(() => {
   const path = props.pdfUrl.split("?")[0] ?? "";
@@ -118,6 +122,11 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   bus.on("pagesinit", () => {
     pdfDocument.value = pdfViewer.pdfDocument ?? null;
     pagesCount.value = pdfViewer.pagesCount;
+    // With this marker selected, PDF.js replaces the browser's copy with the
+    // Clipboard API, which plain HTTP lacks.
+    if (!window.isSecureContext) {
+      container.querySelector("#hiddenCopyElement")?.remove();
+    }
     pdfViewer.currentScaleValue = "auto";
     void restorePage(pdfViewer);
   });
@@ -125,10 +134,17 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
     page.value = pageNumber;
     setPage(pageNumber, pdfViewer.pagesCount);
   });
+  bus.on("pagesloaded", () => {
+    pagesSized.value = true;
+  });
   // The arrows and Tab move through the document, not from text to text.
-  bus.on("textlayerrendered", ({ source }: { source: PDFPageView }) =>
-    source.textLayer?.div.removeAttribute("tabindex"),
-  );
+  bus.on("textlayerrendered", ({ source }: { source: PDFPageView }) => {
+    const text = source.textLayer?.div;
+    // PDF.js focuses the text a followed link leads to.
+    const focused = !!text && text === document.activeElement;
+    text?.removeAttribute("tabindex");
+    if (focused) focusFromInput(container, { preventScroll: true });
+  });
   bus.on("updatefindmatchescount", onMatchesCount);
   bus.on("updatefindcontrolstate", onFindState);
 
@@ -155,7 +171,7 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
 
 /** Fit the pages again, unless the reader has picked a zoom of their own. */
 function fitPages() {
-  if (!alive.value || !viewer) return;
+  if (!alive.value || !viewer || !laidOut.value) return;
   // Fitting scrolls to the last position it knows, so a page just turned to counts.
   viewer.update();
   if (viewer.currentScaleValue === "auto") viewer.currentScaleValue = "auto";
@@ -165,7 +181,9 @@ function fitPages() {
 // PDF.js sizes pages to its container, so a viewer inside a hidden subtab
 // waits until it is laid out.
 useResizeObserver(containerEl, ([entry]) => {
-  if (!entry || entry.contentRect.width === 0) return;
+  if (!entry) return;
+  laidOut.value = entry.contentRect.width > 0;
+  if (!laidOut.value) return;
   if (!viewer) {
     if (containerEl.value && pagesEl.value) {
       void load(containerEl.value, pagesEl.value);
@@ -262,15 +280,25 @@ function zoom(steps: number, origin?: [number, number]) {
   if (pdfDocument.value) viewer?.updateScale({ steps, origin });
 }
 
+// A trackpad pinch arrives as many small moves, which add up to each step.
+const WHEEL_STEP_PX = 10;
+let wheelPx = 0;
+
 useEventListener(
   containerEl,
   "wheel",
   (event: WheelEvent) => {
     if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    if (event.deltaY !== 0) {
-      zoom(event.deltaY < 0 ? 1 : -1, [event.clientX, event.clientY]);
-    }
+    const inPixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+    wheelPx += inPixels ? event.deltaY : event.deltaY * WHEEL_STEP_PX;
+    const box = containerEl.value?.getBoundingClientRect();
+    if (!box || Math.abs(wheelPx) < WHEEL_STEP_PX) return;
+    zoom(wheelPx < 0 ? 1 : -1, [
+      event.clientX - box.left,
+      event.clientY - box.top,
+    ]);
+    wheelPx = 0;
   },
   { passive: false },
 );
@@ -370,8 +398,11 @@ async function restorePage(pdfViewer: PDFViewer) {
   // so a page the user turned to in the meantime wins over the restore.
   const pageBeforeRestore = pdfViewer.currentPageNumber;
   const { lastPage } = await restore();
+  // Before this, a jump would land elsewhere, and that page would be saved.
+  await until(() => laidOut.value && pagesSized.value).toBe(true);
   if (!alive.value) return;
   const userNavigated = pdfViewer.currentPageNumber !== pageBeforeRestore;
+  fitPages();
   if (
     !userNavigated &&
     lastPage &&
@@ -380,6 +411,7 @@ async function restorePage(pdfViewer: PDFViewer) {
   ) {
     suppressWhileRestoring();
     pdfViewer.currentPageNumber = lastPage;
+    fitPages();
   } else {
     setPage(pdfViewer.currentPageNumber, pdfViewer.pagesCount);
   }

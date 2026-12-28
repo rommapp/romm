@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   setPage: vi.fn(),
   setDocument: vi.fn(),
   update: vi.fn(),
+  updateScale: vi.fn(),
   listeners: new Map<string, (payload: unknown) => void>(),
   viewer: null as {
     currentPageNumber: number;
@@ -58,6 +59,7 @@ vi.mock("@/utils/pdfjs", () => ({
       mocks.setDocument(document);
     }
     update = mocks.update;
+    updateScale = mocks.updateScale;
   },
   openPdf: mocks.openPdf,
 }));
@@ -116,6 +118,7 @@ async function openViewer() {
   resize?.([{ contentRect: { width: 640 } }]);
   await flushPromises();
   mocks.listeners.get("pagesinit")?.({});
+  mocks.listeners.get("pagesloaded")?.({});
   await flushPromises();
   return wrapper;
 }
@@ -166,6 +169,27 @@ describe("PdfViewer", () => {
 
     await openViewer();
 
+    expect(mocks.viewer?.currentPageNumber).toBe(7);
+  });
+
+  it("returns to the saved page only once the pages are sized and on screen", async () => {
+    mocks.restore.mockResolvedValue({ lastPage: 7 });
+    mountViewer();
+    await nextTick();
+    resize?.([{ contentRect: { width: 640 } }]);
+    await flushPromises();
+    mocks.listeners.get("pagesinit")?.({});
+    await flushPromises();
+    expect(mocks.viewer?.currentPageNumber).toBe(1);
+
+    resize?.([{ contentRect: { width: 0 } }]);
+    mocks.listeners.get("pagesloaded")?.({});
+    await flushPromises();
+    expect(mocks.viewer?.currentPageNumber).toBe(1);
+    expect(mocks.setPage).not.toHaveBeenCalled();
+
+    resize?.([{ contentRect: { width: 640 } }]);
+    await flushPromises();
     expect(mocks.viewer?.currentPageNumber).toBe(7);
   });
 
@@ -232,6 +256,65 @@ describe("PdfViewer", () => {
 
     mocks.viewer!.currentPageNumber = 12;
     expect(press(element, "ArrowRight")).toBe(false);
+  });
+
+  it("zooms around the pointer, one step per ten pixels of a pinch", async () => {
+    const { element } = pagesOf(await openViewer());
+    vi.spyOn(element, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(200, 100, 640, 480),
+    );
+    const pinch = () =>
+      element.dispatchEvent(
+        // happy-dom's WheelEvent takes no modifier key or position.
+        Object.assign(new WheelEvent("wheel", { deltaY: -4 }), {
+          ctrlKey: true,
+          clientX: 300,
+          clientY: 150,
+        }),
+      );
+
+    pinch();
+    pinch();
+    expect(mocks.updateScale).not.toHaveBeenCalled();
+    pinch();
+    expect(mocks.updateScale).toHaveBeenCalledExactlyOnceWith({
+      steps: 1,
+      origin: [100, 50],
+    });
+  });
+
+  it("keeps the focus in the pages after a followed link", async () => {
+    const { element } = pagesOf(await openViewer());
+    document.body.append(element);
+    const div = document.createElement("div");
+    div.tabIndex = 0;
+    element.append(div);
+    div.focus();
+
+    mocks.listeners.get("textlayerrendered")?.({
+      source: { textLayer: { div } },
+    });
+
+    expect(document.activeElement).toBe(element);
+    element.remove();
+  });
+
+  it("leaves copying to the browser where the Clipboard API is missing", async () => {
+    const markerAfterOpening = async (isSecureContext: boolean) => {
+      vi.stubGlobal("isSecureContext", isSecureContext);
+      const wrapper = mountViewer();
+      await nextTick();
+      resize?.([{ contentRect: { width: 640 } }]);
+      await flushPromises();
+      const marker = document.createElement("div");
+      marker.id = "hiddenCopyElement";
+      wrapper.get(".r-pdfv__pages").element.append(marker);
+      mocks.listeners.get("pagesinit")?.({});
+      return wrapper.find("#hiddenCopyElement").exists();
+    };
+
+    expect(await markerAfterOpening(true)).toBe(true);
+    expect(await markerAfterOpening(false)).toBe(false);
   });
 
   it("adds no Tab stop for the text of a page", async () => {

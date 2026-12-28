@@ -25,10 +25,14 @@ let cancelDrawing: (() => void) | null = null;
 async function draw() {
   try {
     const page = await props.document.getPage(props.pageNumber);
-    if (!alive.value || !canvas.value) return;
-    const { width } = page.getViewport({ scale: 1 });
-    const scale = (THUMBNAIL_WIDTH_PX / width) * window.devicePixelRatio;
-    const viewport = page.getViewport({ scale });
+    if (!alive.value || !canvas.value || !root.value) return;
+    const { width, height } = page.getViewport({ scale: 1 });
+    // A tall, narrow page would otherwise need a canvas of any height.
+    const fit = Math.min(
+      THUMBNAIL_WIDTH_PX / width,
+      root.value.clientHeight / height,
+    );
+    const viewport = page.getViewport({ scale: fit * window.devicePixelRatio });
     canvas.value.width = viewport.width;
     canvas.value.height = viewport.height;
     const task = page.render({ canvas: canvas.value, viewport });

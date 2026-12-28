@@ -39,7 +39,7 @@ watch(() => props.page, revealPage, { flush: "post" });
 <template>
   <RVirtualScroller
     ref="scroller"
-    class="r-v2-scroll-hidden"
+    class="r-scroll-hidden"
     :items="pageNumbers"
     :get-item-key="(pageNumber) => pageNumber"
     :get-item-thickness-px="() => THUMBNAIL_HEIGHT_PX"
