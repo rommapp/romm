@@ -6,7 +6,7 @@
 export const PLAYER_PATH = /^\/rom\/[^/]+\/(jsdos|ruffle)\/?$/i;
 
 function playerOf(path: string): string | null {
-  return PLAYER_PATH.exec(path)?.[1].toLowerCase() ?? null;
+  return PLAYER_PATH.exec(path)?.[1]?.toLowerCase() ?? null;
 }
 
 /** The path this document was loaded from, whatever the router shows now. */
