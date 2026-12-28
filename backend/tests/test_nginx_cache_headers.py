@@ -461,5 +461,7 @@ def test_player_pages_carry_the_nonce_of_their_policy(config, url):
 )
 def test_only_a_js_dos_page_gets_the_wider_policy(config, url, scripts, servers):
     _, maps = config
-    assert _eval_map(*maps["player_script_csp"], url, maps) == scripts
-    assert _eval_map(*maps["player_connect_csp"], url, maps) == servers
+    source, entries = maps["player_script_csp"]
+    assert _eval_map(source, entries, url, maps) == scripts
+    source, entries = maps["player_connect_csp"]
+    assert _eval_map(source, entries, url, maps) == servers
