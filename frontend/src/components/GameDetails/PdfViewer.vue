@@ -76,7 +76,7 @@ const pdfDocument = shallowRef<PDFDocumentProxy | null>(null);
 const loading = ref(true);
 const failure = ref<string | null>(null);
 const page = ref(1);
-const pagesCount = ref(0);
+const pagesCount = computed(() => pdfDocument.value?.numPages ?? 0);
 /** Whether the pages are on screen, rather than in a hidden subtab. */
 const laidOut = ref(false);
 /** Whether every page has its own size, rather than the first page's. */
@@ -121,7 +121,6 @@ async function load(container: HTMLDivElement, pages: HTMLDivElement) {
   // PDF.js ignores a page change before this, so the controls wait for it.
   bus.on("pagesinit", () => {
     pdfDocument.value = pdfViewer.pdfDocument ?? null;
-    pagesCount.value = pdfViewer.pagesCount;
     // With this marker selected, PDF.js replaces the browser's copy with the
     // Clipboard API, which plain HTTP lacks.
     if (!window.isSecureContext) {
@@ -313,23 +312,17 @@ const matches = ref({ current: 0, total: 0 });
 const notFound = ref(false);
 const findInput = useTemplateRef<HTMLInputElement>("findInput");
 
-function onMatchesCount({
-  matchesCount,
-}: {
-  matchesCount: typeof matches.value;
-}) {
+interface FoundMatches {
+  matchesCount: { current: number; total: number };
+}
+
+function onMatchesCount({ matchesCount }: FoundMatches) {
   matches.value = matchesCount;
 }
 
-function onFindState({
-  state,
-  matchesCount,
-}: {
-  state: number;
-  matchesCount: typeof matches.value;
-}) {
-  notFound.value = state === FindState.NOT_FOUND;
-  matches.value = matchesCount;
+function onFindState(found: FoundMatches & { state: number }) {
+  notFound.value = found.state === FindState.NOT_FOUND;
+  onMatchesCount(found);
 }
 
 function find(again: boolean, findPrevious = false) {
@@ -355,7 +348,6 @@ async function openFind() {
 }
 
 function closeFind() {
-  if (!findOpen.value) return;
   findOpen.value = false;
   eventBus?.dispatch("findbarclose", { source: null });
   focusFromInput(containerEl.value);
