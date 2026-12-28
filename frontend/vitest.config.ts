@@ -59,11 +59,7 @@ export default defineConfig({
         // A dependency found mid-run reloads the page and silently drops the
         // tests in flight, so pre-bundle everything stories reach up front.
         optimizeDeps: {
-          include: [
-            "country-flag-emoji-polyfill",
-            "pdfjs-dist/legacy/build/pdf.mjs",
-            "pdfjs-dist/legacy/web/pdf_viewer.mjs",
-          ],
+          include: ["country-flag-emoji-polyfill"],
         },
         // Mirrors vite.config.js, which the router's `process.env.BASE_URL` needs.
         define: { "process.env": {} },

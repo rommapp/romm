@@ -4,7 +4,6 @@ import mkcert from "vite-plugin-mkcert";
 import { VitePWA } from "vite-plugin-pwa";
 import vueDevTools from "vite-plugin-vue-devtools";
 import { appAliases } from "./scripts/aliases";
-import { pdfjsAssets } from "./scripts/pdfjsAssets";
 import { platformIconManifest } from "./scripts/platformIconManifest";
 import { playerIsolationHeaders } from "./scripts/playerIsolationHeaders";
 import { precompress } from "./scripts/precompress";
@@ -82,7 +81,6 @@ export default defineConfig(({ mode }) => {
           type: "module",
         },
       }),
-      pdfjsAssets(),
       precompress(),
       playerIsolationHeaders(),
       previewAssets(),
