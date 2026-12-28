@@ -237,7 +237,8 @@ async def test_a_new_rom_takes_over_the_hides_of_the_same_file(
     )
 
     async def look_up(**kwargs: Any) -> Rom:
-        return await scan_rom(**kwargs | {"metadata_sources": []})
+        kwargs["metadata_sources"] = []
+        return await scan_rom(**kwargs)
 
     monkeypatch.setattr(scan_module, "scan_rom", look_up)
     add_files("Hidden.gba", "Shown.gba")
@@ -389,7 +390,8 @@ async def test_rows_waiting_for_a_lookup_never_outnumber_the_slots(
         with sync_session() as session:
             stored = session.scalar(select(func.count()).select_from(Rom)) or 0
         waiting.append(stored - finished)
-        return await scan_rom(**kwargs | {"metadata_sources": []})
+        kwargs["metadata_sources"] = []
+        return await scan_rom(**kwargs)
 
     async def identify(**kwargs: Any) -> None:
         nonlocal finished
@@ -555,7 +557,8 @@ class TestArtworkPaths:
         self, platform: Platform, add_files, monkeypatch: pytest.MonkeyPatch
     ):
         async def look_up(**kwargs: Any) -> Rom:
-            return await scan_rom(**kwargs | {"metadata_sources": []})
+            kwargs["metadata_sources"] = []
+            return await scan_rom(**kwargs)
 
         monkeypatch.setattr(scan_module, "scan_rom", look_up)
         add_files("A.gba")

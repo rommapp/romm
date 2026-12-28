@@ -40,13 +40,13 @@ class _File:
 
 class _FakeSFTP:
     def __init__(self) -> None:
-        self.listings: dict[str, list[asyncssh.SFTPName]] = {}
+        self.listings: dict[str, list[asyncssh.SFTPName[str]]] = {}
         self.attrs: dict[str, asyncssh.SFTPAttrs] = {}
         self.files: dict[str, bytes] = {}
         self.removed: list[str] = []
         self.exited = False
 
-    async def scandir(self, path: str) -> AsyncIterator[asyncssh.SFTPName]:
+    async def scandir(self, path: str) -> AsyncIterator[asyncssh.SFTPName[str]]:
         if path not in self.listings:
             raise asyncssh.SFTPNoSuchFile(path)
         for name in self.listings[path]:
@@ -70,7 +70,9 @@ class _FakeSFTP:
         self.exited = True
 
 
-def _name(name: str, type_: int, size: int = 0, mtime: int = 0) -> asyncssh.SFTPName:
+def _name(
+    name: str, type_: int, size: int = 0, mtime: int = 0
+) -> asyncssh.SFTPName[str]:
     return asyncssh.SFTPName(
         name, attrs=asyncssh.SFTPAttrs(type=type_, size=size, mtime=mtime)
     )
@@ -197,8 +199,8 @@ async def test_a_device_that_stops_answering_is_unreachable(
             await gone.wait()
 
     class _Silent:
-        def scandir(self, _path: str) -> AsyncIterator[asyncssh.SFTPName]:
-            async def never() -> AsyncIterator[asyncssh.SFTPName]:
+        def scandir(self, _path: str) -> AsyncIterator[asyncssh.SFTPName[str]]:
+            async def never() -> AsyncIterator[asyncssh.SFTPName[str]]:
                 await never_answers()
                 yield _name("a.srm", REGULAR)
 

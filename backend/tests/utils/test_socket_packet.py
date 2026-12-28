@@ -33,6 +33,17 @@ def test_a_message_with_a_binary_state_is_rebuilt():
     assert packet.data == ["snapshot", {"state": b"a" * 900_000, "extra": [b"b"]}]
 
 
+def test_a_message_may_carry_the_most_attachments():
+    slots = [_slot(n) for n in range(MAX_ATTACHMENTS)]
+
+    assert _packet(MAX_ATTACHMENTS, ["x", *slots]).attachment_count == MAX_ATTACHMENTS
+
+
+def test_malformed_data_is_an_invalid_packet():
+    with pytest.raises(InvalidPacketError):
+        BoundedPacket(encoded_packet="2[")
+
+
 @pytest.mark.parametrize(
     "count, data",
     [

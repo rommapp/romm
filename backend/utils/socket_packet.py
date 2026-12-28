@@ -34,12 +34,15 @@ def _placeholder_numbers(data: Any) -> list[Any]:
 class BoundedPacket(Packet):  # type: ignore[misc]
     """A packet whose attachments are few, bounded in total and each used once."""
 
+    max_binary_attachment_count = MAX_ATTACHMENTS
+
     def decode(self, encoded_packet: Any) -> int:
-        count = super().decode(encoded_packet) or 0
+        try:
+            count: int = super().decode(encoded_packet)
+        except ValueError as e:
+            raise InvalidPacketError(str(e)) from e
         if self.packet_type not in (BINARY_EVENT, BINARY_ACK):
             return count
-        if count > MAX_ATTACHMENTS:
-            raise InvalidPacketError(f"{count} attachments announced")
         # A number used twice would be sent on as that many copies.
         numbers = _placeholder_numbers(self.data)
         if any(type(n) is not int for n in numbers) or sorted(numbers) != list(
