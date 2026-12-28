@@ -248,7 +248,7 @@ class FSAppDataHandler:
         self._locks.pop(user.id, None)
         self._pin_locks.pop(user.id, None)
 
-    async def pinned_hashes(self, user: User) -> dict[str, int]:
+    async def pinned_sizes(self, user: User) -> dict[str, int]:
         """Return the size in bytes of each pinned copy, by content hash."""
         root = self._pinned_root(user)
         sizes: dict[str, int] = {}
@@ -271,7 +271,7 @@ class FSAppDataHandler:
 
     async def pin(self, user: User, content_hash: str) -> bool:
         """Copy the current value with this hash, and return whether a copy is kept."""
-        pinned = await self.pinned_hashes(user)
+        pinned = await self.pinned_sizes(user)
         if content_hash in pinned:
             return True
         # Pinned copies get the same limits as current values, counted apart.

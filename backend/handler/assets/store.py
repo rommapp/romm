@@ -261,7 +261,7 @@ async def release_app_data_pins(user: User) -> None:
 
 async def _drop_unrecorded_pins(user: User) -> None:
     # Listed before the saves are read, so a copy another worker pins meanwhile is not dropped.
-    pinned = await fs_app_data_handler.pinned_hashes(user)
+    pinned = await fs_app_data_handler.pinned_sizes(user)
     if not pinned:
         return
     recorded = await asyncio.to_thread(db_save_handler.get_appdata_hashes, user.id)

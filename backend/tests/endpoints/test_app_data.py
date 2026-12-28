@@ -5,6 +5,8 @@ import hashlib
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx import Response
 from tests.auth_helpers import bearer
 from tests.factories import make_save
 
@@ -13,6 +15,7 @@ from handler.assets.store import pin_app_data, release_app_data_pins
 from handler.database import db_save_handler
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
+from models.assets import Save
 
 URL = "/api/users/me/appdata"
 
@@ -213,7 +216,7 @@ async def test_delete_all_waits_for_a_write_in_progress(
 PINNED_URL = "/api/users/me/appdata-pinned"
 
 
-def _stamp(client, token, save, content: bytes):
+def _stamp(client: TestClient, token: str, save: Save, content: bytes) -> Response:
     return client.put(
         f"/api/saves/{save.id}",
         params={"appdata_hash": _md5(content)},
@@ -221,7 +224,7 @@ def _stamp(client, token, save, content: bytes):
     )
 
 
-def _pinned(client, token, content: bytes, **headers):
+def _pinned(client: TestClient, token: str, content: bytes, **headers: str) -> Response:
     return client.get(
         f"{PINNED_URL}/{_md5(content)}", headers={**bearer(token), **headers}
     )
@@ -306,7 +309,7 @@ def test_deleting_the_last_save_with_the_hash_releases_the_pin(
     _stamp(client, access_token, save, b"ONE")
     _stamp(client, access_token, other, b"ONE")
 
-    def delete(save_id: int):
+    def delete(save_id: int) -> Response:
         return client.post(
             "/api/saves/delete", json={"saves": [save_id]}, headers=bearer(access_token)
         )
@@ -385,4 +388,4 @@ async def test_delete_all_removes_the_users_pins(admin_user, assets_dir):
 
     await fs_app_data_handler.delete_all(admin_user)
 
-    assert await fs_app_data_handler.pinned_hashes(admin_user) == {}
+    assert await fs_app_data_handler.pinned_sizes(admin_user) == {}
