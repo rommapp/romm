@@ -351,7 +351,7 @@ class DBSavesHandler(DBBaseHandler):
             .where(Save.user_id == user_id, Save.appdata_hash.is_not(None))
             .distinct()
         )
-        return {value for value in session.scalars(query) if value is not None}
+        return {v for v in session.scalars(query).all() if v is not None}
 
     @begin_session
     def get_save_ids(
