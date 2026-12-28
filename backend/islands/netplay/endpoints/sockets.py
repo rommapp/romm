@@ -321,6 +321,7 @@ async def open_room(sid: str, data: RoomData) -> str | None:
         password=_room_password(data),
         max_players=max_players,
         accounts={sid: access.user_id},
+        opened_by=sid,
     )
     async with netplay_handler.lock(session_id):
         if await netplay_handler.get(session_id):
@@ -433,11 +434,15 @@ async def _close_unplayable_sockets(
         if user_ids is not None and user_id not in user_ids:
             continue
         user = db_user_handler.get_user(user_id)
+        # The same grants the socket needed to open or join the room.
+        actions = [PermAction.READ]
+        if socket_id == room.get("opened_by"):
+            actions.append(PermAction.WRITE)
         if user and _playable_rom_id(
             user,
             {str(scope) for scope in user.oauth_scopes},
             room["game_id"],
-            PermAction.READ,
+            *actions,
             owned=socket_id == room["owner"],
         ):
             continue

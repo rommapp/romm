@@ -678,6 +678,30 @@ class TestPermissionChange:
 
         close.assert_not_awaited()
 
+    async def test_a_host_who_may_no_longer_open_rooms_is_disconnected(
+        self, server, rooms, authorized, close
+    ):
+        await open_room("sid", _open())
+        _grant(rooms, PermAction.READ)
+
+        await emit_permissions_changed(1)
+
+        close.assert_awaited_once_with("sid")
+
+    async def test_a_player_needs_only_read_access_to_stay(
+        self, server, rooms, authorized, close
+    ):
+        """Also once the host left, which makes a player the room's owner."""
+        await open_room("sid-host", _open())
+        await join_room("sid", _join())
+        _grant(rooms, PermAction.READ)
+        await leave_room("sid-host")
+        assert rooms.store["room-1"]["owner"] == "sid"
+
+        await emit_permissions_changed(1)
+
+        close.assert_not_awaited()
+
     async def test_accounts_are_never_sent_to_the_players(
         self, server, rooms, authorized
     ):

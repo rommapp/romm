@@ -28,6 +28,8 @@ class NetplayRoom(TypedDict):
     max_players: int
     # User ids by socket id, for the players admitted by their access to the ROM.
     accounts: NotRequired[dict[str, int]]
+    # The socket that opened the room, which `owner` no longer names once it leaves.
+    opened_by: NotRequired[str]
 
 
 class NetplayHandler:
