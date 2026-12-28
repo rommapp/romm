@@ -17,14 +17,7 @@ import PdfPasswordDialog from "@/components/GameDetails/PdfPasswordDialog.vue";
 import { useIsAlive } from "@/composables/useIsAlive";
 import { useReadingProgress } from "@/composables/useReadingProgress";
 import { useSnackbar } from "@/composables/useSnackbar";
-import {
-  RButton,
-  REmptyState,
-  RIcon,
-  RProgressLinear,
-  RSpinner,
-  RTooltip,
-} from "@/lib";
+import { RButton, REmptyState, RProgressLinear, RSpinner } from "@/lib";
 import "@/styles/pdfjs.css";
 import { focusFromInput } from "@/utils/autofocus";
 import {
@@ -475,50 +468,36 @@ async function restorePage(pdfViewer: PDFViewer) {
   <div ref="root" class="r-pdfv">
     <div class="r-pdfv__toolbar">
       <div class="r-pdfv__tools">
-        <RTooltip :text="t('rom.pdf-toggle-sidebar')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('rom.pdf-toggle-sidebar')"
-              :aria-expanded="sidebarOpen"
-              class="r-pdfv__btn"
-              @click="sidebarOpen = !sidebarOpen"
-            >
-              <RIcon icon="mdi-menu" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-menu"
+          :tooltip="t('rom.pdf-toggle-sidebar')"
+          :aria-label="t('rom.pdf-toggle-sidebar')"
+          :aria-expanded="sidebarOpen"
+          @click="sidebarOpen = !sidebarOpen"
+        />
 
         <span class="r-pdfv__sep" aria-hidden="true" />
 
-        <RTooltip :text="t('common.first-page')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.first-page')"
-              class="r-pdfv__btn"
-              @click="goTo(1)"
-            >
-              <RIcon icon="mdi-page-first" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-page-first"
+          :tooltip="t('common.first-page')"
+          :aria-label="t('common.first-page')"
+          @click="goTo(1)"
+        />
 
-        <RTooltip :text="t('common.previous-page')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.previous-page')"
-              class="r-pdfv__btn r-pdfv__btn--step"
-              @click="goTo(page - 1)"
-            >
-              <RIcon icon="mdi-chevron-left" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-chevron-left"
+          :tooltip="t('common.previous-page')"
+          :aria-label="t('common.previous-page')"
+          class="r-pdfv__step"
+          @click="goTo(page - 1)"
+        />
 
         <input
           type="number"
@@ -531,115 +510,77 @@ async function restorePage(pdfViewer: PDFViewer) {
         />
         <span class="r-pdfv__page-total">/ {{ pagesCount }}</span>
 
-        <RTooltip :text="t('common.next-page')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.next-page')"
-              class="r-pdfv__btn r-pdfv__btn--step"
-              @click="goTo(page + 1)"
-            >
-              <RIcon icon="mdi-chevron-right" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-chevron-right"
+          :tooltip="t('common.next-page')"
+          :aria-label="t('common.next-page')"
+          class="r-pdfv__step"
+          @click="goTo(page + 1)"
+        />
 
-        <RTooltip :text="t('common.last-page')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.last-page')"
-              class="r-pdfv__btn"
-              @click="goTo(pagesCount)"
-            >
-              <RIcon icon="mdi-page-last" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-page-last"
+          :tooltip="t('common.last-page')"
+          :aria-label="t('common.last-page')"
+          @click="goTo(pagesCount)"
+        />
       </div>
 
       <div class="r-pdfv__tools r-pdfv__tools--document">
         <span class="r-pdfv__spacer r-pdfv__spacer--center" />
 
-        <RTooltip :text="t('common.zoom-out')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.zoom-out')"
-              class="r-pdfv__btn"
-              @click="zoom(-1)"
-            >
-              <RIcon icon="mdi-magnify-minus-outline" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-magnify-minus-outline"
+          :tooltip="t('common.zoom-out')"
+          :aria-label="t('common.zoom-out')"
+          @click="zoom(-1)"
+        />
 
-        <RTooltip :text="t('common.zoom-in')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.zoom-in')"
-              class="r-pdfv__btn"
-              @click="zoom(1)"
-            >
-              <RIcon icon="mdi-magnify-plus-outline" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-magnify-plus-outline"
+          :tooltip="t('common.zoom-in')"
+          :aria-label="t('common.zoom-in')"
+          @click="zoom(1)"
+        />
 
-        <RTooltip :text="t('common.search')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.search')"
-              :aria-expanded="findOpen"
-              class="r-pdfv__btn"
-              @click="toggleFind"
-            >
-              <RIcon icon="mdi-text-search" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          icon="mdi-text-search"
+          :tooltip="t('common.search')"
+          :aria-label="t('common.search')"
+          :aria-expanded="findOpen"
+          @click="toggleFind"
+        />
 
         <span class="r-pdfv__spacer" />
 
-        <RTooltip :text="t('common.download')">
-          <template #activator="{ props: activator }">
-            <a
-              v-bind="activator"
-              :href="pdfUrl"
-              :download="fileName"
-              :aria-label="t('common.download')"
-              class="r-pdfv__btn"
-            >
-              <RIcon icon="mdi-download" size="18" />
-            </a>
-          </template>
-        </RTooltip>
+        <RButton
+          :href="pdfUrl"
+          :download="fileName"
+          variant="text"
+          size="small"
+          icon="mdi-download"
+          :tooltip="t('common.download')"
+          :aria-label="t('common.download')"
+        />
 
-        <RTooltip :text="printLabel">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="printLabel"
-              class="r-pdfv__btn"
-              @click="togglePrint"
-            >
-              <RIcon
-                :icon="
-                  printedPages === null ? 'mdi-printer-outline' : 'mdi-close'
-                "
-                size="18"
-              />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          variant="text"
+          size="small"
+          :icon="printedPages === null ? 'mdi-printer-outline' : 'mdi-close'"
+          :tooltip="printLabel"
+          :aria-label="printLabel"
+          @click="togglePrint"
+        />
         <span
           v-if="printedPages !== null"
           class="r-pdfv__page-total"
@@ -648,35 +589,28 @@ async function restorePage(pdfViewer: PDFViewer) {
           {{ printedPages }} / {{ pagesCount }}
         </span>
 
-        <RTooltip v-if="redownloadable" :text="t('rom.redownload')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('rom.redownload')"
-              class="r-pdfv__btn"
-              :class="{ 'r-pdfv__btn--loading': redownloading }"
-              :disabled="redownloading"
-              @click="emit('redownload')"
-            >
-              <RIcon icon="mdi-cloud-download-outline" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          v-if="redownloadable"
+          variant="text"
+          size="small"
+          icon="mdi-cloud-download-outline"
+          :tooltip="t('rom.redownload')"
+          :aria-label="t('rom.redownload')"
+          :loading="redownloading"
+          :disabled="redownloading"
+          @click="emit('redownload')"
+        />
 
-        <RTooltip v-if="deletable" :text="t('common.delete')">
-          <template #activator="{ props: activator }">
-            <button
-              v-bind="activator"
-              type="button"
-              :aria-label="t('common.delete')"
-              class="r-pdfv__btn r-pdfv__btn--danger"
-              @click="emit('delete')"
-            >
-              <RIcon icon="mdi-delete-outline" size="18" />
-            </button>
-          </template>
-        </RTooltip>
+        <RButton
+          v-if="deletable"
+          variant="text"
+          size="small"
+          color="danger"
+          icon="mdi-delete-outline"
+          :tooltip="t('common.delete')"
+          :aria-label="t('common.delete')"
+          @click="emit('delete')"
+        />
       </div>
     </div>
 
@@ -697,36 +631,24 @@ async function restorePage(pdfViewer: PDFViewer) {
         :placeholder="t('common.search')"
         @keydown.enter.prevent="find(true, $event.shiftKey)"
       />
-      <RTooltip :text="t('rom.pdf-match-case')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            class="r-pdfv__btn"
-            :class="{ 'r-pdfv__btn--on': matchCase }"
-            :aria-label="t('rom.pdf-match-case')"
-            :aria-pressed="matchCase"
-            @click="matchCase = !matchCase"
-          >
-            <RIcon icon="mdi-format-letter-case" size="18" />
-          </button>
-        </template>
-      </RTooltip>
-      <RTooltip :text="t('rom.pdf-whole-words')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            class="r-pdfv__btn"
-            :class="{ 'r-pdfv__btn--on': wholeWords }"
-            :aria-label="t('rom.pdf-whole-words')"
-            :aria-pressed="wholeWords"
-            @click="wholeWords = !wholeWords"
-          >
-            <RIcon icon="mdi-format-letter-matches" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+      <RButton
+        variant="text"
+        size="small"
+        icon="mdi-format-letter-case"
+        :tooltip="t('rom.pdf-match-case')"
+        :aria-label="t('rom.pdf-match-case')"
+        :active="matchCase"
+        @click="matchCase = !matchCase"
+      />
+      <RButton
+        variant="text"
+        size="small"
+        icon="mdi-format-letter-matches"
+        :tooltip="t('rom.pdf-whole-words')"
+        :aria-label="t('rom.pdf-whole-words')"
+        :active="wholeWords"
+        @click="wholeWords = !wholeWords"
+      />
       <span class="r-pdfv__find-count" role="status">
         <template v-if="query && notFound">{{
           t("common.no-results")
@@ -735,30 +657,27 @@ async function restorePage(pdfViewer: PDFViewer) {
           >{{ matches.current }} / {{ matches.total }}</template
         >
       </span>
-      <button
-        type="button"
-        class="r-pdfv__btn"
+      <RButton
+        variant="text"
+        size="small"
+        icon="mdi-chevron-up"
         :aria-label="t('common.previous')"
         @click="find(true, true)"
-      >
-        <RIcon icon="mdi-chevron-up" size="18" />
-      </button>
-      <button
-        type="button"
-        class="r-pdfv__btn"
+      />
+      <RButton
+        variant="text"
+        size="small"
+        icon="mdi-chevron-down"
         :aria-label="t('common.next')"
         @click="find(true)"
-      >
-        <RIcon icon="mdi-chevron-down" size="18" />
-      </button>
-      <button
-        type="button"
-        class="r-pdfv__btn"
+      />
+      <RButton
+        variant="text"
+        size="small"
+        icon="mdi-close"
         :aria-label="t('common.close')"
         @click="closeFind"
-      >
-        <RIcon icon="mdi-close" size="18" />
-      </button>
+      />
     </div>
 
     <div class="r-pdfv__body">
@@ -845,55 +764,9 @@ html[data-bp~="xs"] .r-pdfv__spacer--center {
   display: none;
 }
 
-.r-pdfv__btn {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--r-radius-md);
-  color: var(--r-color-fg-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: inherit;
-  transition:
-    background var(--r-motion-fast) var(--r-motion-ease-out),
-    color var(--r-motion-fast) var(--r-motion-ease-out);
-}
-.r-pdfv__btn:hover {
-  background: var(--r-color-surface-hover);
-  color: var(--r-color-fg);
-}
-
-/* A search option that is on. */
-.r-pdfv__btn--on,
-.r-pdfv__btn--on:hover {
-  background: color-mix(in srgb, var(--r-color-brand-primary) 24%, transparent);
-  color: var(--r-color-fg);
-}
-
 /* The narrowest toolbar has no room for previous and next, only first and last. */
-html[data-bp~="xs"] .r-pdfv__btn--step {
+html[data-bp~="xs"] .r-pdfv__step {
   display: none;
-}
-/* Danger variant: Delete sits at the end of the toolbar, so it takes
-   a danger-tinted foreground + hover so the destructive action reads
-   different from the navigation/zoom siblings. */
-.r-pdfv__btn--danger {
-  color: var(--r-color-danger);
-}
-.r-pdfv__btn--danger:hover {
-  background: color-mix(in srgb, var(--r-color-danger) 14%, transparent);
-  color: var(--r-color-danger);
-}
-.r-pdfv__btn--loading {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-.r-pdfv__btn--loading:hover {
-  background: transparent;
-  color: var(--r-color-fg-secondary);
 }
 
 .r-pdfv__page-input {
@@ -949,6 +822,14 @@ html[data-bp~="xs"] .r-pdfv__btn--step {
   font-family: inherit;
   font-size: var(--r-font-size-sm);
   padding: var(--r-space-1) var(--r-space-2);
+}
+/* The search buttons leave no room for the text beside them on a phone. */
+html[data-bp~="xs"] .r-pdfv__find {
+  flex-wrap: wrap;
+}
+html[data-bp~="xs"] .r-pdfv__find-input {
+  flex-basis: 100%;
+  max-width: none;
 }
 .r-pdfv__find-input:focus {
   outline: none;

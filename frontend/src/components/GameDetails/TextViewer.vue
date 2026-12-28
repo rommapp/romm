@@ -8,14 +8,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useFetchState } from "@/composables/useFetchState";
 import { useReadingProgress } from "@/composables/useReadingProgress";
-import {
-  RButton,
-  REmptyState,
-  RIcon,
-  RProgressLinear,
-  RSpinner,
-  RTooltip,
-} from "@/lib";
+import { RButton, REmptyState, RProgressLinear, RSpinner } from "@/lib";
 
 const props = defineProps<{
   url: string;
@@ -93,32 +86,26 @@ watch(
 
       <span class="r-txtv__spacer" />
 
-      <RTooltip :text="t('common.download')">
-        <template #activator="{ props: activator }">
-          <a
-            v-bind="activator"
-            :href="url"
-            :download="fileName"
-            :aria-label="t('common.download')"
-            class="r-txtv__btn"
-          >
-            <RIcon icon="mdi-download" size="18" />
-          </a>
-        </template>
-      </RTooltip>
+      <RButton
+        :href="url"
+        :download="fileName"
+        variant="text"
+        size="small"
+        icon="mdi-download"
+        :tooltip="t('common.download')"
+        :aria-label="t('common.download')"
+      />
 
-      <RTooltip v-if="deletable" :text="t('common.delete')">
-        <template #activator="{ props: activator }">
-          <button
-            v-bind="activator"
-            type="button"
-            class="r-txtv__btn r-txtv__btn--danger"
-            @click="emit('delete')"
-          >
-            <RIcon icon="mdi-delete-outline" size="18" />
-          </button>
-        </template>
-      </RTooltip>
+      <RButton
+        v-if="deletable"
+        variant="text"
+        size="small"
+        color="danger"
+        icon="mdi-delete-outline"
+        :tooltip="t('common.delete')"
+        :aria-label="t('common.delete')"
+        @click="emit('delete')"
+      />
     </div>
 
     <!-- An iframe's scroll position is cross-document, so HTML gets no bar. -->
@@ -189,33 +176,6 @@ watch(
 }
 .r-txtv__spacer {
   flex: 1;
-}
-.r-txtv__btn {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--r-radius-md);
-  color: var(--r-color-fg-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: inherit;
-  transition:
-    background var(--r-motion-fast) var(--r-motion-ease-out),
-    color var(--r-motion-fast) var(--r-motion-ease-out);
-}
-.r-txtv__btn:hover {
-  background: var(--r-color-surface-hover);
-  color: var(--r-color-fg);
-}
-.r-txtv__btn--danger {
-  color: var(--r-color-danger);
-}
-.r-txtv__btn--danger:hover {
-  background: color-mix(in srgb, var(--r-color-danger) 14%, transparent);
-  color: var(--r-color-danger);
 }
 .r-txtv__progress {
   flex-shrink: 0;
