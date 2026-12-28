@@ -388,6 +388,25 @@ def test_the_play_session_sync_link_revision_reverses_and_replays():
         assert _schema_of(connection, "play_sessions") == before
 
 
+def test_the_rom_user_note_columns_revision_reverses_and_replays():
+    migration = _load_migration("0179_drop_rom_user_note_columns.py")
+    columns = ("note_raw_markdown", "note_is_public")
+
+    with sync_engine.begin() as connection:
+        before = _schema_of(connection, "rom_user")
+        assert not any(has_column(connection, "rom_user", name) for name in columns)
+
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            assert all(has_column(connection, "rom_user", name) for name in columns)
+
+            migration.downgrade()
+            migration.upgrade()
+            migration.upgrade()
+
+        assert _schema_of(connection, "rom_user") == before
+
+
 def test_the_device_capabilities_revision_reverses_and_replays():
     migration = _load_migration("0141_device_capabilities.py")
 
