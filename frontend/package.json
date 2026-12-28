@@ -57,6 +57,7 @@
     "js-cookie": "^3.0.7",
     "md-editor-v3": "^7.0.0",
     "mitt": "^3.0.1",
+    "pdfjs-dist": "^6.5.438",
     "pinia": "^4.0.0",
     "qrcode": "^1.5.4",
     "semver": "^7.6.2",
@@ -65,8 +66,7 @@
     "vanilla-tilt": "^1.8.1",
     "vue": "^3.5.43",
     "vue-i18n": "^11.4.20",
-    "vue-router": "^5.5.1",
-    "vue3-pdf-app": "^1.0.3"
+    "vue-router": "^5.5.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
