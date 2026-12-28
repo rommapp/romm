@@ -30,7 +30,7 @@ import {
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
-  () => import("@/components/GameDetails/PdfViewer.vue"),
+  () => import("@/components/GameDetails/PdfViewer/PdfViewer.vue"),
 );
 const MarkdownViewer = defineAsyncComponent(
   () => import("@/components/GameDetails/MarkdownViewer.vue"),
