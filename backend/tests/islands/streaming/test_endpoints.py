@@ -116,7 +116,7 @@ from models.permission import (
 )
 from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory, SaveTargetLayout
-from models.user import Role, User
+from models.user import KIOSK_USER_ID, Role, User
 from utils.memory_cards import content_hash_of_bytes
 from utils.secret_box import seal
 from utils.uploads import apply_datetime_tag
@@ -1388,6 +1388,19 @@ def test_get_config_hides_a_hidden_platform(
         )
     assert response.status_code == 200
     assert response.json()["containers"] == []
+
+
+def test_get_config_keeps_a_slug_the_caller_can_see_in_another_folder(
+    client, viewer_access_token, viewer_user: User, rom: Rom, platform
+):
+    make_platform(f"{platform.fs_slug}-more", slug=platform.slug)
+    hide(PermEntity.PLATFORMS, platform.id, user_id=viewer_user.id)
+    with _streaming(_container_for(rom)):
+        response = client.get(
+            "/api/streaming/config", headers=bearer(viewer_access_token)
+        )
+    assert response.status_code == 200
+    assert len(response.json()["containers"]) == 1
 
 
 def test_get_config_keeps_a_platform_the_caller_can_see(
@@ -6306,6 +6319,16 @@ def test_extract_state_screenshot_pcsx2_returns_png():
 def test_extract_state_screenshot_non_pcsx2_returns_none():
     # Dolphin states embed no frame; its broker serves one from /state-screenshot.
     assert states.extract_state_screenshot("dolphin", _p2s_bytes()) is None
+
+
+def test_a_deflate64_member_is_not_unpacked():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", 9) as zf:
+        zf.writestr("Screenshot.png", _PNG)
+
+    assert states.extract_state_screenshot("pcsx2", buf.getvalue()) is None
+    with zipfile.ZipFile(buf) as zf, pytest.raises(zipfile.BadZipFile):
+        read_member(zf, zf.getinfo("Screenshot.png"))
 
 
 def test_extract_state_screenshot_missing_entry_returns_none():
@@ -16256,6 +16279,35 @@ def test_joining_without_streaming_read_is_forbidden(
     join_broker.assert_not_called()
 
 
+def test_a_grant_lost_while_claiming_gives_the_container_back(
+    client, viewer_access_token, viewer_user: User, rom: Rom
+):
+    """A change of access finds no stream to end until the claim is stored."""
+    _override_streaming(viewer_user, PermAction.WRITE)
+    with (
+        _streaming(_container_for(rom)),
+        patch.object(access, "assert_can_start_streaming"),
+        patch("islands.streaming.containers.commands.launch") as call_broker,
+    ):
+        response = _claim(client, viewer_access_token, rom.id)
+        held = list(sync_cache.scan_iter("romm:streaming:session:*"))
+    assert response.status_code == 403
+    assert held == []
+    call_broker.assert_not_called()
+
+
+def test_a_grant_lost_while_joining_gets_no_seat(
+    client, access_token, viewer_access_token, viewer_user: User, rom: Rom
+):
+    _override_streaming(viewer_user, PermAction.READ)
+    with _streaming(_ws_for(rom)), patch.object(access, "assert_can_join_streaming"):
+        _claim_multiplayer(client, access_token, rom.id)
+        with patch("islands.streaming.containers.webstation.join") as join_broker:
+            response = _join(client, viewer_access_token, rom.platform_slug)
+    assert response.status_code == 404
+    join_broker.assert_not_called()
+
+
 def test_joining_needs_only_streaming_read(
     client, access_token, viewer_access_token, viewer_user: User, rom: Rom
 ):
@@ -16462,16 +16514,23 @@ def test_swap_game_relaunches_in_the_same_room(client, access_token, admin_user)
         assert (
             _candidates(client, access_token, "ps2", collection.id).status_code == 200
         )
-        with _swap_broker(
-            {
-                "game_id": before["broker_session_id"],
-                "state_saved": True,
-                "state_slot": 0,
-            }
-        ) as fake:
+        with (
+            _swap_broker(
+                {
+                    "game_id": before["broker_session_id"],
+                    "state_saved": True,
+                    "state_slot": 0,
+                }
+            ) as fake,
+            patch(
+                "islands.streaming.endpoints.swap.enforce_on_games", AsyncMock()
+            ) as enforce,
+        ):
             r = _swap(client, access_token, "ps2", game_b.id)
         after = json.loads(_session_raw(station))
 
+    # Whoever lost the new game while the old one was saving is checked again.
+    enforce.assert_called_once_with([game_b.id])
     assert r.status_code == 200, r.text
     assert r.json()["platform"] == "ngc"
     assert r.json()["rom_id"] == game_b.id
@@ -16863,11 +16922,33 @@ def test_swap_candidates_grey_out_a_game_a_guest_cannot_see(
     assert reasons[shared.id] is None
 
 
-@pytest.mark.parametrize("guest_id", [999999, None])
+@pytest.mark.parametrize("deleted", [False, True])
+def test_a_disabled_or_deleted_guest_blocks_no_swap(
+    client, access_token, admin_user, viewer_user: User, deleted: bool
+):
+    """Their seat is gone, though the broker goes on listing it."""
+    game_a = _rom_on("ps2")
+    game_b = _rom_on("ngc")
+    collection = _collection_of(admin_user, game_a, game_b)
+    guest_id = viewer_user.id
+    if deleted:
+        db_user_handler.delete_user(guest_id)
+    else:
+        db_user_handler.update_user(guest_id, {"enabled": False})
+    with _streaming(_swap_station()):
+        _claim_webstation_ok(client, access_token, game_a.id)
+        r = _candidates(
+            client, access_token, "ps2", collection.id, viewers=[{"user_id": guest_id}]
+        )
+    reasons = {c["rom_id"]: c["reason"] for c in r.json()["candidates"]}
+    assert reasons[game_b.id] is None
+
+
+@pytest.mark.parametrize("guest_id", [KIOSK_USER_ID, None])
 def test_swap_candidates_grey_out_every_game_for_a_guest_romm_cannot_check(
     client, access_token, admin_user, guest_id: int | None
 ):
-    """A guest RomM has no user for may be hidden from anything."""
+    """A guest without an account may be hidden from anything."""
     game_a = _rom_on("ps2")
     game_b = _rom_on("ngc")
     collection = _collection_of(admin_user, game_a, game_b)

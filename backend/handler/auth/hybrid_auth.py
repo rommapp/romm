@@ -1,14 +1,17 @@
 import asyncio
 from datetime import datetime, timezone
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from fastapi import HTTPException
 from fastapi.security.http import HTTPBasic
+from sqlalchemy.exc import DataError
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.requests import HTTPConnection
 
 from config import KIOSK_MODE
+from exceptions.database_exceptions import UnstorableValueError
 from handler.auth.base_handler import auth_handler, oauth_handler
+from handler.auth.sign_in_failures import record_basic_failure
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -20,6 +23,8 @@ from models.user import User
 from utils.datetime import older_than, to_utc
 
 from .constants import CLIENT_TOKEN_PREFIX, READ_SCOPES
+
+LOGIN_PATH: Final = "/api/login"
 
 
 class ClientTokenIdentity(NamedTuple):
@@ -60,10 +65,16 @@ def _live_identity(client_token: ClientToken | None) -> ClientTokenIdentity | No
     )
 
 
-def _basic_auth_user(username: str, password: str) -> User | None:
+def _basic_auth_user(conn: HTTPConnection, username: str, password: str) -> User | None:
     """The enabled user these credentials belong to, marked active."""
-    user = auth_handler.authenticate_user(username, password)
+    try:
+        user = auth_handler.authenticate_user(username, password)
+    except (UnstorableValueError, DataError):
+        return None
     if user is None or not user.enabled:
+        record_basic_failure(
+            conn, username, password, "disabled" if user else "credentials"
+        )
         return None
 
     user.set_last_active()
@@ -91,6 +102,10 @@ class HybridAuthBackend(AuthenticationBackend):
 
             # Check if basic auth header is valid
             if scheme.lower() == "basic":
+                # The sign-in route checks and records these credentials itself.
+                if conn.scope.get("path") == LOGIN_PATH:
+                    return None
+
                 try:
                     credentials = await HTTPBasic().__call__(conn)
                 except HTTPException:
@@ -101,7 +116,10 @@ class HybridAuthBackend(AuthenticationBackend):
                 # bcrypt takes ~250ms, which would stall every request on the
                 # event loop; WebDAV clients send Basic auth on each request.
                 user = await asyncio.to_thread(
-                    _basic_auth_user, credentials.username, credentials.password
+                    _basic_auth_user,
+                    conn,
+                    credentials.username,
+                    credentials.password,
                 )
                 if user is None:
                     return None

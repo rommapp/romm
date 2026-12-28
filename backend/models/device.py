@@ -14,6 +14,12 @@ if TYPE_CHECKING:
     from models.device_save_sync import DeviceSaveSync
     from models.user import User
 
+DEVICE_ID_MAX_LENGTH = 255
+DEVICE_NAME_MAX_LENGTH = 255
+DEVICE_LABEL_MAX_LENGTH = 50
+DEVICE_IP_ADDRESS_MAX_LENGTH = 45
+DEVICE_MAC_ADDRESS_MAX_LENGTH = 17
+
 
 class SyncMode(enum.StrEnum):
     API = "api"
@@ -54,21 +60,25 @@ class Device(BaseModel):
         {"extend_existing": True},
     )
 
-    id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    id: Mapped[str] = mapped_column(String(DEVICE_ID_MAX_LENGTH), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
-    name: Mapped[str | None] = mapped_column(String(255))
-    platform: Mapped[str | None] = mapped_column(String(50))
-    client: Mapped[str | None] = mapped_column(String(50))
-    client_version: Mapped[str | None] = mapped_column(String(50))
+    name: Mapped[str | None] = mapped_column(String(DEVICE_NAME_MAX_LENGTH))
+    platform: Mapped[str | None] = mapped_column(String(DEVICE_LABEL_MAX_LENGTH))
+    client: Mapped[str | None] = mapped_column(String(DEVICE_LABEL_MAX_LENGTH))
+    client_version: Mapped[str | None] = mapped_column(String(DEVICE_LABEL_MAX_LENGTH))
 
-    ip_address: Mapped[str | None] = mapped_column(String(45))
-    mac_address: Mapped[str | None] = mapped_column(String(17))
-    hostname: Mapped[str | None] = mapped_column(String(255))
+    ip_address: Mapped[str | None] = mapped_column(String(DEVICE_IP_ADDRESS_MAX_LENGTH))
+    mac_address: Mapped[str | None] = mapped_column(
+        String(DEVICE_MAC_ADDRESS_MAX_LENGTH)
+    )
+    hostname: Mapped[str | None] = mapped_column(String(DEVICE_NAME_MAX_LENGTH))
 
     # Stable identifier supplied by the client itself (install UUID, hardware ID),
     # used to dedupe re-registrations of the same device across token resets.
-    client_device_identifier: Mapped[str | None] = mapped_column(String(255))
+    client_device_identifier: Mapped[str | None] = mapped_column(
+        String(DEVICE_NAME_MAX_LENGTH)
+    )
 
     sync_mode: Mapped[SyncMode] = mapped_column(Enum(SyncMode), default=SyncMode.API)
     sync_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

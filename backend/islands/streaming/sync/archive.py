@@ -7,6 +7,8 @@ import time
 import zipfile
 from typing import Any
 
+from utils.zip_bounds import uses_deflate64
+
 MANIFEST_NAME = ".broker-manifest.json"
 MAX_MANIFEST_BYTES = 1024 * 1024
 _READ_CHUNK = 64 * 1024
@@ -15,6 +17,8 @@ _READ_CHUNK = 64 * 1024
 def read_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
     """An entry's bytes, inflated a chunk at a time so a size the header
     understates fails the CRC check before it can exhaust memory."""
+    if uses_deflate64(info):
+        raise zipfile.BadZipFile(f"{info.filename} uses Deflate64 compression")
     out = bytearray()
     with zf.open(info) as f:
         while chunk := f.read(_READ_CHUNK):

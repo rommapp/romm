@@ -146,7 +146,9 @@ async def test_oidc_valid_token_decoding(
         header={"alg": "RS256"},
         claims={"iss": OIDC_SERVER_APPLICATION_URL, "email": "test@example.com"},
     )
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=mock_user
     )
@@ -235,7 +237,9 @@ async def test_oidc_valid_add_user(
     )
     if token_roles is not None:
         mock_token["userinfo"]["roles"] = token_roles
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user", return_value=mock_user
     )
@@ -294,7 +298,9 @@ async def test_oidc_registration_enabled_creates_unknown_user(
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=None
     )
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user", return_value=mock_user
     )
@@ -329,7 +335,9 @@ async def test_oidc_registration_rewrites_a_username_romm_would_reject(
     )
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user",
-        return_value=MagicMock(enabled=True, has_password=False, role=Role.USER),
+        return_value=MagicMock(
+            email="test@example.com", enabled=True, has_password=False, role=Role.USER
+        ),
     )
     mocker.patch.object(
         StarletteOAuth2App,
@@ -362,7 +370,9 @@ async def test_oidc_registration_rejects_a_taken_username(
     )
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user",
-        return_value=MagicMock(enabled=True, has_password=False, role=Role.USER),
+        return_value=MagicMock(
+            email="test@example.com", enabled=True, has_password=False, role=Role.USER
+        ),
     )
     mocker.patch.object(
         StarletteOAuth2App,
@@ -395,7 +405,9 @@ async def test_oidc_registration_keeps_a_long_username_inside_the_column(
     )
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user",
-        return_value=MagicMock(enabled=True, has_password=False, role=Role.USER),
+        return_value=MagicMock(
+            email="test@example.com", enabled=True, has_password=False, role=Role.USER
+        ),
     )
     mocker.patch.object(
         StarletteOAuth2App,
@@ -428,7 +440,9 @@ async def test_oidc_registration_falls_back_to_the_email_local_part(
     )
     mock_add_user = mocker.patch(
         "handler.database.db_user_handler.add_user",
-        return_value=MagicMock(enabled=True, has_password=False, role=Role.USER),
+        return_value=MagicMock(
+            email="test@example.com", enabled=True, has_password=False, role=Role.USER
+        ),
     )
     mocker.patch.object(
         StarletteOAuth2App,
@@ -450,7 +464,9 @@ async def test_oidc_registration_disabled_allows_existing_user(
     mock_openid_configuration,
 ):
     """Test that an existing user can still log in when registration is disabled."""
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=mock_user
     )
@@ -478,11 +494,15 @@ async def test_oidc_valid_edit_user_role(
     mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admin"}))
     mock_token["userinfo"]["roles"] = ["admin"]
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=mock_user
     )
-    mock_user_edited = MagicMock(enabled=True, has_password=False, role=Role.ADMIN)
+    mock_user_edited = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.ADMIN
+    )
     mock_edit_user = mocker.patch(
         "handler.database.db_user_handler.update_user", return_value=mock_user_edited
     )
@@ -496,7 +516,9 @@ async def test_oidc_valid_edit_user_role(
     user, _ = await oidc_handler.get_current_active_user_from_openid_token(mock_token)
 
     assert user == mock_user_edited
-    mock_edit_user.assert_called_once_with(mock_user.id, {"role": Role.ADMIN})
+    mock_edit_user.assert_called_once_with(
+        mock_user.id, {"role": Role.ADMIN}, keep_an_admin=True
+    )
 
 
 async def test_oidc_valid_no_edit_user_role_if_mapping_disabled(
@@ -507,7 +529,9 @@ async def test_oidc_valid_no_edit_user_role_if_mapping_disabled(
 ):
     """Test that role is not changed for existing user on login if OIDC role mapping is disabled."""
     mock_token["userinfo"]["roles"] = ["admin"]
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=mock_user
     )
@@ -549,7 +573,12 @@ async def test_oidc_invalid_user_no_roles(
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email",
         return_value=(
-            MagicMock(enabled=True, has_password=False, role=Role.ADMIN)
+            MagicMock(
+                email="test@example.com",
+                enabled=True,
+                has_password=False,
+                role=Role.ADMIN,
+            )
             if known_user
             else None
         ),
@@ -569,10 +598,19 @@ async def test_oidc_invalid_user_no_roles(
     mock_add_user.assert_not_called()
 
 
+@pytest.mark.parametrize("claim_supported", [True, False])
+@pytest.mark.parametrize("email_verified", [False, "false", "False", "no", 0, ""])
 async def test_oidc_token_unverified_email(
-    mocker, mock_oidc_enabled, mock_token, mock_openid_configuration
+    mocker,
+    mock_oidc_enabled,
+    mock_token,
+    mock_openid_configuration,
+    email_verified,
+    claim_supported,
 ):
     """Test token decoding for unverified email."""
+    if not claim_supported:
+        mock_openid_configuration["claims_supported"].remove("email_verified")
     mocker.patch.object(
         StarletteOAuth2App,
         "load_server_metadata",
@@ -580,10 +618,10 @@ async def test_oidc_token_unverified_email(
     )
 
     unverified_token = mock_token
-    unverified_token["userinfo"]["email_verified"] = False
+    unverified_token["userinfo"]["email_verified"] = email_verified
 
     oidc_handler = OpenIDHandler()
-    with pytest.raises(HTTPException):
+    with pytest.raises(HTTPException, match="Email is not verified"):
         await oidc_handler.get_current_active_user_from_openid_token(unverified_token)
 
 
@@ -595,7 +633,9 @@ async def test_oidc_token_without_email_verified_claim(
         header={"alg": "RS256"},
         claims={"iss": OIDC_SERVER_APPLICATION_URL, "email": "test@example.com"},
     )
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.USER)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.USER
+    )
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=mock_user
     )
@@ -635,7 +675,9 @@ async def test_oidc_valid_no_edit_user_role_if_claim_not_in_userinfo(
     mocker.patch("handler.auth.base_handler.OIDC_ROLE_VIEWER", frozenset({"*"}))
     # The OIDC provider does NOT include the roles claim in userinfo
     mock_token["userinfo"].pop("roles", None)
-    mock_user = MagicMock(enabled=True, has_password=False, role=Role.ADMIN)
+    mock_user = MagicMock(
+        email="test@example.com", enabled=True, has_password=False, role=Role.ADMIN
+    )
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email", return_value=mock_user
     )
@@ -743,7 +785,9 @@ async def test_oidc_skips_userinfo_endpoint_when_id_token_has_the_claims(
     mock_userinfo = mocker.patch.object(StarletteOAuth2App, "userinfo")
     mocker.patch(
         "handler.database.db_user_handler.get_user_by_email",
-        return_value=MagicMock(enabled=True, has_password=False, role=Role.USER),
+        return_value=MagicMock(
+            email="test@example.com", enabled=True, has_password=False, role=Role.USER
+        ),
     )
 
     oidc_handler = OpenIDHandler()
@@ -1106,3 +1150,104 @@ async def test_authorize_url_carries_extra_auth_params(mocker, mock_discovery):
     assert query["nonce"] == [first["nonce"]]
     assert first["state"] != second["state"]
     assert first["nonce"] != second["nonce"]
+
+
+@pytest.fixture
+def signed_in_through_provider(
+    mocker,
+    mock_oidc_enabled,
+    mock_oidc_allow_registration_enabled,
+    mock_token,
+    mock_openid_configuration,
+):
+    """Sign in through the provider with the given claims, admins being in `admins`."""
+    mocker.patch("handler.auth.base_handler.OIDC_CLAIM_ROLES", "roles")
+    mocker.patch("handler.auth.base_handler.OIDC_ROLE_ADMIN", frozenset({"admins"}))
+    mocker.patch("handler.auth.base_handler.OIDC_ROLE_VIEWER", frozenset({"users"}))
+    mocker.patch.object(
+        StarletteOAuth2App,
+        "load_server_metadata",
+        return_value=mock_openid_configuration,
+    )
+
+    async def sign_in(**claims) -> User:
+        mock_token["userinfo"].update({"sub": "subject", **claims})
+        user, _ = await OpenIDHandler().get_current_active_user_from_openid_token(
+            mock_token
+        )
+        assert user is not None
+        return user
+
+    return sign_in
+
+
+def _add_oidc_user(username: str, email: str, role: Role = Role.ADMIN) -> User:
+    return db_user_handler.add_user(
+        User(username=username, email=email, hashed_password="unusable", role=role)
+    )
+
+
+async def test_the_provider_cannot_demote_the_last_admin(signed_in_through_provider):
+    admin = _add_oidc_user("boss", "test@example.com")
+
+    user = await signed_in_through_provider(roles=["users"])
+
+    assert (user.id, user.role) == (admin.id, Role.ADMIN)
+    # The rest of the sync still applies.
+    assert user.oidc_sub == "subject"
+
+
+async def test_the_provider_cannot_demote_the_last_enabled_admin(
+    signed_in_through_provider,
+):
+    _add_oidc_user("boss", "test@example.com")
+    other = _add_oidc_user("other_boss", "other@example.com")
+    db_user_handler.update_user(other.id, {"enabled": False})
+
+    user = await signed_in_through_provider(roles=["users"])
+
+    assert user.role == Role.ADMIN
+
+
+async def test_the_provider_demotes_an_admin_while_another_is_left(
+    signed_in_through_provider, mocker
+):
+    apply = mocker.patch(
+        "handler.auth.permission_events.apply_role_change", mocker.AsyncMock()
+    )
+    _add_oidc_user("boss", "test@example.com")
+    _add_oidc_user("other_boss", "other@example.com")
+
+    user = await signed_in_through_provider(roles=["users"])
+
+    assert user.role == Role.USER
+    apply.assert_awaited_once_with(user)
+
+
+@pytest.mark.parametrize("email", ["tést@example.com", "test@éxample.com"])
+async def test_a_look_alike_email_does_not_find_the_account(
+    signed_in_through_provider, email: str
+):
+    account = _add_oidc_user("boss", "test@example.com")
+
+    # PostgreSQL finds no account and registers one, MariaDB finds and refuses it.
+    try:
+        user = await signed_in_through_provider(email=email, roles=["users"])
+    except HTTPException as exc:
+        assert exc.status_code == status.HTTP_403_FORBIDDEN
+    else:
+        assert user.id != account.id
+
+    stored = db_user_handler.get_user(account.id)
+    assert stored is not None
+    assert stored.oidc_sub is None
+
+
+async def test_an_email_matches_whatever_its_case(signed_in_through_provider):
+    account = _add_oidc_user("boss", "Test@Example.com")
+
+    user = await signed_in_through_provider(
+        email="test@example.COM", email_verified="true", roles=["admins"]
+    )
+
+    assert user.id == account.id

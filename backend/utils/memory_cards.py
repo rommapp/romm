@@ -2,6 +2,7 @@
 evacuates a card off a container and by the upload route that takes one from
 the user, so both agree on how a version is hashed, named and deduplicated."""
 
+import asyncio
 import hashlib
 import io
 import zipfile
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 from handler.database import db_memory_card_handler
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import (
-    ArchiveTooLarge,
+    MAX_ARCHIVE_ENTRIES,
     is_symlink_entry,
     iter_zip_entry,
     leaves_save_folder,
@@ -21,6 +22,11 @@ from logger.logger import log
 from models.assets import MemoryCard, MemoryCardVersion
 from models.user import User
 from utils.filesystem import fit_filename, sanitize_filename
+from utils.zip_bounds import (
+    ZIP_MEMBER_ERRORS,
+    ArchiveTooLarge,
+    holds_more_members,
+)
 
 # The broker caps card transfers at the same figure. Raising one side alone
 # just moves where the transfer fails.
@@ -75,8 +81,11 @@ def assert_card_archive_safe(content: bytes) -> None:
     on. RomM stores the zip whole, and this is the last point that can look at
     what is inside before a container unpacks it.
     """
+    archive = io.BytesIO(content)
+    if holds_more_members(archive, MAX_ARCHIVE_ENTRIES):
+        raise UnsafeCardArchive(f"holds more than {MAX_ARCHIVE_ENTRIES} entries")
     try:
-        with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
+        with zipfile.ZipFile(archive, "r") as zf:
             # Budgeted over the whole archive, not per entry: a card set is
             # several files and the container's disk pays for the total. The
             # archive's own size says nothing about it, since a few hundred
@@ -93,7 +102,9 @@ def assert_card_archive_safe(content: bytes) -> None:
     # Encrypted entries and unsupported compression raise on the read rather
     # than on the open, and an archive this cannot look inside is one the broker
     # must not be handed either.
-    except zipfile.BadZipFile, NotImplementedError, RuntimeError:
+    except UnsafeCardArchive:
+        raise
+    except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS):
         raise UnsafeCardArchive("not a readable zip archive") from None
 
 
@@ -149,7 +160,7 @@ async def store_memory_card_version(
     # Hashed once here, in memory: it answers the dedup precheck below and is
     # handed to the scan, which would otherwise read the whole archive back off
     # disk and decompress every entry to reach the same value.
-    content_hash = content_hash_of_bytes(content)
+    content_hash = await asyncio.to_thread(content_hash_of_bytes, content)
     if deduplicate and content_hash:
         existing = db_memory_card_handler.get_version_by_content_hash(
             card_id=card.id, content_hash=content_hash

@@ -1,7 +1,7 @@
 import asyncio
 from collections import Counter
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import Field
@@ -30,8 +30,12 @@ from handler.database import (
     db_save_handler,
     db_sync_session_handler,
 )
+from handler.jobs.push_pull import (
+    MAX_ACTIVE_SYNCS_PER_USER,
+    TooManySyncs,
+    enqueue_push_pull,
+)
 from handler.play_session_handler import ingest_play_sessions
-from handler.redis_handler import high_prio_queue
 from handler.sync.comparison import (
     ChannelPosition,
     compare_missing_server_save,
@@ -46,7 +50,6 @@ from models.assets import Save
 from models.deleted_asset import DeletedAsset
 from models.device import SyncMode
 from models.sync_session import SyncSession, SyncSessionStatus
-from tasks.registry import SYNC_PUSH_PULL_SPEC
 from utils.auth import (
     require_device,
     require_token_device,
@@ -55,7 +58,7 @@ from utils.auth import (
 )
 from utils.datetime import to_utc
 from utils.router import APIRouter
-from utils.validation import MAX_ROM_IDS_PER_QUERY, RomIdScope
+from utils.validation import MAX_ROM_IDS_PER_QUERY, RomIdScope, ValueList
 
 from .retroarch import router as retroarch_router
 
@@ -67,6 +70,8 @@ router.include_router(retroarch_router)
 
 # A hung broker must not pin the background task forever.
 CONFLICT_NOTIFY_TIMEOUT_S = 2.0
+# Every save a full device holds, sent at once.
+MAX_SAVES_PER_NEGOTIATION: Final = 10_000
 SYNC_SESSION_NOT_FOUND = "The caller has no sync session with this ID that it can see."
 
 
@@ -90,7 +95,7 @@ class ClientSaveState(BaseModel):
 class SyncNegotiatePayload(BaseModel):
     device_id: str | None = None
     """ID of the syncing device. Optional when the request uses a device-bound client token, in which case the device is inferred from the token."""
-    saves: list[ClientSaveState]
+    saves: list[ClientSaveState] = Field(max_length=MAX_SAVES_PER_NEGOTIATION)
     """Current save state on the client."""
     rom_ids: RomIdScope = Field(
         default=None,
@@ -104,9 +109,9 @@ class SyncNegotiatePayload(BaseModel):
     )
     restore_unlisted: bool = False
     """Whether to offer every current server save the client did not list as a download, even one this device already synced. Set it on a client that never deletes saves itself, such as a browser whose storage can be evicted, where a missing save was lost and not deleted."""
-    emulators: list[str] | None = None
+    emulators: ValueList[str] | None = None
     """Emulators whose saves this client can load. When provided, only server saves written by one of them are paired or offered, so a save from another emulator in the same slot is left alone."""
-    cores: list[str] | None = None
+    cores: ValueList[str] | None = None
     """Libretro cores whose saves this client can load. A save from a snapshot client that recorded its core is only offered to clients that list that core. Other saves are matched by emulator."""
 
 
@@ -252,7 +257,7 @@ def negotiate_sync(
     # Widen an explicit ROM scope with the ROMs the client sent saves for, so a
     # client save is never misread as an upload just because its ROM was omitted.
     rom_id_scope = (
-        payload.rom_ids + [s.rom_id for s in payload.saves]
+        list({*payload.rom_ids, *(s.rom_id for s in payload.saves)})
         if payload.rom_ids is not None
         else None
     )
@@ -312,6 +317,8 @@ def negotiate_sync(
 
     # Track which server saves were referenced by the client
     matched_server_save_ids: set[int] = set()
+    # A client can list one save several times; recording it once is enough.
+    recorded_save_ids: set[int] = set()
 
     # Process each client save
     for client_save in payload.saves:
@@ -384,7 +391,9 @@ def negotiate_sync(
         if (
             result.action == "no_op"
             and client_save.content_hash == server_save.content_hash
+            and server_save.id not in recorded_save_ids
         ):
+            recorded_save_ids.add(server_save.id)
             db_device_save_sync_handler.record_identical_content(
                 device.id,
                 server_save.id,
@@ -612,12 +621,12 @@ def get_sync_sessions(
     page: Annotated[PageParams, Depends(PAGE_QUERY)],
     device_id: str | None = None,
 ) -> list[SyncSessionSchema]:
-    """List sync sessions for the current user."""
+    """List sync sessions for the current user, or only its device's for a device-bound client token."""
     if device_id is not None:
         require_token_device(request, device_id)
     sessions = db_sync_session_handler.get_sessions(
         user_id=request.user.id,
-        device_id=device_id,
+        device_id=device_id or token_device_id(request),
         limit=page.limit,
         offset=page.offset,
     )
@@ -655,13 +664,19 @@ def get_sync_session(
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no device with this ID that it can see."
         },
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "description": "The caller has too many syncs of other devices open."
+        },
     },
 )
-def trigger_push_pull(
+async def trigger_push_pull(
     request: Request,
     device_id: str,
 ) -> SyncSessionSchema:
-    """Manually trigger a push-pull sync for a specific device."""
+    """Manually trigger a push-pull sync for a specific device.
+
+    While a sync of the device is waiting or running, its session is returned.
+    """
     device = require_device(request, device_id)
 
     if device.sync_mode != SyncMode.PUSH_PULL:
@@ -676,19 +691,14 @@ def trigger_push_pull(
             detail="Sync is disabled for this device",
         )
 
-    # Create a session and enqueue the job
-    sync_session = db_sync_session_handler.create_session(
-        device_id=device.id, user_id=request.user.id
-    )
-
-    high_prio_queue.enqueue(
-        "tasks.sync_push_pull_task.run_push_pull_sync",
-        device_id=device.id,
-        session_id=sync_session.id,
-        force=True,
-        job_timeout=SYNC_PUSH_PULL_SPEC.timeout,
-        meta=SYNC_PUSH_PULL_SPEC.job_meta("sync_push_pull"),
-    )
-
-    log.info(f"Enqueued push-pull sync for device {device.id}")
+    try:
+        sync_session = await enqueue_push_pull(device)
+    except TooManySyncs as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Only {MAX_ACTIVE_SYNCS_PER_USER} syncs can be open at once."
+                " Try again when one of them ends."
+            ),
+        ) from exc
     return SyncSessionSchema.model_validate(sync_session)

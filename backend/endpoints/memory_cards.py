@@ -35,6 +35,7 @@ from utils.memory_cards import (
 )
 from utils.router import APIRouter
 from utils.uploads import check_asset_upload_size
+from utils.validation import BulkIds
 
 router = APIRouter(
     prefix="/memory-cards",
@@ -56,9 +57,12 @@ class MemoryCardCreatePayload(BaseModel):
     is_public: bool = False
 
 
-def _card_or_404(request: Request, card_id: int) -> MemoryCard:
+def _card_or_404(
+    request: Request, card_id: int, detail: str | None = None
+) -> MemoryCard:
     """Fetch a card the caller may read: their own, or another user's public
-    one. Everything else is a 404 (never reveal a private card exists)."""
+    one. Everything else is a 404 (never reveal a private card exists), with
+    `detail` when the request named something other than the card."""
     card = db_memory_card_handler.get_card_by_id(card_id)
     if (
         not card
@@ -67,7 +71,7 @@ def _card_or_404(request: Request, card_id: int) -> MemoryCard:
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Memory card with ID {card_id} not found",
+            detail=detail or f"Memory card with ID {card_id} not found",
         )
     return card
 
@@ -75,7 +79,17 @@ def _card_or_404(request: Request, card_id: int) -> MemoryCard:
 def _owned_card_or_404(request: Request, card_id: int) -> MemoryCard:
     """Fetch a card the caller owns, for mutations. A card owned by someone
     else is a 404, matching how states scope writes to the owner."""
-    card = db_memory_card_handler.get_card(user_id=request.user.id, id=card_id)
+    return _visible_card_or_404(
+        request,
+        db_memory_card_handler.get_card(user_id=request.user.id, id=card_id),
+        card_id,
+    )
+
+
+def _visible_card_or_404(
+    request: Request, card: MemoryCard | None, card_id: int
+) -> MemoryCard:
+    """The caller's own `card`, or a 404 when it is missing or on a hidden platform."""
     if (
         not card
         or card.platform_id in get_rom_visibility_filter(request).hidden_platform_ids
@@ -243,14 +257,12 @@ def _version_file_or_404(version: MemoryCardVersion) -> Path:
 def download_memory_card_version(request: Request, id: int) -> FileResponse:
     """Download a version's card archive. Readable if the caller owns the parent
     card or it is public."""
+    detail = f"Memory card version with ID {id} not found"
     version = db_memory_card_handler.get_version_by_id(id)
     if not version:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Memory card version with ID {id} not found",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
     # Reuse the card visibility check on the parent.
-    _card_or_404(request, version.memory_card_id)
+    _card_or_404(request, version.memory_card_id, detail)
 
     return build_asset_file_response(
         _version_file_or_404(version), filename=version.file_name
@@ -479,7 +491,7 @@ def update_memory_card_visibility(
 async def delete_memory_cards(
     request: Request,
     cards: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of memory card ids to delete.",
             embed=True,
@@ -497,7 +509,13 @@ async def delete_memory_cards(
     # Resolve every card up front: deletion is irreversible and spans one
     # transaction per card, so a bad id in the batch must fail before the
     # first archive is removed rather than half way through.
-    owned = [(card_id, _owned_card_or_404(request, card_id)) for card_id in cards]
+    found = await asyncio.to_thread(
+        db_memory_card_handler.get_cards_by_ids, request.user.id, cards
+    )
+    owned = [
+        (card_id, _visible_card_or_404(request, found.get(card_id), card_id))
+        for card_id in cards
+    ]
 
     for card_id, card in owned:
         # The delete reports the archives that went with it, so the removal list
@@ -506,7 +524,9 @@ async def delete_memory_cards(
         # the rest of the cards would be left untouched with nothing to tell the
         # caller how far it got. An orphaned archive is recoverable, a
         # half-deleted batch is not.
-        for path in db_memory_card_handler.delete_card(card_id):
+        for path in await asyncio.to_thread(
+            db_memory_card_handler.delete_card, card_id
+        ):
             try:
                 await fs_asset_handler.remove_file(file_path=path)
             except FileNotFoundError:

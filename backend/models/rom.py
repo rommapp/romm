@@ -65,6 +65,8 @@ from utils.title_folding import SEARCH_TITLE_SEPARATOR, alias_key, fold_search_t
 
 # Max length of the precomputed natural-sort key column.
 NAME_SORT_KEY_MAX_LENGTH = 500
+ROM_NAME_MAX_LENGTH = 350
+UPC_MAX_LENGTH = 64
 # Length of the sha256 hex digest stored in `Rom.full_path_hash`.
 FULL_PATH_HASH_LENGTH = 64
 
@@ -1007,17 +1009,6 @@ def steam_achievement_icon_path(
     )
 
 
-_ROM_RESOURCE_URL_ID = re.compile(
-    rf"^{re.escape(FRONTEND_RESOURCES_PATH)}/roms/\d+/(\d+)/"
-)
-
-
-def rom_id_from_resource_url(url: str) -> int | None:
-    """The rom id in a URL under `rom_fs_resources_path`, or None for any other URL."""
-    match = _ROM_RESOURCE_URL_ID.match(url)
-    return int(match[1]) if match else None
-
-
 class Rom(BaseModel):
     __tablename__ = "roms"
 
@@ -1185,7 +1176,7 @@ class Rom(BaseModel):
     full_path_hash: Mapped[str] = mapped_column(String(length=FULL_PATH_HASH_LENGTH))
     fs_size_bytes: Mapped[int] = mapped_column(BigInteger(), default=0)
 
-    name: Mapped[str | None] = mapped_column(String(length=350))
+    name: Mapped[str | None] = mapped_column(String(length=ROM_NAME_MAX_LENGTH))
     name_sort_key: Mapped[str | None] = mapped_column(
         String(length=NAME_SORT_KEY_MAX_LENGTH), default=None
     )
@@ -1375,7 +1366,7 @@ class Rom(BaseModel):
     # Physical games are manually-added rows with no file on disk; they carry the
     # same metadata as digital ROMs but must never be flagged missing or cleaned up.
     is_physical: Mapped[bool] = mapped_column(default=False, nullable=False)
-    upc: Mapped[str | None] = mapped_column(String(length=64), default=None)
+    upc: Mapped[str | None] = mapped_column(String(length=UPC_MAX_LENGTH), default=None)
     # A game RomM only has metadata for: owned in a store library, or not owned yet.
     is_metadata_only: Mapped[bool] = mapped_column(default=False, nullable=False)
 
@@ -1966,6 +1957,9 @@ class RomUserStatus(enum.StrEnum):
     NEVER_PLAYING = "never_playing"  # Will never play
 
 
+ROM_NOTE_TITLE_MAX_LENGTH = 400
+
+
 class RomNote(BaseModel):
     __tablename__ = "rom_notes"
     __table_args__ = (
@@ -1979,7 +1973,7 @@ class RomNote(BaseModel):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
 
     # Core note fields
-    title: Mapped[str] = mapped_column(String(400))
+    title: Mapped[str] = mapped_column(String(ROM_NOTE_TITLE_MAX_LENGTH))
     content: Mapped[str] = mapped_column(Text)
     is_public: Mapped[bool] = mapped_column(default=False)
 

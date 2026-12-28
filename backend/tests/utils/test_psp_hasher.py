@@ -1,6 +1,7 @@
 import hashlib
 import struct
 import time
+import tracemalloc
 import zlib
 
 import pytest
@@ -180,6 +181,23 @@ def build_dax(iso: bytes) -> bytes:
     return bytes(out)
 
 
+def _stored_dax(iso: bytes, areas: list[tuple[int, int]]) -> bytes:
+    """A .dax whose blocks are all stored as they are, covered by `areas`."""
+    block_size = 0x2000
+    blocks = [
+        iso[at : at + block_size].ljust(block_size, b"\0")
+        for at in range(0, len(iso), block_size)
+    ]
+    data_start = 32 + len(blocks) * 6 + len(areas) * 8
+    out = b"DAX\0" + struct.pack("<III", len(iso), 1, len(areas)) + b"\0" * 16
+    for i in range(len(blocks)):
+        out += struct.pack("<I", data_start + i * block_size)
+    out += struct.pack("<H", block_size) * len(blocks)
+    for area in areas:
+        out += struct.pack("<II", *area)
+    return out + b"".join(blocks)
+
+
 @pytest.fixture
 def psp_files():
     """Deterministic PARAM.SFO / EBOOT.BIN bytes and their expected RA hash."""
@@ -283,6 +301,51 @@ class TestCalculatePspRaHash:
         struct.pack_into("<I", container, 24 + 17 * 4, 0)
         path = tmp_path / "game.cso"
         path.write_bytes(bytes(container))
+
+        assert calculate_psp_ra_hash(str(path)) == ""
+
+
+class TestDeclaredSizes:
+    """No size or count in a header is trusted past the bytes in the file."""
+
+    @pytest.mark.parametrize("count", [20_000_000, 0xFFFFFFFF])
+    def test_uncompressed_areas_stop_at_the_last_block(self, tmp_path, count):
+        header = b"DAX\0" + struct.pack("<III", 0x2000, 1, 3) + b"\0" * 16
+        index = struct.pack("<IH", 32 + 6 + 24, 10)
+        areas = struct.pack("<6I", 0, count, 0, count, 5, count)
+        path = tmp_path / "game.dax"
+        path.write_bytes(header + index + areas + b"\0" * 10)
+
+        tracemalloc.start()
+        try:
+            assert calculate_psp_ra_hash(str(path)) == ""
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        assert peak < 1024 * 1024
+
+    def test_overlapping_uncompressed_areas_are_merged(self, tmp_path, psp_files):
+        param_sfo, eboot_bin, expected = psp_files
+        iso = build_psp_iso(param_sfo, eboot_bin)
+        path = tmp_path / "game.dax"
+        path.write_bytes(_stored_dax(iso, [(2, 3), (0, 4), (1, 1), (4, 1000)]))
+
+        assert calculate_psp_ra_hash(str(path)) == expected
+
+    def test_a_block_past_the_end_of_the_file_has_no_hash(self, tmp_path):
+        blocks = 40
+        header = struct.pack("<IQIBBH", 24, blocks * 2048, 2048, 1, 200, 0)
+        path = tmp_path / "game.cso"
+        path.write_bytes(
+            b"CISO" + header + struct.pack("<I", 0x7FFFFFFF) * (blocks + 1)
+        )
+
+        assert calculate_psp_ra_hash(str(path)) == ""
+
+    def test_a_container_larger_than_a_disc_has_no_hash(self, tmp_path):
+        header = struct.pack("<IQIBBH", 24, 2**60, 2048, 1, 0, 0)
+        path = tmp_path / "game.cso"
+        path.write_bytes(b"CISO" + header + b"\0" * 64)
 
         assert calculate_psp_ra_hash(str(path)) == ""
 

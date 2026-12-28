@@ -10,18 +10,24 @@ from config import REDIS_URL, ROMM_CORS_ALLOWED_ORIGINS, SESSION_MAX_AGE_SECONDS
 from handler.redis_handler import REDIS_CLIENT_OPTIONS, as_text, async_cache
 from logger.logger import log
 from utils import json_module
+from utils.socket_packet import BoundedSocketServer
 
 if TYPE_CHECKING:
+    from handler.auth.constants import Scope
     from models.user import User
 
 # Where a socket's own session records the login session that opened it.
 LOGIN_SESSION_ID_KEY: Final = "login_session_id"
 DEVICES_NAMESPACE: Final = "/devices"
+# Gets the live server log.
+ADMIN_ROOM: Final = "admin"
 
 
-def is_allowed_origin(origin: str, environ: dict[str, Any]) -> bool:
+def is_allowed_origin(origin: str | None, environ: dict[str, Any]) -> bool:
     """Whether a handshake comes from this instance's own host or a configured origin."""
     # Browsers send the cookie on same-site handshakes from any origin, unchecked by CORS.
+    if origin is None:
+        return False
     if "*" in ROMM_CORS_ALLOWED_ORIGINS or origin in ROMM_CORS_ALLOWED_ORIGINS:
         return True
     host = environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_HOST", "")
@@ -62,9 +68,14 @@ def user_room(user_id: int) -> str:
     return f"user:{user_id}"
 
 
-def device_activity_room(room: str) -> str:
-    """The ``/devices`` room that gets the activity events sent to a user's room."""
-    return f"activity:{room}"
+def device_room(device_id: str) -> str:
+    """The ``/devices`` room of one device's sockets."""
+    return f"device:{device_id}"
+
+
+def device_scope_room(room: str, scope: "Scope") -> str:
+    """The ``/devices`` room for a user's or a device's events that need ``scope`` over REST."""
+    return f"{scope}:{room}"
 
 
 async def emit_to_rooms(
@@ -82,7 +93,7 @@ async def emit_to_rooms(
 class SocketHandler:
     def __init__(self, path: str, channel: str = "socketio") -> None:
         self.channel = channel
-        self.socket_server = socketio.AsyncServer(
+        self.socket_server = BoundedSocketServer(
             cors_allowed_origins=is_allowed_origin,
             async_mode="asgi",
             json=json_module,
@@ -93,7 +104,6 @@ class SocketHandler:
             ),
             ping_timeout=60,
             ping_interval=25,
-            max_http_buffer_size=1e6,  # 1MB
             cors_credentials=True,
         )
 
@@ -140,14 +150,31 @@ class SocketHandler:
         return self._write_manager
 
     async def emit_to_user(
-        self, user_id: int, event: str, payload: dict[str, Any]
+        self,
+        user_id: int,
+        event: str,
+        payload: dict[str, Any],
+        *,
+        scope: "Scope",
+        device_id: str | None = None,
     ) -> None:
-        """Push an event to every open tab and connected device of one user, logging a failure."""
+        """Push an event to one user's open tabs and connected devices, logging a failure.
+
+        Args:
+            scope: what a device's token must hold to receive it, as over REST.
+            device_id: the only device to receive it; every device of the user when None.
+        """
         try:
             manager = self.write_manager()
+            devices = (
+                user_room(user_id) if device_id is None else device_room(device_id)
+            )
             await manager.emit(event, payload, room=user_room(user_id))
             await manager.emit(
-                event, payload, room=user_room(user_id), namespace=DEVICES_NAMESPACE
+                event,
+                payload,
+                room=device_scope_room(devices, scope),
+                namespace=DEVICES_NAMESPACE,
             )
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to push {event} to user {user_id}", exc_info=True)
@@ -160,6 +187,12 @@ class SocketHandler:
             return await self.socket_server.get_session(sid, namespace=namespace) or {}
         except KeyError:
             return {}
+
+    def client_ip(self, sid: str) -> str:
+        """The address a socket connected from."""
+        environ = self.socket_server.get_environ(sid) or {}
+        client = environ.get("asgi.scope", {}).get("client")
+        return str(client[0]) if client else "unknown"
 
     async def authenticate(self, sid: str, environ: dict[str, Any]) -> "User | None":
         """The enabled user behind a handshake's login session, binding the socket to it."""
@@ -176,8 +209,9 @@ class SocketHandler:
         if not user or not user.enabled:
             return None
 
+        # An unbound socket would outlive its login session, so it gets no user.
         session_id = session.get("session_id")
-        if session_id and not await self.bind_to_login_session(sid, session_id):
+        if not session_id or not await self.bind_to_login_session(sid, session_id):
             return None
         return user
 
@@ -254,6 +288,26 @@ class SocketHandler:
                 await self.untrack(self._login_session_sockets_key(session_id), sid)
         except Exception:  # noqa: BLE001
             log.warning(f"Failed to unbind socket {sid}", exc_info=True)
+
+    async def user_sids(self, username: str) -> list[str]:
+        """The sockets the user's login sessions opened, on any worker."""
+        session_ids = await async_cache.smembers(f"user_sessions:{username}")
+        keys = [self._login_session_sockets_key(as_text(s)) for s in session_ids]
+        if not keys:
+            return []
+        return [as_text(sid) for sid in await async_cache.sunion(keys)]
+
+    async def set_user_room(self, username: str, room: str, *, joined: bool) -> None:
+        """Put the user's open sockets in a room or take them out, on any worker, logging a failure."""
+        server = self.socket_server
+        try:
+            for sid in await self.user_sids(username):
+                if joined:
+                    await server.enter_room(sid, room)
+                else:
+                    await server.leave_room(sid, room)
+        except Exception:  # noqa: BLE001
+            log.warning(f"Failed to update who is in room {room}", exc_info=True)
 
     async def close_login_sessions(self, session_ids: Iterable[str]) -> None:
         """Disconnect every socket the given login sessions opened, on any worker.

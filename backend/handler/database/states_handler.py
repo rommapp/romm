@@ -126,6 +126,19 @@ class DBStatesHandler(DBBaseHandler):
         return session.get(State, id)
 
     @begin_session
+    def get_states_by_ids(
+        self,
+        user_id: int,
+        ids: Collection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, State]:
+        """The user's states among `ids`, by id."""
+        if not ids:
+            return {}
+        query = select(State).where(State.user_id == user_id, State.id.in_(ids))
+        return {state.id: state for state in session.scalars(query).all()}
+
+    @begin_session
     def get_rom_shared_states(
         self,
         rom_id: int,

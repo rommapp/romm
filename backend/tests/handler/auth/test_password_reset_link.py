@@ -171,7 +171,7 @@ def test_a_reset_token_is_redeemed_once(redis, mocker):
     from handler.database import db_user_handler
 
     user = _user()
-    mocker.patch.object(db_user_handler, "get_user_by_username", return_value=user)
+    mocker.patch.object(db_user_handler, "get_user", return_value=user)
     # A no-op delete stands in for a second worker checking before the first deletes.
     mocker.patch.object(redis, "delete", return_value=0)
     token = auth_handler.generate_password_reset_token(user)

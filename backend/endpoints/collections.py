@@ -1,8 +1,8 @@
-import json
-from collections.abc import Iterable
+import asyncio
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from io import BytesIO
-from typing import Annotated, Any, Final, TypeVar
+from typing import Annotated, Any, Final
 
 from fastapi import Body, File, Form, HTTPException
 from fastapi import Path as PathVar
@@ -18,9 +18,9 @@ from endpoints.responses.collection import (
     VirtualCollectionSchema,
 )
 from endpoints.roms import (
+    check_media_url,
     refresh_affected_smart_collections,
     refresh_scoped_smart_collections,
-    reject_local_file_url,
 )
 from exceptions.endpoint_exceptions import (
     CollectionAlreadyExistsException,
@@ -46,9 +46,9 @@ from models.collection import (
     SmartCollection,
     VirtualCollection,
 )
-from models.rom import rom_id_from_resource_url
+from utils.json_module import loads_strict
 from utils.router import APIRouter
-from utils.validation import ValidationError
+from utils.validation import BulkIds, ValidationError
 
 router = APIRouter(
     prefix="/collections",
@@ -57,12 +57,6 @@ router = APIRouter(
 
 COLLECTION_ARTWORK_FILE = File(default=None, description="Collection artwork file.")
 ROM_IDS_ADAPTER: Final = TypeAdapter(list[int])
-
-CollectionSchemaT = TypeVar(
-    "CollectionSchemaT",
-    CollectionSchema,
-    SmartCollectionSchema,
-)
 
 
 def _hidden_rom_ids(request: Request, rom_ids: Iterable[int]) -> set[int]:
@@ -74,28 +68,29 @@ def _hidden_rom_ids(request: Request, rom_ids: Iterable[int]) -> set[int]:
     return db_rom_handler.get_hidden_rom_ids_among(list(ids), visibility)
 
 
-def _hide_collection_roms(
-    schemas: list[CollectionSchemaT], request: Request
-) -> list[CollectionSchemaT]:
-    """Drop roms hidden from the caller from each collection's ids, count and covers."""
-    hidden = _hidden_rom_ids(request, (rid for s in schemas for rid in s.rom_ids))
-    if not hidden:
+def _smart_collection_schemas(
+    request: Request, collections: Sequence[SmartCollection]
+) -> list[SmartCollectionSchema]:
+    """The collections as the caller sees them, without the roms hidden from them."""
+    schemas = [SmartCollectionSchema.model_validate(c) for c in collections]
+    if get_rom_visibility_filter(request).is_unrestricted:
         return schemas
-    for s in schemas:
-        s.rom_ids = set(s.rom_ids) - hidden
-        s.path_covers_small = _without_covers(s.path_covers_small, hidden)
-        s.path_covers_large = _without_covers(s.path_covers_large, hidden)
+
+    hidden = _hidden_rom_ids(request, (rid for c in collections for rid in c.rom_ids))
+    # Read even when nothing is hidden, so the covers never tell whether something is.
+    covers = db_collection_handler.get_visible_smart_collection_covers(
+        collections, hidden
+    )
+    for schema, collection in zip(schemas, collections, strict=True):
+        schema.rom_ids = {rid for rid in collection.rom_ids if rid not in hidden}
+        schema.path_covers_small, schema.path_covers_large = covers[schema.id]
     return schemas
 
 
-def _hide_single_collection_roms(
-    schema: CollectionSchemaT, request: Request
-) -> CollectionSchemaT:
-    return _hide_collection_roms([schema], request)[0]
-
-
-def _without_covers(urls: list[str], hidden: set[int]) -> list[str]:
-    return [u for u in urls if rom_id_from_resource_url(u) not in hidden]
+def _smart_collection_schema(
+    request: Request, collection: SmartCollection
+) -> SmartCollectionSchema:
+    return _smart_collection_schemas(request, [collection])[0]
 
 
 def _record_collection(
@@ -117,8 +112,8 @@ def _criteria_collection_id(criteria: object) -> int | None:
 
 def _parse_filter_criteria(raw: str) -> dict[str, Any]:
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as e:
+        parsed = loads_strict(raw)
+    except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON for filter_criteria field",
@@ -227,7 +222,7 @@ async def add_collection(
     ),
 ) -> CollectionSchema:
     """Create a collection for the caller, with artwork from an upload or from `url_cover`."""
-    reject_local_file_url("url_cover", url_cover, None)
+    await check_media_url("url_cover", url_cover, None)
     cleaned_data = {
         "name": name,
         "description": description,
@@ -340,9 +335,7 @@ async def add_smart_collection(
     )
     _record_collection(request, AuditAction.SMART_COLLECTION_CREATE, smart_collection)
 
-    return _hide_single_collection_roms(
-        SmartCollectionSchema.model_validate(smart_collection), request
-    )
+    return _smart_collection_schema(request, smart_collection)
 
 
 @protected_route(router.get, "", [Scope.COLLECTIONS_READ])
@@ -394,10 +387,11 @@ def get_virtual_collections(
     limit: Annotated[
         int | None,
         Query(
+            ge=0,
             description=(
                 "The maximum number of collections to return, sorted by name."
                 " Leave it out to return all of them."
-            )
+            ),
         ),
     ] = None,
 ) -> list[VirtualCollectionSchema]:
@@ -441,9 +435,7 @@ def get_smart_collections(
         request.user.id, updated_after=updated_after
     )
 
-    return _hide_collection_roms(
-        SmartCollectionSchema.for_user(request.user.id, smart_collections), request
-    )
+    return _smart_collection_schemas(request, smart_collections)
 
 
 @protected_route(router.get, "/smart/identifiers", [Scope.COLLECTIONS_READ])
@@ -518,9 +510,7 @@ def get_smart_collection(
         request, db_collection_handler.get_smart_collection(id), id
     )
 
-    return _hide_single_collection_roms(
-        SmartCollectionSchema.model_validate(smart_collection), request
-    )
+    return _smart_collection_schema(request, smart_collection)
 
 
 @protected_route(
@@ -563,7 +553,7 @@ async def update_collection(
     collection = _owned_or_error(
         request, db_collection_handler.get_collection(id, visibility=visibility), id
     )
-    reject_local_file_url("url_cover", url_cover, collection.url_cover)
+    await check_media_url("url_cover", url_cover, collection.url_cover)
 
     if name is not None:
         namesake = db_collection_handler.get_collection_by_name(
@@ -580,7 +570,7 @@ async def update_collection(
             detail="Invalid list for rom_ids field in update collection",
         ) from e
     # The caller can't add roms hidden from them, nor drop members they can't see.
-    hidden = _hidden_rom_ids(request, parsed_rom_ids)
+    hidden = await asyncio.to_thread(_hidden_rom_ids, request, parsed_rom_ids)
     parsed_rom_ids = [
         rid for rid in parsed_rom_ids if rid not in hidden
     ] + collection.hidden_rom_ids
@@ -642,8 +632,12 @@ async def update_collection(
                     log.error(f"Invalid cover URL in update_collection: {str(e)}")
                     raise HTTPException(status_code=400, detail=str(e)) from e
 
-    updated_collection = db_collection_handler.update_collection(
-        id, cleaned_data, parsed_rom_ids, visibility=visibility
+    updated_collection = await asyncio.to_thread(
+        db_collection_handler.update_collection,
+        id,
+        cleaned_data,
+        parsed_rom_ids,
+        visibility=visibility,
     )
     changed = changed_fields(
         collection, cleaned_data, ("name", "description", "is_public")
@@ -659,8 +653,10 @@ async def update_collection(
         changed.append("cover")
     before_ids, after_ids = set(collection.rom_ids), set(updated_collection.rom_ids)
     if before_ids != after_ids:
-        refresh_affected_smart_collections(
-            sorted(before_ids ^ after_ids), membership_only=True
+        await asyncio.to_thread(
+            refresh_affected_smart_collections,
+            sorted(before_ids ^ after_ids),
+            membership_only=True,
         )
     if changed or before_ids != after_ids:
         _record_collection(
@@ -709,7 +705,7 @@ def update_collection_visibility(
 
 
 class CollectionRomsPayload(BaseModel):
-    rom_ids: list[int]
+    rom_ids: BulkIds
 
 
 @protected_route(
@@ -721,7 +717,7 @@ class CollectionRomsPayload(BaseModel):
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
-async def add_roms_to_collection(
+def add_roms_to_collection(
     request: Request,
     id: CollectionIdPath,
     payload: CollectionRomsPayload,
@@ -758,7 +754,7 @@ async def add_roms_to_collection(
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
-async def remove_roms_from_collection(
+def remove_roms_from_collection(
     request: Request,
     id: CollectionIdPath,
     payload: CollectionRomsPayload,
@@ -861,9 +857,7 @@ async def update_smart_collection(
     )
     _record_collection(request, AuditAction.SMART_COLLECTION_EDIT, smart_collection)
 
-    return _hide_single_collection_roms(
-        SmartCollectionSchema.model_validate(smart_collection), request
-    )
+    return _smart_collection_schema(request, smart_collection)
 
 
 @protected_route(
@@ -886,11 +880,9 @@ def update_smart_collection_visibility(
     """Share or unshare a smart collection (owner only), leaving its filters."""
     _owned_or_error(request, db_collection_handler.get_smart_collection(id), id)
 
-    return _hide_single_collection_roms(
-        SmartCollectionSchema.model_validate(
-            db_collection_handler.update_smart_collection(id, {"is_public": is_public})
-        ),
+    return _smart_collection_schema(
         request,
+        db_collection_handler.update_smart_collection(id, {"is_public": is_public}),
     )
 
 

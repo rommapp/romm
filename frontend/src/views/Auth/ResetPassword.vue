@@ -10,6 +10,7 @@ import { RAlert, RButton } from "@/lib";
 import { refetchCSRFToken } from "@/services/api";
 import identityApi from "@/services/api/identity";
 import storeAuth from "@/stores/auth";
+import { errorMessage } from "@/utils/errorMessage";
 
 const { t } = useI18n();
 const authStore = storeAuth();
@@ -41,21 +42,8 @@ async function resetPassword() {
     const params = new URLSearchParams(window.location.search);
     void router.push(params.get("next") ?? "/");
   } catch (err: unknown) {
-    const { response, message } = err as {
-      response?: {
-        data?: { detail?: string };
-        statusText?: string;
-        status?: number;
-      };
-      message?: string;
-    };
-    const errorMessage =
-      response?.data?.detail ||
-      message ||
-      response?.statusText ||
-      t("login.reset-failed");
     snackbar.error(
-      t("login.unable-to-reset-password", { error: errorMessage }),
+      t("login.unable-to-reset-password", { error: errorMessage(err) }),
       {
         icon: "mdi-close-circle",
       },

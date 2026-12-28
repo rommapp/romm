@@ -31,7 +31,7 @@ from islands.snapshots.queries import (
     ReleasedContent,
     SlotHead,
     StoredContent,
-    channel_for_slot,
+    channels_for_slots,
     held_ids,
     held_save_ids,
     keyed_to,
@@ -127,32 +127,34 @@ class DBSnapshotsHandler(DBBaseHandler):
                 )
             ).all()
         )
-        heads: dict[tuple[int, str], SlotHead] = {}
-        for rom_id, slot in slots:
-            if rom_id not in kept:
-                continue
-            channel_id = channel_for_slot(session, user_id, rom_id, slot, create=False)
-            if channel_id is None:
-                continue
-            query = (
-                select(Save, Snapshot.id, Snapshot.created_at)
-                .join(Snapshot, Snapshot.save_id == Save.id)
-                .join(Channel, Channel.current_snapshot_id == Snapshot.id)
-                .where(
-                    Channel.id == channel_id,
-                    or_(Save.format.is_(None), Save.format == SaveFormat.NATIVE),
-                )
+        channel_ids = channels_for_slots(
+            session, user_id, {key for key in slots if key[0] in kept}
+        )
+        if not channel_ids:
+            return {}
+        query = (
+            select(Channel.id, Save, Snapshot.id, Snapshot.created_at)
+            .join(Snapshot, Channel.current_snapshot_id == Snapshot.id)
+            .join(Save, Snapshot.save_id == Save.id)
+            .where(
+                Channel.id.in_(set(channel_ids.values())),
+                or_(Save.format.is_(None), Save.format == SaveFormat.NATIVE),
             )
-            if not include_hardcore:
-                query = query.where(Channel.is_hardcore.is_(False))
-            row = session.execute(query).first()
-            if row is None or not may_load(row[0], emulators, cores):
-                continue
-            save, snapshot_id, current_since = row
-            heads[(rom_id, slot)] = SlotHead(
-                save, channel_id, snapshot_id, current_since
-            )
-        return heads
+        )
+        if not include_hardcore:
+            query = query.where(Channel.is_hardcore.is_(False))
+        heads = {
+            channel_id: SlotHead(save, channel_id, snapshot_id, current_since)
+            for channel_id, save, snapshot_id, current_since in session.execute(
+                query
+            ).all()
+            if may_load(save, emulators, cores)
+        }
+        return {
+            key: heads[channel_id]
+            for key, channel_id in channel_ids.items()
+            if channel_id in heads
+        }
 
     @begin_session
     def channel_slots(
@@ -636,9 +638,19 @@ class DBSnapshotsHandler(DBBaseHandler):
         rom_ids = {c.rom_id for c in channels if c.rom_id is not None}
         if not rom_ids:
             return {}
+        keys = [FileKey.of_channel(c) for c in channels]
         files_by_rom: dict[int, list[RomFile]] = {}
+        # Only the files that could match, as an extracted game can have many thousands.
         for rom_file in session.scalars(
-            select(RomFile).where(RomFile.rom_id.in_(rom_ids)).order_by(RomFile.id)
+            select(RomFile)
+            .where(
+                RomFile.rom_id.in_(rom_ids),
+                or_(
+                    RomFile.sha1_hash.in_({k.sha1 for k in keys if k.sha1}),
+                    RomFile.file_name.in_({k.name for k in keys}),
+                ),
+            )
+            .order_by(RomFile.id)
         ).all():
             files_by_rom.setdefault(rom_file.rom_id, []).append(rom_file)
         found: dict[uuid.UUID, RomFile] = {}
@@ -795,23 +807,36 @@ class DBSnapshotsHandler(DBBaseHandler):
 
     @begin_session
     def prune_channel(
-        self, channel_id: uuid.UUID, keep: int, session: Session = INJECTED_SESSION
+        self,
+        channel_id: uuid.UUID,
+        keep: int,
+        author_id: int,
+        session: Session = INJECTED_SESSION,
     ) -> ReleasedContent:
-        """Delete the channel's unpinned snapshots past its newest `keep`, never the
-        current. A detached channel keeps everything."""
+        """Delete the author's unpinned snapshots in the channel past their newest
+        `keep`, never the current nor another user's. The owner's prune covers
+        deleted users' too. A detached channel keeps everything."""
         channel = session.get(Channel, channel_id, with_for_update=True)
         if channel is None or channel.rom_id is None:
             return ReleasedContent()
-        candidates = session.scalars(
-            select(Snapshot.id)
-            .where(
-                Snapshot.channel_id == channel_id,
-                Snapshot.kind == SnapshotKind.CHANNEL,
-                ~_PINNED,
-            )
-            .order_by(Snapshot.id.desc())
-        ).all()
-        doomed = [id for id in candidates[keep:] if id != channel.current_snapshot_id]
+        authors = [Snapshot.author_user_id == author_id]
+        if author_id == channel.user_id:
+            authors.append(Snapshot.author_user_id.is_(None))
+        doomed: list[int] = []
+        for author in authors:
+            candidates = session.scalars(
+                select(Snapshot.id)
+                .where(
+                    Snapshot.channel_id == channel_id,
+                    Snapshot.kind == SnapshotKind.CHANNEL,
+                    author,
+                    ~_PINNED,
+                )
+                .order_by(Snapshot.id.desc())
+            ).all()
+            doomed += [
+                id for id in candidates[keep:] if id != channel.current_snapshot_id
+            ]
         return self._delete_snapshots(session, doomed)
 
     @begin_session

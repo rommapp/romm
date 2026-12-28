@@ -23,6 +23,7 @@ import setupApi from "@/services/api/setup";
 import userApi from "@/services/api/user";
 import storeAuth from "@/stores/auth";
 import storeHeartbeat from "@/stores/heartbeat";
+import { errorMessage } from "@/utils/errorMessage";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -166,13 +167,9 @@ async function finishWizard() {
         void router.push({ name: "home" });
         return;
       } catch (avatarErr) {
-        const e = avatarErr as {
-          response?: { data?: { detail?: string } };
-          message?: string;
-        };
         snackbar.warning(
           t("login.avatar-save-warning", {
-            error: e.response?.data?.detail ?? e.message ?? "",
+            error: errorMessage(avatarErr),
           }),
           { icon: "mdi-alert-circle" },
         );
@@ -183,17 +180,8 @@ async function finishWizard() {
     await heartbeat.fetchHeartbeat();
     void router.push({ name: "login" });
   } catch (err) {
-    const error = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
-      `${t("setup.creating-platforms-failed")}: ${
-        error.response?.data?.detail ??
-        error.response?.statusText ??
-        error.message ??
-        ""
-      }`,
+      `${t("setup.creating-platforms-failed")}: ${errorMessage(err)}`,
       { icon: "mdi-close-circle" },
     );
   } finally {

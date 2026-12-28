@@ -11,8 +11,9 @@ from urllib.parse import unquote
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
 from sqlalchemy.exc import IntegrityError
-from tests.auth_helpers import hide
+from tests.auth_helpers import bearer, hide
 from tests.factories import make_platform, make_rom
 from tests.utils.test_images import png_header_bytes
 
@@ -1209,6 +1210,19 @@ def test_get_rom_content_valid_file_id(
     assert "X-Accel-Redirect" in response.headers
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_get_rom_content_refuses_file_ids_that_are_not_integers(
+    client: TestClient, access_token: str, rom: Rom, rom_file, method: str
+):
+    response = client.request(
+        method,
+        f"/api/roms/{rom.id}/content/test_rom.zip",
+        headers=bearer(access_token),
+        params={"file_ids": f"{rom_file.id},x"},
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
 def test_get_rom_content_stale_file_id_returns_404(
     client: TestClient, access_token: str, rom: Rom, rom_file
 ):
@@ -1740,6 +1754,41 @@ def test_get_rom_hides_scan_claims(client: TestClient, access_token: str, rom: R
     assert response.json()["igdb_metadata"] == {"youtube_video_id": "x"}
 
 
+@pytest.mark.parametrize(
+    "provider,provider_id,metadata",
+    [
+        ("igdb", "1", {"age_ratings": "M"}),
+        ("launchbox", "1", {"video_url": None}),
+        ("hltb", "1", {"main_story": "long"}),
+        ("steam", "1", {"achievements": 5}),
+    ],
+)
+def test_update_rom_rejects_raw_metadata_its_response_cannot_hold(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    provider: str,
+    provider_id: str,
+    metadata: dict[str, Any],
+):
+    headers = {"Authorization": f"Bearer {access_token}"}
+    # The stored match, so that no provider is asked again.
+    db_rom_handler.update_rom(rom.id, {f"{provider}_id": int(provider_id)})
+
+    response = client.put(
+        f"/api/roms/{rom.id}",
+        headers=headers,
+        data={
+            f"{provider}_id": provider_id,
+            f"raw_{provider}_metadata": json.dumps(metadata),
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    shown = client.get(f"/api/roms/{rom.id}", headers=headers)
+    assert shown.status_code == status.HTTP_200_OK
+
+
 @pytest.mark.parametrize("form_key", ["raw_igdb_metadata", "raw_manual_metadata"])
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
@@ -2067,11 +2116,17 @@ def test_update_rom_keeps_screenshots_when_the_save_is_refused(
         ("url_cover", "file://n64/cover.png"),
         ("url_cover", "launchbox-file://Images/a.png"),
         ("url_manual", "file://n64/manual.pdf"),
+        ("url_manual", "\thttps://example.com/manual.pdf"),
+        ("url_manual", "\tlaunchbox-file://Data/a.pdf"),
+        ("url_manual", "https://[::1"),
+        ("url_cover", "https://example.com:port/cover.png"),
+        ("url_cover", "https://example.com:99999/cover.png"),
+        ("url_cover", "https://example.com/cover\x00.png"),
     ],
 )
 @patch.object(FSResourcesHandler, "get_manual", new_callable=AsyncMock)
 @patch.object(FSResourcesHandler, "get_cover", new_callable=AsyncMock)
-def test_update_rom_rejects_local_file_url(
+def test_update_rom_rejects_a_url_it_cant_fetch(
     get_cover_mock: AsyncMock,
     get_manual_mock: AsyncMock,
     client: TestClient,
@@ -2117,6 +2172,52 @@ def test_update_rom_keeps_a_scanned_local_file_url(
     )
 
     assert response.status_code == status.HTTP_200_OK
+
+
+INTERNAL_URL = "http://192.168.1.50:8000/any/path"
+
+
+@pytest.fixture
+def internal_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST", frozenset({("192.168.1.50", 8000)})
+    )
+
+
+@pytest.mark.usefixtures("internal_origin")
+@pytest.mark.parametrize("field", ["url_cover", "url_manual"])
+@pytest.mark.parametrize(
+    "stored,expected",
+    [("", status.HTTP_400_BAD_REQUEST), (INTERNAL_URL, status.HTTP_200_OK)],
+)
+def test_update_rom_takes_an_internal_origin_url_only_as_stored(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    field: str,
+    stored: str,
+    expected: int,
+):
+    db_rom_handler.update_rom(rom.id, {field: stored})
+
+    with (
+        patch.object(
+            FSResourcesHandler, "get_cover", AsyncMock(return_value=("s.png", "b.png"))
+        ) as get_cover_mock,
+        patch.object(
+            FSResourcesHandler, "get_manual", AsyncMock(return_value=None)
+        ) as get_manual_mock,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={field: INTERNAL_URL},
+        )
+
+    assert response.status_code == expected
+    if expected == status.HTTP_400_BAD_REQUEST:
+        get_cover_mock.assert_not_awaited()
+        get_manual_mock.assert_not_awaited()
 
 
 # Minimal valid PNG (1x1 transparent pixel)
@@ -3186,6 +3287,34 @@ class TestUpdateMetadataIDs:
         body = response.json()
         assert body["ss_id"] == MOCK_SS_ID
         assert get_rom_by_id_mock.called
+
+    @patch.object(
+        SSHandler,
+        "get_rom_by_id",
+        return_value=SSRom(
+            ss_id=MOCK_SS_ID,
+            url_cover="file://n64/roms/private.z64",
+            ss_metadata={"logo_url": "file://n64/roms/private.z64"},  # type: ignore[typeddict-item]
+        ),
+    )
+    def test_a_refetched_match_cannot_name_a_local_file(
+        self,
+        _get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"ss_id": str(MOCK_SS_ID)},
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        updated = db_rom_handler.get_rom(rom.id)
+        assert updated is not None
+        assert not updated.url_cover
+        assert updated.ss_metadata == {"logo_url": ""}
 
     @patch.object(SSHandler, "get_rom_by_id", return_value=SSRom(ss_id=None))
     def test_update_rom_ss_id_persists_when_handler_disabled(
@@ -5180,3 +5309,23 @@ def test_get_rom_by_metadata_provider_skips_a_hidden_rom_sharing_the_id(
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"] == second_rom.id
+
+
+def test_a_changed_rating_checks_who_is_playing(
+    client: TestClient, access_token: str, rom: Rom, mocker: MockerFixture
+):
+    close = mocker.patch("endpoints.roms.close_unplayable_games", AsyncMock())
+
+    def edit(**request: Any) -> int:
+        client.put(
+            f"/api/roms/{rom.id}", headers=bearer(access_token), **request
+        ).raise_for_status()
+        calls: int = close.call_count
+        close.reset_mock()
+        return calls
+
+    rated = {"raw_manual_metadata": json.dumps({"age_ratings": ["PEGI:18"]})}
+    assert edit(data=rated) == 1
+    assert edit(data={"summary": "Another"}) == 0
+    # Losing the rating hides it from users who may not see unrated games.
+    assert edit(data={"raw_manual_metadata": json.dumps({"age_ratings": []})}) == 1

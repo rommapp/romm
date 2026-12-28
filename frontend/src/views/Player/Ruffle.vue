@@ -161,6 +161,18 @@ async function prepareSaves(target: DetailedRom) {
   }
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Ruffle sends the player's session along, so a game's requests to RomM go nowhere,
+// except for its own file. The page's content policy blocks other servers.
+function blockedRequests(): [RegExp, string][] {
+  const { origin, href } = new URL(swfUrl, window.location.href);
+  const own = escapeRegExp(href.slice(origin.length));
+  return [[new RegExp(`^${escapeRegExp(origin)}(?!${own}$)`), "data:,"]];
+}
+
 function mountPlayer(): boolean {
   const ruffle = window.RufflePlayer.newest();
   const container = document.getElementById("r-ruffle-stage");
@@ -170,6 +182,7 @@ function mountPlayer(): boolean {
   container.appendChild(created);
   void created.load({
     allowFullScreen: true,
+    allowScriptAccess: false,
     autoplay: "on",
     backgroundColor: backgroundColor.value,
     forceAlign: true,
@@ -178,6 +191,7 @@ function mountPlayer(): boolean {
     openUrlMode: "confirm",
     publicPath: "/assets/ruffle/",
     url: swfUrl,
+    urlRewriteRules: blockedRequests(),
   });
   created.style.width = "100%";
   created.style.height = "100%";

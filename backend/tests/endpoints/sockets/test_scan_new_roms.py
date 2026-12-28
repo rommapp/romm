@@ -36,6 +36,7 @@ from handler.scan.sources import MetadataSource, ScanType
 from handler.scan_handler import scan_rom
 from handler.socket_handler import user_room
 from logger.logger import log
+from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom, RomFile, TrackMeta
 from models.user import User
@@ -219,6 +220,40 @@ async def test_a_grouped_rom_is_reported_only_to_users_who_can_see_it(
         for call in socket_manager.emit.await_args_list
         if call.args[0] == "scan:scanning_rom"
     ] == [[user_room(viewer_id)]] * 2
+
+
+@pytest.mark.parametrize("metadata_sources", [(), (MetadataSource.IGDB,)])
+async def test_a_new_rom_takes_over_the_hides_of_the_same_file(
+    platform: Platform,
+    viewer_user: User,
+    add_files,
+    monkeypatch: pytest.MonkeyPatch,
+    metadata_sources: tuple[str, ...],
+):
+    twin = make_platform(SLUG, fs_slug=f"./{SLUG}")
+    hidden = make_rom(twin, "Hidden", fs_extension="gba")
+    db_permission_handler.add_hidden_entity(
+        PermEntity.ROMS, hidden.id, user_id=viewer_user.id
+    )
+
+    async def look_up(**kwargs: Any) -> Rom:
+        return await scan_rom(**kwargs | {"metadata_sources": []})
+
+    monkeypatch.setattr(scan_module, "scan_rom", look_up)
+    add_files("Hidden.gba", "Shown.gba")
+    socket_manager = AsyncMock()
+
+    await run_scan(metadata_sources, socket_manager)
+
+    roms = stored_roms(platform)
+    assert db_permission_handler.is_rom_hidden(roms["Hidden.gba"].id)
+    assert not db_permission_handler.is_rom_hidden(roms["Shown.gba"].id)
+    assert {
+        call.args[1]["fs_name"]
+        for call in socket_manager.emit.await_args_list
+        if call.args[0] == "scan:scanning_rom"
+        and user_room(viewer_user.id) in call.kwargs["to"]
+    } == {"Shown.gba"}
 
 
 async def test_a_second_scan_stores_nothing(

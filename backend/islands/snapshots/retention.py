@@ -39,10 +39,12 @@ async def discard_content(released: ReleasedContent) -> None:
         await remove_asset_file(shot.full_path, "Snapshot screenshot")
 
 
-async def prune(channel_id: uuid.UUID) -> None:
-    """Apply the channel's retention limit after a push."""
+async def prune(channel_id: uuid.UUID, author_id: int) -> None:
+    """Apply the retention limit to the author's snapshots in the channel after a push."""
     await discard_content(
-        db_snapshot_handler.prune_channel(channel_id, keep=SNAPSHOT_RETENTION)
+        db_snapshot_handler.prune_channel(
+            channel_id, keep=SNAPSHOT_RETENTION, author_id=author_id
+        )
     )
 
 

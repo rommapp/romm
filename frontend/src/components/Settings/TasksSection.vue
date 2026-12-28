@@ -20,6 +20,7 @@ import { RButton, RIcon, RSpinner } from "@/lib";
 import taskApi from "@/services/api/task";
 import storeTasks from "@/stores/tasks";
 import { convertCronExperssion, formatTimestamp } from "@/utils";
+import { errorMessage } from "@/utils/errorMessage";
 import { TaskStatusItem, type TaskStatusResponse } from "@/utils/tasks";
 
 defineOptions({ inheritAttrs: false });
@@ -93,17 +94,7 @@ async function runTask({ name, title, destructive }: TaskInfo) {
     });
     await fetchTaskStatus();
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    snackbar.error(
-      e?.response?.data?.detail ||
-        e?.response?.statusText ||
-        e?.message ||
-        t("settings.task-failed"),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(errorMessage(err), { icon: "mdi-close-circle" });
   } finally {
     startingTasks.value.delete(name);
   }

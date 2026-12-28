@@ -36,6 +36,9 @@ def _get_env_set(var: str, fallback: str | None = None) -> frozenset[str]:
 ROMM_BASE_URL: Final[str] = _get_env("ROMM_BASE_URL", "http://0.0.0.0")
 ROMM_PORT: Final[int] = safe_int(_get_env("ROMM_PORT"), 8080)
 
+# The largest Socket.IO message a client may send, attachments included.
+MAX_SOCKET_MESSAGE_BYTES: Final = 1_000_000
+
 # GUNICORN
 DEV_MODE: Final[bool] = safe_str_to_bool(_get_env("DEV_MODE"))
 DEV_HOST: Final[str] = _get_env("DEV_HOST", "127.0.0.1")
@@ -524,7 +527,7 @@ MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
 )
 # Versions the server keeps per save slot whatever the client asks; 0 disables.
 MAX_SAVES_PER_SLOT: Final[int] = max(0, safe_int(_get_env("MAX_SAVES_PER_SLOT"), 50))
-# Snapshots each save channel keeps, current included and pinned ones uncounted.
+# Snapshots each author keeps in a save channel. The current one counts, pinned ones don't.
 SNAPSHOT_RETENTION: Final[int] = max(1, safe_int(_get_env("SNAPSHOT_RETENTION"), 10))
 # Days a branch a stale push left behind is kept, pinned ones excepted.
 SNAPSHOT_BRANCH_LIFETIME_DAYS: Final[int] = max(

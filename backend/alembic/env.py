@@ -119,7 +119,7 @@ def run_migrations_online() -> None:
 
     """
 
-    engine = create_engine(get_db_url())
+    engine = create_engine(get_db_url(), hide_parameters=True)
 
     with engine.connect() as connection:
         context.configure(

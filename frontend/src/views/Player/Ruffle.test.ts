@@ -177,6 +177,27 @@ describe("Ruffle launch", () => {
     wrapper.unmount();
   });
 
+  it("sends a game's requests to RomM nowhere, except for its own file", async () => {
+    const source = makeRuffleSource();
+    window.RufflePlayer = {
+      newest: () => source,
+    } as unknown as typeof window.RufflePlayer;
+
+    const wrapper = await mountAndPlay();
+
+    const { origin } = window.location;
+    const { load } = source.createPlayer();
+    const [config] = vi.mocked(load).mock.calls[0]!;
+    const [[rule, target]] = config.urlRewriteRules;
+    expect(config.allowScriptAccess).toBe(false);
+    expect(target).toBe("data:,");
+    expect(rule.test(`${origin}/api/users/me`)).toBe(true);
+    expect(rule.test(`${origin}/api/roms/1/content/game.swf?x=1`)).toBe(true);
+    expect(rule.test(`${origin}/api/roms/1/content/game.swf`)).toBe(false);
+    expect(rule.test("https://example.com/")).toBe(false);
+    wrapper.unmount();
+  });
+
   // A failed launch used to leave the running state set, so the browser asked
   // for a leave confirmation with no game behind it.
   it("clears the running state when no Ruffle source is available", async () => {

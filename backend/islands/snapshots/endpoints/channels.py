@@ -14,6 +14,7 @@ from islands.snapshots.endpoints.snapshots import (
     ChannelKeyPayload,
     channel_key_target,
     channels_on_keys,
+    readable_channel,
     readable_channel_or_404,
     request_device,
     required_device,
@@ -25,6 +26,7 @@ from islands.snapshots.responses import (
 )
 from models.channel import CHANNEL_LABEL_MAX_LENGTH, Channel
 from utils.router import APIRouter
+from utils.validation import QueryValues
 
 router = APIRouter(prefix="/channels", tags=["channels"])
 
@@ -76,7 +78,7 @@ class ChannelAttachPayload(ChannelKeyPayload):
 def get_channels(
     request: Request,
     rom_file_id: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "The ID of a rom file whose channels to list. Repeat the"
@@ -86,7 +88,7 @@ def get_channels(
         ),
     ] = None,
     rom_id: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "The ID of a physical game whose channels to list. A physical game"
@@ -97,7 +99,7 @@ def get_channels(
         ),
     ] = None,
     channel_id: Annotated[
-        list[uuid.UUID] | None,
+        QueryValues[uuid.UUID],
         Query(
             description=(
                 "The ID of a channel to include. Repeat the parameter for"
@@ -120,7 +122,8 @@ def get_channels(
         for channel in db_snapshot_handler.get_detached_channels(
             viewer.id, detached_platform_id
         ):
-            channels[channel.id] = channel
+            if readable_channel(request, channel):
+                channels[channel.id] = channel
     channels.update(fed)
     if device is not None:
         db_snapshot_handler.record_device_seen(

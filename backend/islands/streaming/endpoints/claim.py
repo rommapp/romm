@@ -55,7 +55,7 @@ from islands.streaming.session_store import (
     session_redis_key,
     stamp_launched,
 )
-from islands.streaming.sessions import access, launch, lifecycle
+from islands.streaming.sessions import access, launch, lifecycle, revocation
 from islands.streaming.sync import memory_cards, saves, states
 from islands.streaming.sync.lanes import LaneRef, supports_lanes
 from logger.logger import log
@@ -572,6 +572,9 @@ async def claim_session(
     session_key = container.key
     undo = _ClaimUndo(session_key, session)
     try:
+        # A change of access before the claim was stored found no session to end.
+        if not await asyncio.to_thread(revocation.may_play, request.user.id, session):
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
         resume_slot, state_off_archive, resume_via_import = await launch.plan_resume(
             request.user.id,
             rom,

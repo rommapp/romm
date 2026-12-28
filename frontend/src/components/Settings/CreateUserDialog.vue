@@ -12,6 +12,7 @@ import permissionsApi from "@/services/api/permissions";
 import userApi from "@/services/api/user";
 import storePermissionGroups from "@/stores/permissionGroups";
 import storeUsers from "@/stores/users";
+import { errorMessage } from "@/utils/errorMessage";
 
 defineOptions({ inheritAttrs: false });
 
@@ -87,16 +88,9 @@ async function createUser() {
         });
         data.permission_group_id = groupId.value;
       } catch (groupErr) {
-        const ge = groupErr as {
-          response?: { data?: { detail?: string }; statusText?: string };
-          message?: string;
-        };
         snackbar.warning(
           t("settings.group-save-failed", {
-            detail:
-              ge?.response?.data?.detail ||
-              ge?.response?.statusText ||
-              ge?.message,
+            detail: errorMessage(groupErr),
           }),
           { icon: "mdi-alert" },
         );
@@ -109,14 +103,9 @@ async function createUser() {
     show.value = false;
     reset();
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-create-user", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

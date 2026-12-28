@@ -25,6 +25,12 @@ from utils.media_types import (
     CONVERTED_IMAGE_EXT_BY_MIME_TYPE,
     IMAGE_EXT_BY_MIME_TYPE,
 )
+from utils.zip_bounds import (
+    ZIP_MEMBER_ERRORS,
+    ArchiveTooLarge,
+    holds_more_members,
+    uses_deflate64,
+)
 
 from .base_handler import FSHandler
 
@@ -92,6 +98,7 @@ def open_zip_archive(
 
     Raises:
         zipfile.BadZipFile: the bytes end like an archive whose directory can't be read.
+        ArchiveTooLarge: the archive holds more than MAX_ARCHIVE_ENTRIES entries.
     """
     if isinstance(source, str | os.PathLike):
         is_zip = zipfile.is_zipfile(source)
@@ -102,6 +109,11 @@ def open_zip_archive(
     if not is_zip:
         yield None
         return
+    # Counted before zipfile builds a record for every entry.
+    if holds_more_members(source, MAX_ARCHIVE_ENTRIES):
+        raise ArchiveTooLarge(
+            f"the archive holds more than {MAX_ARCHIVE_ENTRIES} entries"
+        )
     with zipfile.ZipFile(source) as zf:
         yield zf if _starts_at_first_byte(zf) else None
 
@@ -111,7 +123,7 @@ def check_zip(zf: zipfile.ZipFile) -> list[str]:
     the save folder and the whole expands within the limits.
 
     Raises:
-        UnsafeArchive: an entry escapes, or the archive is too large.
+        UnsafeArchive: an entry escapes or is Deflate64, or the archive is too large.
     """
     infos = zf.infolist()
     if len(infos) > MAX_ARCHIVE_ENTRIES:
@@ -123,6 +135,8 @@ def check_zip(zf: zipfile.ZipFile) -> list[str]:
         name = info.filename
         if leaves_save_folder(name) or is_symlink_entry(info):
             raise UnsafeArchive(f"entry {name!r} leaves the save folder")
+        if uses_deflate64(info):
+            raise UnsafeArchive(f"entry {name!r} uses Deflate64 compression")
         expanded += info.file_size
         if expanded > MAX_ARCHIVE_EXPANDED_BYTES:
             raise UnsafeArchive("the archive expands past the size limit")
@@ -147,20 +161,26 @@ def unpack_save_unit(
     """Write a save unit's files under `root`: a zip's safe entries by name, or else the raw unit.
 
     Raises:
-        UnsafeArchive: `check_zip` refuses the zip.
+        UnsafeArchive: `check_zip` refuses the zip, or it can't be read.
     """
-    with open_zip_archive(io.BytesIO(unit)) as zf:
-        if zf is None:
-            (root / RAW_UNIT_NAME).write_bytes(unit)
-            return UnpackedUnit([RAW_UNIT_NAME], archived=False)
-        names = [
-            name
-            for name in check_zip(zf)
-            if max_entry_bytes is None or zf.getinfo(name).file_size <= max_entry_bytes
-        ]
-        for name in names:
-            zf.extract(name, root)
-    return UnpackedUnit(names, archived=True)
+    try:
+        with open_zip_archive(io.BytesIO(unit)) as zf:
+            if zf is not None:
+                names = [
+                    name
+                    for name in check_zip(zf)
+                    if max_entry_bytes is None
+                    or zf.getinfo(name).file_size <= max_entry_bytes
+                ]
+                for name in names:
+                    zf.extract(name, root)
+                return UnpackedUnit(names, archived=True)
+    except UnsafeArchive:
+        raise
+    except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS) as exc:
+        raise UnsafeArchive(f"the archive can't be unpacked: {exc}") from exc
+    (root / RAW_UNIT_NAME).write_bytes(unit)
+    return UnpackedUnit([RAW_UNIT_NAME], archived=False)
 
 
 def check_upload(stream: BinaryIO) -> list[str] | None:
@@ -171,7 +191,10 @@ def check_upload(stream: BinaryIO) -> list[str] | None:
         try:
             with open_zip_archive(stream) as zf:
                 return None if zf is None else check_zip(zf)
-        except zipfile.BadZipFile as exc:
+        except ArchiveTooLarge as exc:
+            raise UnsafeArchive(str(exc)) from exc
+        # A directory can also hold undecodable names or unsupported versions.
+        except (zipfile.BadZipFile, NotImplementedError, UnicodeDecodeError) as exc:
             raise UnsafeArchive("the archive can't be read") from exc
     finally:
         stream.seek(position)
@@ -182,26 +205,27 @@ def save_shape_of(path: Path) -> SaveShape:
     try:
         with open_zip_archive(path) as zf:
             return SaveShape.SINGLE if zf is None else SaveShape.MULTI
-    except zipfile.BadZipFile:
+    except (
+        zipfile.BadZipFile,
+        ArchiveTooLarge,
+        NotImplementedError,
+        UnicodeDecodeError,
+    ):
         # An archive that can't be read is still an archive.
         return SaveShape.MULTI
 
 
-def check_upload_archive(upload: UploadFile | None, label: str) -> None:
+async def check_upload_archive(upload: UploadFile | None, label: str) -> None:
     """422 for an uploaded archive `check_upload` refuses."""
     if upload is None:
         return
     try:
-        check_upload(upload.file)
+        await asyncio.to_thread(check_upload, upload.file)
     except UnsafeArchive as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"{label}: {exc}",
         ) from exc
-
-
-class ArchiveTooLarge(ValueError):
-    """A zip archive that decompresses past the budget it is read against."""
 
 
 def iter_zip_entry(
@@ -210,9 +234,17 @@ def iter_zip_entry(
     budget: int,
     chunk_size: int = _ZIP_READ_CHUNK_BYTES,
 ) -> Iterator[bytes]:
-    """Stream one entry's decompressed bytes, raising ArchiveTooLarge past ``budget``."""
+    """Stream one entry's decompressed bytes.
+
+    Raises:
+        ArchiveTooLarge: the entry goes past ``budget``.
+        NotImplementedError: the entry is Deflate64.
+    """
+    info = zf.getinfo(entry) if isinstance(entry, str) else entry
+    if uses_deflate64(info):
+        raise NotImplementedError("Deflate64 is not supported in a save")
     read = 0
-    with zf.open(entry, "r") as stream:
+    with zf.open(info, "r") as stream:
         while chunk := stream.read(chunk_size):
             read += len(chunk)
             if read > budget:
@@ -294,16 +326,6 @@ def hash_save_content(content: IO[bytes]) -> str | None:
         return None
     finally:
         content.seek(0)
-
-
-def hash_save_file(path: str | os.PathLike[str]) -> str | None:
-    """Hash a save on disk like ``Save.content_hash``, or None if it cannot be read."""
-    try:
-        with open(path, "rb") as f:
-            return hash_save_content(f)
-    except OSError as e:
-        log.debug(f"Could not hash save {path}: {e}")
-        return None
 
 
 def sniff_mime_type(content: bytes) -> str:

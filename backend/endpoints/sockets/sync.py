@@ -12,6 +12,7 @@ workers (push-pull task, folder watcher), and a failed emit is logged
 rather than raised.
 """
 
+from handler.auth.constants import Scope
 from handler.socket_handler import socket_handler
 
 
@@ -30,6 +31,8 @@ async def emit_sync_started(
             "session_id": session_id,
             "sync_mode": sync_mode,
         },
+        scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -52,6 +55,8 @@ async def emit_sync_progress(
             "operations_planned": operations_planned,
             "current_file": current_file,
         },
+        scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -72,6 +77,8 @@ async def emit_sync_completed(
             "operations_completed": operations_completed,
             "operations_failed": operations_failed,
         },
+        scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -96,6 +103,8 @@ async def emit_sync_conflict(
             "rom_name": rom_name,
             "reason": reason,
         },
+        scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )
 
 
@@ -114,4 +123,6 @@ async def emit_sync_error(
             "session_id": session_id,
             "error": error_message,
         },
+        scope=Scope.ASSETS_READ,
+        device_id=device_id,
     )

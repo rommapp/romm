@@ -36,6 +36,7 @@ import storePermissionGroups from "@/stores/permissionGroups";
 import storeUsers, { type User } from "@/stores/users";
 import type { Events } from "@/types/emitter";
 import { formatTimestamp } from "@/utils";
+import { errorMessage } from "@/utils/errorMessage";
 import { groupColor } from "@/utils/groupColor";
 import { userAvatarUrl } from "@/utils/userAvatar";
 
@@ -207,12 +208,7 @@ async function toggleEnabled(user: User, enabled: boolean) {
     await userApi.updateUser(user);
   } catch (err) {
     user.enabled = !enabled; // revert on failure
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    const detail =
-      e?.response?.data?.detail || e?.response?.statusText || e?.message;
+    const detail = errorMessage(err);
     snackbar.error(
       enabled
         ? t("settings.unable-to-enable-user", { detail })
@@ -238,15 +234,10 @@ async function deleteUser(user: User) {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-delete-user", {
         username: user.username,
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

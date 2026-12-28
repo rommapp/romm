@@ -29,6 +29,9 @@ PLATFORM_MATCH_FIELDS: Final = (
     "libretro_slug",
 )
 
+# Bound for `slug` and `fs_slug`, the platform's folder name
+PLATFORM_SLUG_MAX_LENGTH = 100
+
 # Bounds for the user-authored fields
 CUSTOM_NAME_MAX_LENGTH = 400
 DESCRIPTION_MAX_LENGTH = 65535  # TEXT
@@ -53,8 +56,8 @@ class Platform(BaseModel):
     moby_slug: Mapped[str | None] = mapped_column(String(length=100), default=None)
     hltb_slug: Mapped[str | None] = mapped_column(String(length=100), default=None)
     libretro_slug: Mapped[str | None] = mapped_column(String(length=100), default=None)
-    slug: Mapped[str] = mapped_column(String(length=100))
-    fs_slug: Mapped[str] = mapped_column(String(length=100))
+    slug: Mapped[str] = mapped_column(String(length=PLATFORM_SLUG_MAX_LENGTH))
+    fs_slug: Mapped[str] = mapped_column(String(length=PLATFORM_SLUG_MAX_LENGTH))
     name: Mapped[str] = mapped_column(String(length=400))
     custom_name: Mapped[str | None] = mapped_column(
         String(length=CUSTOM_NAME_MAX_LENGTH), default=""

@@ -52,6 +52,7 @@ from handler.redis_handler import (
     ALL_QUEUES,
     QUEUES_BY_NAME,
     STREAMING_QUEUE_NAME,
+    SYNC_QUEUE_NAME,
     get_worker_current_job,
     redis_client,
     scan_queue,
@@ -246,6 +247,7 @@ SYNC_PUSH_PULL_SPEC: Final = TaskSpec(
     enabled=ENABLE_SYNC_PUSH_PULL,
     cron_string=SYNC_PUSH_PULL_CRON,
     timeout=SYNC_PUSH_PULL_TIMEOUT,
+    queue_name=SYNC_QUEUE_NAME,
 )
 
 CLEANUP_MISSING_ROMS_SPEC: Final = TaskSpec(

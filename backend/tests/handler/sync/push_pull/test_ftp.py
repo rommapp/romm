@@ -1,7 +1,9 @@
 import asyncio
+import contextlib
 import ftplib
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -132,6 +134,122 @@ async def test_a_console_that_does_not_answer_is_unreachable():
         ConsoleFtp, "connect", side_effect=ConnectionRefusedError()
     ), pytest.raises(RemoteUnreachable):
         await FtpRemote.connect("192.168.1.115", 21)
+
+
+# At one every 20 ms, eight seconds: longer than the tests wait, but not forever.
+_TRICKLE_BYTES = 400
+
+
+async def _serve_ftp(
+    data_lines: AsyncIterator[bytes] | None,
+) -> tuple[asyncio.Server, int]:
+    """An FTP server that answers MLSD with these lines, or sends a login banner a byte at a time."""
+
+    async def session(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        with contextlib.suppress(ConnectionError):
+            if data_lines is None:
+                for _ in range(_TRICKLE_BYTES):
+                    writer.write(b"2")
+                    await writer.drain()
+                    await asyncio.sleep(0.02)
+                writer.close()
+                return
+            listener: asyncio.Server | None = None
+            connected: asyncio.Queue[asyncio.StreamWriter] = asyncio.Queue()
+            writer.write(b"220 ready\r\n")
+            while command := (await reader.readline()).decode().strip():
+                verb = command.split()[0]
+                if verb == "EPSV":
+                    listener = await asyncio.start_server(
+                        lambda _reader, data: connected.put_nowait(data), "127.0.0.1", 0
+                    )
+                    port = listener.sockets[0].getsockname()[1]
+                    writer.write(f"229 ok (|||{port}|)\r\n".encode())
+                elif verb == "PASV":
+                    listener = await asyncio.start_server(
+                        lambda _reader, data: connected.put_nowait(data), "127.0.0.1", 0
+                    )
+                    port = listener.sockets[0].getsockname()[1]
+                    writer.write(
+                        f"227 ok (127,0,0,1,{port >> 8},{port & 255})\r\n".encode()
+                    )
+                elif verb == "MLSD":
+                    writer.write(b"150 listing\r\n")
+                    data = await connected.get()
+                    async for line in data_lines:
+                        data.write(line)
+                        await data.drain()
+                    data.close()
+                    writer.write(b"226 done\r\n")
+                else:
+                    writer.write(b"230 ok\r\n" if verb == "USER" else b"200 ok\r\n")
+                await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(session, "127.0.0.1", 0)
+    return server, server.sockets[0].getsockname()[1]
+
+
+async def _one_byte_now_and_then() -> AsyncIterator[bytes]:
+    for _ in range(_TRICKLE_BYTES):
+        yield b"x"
+        await asyncio.sleep(0.02)
+
+
+def _live_timers() -> list[threading.Timer]:
+    return [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
+
+
+class TestDeadline:
+    """A server that keeps sending a little never trips the socket timeout."""
+
+    async def test_ends_a_login_that_never_finishes(self):
+        server, port = await _serve_ftp(None)
+        async with server, asyncio.timeout(5):
+            with pytest.raises(RemoteUnreachable):
+                await FtpRemote.connect(
+                    "127.0.0.1", port, deadline=time.monotonic() + 0.3
+                )
+
+    async def test_ends_a_listing_that_never_finishes_a_line(self):
+        server, port = await _serve_ftp(_one_byte_now_and_then())
+        async with server, asyncio.timeout(5):
+            remote = await FtpRemote.connect(
+                "127.0.0.1", port, deadline=time.monotonic() + 0.5
+            )
+            try:
+                with pytest.raises(ftplib.all_errors + (RemoteUnreachable,)):
+                    await remote.list("/savedata")
+            finally:
+                await remote.close()
+
+    async def test_leaves_a_session_that_ends_in_time_alone(self):
+        async def listing() -> AsyncIterator[bytes]:
+            yield b"type=dir; SAVE\r\n"
+
+        earlier = set(_live_timers())
+        server, port = await _serve_ftp(listing())
+        async with server, asyncio.timeout(5):
+            remote = await FtpRemote.connect(
+                "127.0.0.1", port, deadline=time.monotonic() + 60
+            )
+            assert [entry.name for entry in await remote.list("/savedata")] == ["SAVE"]
+            [timer] = set(_live_timers()) - earlier
+            await remote.close()
+
+        # A cancelled timer's thread still needs a moment to end.
+        await asyncio.to_thread(timer.join, 5)
+        assert not timer.is_alive()
+
+
+async def test_a_console_that_stops_answering_is_unreachable():
+    ftp = MagicMock()
+    ftp.sendcmd.side_effect = TimeoutError()
+
+    with pytest.raises(RemoteUnreachable):
+        await FtpRemote(ConsoleFtp(ftp)).list("/savedata")
 
 
 class TestIsReachable:

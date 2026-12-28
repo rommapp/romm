@@ -431,3 +431,37 @@ def test_accept_header_never_reaches_the_served_path(config, path: str):
     )
 
     assert served in (path, path.replace(".png", ".webp"))
+
+
+@pytest.mark.parametrize("url", ["/rom/1/jsdos", "/rom/1/ruffle/", "/rom/1/Ruffle?a=1"])
+def test_player_pages_carry_the_nonce_of_their_policy(config, url):
+    locations, _ = config
+    page = _resolve(locations, url.split("?", 1)[0])
+    assert page is not None
+
+    # A cached body would hold another request's nonce, and its scripts be refused.
+    assert page.cache_control == "no-store"
+    assert re.search(r"\betag off;\s+if_modified_since off;", page.body)
+    assert "gzip_static" not in page.body
+    assert """sub_filter "<script " '<script nonce="$request_id" ';""" in page.body
+    assert "script-src 'nonce-$request_id' 'strict-dynamic'" in page.body
+
+
+@pytest.mark.parametrize(
+    ("url", "scripts", "servers"),
+    [
+        ("/rom/1/jsdos?a=1", "'unsafe-eval'", "https: http:"),
+        ("/rom/1/ruffle", "'wasm-unsafe-eval'", "https://unpkg.com/@ruffle-rs/"),
+        (
+            "/rom/1/ruffle?a=/jsdos",
+            "'wasm-unsafe-eval'",
+            "https://unpkg.com/@ruffle-rs/",
+        ),
+    ],
+)
+def test_only_a_js_dos_page_gets_the_wider_policy(config, url, scripts, servers):
+    _, maps = config
+    source, entries = maps["player_script_csp"]
+    assert _eval_map(source, entries, url, maps) == scripts
+    source, entries = maps["player_connect_csp"]
+    assert _eval_map(source, entries, url, maps) == servers

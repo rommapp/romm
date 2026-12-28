@@ -56,7 +56,16 @@ class TestBuildRequest:
 
 
 class TestCheckUrl:
-    @pytest.mark.parametrize("url", ["ftp://example.com/x", "not a url", "https://"])
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "ftp://example.com/x",
+            "not a url",
+            "https://",
+            "\thttps://example.com/x",
+            "https://[::1",
+        ],
+    )
     def test_refuses_anything_but_http(self, url):
         with pytest.raises(ValueError):
             check_url(url, allow_private=True)

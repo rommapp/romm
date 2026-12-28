@@ -61,6 +61,8 @@ def library(platform: Platform) -> None:
         # Punctuation is a space, typed or stored.
         ("zip zap", {"Zip™-Zap"}),
         ("-", set()),
+        # Long enough to be ranked, with nothing left to rank by.
+        ("%_([", set()),
         ("TURBO bros", {"Super Turbo Bros"}),
         # A word matches only where a word starts, at any length.
         ("ro", {"Rokéto Racer"}),

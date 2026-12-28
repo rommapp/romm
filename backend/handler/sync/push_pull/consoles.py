@@ -51,7 +51,12 @@ _USER_NAME_MAX_BYTES = 256
 _MAX_USERS = 32
 # What ftplib raises, including the TimeoutError a deadline raises (an OSError).
 _FTP_ERRORS = (ftplib.Error, OSError, EOFError)
-_USER_NAME_READ_ERRORS = (RemoteFileTooLarge, RemoteNotFound, *_FTP_ERRORS)
+_USER_NAME_READ_ERRORS = (
+    RemoteFileTooLarge,
+    RemoteNotFound,
+    RemoteUnreachable,
+    *_FTP_ERRORS,
+)
 
 ConsoleClient = Literal["ps3", "ps4"]
 
@@ -337,7 +342,7 @@ async def probe_console(profile: ConsoleProfile, host: str, port: int) -> Consol
         users = await asyncio.wait_for(
             profile.users(remote), max(deadline - time.monotonic(), 0)
         )
-    except (RemoteFileTooLarge, *_FTP_ERRORS):
+    except (RemoteFileTooLarge, RemoteUnreachable, *_FTP_ERRORS):
         users = []
     finally:
         await remote.close()

@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import ConfigDict, computed_field
 
-from models.collection import Collection, SmartCollection
+from models.collection import Collection
 
 from .base import BaseModel, UTCDatetime
 
@@ -80,14 +80,3 @@ class SmartCollectionSchema(BaseCollectionSchema):
     owner_username: str
     is_smart: bool = True
     """Always true."""
-
-    @classmethod
-    def for_user(
-        cls, user_id: int, smart_collections: Sequence["SmartCollection"]
-    ) -> list["SmartCollectionSchema"]:
-        """Filter smart collections visible to user and create schemas."""
-        return [
-            cls.model_validate(c)
-            for c in smart_collections
-            if c.user_id == user_id or c.is_public
-        ]

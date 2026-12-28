@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from sqlalchemy import Select, delete, desc, or_, select, update
@@ -51,6 +51,21 @@ class DBMemoryCardsHandler(DBBaseHandler):
         return session.scalar(
             select(MemoryCard).filter_by(user_id=user_id, id=id).limit(1)
         )
+
+    @begin_session
+    def get_cards_by_ids(
+        self,
+        user_id: int,
+        ids: Collection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, MemoryCard]:
+        """The user's cards among `ids`, by id."""
+        if not ids:
+            return {}
+        query = select(MemoryCard).where(
+            MemoryCard.user_id == user_id, MemoryCard.id.in_(ids)
+        )
+        return {card.id: card for card in session.scalars(query).all()}
 
     @begin_session
     def get_card_by_id(

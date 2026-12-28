@@ -53,8 +53,12 @@ from endpoints.responses.heartbeat import (
 from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.auth.base_handler import reset_link_base_url
 from handler.auth.constants import Scope
-from handler.auth.dependencies import get_rom_visibility_filter
-from handler.database import db_stats_handler, db_user_handler
+from handler.auth.dependencies import get_permissions, get_rom_visibility_filter
+from handler.database import (
+    db_platform_handler,
+    db_stats_handler,
+    db_user_handler,
+)
 from handler.filesystem import fs_platform_handler
 from handler.metadata import (
     meta_arcadedb_handler,
@@ -92,6 +96,7 @@ from utils.platforms import get_supported_platforms
 from utils.rate_limit import enforce_rate_limit, get_client_ip
 from utils.rom_patcher import SUPPORTED_PATCH_EXTENSIONS
 from utils.router import APIRouter
+from utils.validation import ValueList
 
 # The endpoint is unauthenticated, and every probe passes through the provider's
 # process-global outbound limiter, where it competes with scans.
@@ -110,13 +115,38 @@ router = APIRouter(
 )
 
 
+def _known_folders(request: Request, fs_platforms: list[str]) -> list[str]:
+    """The platform folders on disk the caller may know of: the platforms visible
+    to them, and those not scanned yet if they may edit platforms."""
+    if Scope.PLATFORMS_READ not in request.auth.scopes:
+        return []
+    perms = get_permissions(request)
+    if perms.is_admin:
+        return fs_platforms
+    # Folder names match platforms case-insensitively.
+    platform_ids = {
+        fs_slug.lower(): platform_id
+        for platform_id, fs_slug in db_platform_handler.get_fs_slugs_by_id().items()
+    }
+    can_edit = Scope.PLATFORMS_WRITE in request.auth.scopes
+    return [
+        folder
+        for folder in fs_platforms
+        if (
+            perms.can_see_platform(platform_id)
+            if (platform_id := platform_ids.get(folder.lower())) is not None
+            else can_edit
+        )
+    ]
+
+
 @router.get("/heartbeat")
-async def heartbeat() -> HeartbeatResponse:
-    """Return the server's version and the configuration a client reads at startup."""
+async def heartbeat(request: Request) -> HeartbeatResponse:
+    """Return the server's version and the configuration a client reads at startup. The platform folders are only those the caller may see."""
     title_id_extraction_enabled = (
         SigilService.is_enabled() and not cm.get_config().SKIP_TITLE_ID_EXTRACTION
     )
-    fs_platforms = await fs_platform_handler.get_platforms()
+    fs_platforms = _known_folders(request, await fs_platform_handler.get_platforms())
 
     igdb_enabled = meta_igdb_handler.is_enabled()
     flashpoint_enabled = meta_flashpoint_handler.is_enabled()
@@ -378,10 +408,8 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     # Check authentication - only allow public access if no admin users
     # If admin users exist, this would need authentication (but won't be called during setup)
 
-    if (
-        Scope.PLATFORMS_READ not in request.auth.scopes
-        and len(db_user_handler.get_admin_users()) > 0
-    ):
+    setup_finished = len(db_user_handler.get_admin_users()) > 0
+    if Scope.PLATFORMS_READ not in request.auth.scopes and setup_finished:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden",
@@ -407,6 +435,8 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     # Get existing platforms from filesystem
     try:
         existing_platform_slugs = await fs_platform_handler.get_platforms()
+        if setup_finished:
+            existing_platform_slugs = _known_folders(request, existing_platform_slugs)
     except Exception:
         log.warning("Error retrieving existing platforms", exc_info=True)
         existing_platform_slugs = []
@@ -465,6 +495,9 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     [],
     status_code=status.HTTP_201_CREATED,
     responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "An entry in the body does not name a single folder."
+        },
         status.HTTP_403_FORBIDDEN: {
             "description": (
                 "The server already has an admin user, and the caller lacks the"
@@ -480,7 +513,7 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     },
 )
 async def create_setup_platforms(
-    request: Request, platform_slugs: list[str]
+    request: Request, platform_slugs: ValueList[str]
 ) -> SetupPlatformsResponse:
     """Create a library folder for each platform folder name in the body. Anyone can call it until the first admin user exists."""
 
@@ -492,6 +525,15 @@ async def create_setup_platforms(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden",
         )
+
+    for fs_slug in platform_slugs:
+        try:
+            await fs_platform_handler.resolve_folder(fs_slug)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid platform folder: {exc}",
+            ) from exc
 
     if not platform_slugs:
         return {
@@ -515,7 +557,8 @@ async def create_setup_platforms(
             except PlatformAlreadyExistsException:
                 continue
             except (PermissionError, OSError) as e:
-                failed_platforms.append(f"{fs_slug}: {str(e)}")
+                log.error(f"Failed to create platform folder {fs_slug}: {e}")
+                failed_platforms.append(fs_slug)
 
         if failed_platforms:
             raise HTTPException(
@@ -532,7 +575,8 @@ async def create_setup_platforms(
     except HTTPException:
         raise
     except Exception as e:
+        log.exception("Failed to create platform folders")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error creating platform folders: {str(e)}",
+            detail="Error creating platform folders",
         ) from e

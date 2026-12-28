@@ -29,6 +29,23 @@ function fact(wrapper: ReturnType<typeof mount>, label: string) {
 }
 
 describe("ArcadeTab", () => {
+  it.each([
+    [
+      "https://adb.arcadeitalia.net/?mame=pacman",
+      "https://adb.arcadeitalia.net/?mame=pacman",
+    ],
+    ["javascript:alert(1)", "https://adb.arcadeitalia.net"],
+  ])("credits the source at a web address only (%s)", (stored, href) => {
+    const wrapper = shallowMount(ArcadeTab, {
+      props: { metadata: { arcadedb_url: stored } },
+      global: {
+        stubs: { "i18n-t": { template: "<p><slot name='source' /></p>" } },
+      },
+    });
+
+    expect(wrapper.get("a").attributes("href")).toBe(href);
+  });
+
   it("spells out MAME's screen notation without the rotation", () => {
     const wrapper = mount({
       screen_orientation: "Vertical",

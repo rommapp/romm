@@ -1,4 +1,4 @@
-// @vitest-environment-options { "settings": { "disableCSSFileLoading": true, "disableJavaScriptFileLoading": true } }
+// @vitest-environment-options { "settings": { "disableCSSFileLoading": true, "disableJavaScriptFileLoading": true, "handleDisabledFileLoadingAsSuccess": true } }
 import { flushPromises, mount } from "@vue/test-utils";
 import { MdPreview } from "md-editor-v3";
 import { describe, expect, it, vi } from "vitest";
@@ -49,6 +49,63 @@ describe("md-editor-v3", () => {
     expect(img).not.toBeNull();
     expect(img?.hasAttribute("onerror")).toBe(false);
     expect(preview.querySelector("script")).toBeNull();
+  });
+
+  it("shows a framed page as a link", async () => {
+    const preview = await render(
+      'before\n\n<iframe src="https://example.org/page" allow="camera" width="100"></iframe>\n\ninline <iframe src="/api/raw">x</iframe> after',
+    );
+
+    expect(preview.querySelector("iframe")).toBeNull();
+    const links = [...preview.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://example.org/page",
+      new URL("/api/raw", document.baseURI).href,
+    ]);
+    expect(links.every((link) => link.rel.includes("noopener"))).toBe(true);
+    expect(preview.textContent).toContain("after");
+  });
+
+  it.each([
+    "https://www.youtube.com/embed/abc?start=3",
+    "//player.bilibili.com/player.html?bvid=1",
+    "https://player.vimeo.com/video/1",
+  ])("keeps the video player %s, sandboxed", async (src) => {
+    const preview = await render(
+      `<iframe width="560" height="315" src="${src}" title="Boss" allow="camera; microphone" onload="alert(1)" allowfullscreen></iframe>`,
+    );
+
+    const frame = preview.querySelector("iframe");
+    expect(frame?.src).toBe(new URL(src, "https://x.invalid").href);
+    expect(frame?.getAttribute("width")).toBe("560");
+    expect(frame?.title).toBe("Boss");
+    expect(frame?.getAttribute("sandbox")).toContain("allow-scripts");
+    expect(frame?.getAttribute("sandbox")).not.toContain("top-navigation");
+    expect(frame?.getAttribute("allow")).not.toMatch(/camera|microphone/);
+    expect(frame?.hasAttribute("onload")).toBe(false);
+  });
+
+  it.each([
+    "https://www.youtube.com/redirect?q=https://example.org",
+    "https://www.youtube.com.example.org/embed/abc",
+    "https://example.org@www.youtube.com:8443/embed/abc",
+    "javascript:alert(1)",
+    "data:text/html,x",
+  ])("does not frame %s", async (src) => {
+    const preview = await render(`text\n\n<iframe src="${src}"></iframe>`);
+
+    expect(preview.querySelector("iframe")).toBeNull();
+    expect(preview.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(preview.querySelector('a[href^="data:"]')).toBeNull();
+  });
+
+  it("shows the rest of a note beside a frame of an unknown one-word host", async () => {
+    const preview = await render(
+      'before\n\n<iframe src="https://constructor/"></iframe>',
+    );
+
+    expect(preview.textContent).toContain("before");
+    expect(preview.querySelector("a")?.href).toBe("https://constructor/");
   });
 
   it("renders echarts fences as code without loading echarts", async () => {

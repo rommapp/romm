@@ -10,7 +10,9 @@ from unittest import mock
 
 import pytest
 from fastapi import status
+from rq import Queue
 from tests.factories import make_device_token, make_save
+from tests.push_pull_stubs import make_push_pull_device, stub_push_pull_queues
 
 from endpoints.play_sessions import MAX_BATCH_SIZE
 from handler.database import (
@@ -21,6 +23,7 @@ from handler.database import (
     db_save_handler,
     db_sync_session_handler,
 )
+from handler.jobs.push_pull import MAX_ACTIVE_SYNCS_PER_USER
 from handler.socket_handler import socket_handler
 from models.assets import Save
 from models.device import Device, SyncMode
@@ -753,21 +756,48 @@ class TestSyncDeviceTokenBinding:
         assert by_id.status_code == status.HTTP_404_NOT_FOUND
         assert by_device.status_code == status.HTTP_404_NOT_FOUND
 
+    def test_lists_only_its_own_devices_sessions(
+        self,
+        client,
+        bound_headers,
+        access_token: str,
+        admin_user: User,
+        other_device: Device,
+    ):
+        for device_id in ("bound-sync-dev", other_device.id):
+            db_sync_session_handler.create_session(
+                device_id=device_id, user_id=admin_user.id
+            )
+
+        bound = client.get("/api/sync/sessions", headers=bound_headers)
+        unbound = client.get(
+            "/api/sync/sessions", headers={"Authorization": f"Bearer {access_token}"}
+        )
+
+        assert [s["device_id"] for s in bound.json()] == ["bound-sync-dev"]
+        assert len(unbound.json()) == 2
+
     def test_cannot_trigger_another_devices_push_pull(
         self, client, bound_headers, other_device: Device
     ):
-        with mock.patch("endpoints.sync.high_prio_queue") as mock_queue:
+        with mock.patch("endpoints.sync.enqueue_push_pull") as enqueue:
             response = client.post(
                 f"/api/sync/devices/{other_device.id}/push-pull",
                 headers=bound_headers,
             )
 
         assert response.status_code == status.HTTP_404_NOT_FOUND
-        mock_queue.enqueue.assert_not_called()
+        enqueue.assert_not_called()
 
 
 class TestPushPullTrigger:
-    def test_trigger_push_pull(self, client, access_token: str, admin_user: User):
+    @pytest.fixture(autouse=True)
+    def queues(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, Queue]:
+        return stub_push_pull_queues(monkeypatch)
+
+    def test_trigger_push_pull(
+        self, client, access_token: str, admin_user: User, queues: dict[str, Queue]
+    ):
         device = db_device_handler.add_device(
             Device(
                 id="pp-dev-1",
@@ -777,17 +807,49 @@ class TestPushPullTrigger:
             )
         )
 
-        with mock.patch("endpoints.sync.high_prio_queue") as mock_queue:
-            response = client.post(
-                f"/api/sync/devices/{device.id}/push-pull",
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
+        response = client.post(
+            f"/api/sync/devices/{device.id}/push-pull",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
 
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert data["device_id"] == device.id
         assert data["status"] == "PENDING"
-        mock_queue.enqueue.assert_called_once()
+        assert len(queues["sync"]) == 1
+
+    def test_asking_again_answers_with_the_open_sync(
+        self, client, access_token: str, admin_user: User, queues: dict[str, Queue]
+    ):
+        make_push_pull_device(admin_user, "pp-dev-again")
+
+        first, second = (
+            client.post(
+                "/api/sync/devices/pp-dev-again/push-pull",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            for _ in range(2)
+        )
+
+        assert second.status_code == status.HTTP_200_OK
+        assert second.json()["id"] == first.json()["id"]
+        assert len(queues["sync"]) == 1
+
+    def test_too_many_open_syncs_are_refused(
+        self, client, access_token: str, admin_user: User
+    ):
+        answers = []
+        for index in range(MAX_ACTIVE_SYNCS_PER_USER + 1):
+            make_push_pull_device(admin_user, f"pp-dev-many-{index}")
+            response = client.post(
+                f"/api/sync/devices/pp-dev-many-{index}/push-pull",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            answers.append(response.status_code)
+
+        assert answers == [status.HTTP_200_OK] * MAX_ACTIVE_SYNCS_PER_USER + [
+            status.HTTP_429_TOO_MANY_REQUESTS
+        ]
 
     def test_trigger_push_pull_wrong_mode(
         self, client, access_token: str, admin_user: User
@@ -833,7 +895,7 @@ class TestPushPullTrigger:
         assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_trigger_push_pull_passes_session_id(
-        self, client, access_token: str, admin_user: User
+        self, client, access_token: str, admin_user: User, queues: dict[str, Queue]
     ):
         device = db_device_handler.add_device(
             Device(
@@ -844,15 +906,14 @@ class TestPushPullTrigger:
             )
         )
 
-        with mock.patch("endpoints.sync.high_prio_queue") as mock_queue:
-            response = client.post(
-                f"/api/sync/devices/{device.id}/push-pull",
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
+        response = client.post(
+            f"/api/sync/devices/{device.id}/push-pull",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
 
         assert response.status_code == status.HTTP_200_OK
-        call_kwargs = mock_queue.enqueue.call_args
-        assert "session_id" in call_kwargs.kwargs
+        [job] = queues["sync"].get_jobs()
+        assert job.kwargs["session_id"] == response.json()["id"]
 
 
 def _negotiate(client, access_token, device_id, saves):

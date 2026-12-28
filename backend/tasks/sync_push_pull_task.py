@@ -1,9 +1,12 @@
 """Background task for Push-Pull sync mode: sync each push-pull device's saves both ways."""
 
+import time
+from collections import defaultdict
 from typing import Any
 
 from handler.database import db_device_handler
 from handler.sync.push_pull.engine import sync_device
+from handler.sync.push_pull.remote import DEVICE_SYNC_SECONDS
 from logger.logger import log
 from models.device import SyncMode
 from tasks.registry import SYNC_PUSH_PULL_SPEC
@@ -34,11 +37,19 @@ async def run_push_pull_sync(
         log.info("No push_pull devices found")
         return {"status": "no_devices"}
 
-    results = [
-        await sync_device(device, session_id=session_id)
-        for device in devices
-        if device.sync_enabled
-    ]
+    results = []
+    # One user's slow devices share one device's time, so the rest get their turn.
+    spent: defaultdict[int, float] = defaultdict(float)
+    for device in devices:
+        if not device.sync_enabled:
+            continue
+        if spent[device.user_id] >= DEVICE_SYNC_SECONDS:
+            log.warning(f"Push-pull: no time left for device {device.id} in this run")
+            results.append({"device_id": device.id, "status": "skipped"})
+            continue
+        started = time.monotonic()
+        results.append(await sync_device(device, session_id=session_id))
+        spent[device.user_id] += time.monotonic() - started
     return {"status": "completed", "device_results": results}
 
 

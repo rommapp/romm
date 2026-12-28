@@ -7,10 +7,10 @@ import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests.audit_events import recorded_events
-from tests.auth_helpers import bearer
+from tests.auth_helpers import bearer, user_headers
 
-from endpoints import auth as auth_endpoints
 from endpoints import permissions as permission_endpoints
+from handler.auth import sign_in_failures
 from handler.auth.base_handler import auth_handler
 from models.user import User
 from tasks.tasks import TaskSpec, TaskType
@@ -58,7 +58,7 @@ class TestLogin:
     def test_every_failure_logs_the_account_name(
         self, client: TestClient, admin_user: User, mocker
     ):
-        log = mocker.patch.object(auth_endpoints, "log")
+        log = mocker.patch.object(sign_in_failures, "log")
 
         for _ in range(3):
             client.post("/api/login", headers=_basic("test_admin", "s3cret-guess"))
@@ -76,7 +76,7 @@ class TestLogin:
     def test_a_disabled_account_logs_its_reason(
         self, client: TestClient, admin_user: User, mocker
     ):
-        log = mocker.patch.object(auth_endpoints, "log")
+        log = mocker.patch.object(sign_in_failures, "log")
         mocker.patch.object(
             auth_handler, "authenticate_user", return_value=Mock(enabled=False)
         )
@@ -89,7 +89,7 @@ class TestLogin:
     def test_an_unknown_name_is_logged_as_a_stable_hash(
         self, client: TestClient, mocker
     ):
-        log = mocker.patch.object(auth_endpoints, "log")
+        log = mocker.patch.object(sign_in_failures, "log")
 
         client.post("/api/login", headers=_basic("hunter2", "wrong"))
         client.post("/api/login", headers=_basic("hunter2", "wrong"))
@@ -104,7 +104,7 @@ class TestLogin:
     def test_a_token_grant_failure_logs_its_method(
         self, client: TestClient, admin_user: User, mocker
     ):
-        log = mocker.patch.object(auth_endpoints, "log")
+        log = mocker.patch.object(sign_in_failures, "log")
 
         client.post(
             "/api/token",
@@ -118,11 +118,51 @@ class TestLogin:
         [line] = [c.args[0] for c in log.warning.call_args_list]
         assert line.startswith("auth.login_failed method=token reason=credentials ")
 
+    def test_a_basic_failure_is_logged_once_for_the_same_credentials(
+        self, client: TestClient, admin_user: User, mocker
+    ):
+        log = mocker.patch.object(sign_in_failures, "log")
+
+        for password in ("outdated", "outdated", "outdated", "other"):
+            client.get("/api/users/me", headers=_basic("test_admin", password))
+
+        line = (
+            "auth.login_failed method=basic reason=credentials "
+            "username=test_admin ip=testclient"
+        )
+        assert [c.args[0] for c in log.warning.call_args_list] == [line, line]
+        [event] = recorded_events()
+        assert event.action == "auth.login_failed"
+
+    def test_a_working_basic_client_records_nothing(
+        self, client: TestClient, admin_user: User
+    ):
+        response = client.get(
+            "/api/users/me", headers=_basic("test_admin", "test_admin_password")
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert recorded_events() == []
+
+    def test_a_wrong_current_password_is_recorded(
+        self, client: TestClient, admin_user: User
+    ):
+        response = client.put(
+            f"/api/users/{admin_user.id}",
+            data={"password": "a_new_password", "current_password": "wrong"},
+            headers=user_headers(admin_user),
+        )
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        [event] = recorded_events()
+        assert event.action == "auth.login_failed"
+        assert event.data["method"] == "confirm"
+
     def test_log_safe_keeps_a_name_on_one_token(self):
-        assert auth_endpoints._log_safe("a b\nc\x1bd") == "a\\x20b\\x0ac\\x1bd"
+        assert sign_in_failures._log_safe("a b\nc\x1bd") == "a\\x20b\\x0ac\\x1bd"
 
     def test_one_address_cycling_usernames_is_capped(self, client: TestClient, mocker):
-        mocker.patch.object(auth_endpoints, "LOGIN_FAILURES_PER_ADDRESS", 3)
+        mocker.patch.object(sign_in_failures, "LOGIN_FAILURES_PER_ADDRESS", 3)
 
         for i in range(6):
             client.post("/api/login", headers=_basic(f"guess{i}", "wrong"))

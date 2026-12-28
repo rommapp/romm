@@ -15,6 +15,7 @@ Typical use inside a handler::
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, cast
 
 from fastapi import HTTPException, Request, status
@@ -165,6 +166,18 @@ def owned_rom_asset_or_404[A: (Save, State, Screenshot)](
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
     assert_rom_visible(request, asset.rom, not_found_detail=detail)
     return asset
+
+
+def owned_rom_assets_or_404[A: (Save, State)](
+    request: Request, ids: Iterable[int], assets: Mapping[int, A], kind: str
+) -> list[A]:
+    """`owned_rom_asset_or_404` for each of `ids`, looked up in `assets`."""
+    return [
+        owned_rom_asset_or_404(
+            request, assets.get(id), f"{kind} with ID {id} not found"
+        )
+        for id in ids
+    ]
 
 
 def readable_rom_asset_or_404[A: (Save, State)](

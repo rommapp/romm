@@ -1,5 +1,6 @@
 import threading
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -47,6 +48,27 @@ class TestKeepAnAdmin:
 
         assert db_user_handler.get_user(admin_user.id) is not None
 
+    def test_the_last_admin_cannot_be_disabled(self, admin_user: User):
+        with pytest.raises(LastAdminError):
+            db_user_handler.update_user(
+                admin_user.id, {"enabled": False}, keep_an_admin=True
+            )
+
+    @pytest.mark.parametrize("data", [{"role": Role.USER}, {"enabled": False}, None])
+    def test_a_disabled_admin_does_not_count_as_one_left(
+        self, admin_user: User, other_admin: User, data: dict[str, Any] | None
+    ):
+        db_user_handler.update_user(other_admin.id, {"enabled": False})
+
+        with pytest.raises(LastAdminError):
+            if data is None:
+                db_user_handler.delete_user(admin_user.id, keep_an_admin=True)
+            else:
+                db_user_handler.update_user(admin_user.id, data, keep_an_admin=True)
+
+        # The disabled one is not what keeps the instance administrable.
+        db_user_handler.delete_user(other_admin.id, keep_an_admin=True)
+
     def test_one_of_two_admins_can_be_demoted(
         self, admin_user: User, other_admin: User
     ):
@@ -76,33 +98,28 @@ class TestKeepAnAdmin:
         assert db_user_handler.get_user(viewer_user.id) is None
 
     def test_without_the_flag_the_last_admin_can_be_demoted(self, admin_user: User):
-        # The OIDC role sync relies on this: the provider's claims win.
         db_user_handler.update_user(admin_user.id, {"role": Role.USER})
 
         assert _role(admin_user) == Role.USER
 
-    def test_two_admins_demoting_each_other_leave_one(
-        self, admin_user: User, other_admin: User
+    @pytest.mark.parametrize("data", [{"role": Role.USER}, {"enabled": False}])
+    def test_two_admins_removing_each_other_leave_one(
+        self, admin_user: User, other_admin: User, data: dict[str, Any]
     ):
         errors: list[Exception] = []
 
-        def demote_admin_user() -> None:
+        def remove_admin_user() -> None:
             try:
-                db_user_handler.update_user(
-                    admin_user.id, {"role": Role.USER}, keep_an_admin=True
-                )
+                db_user_handler.update_user(admin_user.id, data, keep_an_admin=True)
             except Exception as exc:
                 errors.append(exc)
 
         # The first demotion holds its locks while the second one starts.
         with sync_session.begin() as session:
             db_user_handler.update_user(
-                other_admin.id,
-                {"role": Role.USER},
-                keep_an_admin=True,
-                session=session,
+                other_admin.id, data, keep_an_admin=True, session=session
             )
-            second = threading.Thread(target=demote_admin_user)
+            second = threading.Thread(target=remove_admin_user)
             second.start()
             second.join(timeout=1)
             assert second.is_alive(), "the second demotion did not wait for the lock"
@@ -110,7 +127,8 @@ class TestKeepAnAdmin:
 
         assert not second.is_alive()
         assert [type(error) for error in errors] == [LastAdminError]
-        assert (_role(admin_user), _role(other_admin)) == (Role.ADMIN, Role.USER)
+        left = db_user_handler.get_user(admin_user.id)
+        assert left and (left.role, left.enabled) == (Role.ADMIN, True)
 
 
 class TestDeleteUser:

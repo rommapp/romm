@@ -274,6 +274,8 @@ export type { RomMediaSchema } from './models/RomMediaSchema';
 export type { RomMediaSetSchema } from './models/RomMediaSetSchema';
 export type { RomMetadataSchema } from './models/RomMetadataSchema';
 export type { RomMobyMetadata } from './models/RomMobyMetadata';
+export type { RomNoteCreatePayload } from './models/RomNoteCreatePayload';
+export type { RomNoteUpdatePayload } from './models/RomNoteUpdatePayload';
 export type { RomPatcherDict } from './models/RomPatcherDict';
 export type { RomPouetMetadata } from './models/RomPouetMetadata';
 export type { RomRAMetadata } from './models/RomRAMetadata';

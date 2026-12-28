@@ -2,7 +2,11 @@ import pytest
 
 from config.config_manager import config_manager as cm
 from models.assets import Save
-from models.base import compute_file_name_parts, compute_title_file_names
+from models.base import (
+    FILE_NAME_MAX_LENGTH,
+    compute_file_name_parts,
+    compute_title_file_names,
+)
 from models.firmware import Firmware
 from models.rom import Rom, compute_name_sort_key
 
@@ -130,3 +134,9 @@ def test_firmware_validator_derives_file_name_parts():
     assert firmware.file_name_no_tags == "bios"
     assert firmware.file_name_no_ext == "bios (world)"
     assert firmware.file_extension == "bin"
+
+
+def test_a_file_name_is_read_no_further_than_one_can_go():
+    parts = compute_file_name_parts("x" * FILE_NAME_MAX_LENGTH + " (USA).zip")
+
+    assert parts.no_tags == "x" * (FILE_NAME_MAX_LENGTH - len(" (USA).zip"))

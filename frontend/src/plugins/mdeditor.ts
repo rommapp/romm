@@ -1,4 +1,5 @@
 import { config, XSSPlugin } from "md-editor-v3/lib/es/index.mjs";
+import { renderEmbed } from "@/utils/markdownEmbeds";
 
 export * from "md-editor-v3/lib/es/index.mjs";
 
@@ -22,7 +23,20 @@ config({
       {
         type: "xss",
         plugin: XSSPlugin,
-        options: {},
+        options: {
+          xss: {
+            // A closing tag has nothing left to close: each opening tag is
+            // replaced whole. Other tags go through the default rules.
+            onTag: (
+              name: string,
+              html: string,
+              { isClosing }: { isClosing?: boolean },
+            ) => {
+              if (name !== "iframe") return undefined;
+              return isClosing ? "" : renderEmbed(html);
+            },
+          },
+        },
       },
     ];
   },

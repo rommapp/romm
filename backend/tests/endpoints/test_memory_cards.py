@@ -300,6 +300,20 @@ def test_download_missing_version_is_404(client, access_token: str):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
+def test_a_private_version_answers_like_a_missing_one(
+    client, viewer_access_token: str, memory_card_version: MemoryCardVersion
+):
+    version_id = memory_card_version.id
+    path = f"/api/memory-cards/versions/{version_id}/content"
+
+    private = client.get(path, headers=bearer(viewer_access_token))
+    db_memory_card_handler.delete_card(memory_card_version.memory_card_id)
+    missing = client.get(path, headers=bearer(viewer_access_token))
+
+    assert private.status_code == missing.status_code == status.HTTP_404_NOT_FOUND
+    assert private.json() == missing.json()
+
+
 # --- Card content ---
 
 
@@ -572,6 +586,67 @@ def test_upload_that_unpacks_past_the_cap_is_rejected(
     assert "unpacks to over" in response.json()["detail"]
     write_file.assert_not_awaited()
     assert db_memory_card_handler.get_versions(memory_card.id) == []
+
+
+@pytest.mark.parametrize(
+    "compression",
+    [
+        zipfile.ZIP_DEFLATED,
+        zipfile.ZIP_BZIP2,
+        zipfile.ZIP_LZMA,
+        zipfile.ZIP_ZSTANDARD,
+    ],
+)
+def test_upload_with_corrupt_entry_data_is_rejected(
+    client, access_token: str, memory_card: MemoryCard, compression: int
+):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression) as zf:
+        zf.writestr("Mcd001.ps2", bytes(i * i >> 3 & 0xFF for i in range(5000)))
+    content = bytearray(buf.getvalue())
+    for i in range(45, 90):
+        content[i] ^= 0xFF
+
+    response = client.post(
+        f"/api/memory-cards/{memory_card.id}/versions",
+        files={"cardFile": ("card.zip", bytes(content), "application/zip")},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert db_memory_card_handler.get_versions(memory_card.id) == []
+
+
+def test_upload_with_a_deflate64_entry_is_rejected(
+    client, access_token: str, memory_card: MemoryCard
+):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", 9) as zf:
+        zf.writestr("Mcd001.ps2", b"card" * 100)
+
+    response = client.post(
+        f"/api/memory-cards/{memory_card.id}/versions",
+        files={"cardFile": ("card.zip", buf.getvalue(), "application/zip")},
+        headers=bearer(access_token),
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert db_memory_card_handler.get_versions(memory_card.id) == []
+
+
+def test_upload_with_too_many_entries_is_rejected(
+    client, access_token: str, memory_card: MemoryCard
+):
+    content = _zip_bytes({f"{i}": b"" for i in range(5)})
+    with mock.patch("utils.memory_cards.MAX_ARCHIVE_ENTRIES", 4):
+        response = client.post(
+            f"/api/memory-cards/{memory_card.id}/versions",
+            files={"cardFile": ("card.zip", content, "application/zip")},
+            headers=bearer(access_token),
+        )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "more than 4 entries" in response.json()["detail"]
 
 
 def test_upload_whose_entries_only_add_up_past_the_cap_is_rejected(

@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from typing import Annotated
 
@@ -34,6 +35,7 @@ from models.audit_event import AuditAction
 from models.firmware import Firmware
 from models.permission import PermAction, PermEntity
 from utils.router import APIRouter
+from utils.validation import MAX_LIST_VALUES, BulkIds
 
 router = APIRouter(
     prefix="/firmware",
@@ -67,7 +69,7 @@ FIRMWARE_CONTENT_404 = "No firmware the caller can see has this ID, or its file 
 async def add_firmware(
     request: Request,
     platform_id: int,
-    files: list[UploadFile] = File(...),  # noqa: B008
+    files: list[UploadFile] = File(..., max_length=MAX_LIST_VALUES),  # noqa: B008
 ) -> AddFirmwareResponse:
     """Upload firmware files to a platform, replacing any file with the same name."""
 
@@ -291,14 +293,14 @@ def get_firmware_content(
 async def delete_firmware(
     request: Request,
     firmware: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of firmware ids to delete from database.",
             embed=True,
         ),
     ],
     delete_from_fs: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of firmware ids to delete from filesystem.",
             default_factory=list,
@@ -317,8 +319,11 @@ async def delete_firmware(
     actor = AuditActor.from_request(request)
     audit_drafts: list[AuditDraft] = []
 
+    found = await asyncio.to_thread(db_firmware_handler.get_firmware_by_ids, firmware)
+    ids_on_disk = set(delete_from_fs)
+
     for id in firmware:
-        fw = db_firmware_handler.get_firmware(id)
+        fw = found.get(id)
         # Treat firmware on a hidden platform as non-existent for this caller.
         if not fw or not perms.can_see_platform(fw.platform_id):
             failed_ids.append(id)
@@ -328,10 +333,10 @@ async def delete_firmware(
         deleted = removed = False
         try:
             log.info(f"Deleting {hl(fw.file_name)} from database")
-            db_firmware_handler.delete_firmware(id)
+            await asyncio.to_thread(db_firmware_handler.delete_firmware, id)
             deleted = True
 
-            if id in delete_from_fs:
+            if id in ids_on_disk:
                 log.info(f"Deleting {hl(fw.file_name)} from filesystem")
                 try:
                     file_path = f"{fw.file_path}/{fw.file_name}"
@@ -346,8 +351,9 @@ async def delete_firmware(
 
             successful_items += 1
         except Exception as e:
+            log.error(f"Failed to delete firmware {id}: {e}", exc_info=True)
             failed_ids.append(id)
-            errors.append(f"Failed to delete firmware {id}: {str(e)}")
+            errors.append(f"Failed to delete firmware {id}")
         finally:
             # The row is gone whatever became of its file.
             if deleted:
@@ -360,7 +366,7 @@ async def delete_firmware(
                     )
                 )
 
-    record_many(audit_drafts)
+    await asyncio.to_thread(record_many, audit_drafts)
     return {
         "successful_items": successful_items,
         "failed_ids": failed_ids,

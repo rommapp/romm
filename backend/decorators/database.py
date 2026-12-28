@@ -2,7 +2,7 @@ import functools
 import inspect
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import ProgrammingError
@@ -12,6 +12,9 @@ from logger.logger import log
 
 # Default for a `session` parameter that begin_session fills before the body runs.
 INJECTED_SESSION = cast(Session, None)
+
+# The statement and its values stay in the server log.
+DATABASE_ERROR_DETAIL: Final = "The database could not run the request"
 
 
 def _sync_session() -> sessionmaker[Session]:
@@ -38,7 +41,8 @@ def begin_session[**P, R](func: Callable[P, R]) -> Callable[P, R]:
         except ProgrammingError as exc:
             log.critical(str(exc))
             raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=DATABASE_ERROR_DETAIL,
             ) from exc
 
     return wrapper

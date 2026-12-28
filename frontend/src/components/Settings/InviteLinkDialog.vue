@@ -11,6 +11,7 @@ import { RButton, RIcon, RSelect } from "@/lib";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 import userApi from "@/services/api/user";
 import { getRoleIcon } from "@/utils";
+import { errorMessage } from "@/utils/errorMessage";
 
 defineOptions({ inheritAttrs: false });
 
@@ -58,14 +59,9 @@ async function createInviteLink() {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-create-invite-link", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

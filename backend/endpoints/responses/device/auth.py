@@ -1,6 +1,8 @@
 from pydantic import Field, field_validator
 
 from handler.auth.constants import DEVICE_EXCLUDED_SCOPES, Scope
+from models.device import DEVICE_LABEL_MAX_LENGTH, DEVICE_NAME_MAX_LENGTH
+from utils.validation import ValueList
 
 from ..base import BaseModel, UTCDatetime
 
@@ -10,11 +12,13 @@ _VALID_SCOPES = {str(s) for s in Scope}
 
 
 class DeviceAuthInitPayload(BaseModel):
-    client_device_identifier: str = Field(min_length=1, max_length=255)
-    name: str = Field(min_length=1, max_length=255)
-    client: str = Field(min_length=1, max_length=50)
-    platform: str | None = Field(default=None, max_length=50)
-    client_version: str | None = Field(default=None, max_length=50)
+    client_device_identifier: str = Field(
+        min_length=1, max_length=DEVICE_NAME_MAX_LENGTH
+    )
+    name: str = Field(min_length=1, max_length=DEVICE_NAME_MAX_LENGTH)
+    client: str = Field(min_length=1, max_length=DEVICE_LABEL_MAX_LENGTH)
+    platform: str | None = Field(default=None, max_length=DEVICE_LABEL_MAX_LENGTH)
+    client_version: str | None = Field(default=None, max_length=DEVICE_LABEL_MAX_LENGTH)
     requested_scopes: list[str] = Field(min_length=1, max_length=_MAX_REQUESTED_SCOPES)
 
     @field_validator("requested_scopes")
@@ -63,8 +67,8 @@ class DeviceAuthPendingSchema(BaseModel):
 
 class DeviceAuthApprovePayload(BaseModel):
     user_code: str = Field(min_length=1, max_length=32)
-    approved_scopes: list[str] = Field(min_length=1)
-    device_name: str | None = Field(default=None, max_length=255)
+    approved_scopes: ValueList[str] = Field(min_length=1)
+    device_name: str | None = Field(default=None, max_length=DEVICE_NAME_MAX_LENGTH)
     expires_in: str | None = None
 
 

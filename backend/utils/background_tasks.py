@@ -24,3 +24,6 @@ async def wait_for_background_tasks() -> None:
         for outcome in await asyncio.gather(*pending, return_exceptions=True):
             if isinstance(outcome, Exception):
                 log.error("background task failed", exc_info=outcome)
+        # Gathering finished tasks doesn't yield, and only a turn of the loop
+        # runs the callbacks that take them out of the set.
+        await asyncio.sleep(0)

@@ -32,7 +32,7 @@ from islands.streaming.sync.lanes import lane_record, supports_lanes
 from logger.logger import log
 from models.assets import MemoryCard, State
 from models.rom import Rom
-from models.user import User
+from models.user import KIOSK_USER_ID, User
 
 # Held by a swap, and briefly by a join or a teardown, so none of them runs
 # while a swap changes the game. The TTL covers a save, the pulls and two
@@ -77,12 +77,23 @@ class RoomGuests(NamedTuple):
     """What the players the host let into the room may see."""
 
     visibilities: tuple[RomVisibilityFilter, ...]
-    # A guest RomM cannot check (unknown, disabled, or the broker did not
+    # A guest RomM cannot check (one without an account, or the broker did not
     # answer) blocks every game, since what they may see is unknown.
     unchecked: bool
 
     def can_see(self, rom: VisibilityColumns) -> bool:
         return not self.unchecked and all(v.allows(rom) for v in self.visibilities)
+
+
+def seated_users(status: Mapping[str, Any]) -> dict[Any, str]:
+    """The name of each viewer in the broker's status by RomM user id, None for
+    those who came by an invite link."""
+    viewers = status.get("viewers")
+    return {
+        viewer.get("user_id"): str(viewer.get("username") or "")
+        for viewer in (viewers if isinstance(viewers, list) else [])
+        if isinstance(viewer, dict)
+    }
 
 
 def room_guests(status: Mapping[str, Any] | None, host_id: int) -> RoomGuests:
@@ -92,19 +103,20 @@ def room_guests(status: Mapping[str, Any] | None, host_id: int) -> RoomGuests:
     """
     if status is None:
         return RoomGuests((), unchecked=True)
-    viewers = status.get("viewers")
-    guest_ids = {
-        viewer.get("user_id")
-        for viewer in (viewers if isinstance(viewers, list) else [])
-        if isinstance(viewer, dict)
-    } - {host_id}
-    known_ids = {guest_id for guest_id in guest_ids if isinstance(guest_id, int)}
+    guest_ids = seated_users(status).keys() - {host_id}
+    known_ids = {
+        guest_id
+        for guest_id in guest_ids
+        if isinstance(guest_id, int) and guest_id != KIOSK_USER_ID
+    }
     visibilities = (
         db_permission_handler.get_user_visibilities(known_ids) if known_ids else {}
     )
     return RoomGuests(
         tuple(visibilities.values()),
-        unchecked=len(visibilities) != len(guest_ids),
+        # A disabled or deleted account has no visibility, and no seat either:
+        # `revocation` takes it away, though the broker may go on listing them.
+        unchecked=known_ids != guest_ids,
     )
 
 

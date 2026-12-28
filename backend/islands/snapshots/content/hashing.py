@@ -6,17 +6,16 @@ import asyncio
 import hashlib
 import io
 import zipfile
-import zlib
 from pathlib import Path
 
 from adapters.services.sigil import SIGIL_RESTORE_PLATFORM_SLUGS, sigil_binding
 from handler.filesystem.assets_handler import (
-    ArchiveTooLarge,
     hash_save_content,
     open_zip_archive,
     zip_identity_hash,
 )
 from logger.logger import log
+from utils.zip_bounds import ZIP_MEMBER_ERRORS
 
 
 def _identity(
@@ -41,14 +40,7 @@ def _identity(
         with open_zip_archive(io.BytesIO(content)) as zf:
             if zf is not None:
                 return zip_identity_hash(zf)
-    except (
-        zipfile.BadZipFile,
-        ArchiveTooLarge,
-        EOFError,
-        OSError,
-        RuntimeError,
-        zlib.error,
-    ) as exc:
+    except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS) as exc:
         log.debug(f"Hashing the save unit as one file: {exc}")
     return hashlib.md5(content, usedforsecurity=False).hexdigest()
 

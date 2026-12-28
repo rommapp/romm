@@ -224,8 +224,10 @@ function formatTime(ts: number) {
   return new Date(ts).toLocaleTimeString();
 }
 
+// Indented past the first line, so only an entry starts at the margin.
 function asLine(e: LogRow) {
-  return `[${new Date(e.ts).toISOString()}] ${e.level} [${e.module}] ${e.raw}`;
+  const text = e.raw.replace(/\r?\n/g, "\n    ");
+  return `[${new Date(e.ts).toISOString()}] ${e.level} [${e.module}] ${text}`;
 }
 
 async function copyLogs() {

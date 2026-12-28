@@ -48,6 +48,7 @@ from exceptions.socket_exceptions import ScanStoppedException
 from handler import notification_handler
 from handler import scan_handler as scan_handler_module
 from handler.audit_handler import SYSTEM_ACTOR
+from handler.auth import permission_events
 from handler.auth.constants import Scope
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import (
@@ -55,6 +56,7 @@ from handler.database import (
     db_permission_handler,
     db_platform_handler,
     db_rom_handler,
+    db_user_handler,
 )
 from handler.database.roms_handler import ScannedRom, StoredRom, SyncedRomFiles
 from handler.filesystem import (
@@ -2647,6 +2649,31 @@ class TestScopedScanSkipsLibraryWork:
         patched["refresh_scoped"].assert_called_once_with([7])
         patched["refresh_all"].assert_not_called()
 
+    @pytest.mark.parametrize("visible", [True, False])
+    async def test_a_hidden_rom_or_platform_is_skipped_like_a_missing_one(
+        self, patched, mocker, visible
+    ):
+        mocker.patch.object(db_user_handler, "get_user", return_value=MagicMock(id=3))
+        permissions = mocker.patch.object(scan_module, "resolve_permissions")
+        permissions.return_value.can_see_rom.return_value = visible
+        permissions.return_value.can_see_platform.return_value = visible
+        patched["get_platforms"].return_value = ["test"]
+
+        for named in (
+            {"platform_ids": [], "roms_ids": [7]},
+            {"platform_ids": [1]},
+            {"platform_ids": [], "platform_fs_slugs": ["test"]},
+        ):
+            await scan_platforms(
+                metadata_sources=[],
+                scan_type=ScanType.COMPLETE,
+                started_by_user_id=3,
+                **named,
+            )
+
+        assert patched["scoped"].await_count == int(visible)
+        assert patched["identify_platform"].await_count == 2 * visible
+
     async def test_a_library_scan_still_recounts_everything(self, patched, mocker):
         mocker.patch.object(
             fs_platform_handler,
@@ -3813,3 +3840,84 @@ class TestIdentifyRomIncrementalHashing:
 
         kwargs = identify_harness.get_rom_files.await_args.kwargs
         assert kwargs["existing_files"] is None
+
+
+class TestVisibilityWhileScanning:
+    async def _scan(self, mocker, rom: Rom | None, scanned: Rom, **kwargs: Any) -> Mock:
+        db, platform = patch_identify_rom(
+            mocker,
+            parsed=ParsedRomFiles(
+                rom_files=[], crc_hash="", md5_hash="", sha1_hash="", ra_hash=""
+            ),
+            roms_fs_structure="gba/roms",
+            name_with_no_tags="Game",
+            platform_slug="gba",
+        )
+        db.add_rom.return_value = scanned
+        mocker.patch.object(scan_module, "find_missing_rom", return_value=None)
+        audience = Mock(emit_stats=AsyncMock(), emit_rom=AsyncMock())
+        await _identify_rom(
+            platform=platform,
+            fs_rom=make_fs_rom("Game.gba", "gba/roms"),
+            rom=rom,
+            scan_type=ScanType.HASHES,
+            roms_ids=[],
+            metadata_sources=[],
+            launchbox_remote_enabled=False,
+            audience=audience,
+            scan_stats=AsyncMock(),
+            scanned_rom_ids=set(),
+            **kwargs,
+        )
+        return audience
+
+    @pytest.mark.parametrize(("min_age", "changed"), [(18, True), (12, False)])
+    async def test_a_new_rating_is_noted(self, mocker, min_age: int, changed: bool):
+        rom = Rom(fs_name="Game.gba", fs_path="gba/roms", platform_id=1, min_age=12)
+        rom.id = 7
+        changes = Mock()
+
+        await self._scan(
+            mocker,
+            rom,
+            MagicMock(is_identified=False, id=7, min_age=min_age),
+            rating_changes=changes,
+        )
+
+        assert [c.args for c in changes.add.call_args_list] == [(7,)] * changed
+
+    @pytest.mark.parametrize("hidden", [True, False])
+    async def test_a_row_that_took_over_a_hide_is_not_announced(
+        self, mocker, hidden: bool
+    ):
+        """The audience was read before the new row, and so before its hide."""
+        mocker.patch.object(db_permission_handler, "is_rom_hidden", return_value=hidden)
+
+        audience = await self._scan(
+            mocker,
+            None,
+            MagicMock(is_identified=False, id=7, min_age=None),
+            twin_platform_ids={2},
+        )
+
+        assert audience.reload.called is hidden
+
+    async def test_a_scan_job_ends_only_once_its_ratings_are_checked(
+        self, patched, mocker
+    ):
+        """A job's event loop stops with it, along with any check still waiting."""
+        mocker.patch.object(scan_module, "get_current_job", return_value=Mock())
+        mocker.patch.object(permission_events, "RATING_CHECK_DELAY_SECONDS", 0.01)
+        close = mocker.patch.object(
+            permission_events, "close_unplayable_games", AsyncMock()
+        )
+
+        async def rate_one(**kwargs: Any) -> ScanStats:
+            kwargs["rating_changes"].add(7)
+            return cast(ScanStats, kwargs["scan_stats"])
+
+        mocker.patch.object(scan_module, "_identify_platform", side_effect=rate_one)
+
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        close.assert_awaited_once_with({7})

@@ -1,8 +1,6 @@
 import asyncio
-import hashlib
-import hmac
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Final, Literal, Optional, cast
+from typing import Annotated, Final, Optional, cast
 from urllib.parse import urlencode
 
 from authlib.common.errors import AuthlibBaseError
@@ -19,7 +17,6 @@ from config import (
     OIDC_END_SESSION_ENDPOINT,
     OIDC_REDIRECT_URI,
     OIDC_RP_INITIATED_LOGOUT,
-    ROMM_AUTH_SECRET_KEY,
 )
 from decorators.auth import oauth
 from endpoints.forms.identity import OAuth2RequestForm
@@ -37,10 +34,10 @@ from handler.audit_handler import (
     client_ip,
     record,
     release_claim,
-    within_budget,
 )
 from handler.auth.base_handler import auth_handler, oauth_handler, oidc_handler
 from handler.auth.oidc_avatar import sync_oidc_avatar
+from handler.auth.sign_in_failures import LoginMethod, record_login_failure
 from handler.database import db_user_handler
 from logger.formatter import CYAN
 from logger.formatter import highlight as hl
@@ -56,16 +53,8 @@ router = APIRouter(
 )
 
 
-# Failed sign-ins from one address for one username within this window are one attempt.
-LOGIN_FAILURE_WINDOW_SECONDS: Final = 60
-# At most this many failed sign-ins are recorded per address each window, so a
-# client cycling usernames can't flood the log.
-LOGIN_FAILURES_PER_ADDRESS: Final = 20
-LOGIN_FAILURE_ADDRESS_WINDOW_SECONDS: Final = 10 * 60
 # Repeated reset requests for one user from one address are one request.
 PASSWORD_RESET_REQUEST_WINDOW_SECONDS: Final = 10 * 60
-
-LoginMethod = Literal["password", "token", "oidc"]
 
 
 def _record_login(
@@ -76,72 +65,6 @@ def _record_login(
         AuditActor.for_user(user, ip_address=client_ip(request), device_id=device_id),
         data={"method": method},
     )
-
-
-def _log_safe(value: str) -> str:
-    """The value as one log token, with whitespace and control characters escaped."""
-    return "".join(
-        c if c.isprintable() and not c.isspace() else f"\\x{ord(c):02x}" for c in value
-    )
-
-
-def _log_login_failure(
-    ip_address: str | None,
-    username: str | None,
-    user: User | None,
-    method: LoginMethod,
-    reason: Literal["credentials", "disabled"],
-) -> None:
-    """Log every failed sign-in on one parseable line, for tools like fail2ban."""
-    # A name matching no account may be a mistyped password, so it is logged as
-    # a keyed hash that still lets repeats of one name be matched.
-    if user:
-        name = _log_safe(user.username)
-    elif username:
-        digest = hmac.new(
-            ROMM_AUTH_SECRET_KEY.encode(), username.encode(), hashlib.sha256
-        ).hexdigest()
-        name = f"unknown:{digest[:12]}"
-    else:
-        name = "-"
-    log.warning(
-        f"auth.login_failed method={method} reason={reason} "
-        f"username={name} ip={ip_address or '-'}"
-    )
-
-
-def _record_login_failure(
-    request: Request,
-    username: str | None,
-    method: LoginMethod,
-    reason: Literal["credentials", "disabled"],
-) -> None:
-    ip_address = client_ip(request)
-    user = db_user_handler.get_user_by_username(username) if username else None
-    _log_login_failure(ip_address, username, user, method, reason)
-    key = f"login_failed:{ip_address}:{username}"
-    if not claim_once(key, LOGIN_FAILURE_WINDOW_SECONDS) or not within_budget(
-        f"login_failed:{ip_address}",
-        LOGIN_FAILURES_PER_ADDRESS,
-        LOGIN_FAILURE_ADDRESS_WINDOW_SECONDS,
-    ):
-        return
-    # A name that matches no account may be a password typed in the wrong box,
-    # so only an account's own name is kept.
-    if not record(
-        AuditAction.AUTH_LOGIN_FAILED,
-        (
-            AuditActor.for_user(user, ip_address=ip_address)
-            if user
-            else AuditActor.anonymous(ip_address)
-        ),
-        data={
-            "username": user.username if user else None,
-            "method": method,
-            "reason": reason,
-        },
-    ):
-        release_claim(key)
 
 
 def _record_password_reset_request(ip_address: str | None, user: User) -> None:
@@ -171,11 +94,11 @@ def login(
 
     user = auth_handler.authenticate_user(credentials.username, credentials.password)
     if not user:
-        _record_login_failure(request, credentials.username, "password", "credentials")
+        record_login_failure(request, credentials.username, "password", "credentials")
         raise AuthCredentialsException
 
     if not user.enabled:
-        _record_login_failure(request, credentials.username, "password", "disabled")
+        record_login_failure(request, credentials.username, "password", "disabled")
         raise UserDisabledException
 
     request.session["iss"] = "romm:auth"
@@ -301,14 +224,14 @@ async def token(
             auth_handler.authenticate_user, form_data.username, form_data.password
         )
         if not user:
-            _record_login_failure(request, form_data.username, "token", "credentials")
+            record_login_failure(request, form_data.username, "token", "credentials")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid username or password",
             )
 
         if not user.enabled:
-            _record_login_failure(request, form_data.username, "token", "disabled")
+            record_login_failure(request, form_data.username, "token", "disabled")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="User account is disabled"
             )
@@ -446,11 +369,11 @@ async def auth_openid(request: Request) -> RedirectResponse:
     )
 
     if not potential_user:
-        _record_login_failure(request, None, "oidc", "credentials")
+        record_login_failure(request, None, "oidc", "credentials")
         raise AuthCredentialsException
 
     if not potential_user.enabled:
-        _record_login_failure(request, potential_user.username, "oidc", "disabled")
+        record_login_failure(request, potential_user.username, "oidc", "disabled")
         raise UserDisabledException
 
     await sync_oidc_avatar(potential_user, userinfo)

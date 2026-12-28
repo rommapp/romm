@@ -1,16 +1,19 @@
+import asyncio
 import io
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timezone
-from types import TracebackType
-from typing import Any, Self, cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import asyncssh
 import pytest
 
+from handler.sync.push_pull import sftp as sftp_module
 from handler.sync.push_pull.remote import (
     RemoteEntry,
     RemoteFileTooLarge,
     RemoteNotFound,
+    RemoteUnreachable,
 )
 from handler.sync.push_pull.sftp import SftpRemote
 
@@ -25,17 +28,8 @@ class _File:
         self._path = path
         self._data = io.BytesIO(data)
 
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc_value: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> bool:
+    async def close(self) -> None:
         self._sftp.files[self._path] = self._data.getvalue()
-        return False
 
     async def read(self, size: int = -1) -> bytes:
         return self._data.read(size)
@@ -49,19 +43,27 @@ class _FakeSFTP:
         self.listings: dict[str, list[asyncssh.SFTPName]] = {}
         self.attrs: dict[str, asyncssh.SFTPAttrs] = {}
         self.files: dict[str, bytes] = {}
+        self.removed: list[str] = []
         self.exited = False
 
-    async def readdir(self, path: str) -> list[asyncssh.SFTPName]:
+    async def scandir(self, path: str) -> AsyncIterator[asyncssh.SFTPName]:
         if path not in self.listings:
             raise asyncssh.SFTPNoSuchFile(path)
-        return self.listings[path]
+        for name in self.listings[path]:
+            yield name
+
+    async def remove(self, path: str) -> None:
+        self.removed.append(path)
+
+    async def rmdir(self, path: str) -> None:
+        self.removed.append(path)
 
     async def stat(self, path: str) -> asyncssh.SFTPAttrs:
         if path not in self.attrs:
             raise asyncssh.SFTPNoSuchFile(path)
         return self.attrs[path]
 
-    def open(self, path: str, mode: str, **kwargs: Any) -> _File:
+    async def open(self, path: str, mode: str, **kwargs: Any) -> _File:
         return _File(self, path, b"" if "w" in mode else self.files[path])
 
     def exit(self) -> None:
@@ -119,6 +121,103 @@ class TestList:
         with pytest.raises(RemoteNotFound):
             await remote.list("/missing")
 
+    async def test_stops_a_listing_past_the_entry_cap(
+        self,
+        remote: SftpRemote,
+        sftp: _FakeSFTP,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setattr(sftp_module, "MAX_LIST_ENTRIES", 2)
+        sftp.listings["/saves"] = [_name(f"{i}.srm", REGULAR) for i in range(3)]
+
+        with pytest.raises(RemoteFileTooLarge):
+            await remote.list("/saves")
+
+
+async def test_remove_tree_removes_links_without_entering_them(
+    remote: SftpRemote, sftp: _FakeSFTP
+):
+    sftp.listings["/saves/PSP"] = [
+        _name(".", DIRECTORY),
+        _name("..", DIRECTORY),
+        _name("link", SYMLINK),
+        _name("DATA", DIRECTORY),
+    ]
+    sftp.listings["/saves/PSP/DATA"] = [_name("a.bin", REGULAR)]
+
+    await remote.remove_tree("/saves/PSP")
+
+    assert sftp.removed == [
+        "/saves/PSP/link",
+        "/saves/PSP/DATA/a.bin",
+        "/saves/PSP/DATA",
+        "/saves/PSP",
+    ]
+
+
+@pytest.mark.parametrize("type_", [REGULAR, DIRECTORY])
+async def test_remove_tree_refuses_a_name_that_leaves_the_folder(
+    remote: SftpRemote, sftp: _FakeSFTP, type_: int
+):
+    sftp.listings["/saves/PSP"] = [_name("../GBA", type_)]
+    sftp.listings["/saves/PSP/../GBA"] = [_name("a.srm", REGULAR)]
+
+    with pytest.raises(ValueError, match="lists the name"):
+        await remote.remove_tree("/saves/PSP")
+
+    assert sftp.removed == []
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        lambda remote: remote.list("/saves"),
+        lambda remote: remote.stat("/saves/a.srm"),
+        lambda remote: remote.download("/saves/a.srm", io.BytesIO().write, 10),
+        lambda remote: remote.upload("/saves/a.srm", io.BytesIO(b"save")),
+        lambda remote: remote.mkdir("/saves/PSP"),
+        lambda remote: remote.rename("/saves/a.srm", "/saves/b.srm"),
+        lambda remote: remote.remove("/saves/a.srm"),
+        lambda remote: remote.remove_tree("/saves/PSP"),
+    ],
+    ids=["list", "stat", "download", "upload", "mkdir", "rename", "remove", "tree"],
+)
+async def test_a_device_that_stops_answering_is_unreachable(
+    conn: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    use: Callable[[SftpRemote], Awaitable[object]],
+):
+    gone = asyncio.Event()
+
+    async def never_answers() -> None:
+        try:
+            await gone.wait()
+        finally:
+            # asyncssh closes a handle on its way out, which takes an answer as well.
+            await gone.wait()
+
+    class _Silent:
+        def scandir(self, _path: str) -> AsyncIterator[asyncssh.SFTPName]:
+            async def never() -> AsyncIterator[asyncssh.SFTPName]:
+                await never_answers()
+                yield _name("a.srm", REGULAR)
+
+            return never()
+
+        def __getattr__(self, _name: str) -> Callable[..., Awaitable[object]]:
+            async def never(*_args: object, **_kwargs: object) -> None:
+                await never_answers()
+
+            return never
+
+    monkeypatch.setattr(sftp_module, "SFTP_TIMEOUT_SECONDS", 0.01)
+    remote = SftpRemote(conn, cast(asyncssh.SFTPClient, _Silent()))
+
+    async with asyncio.timeout(5):
+        with pytest.raises(RemoteUnreachable):
+            await use(remote)
+    gone.set()
+
 
 class TestStat:
     async def test_names_the_entry_after_the_path(
@@ -173,3 +272,14 @@ async def test_open_closes_the_connection_when_sftp_fails(conn: MagicMock):
         await SftpRemote.open(conn)
 
     conn.close.assert_called_once()
+
+
+async def test_close_drops_a_connection_that_does_not_end(
+    remote: SftpRemote, conn: MagicMock, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(sftp_module, "SFTP_TIMEOUT_SECONDS", 0.01)
+    conn.wait_closed = asyncio.Event().wait
+
+    await remote.close()
+
+    conn.abort.assert_called_once()

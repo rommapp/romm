@@ -6,13 +6,24 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, cast
 
-from sqlalchemy import Connection, CursorResult, Dialect, Result, create_engine, event
+from sqlalchemy import (
+    Connection,
+    CursorResult,
+    Dialect,
+    Engine,
+    Result,
+    create_engine,
+    event,
+)
+from sqlalchemy.engine.default import DefaultExecutionContext
+from sqlalchemy.engine.interfaces import DBAPICursor
 from sqlalchemy.orm import sessionmaker
 
 from config import DB_POOL_RECYCLE_SECONDS, DEV_SQL_ECHO
+from exceptions.database_exceptions import UnstorableValueError
 from logger.logger import log
 from models import load_all_models
-from utils.database import get_db_url, is_mysql_server
+from utils.database import get_db_url, is_mysql_server, is_storable
 
 # A ping on a socket the server already closed blocks the worker until TCP gives
 # up, so `pool_pre_ping` alone is not enough.
@@ -21,8 +32,38 @@ sync_engine = create_engine(
     pool_pre_ping=True,
     pool_recycle=DB_POOL_RECYCLE_SECONDS,
     echo=False,
+    # Its errors are logged, and the values can hold credentials.
+    hide_parameters=True,
 )
 sync_session = sessionmaker(bind=sync_engine, expire_on_commit=False)
+
+
+class _CheckedValuesContext(DefaultExecutionContext):
+    """Refuses a statement whose values the driver can't send, before it has a cursor."""
+
+    # Raising once a cursor exists, as before_cursor_execute would, leaves it to the
+    # garbage collector, and freeing it there corrupts the MariaDB connection.
+    def create_cursor(self) -> DBAPICursor:
+        # DDL gets its cursor before either is set, and has no values.
+        rows: Any = getattr(self, "compiled_parameters", None) or getattr(
+            self, "parameters", ()
+        )
+        for row in rows:
+            values = row.values() if isinstance(row, dict) else row
+            if not all(is_storable(value) for value in values):
+                raise UnstorableValueError
+        return super().create_cursor()
+
+
+def check_bound_values(engine: Engine) -> None:
+    """Check the values of every statement the engine runs, whoever runs it."""
+    dialect = engine.dialect
+    dialect.execution_ctx_cls = type(
+        "CheckedValuesContext", (_CheckedValuesContext, dialect.execution_ctx_cls), {}
+    )
+
+
+check_bound_values(sync_engine)
 
 
 @functools.cache
