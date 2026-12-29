@@ -146,7 +146,6 @@ export function misplacedPages({ pages }: Code): Misplaced[] {
 const rootsOf = ({ pages, layouts }: Code) =>
   new Set([...pages.map(({ file }) => file), ...layouts]);
 
-// The loader imports every dialog, so whoever opens one counts instead.
 const usesOf = ({ links, opens }: Code) => [
   ...links.filter(({ from }) => basename(from) !== DIALOG_LOADER),
   ...opens,
