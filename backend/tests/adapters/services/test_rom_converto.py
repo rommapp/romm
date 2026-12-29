@@ -43,7 +43,7 @@ from models.rom import RomArchiveMember, RomFile
 from utils.filesystem import SERVED_FILE_MODE
 
 # rom-converto carries the images a file embeds in its info output.
-_FAKE_PNG = b"\x89PNG\r\n\x1a\nfake"
+_FAKE_PNG = "iVBORw0KGgpmYWtl"
 
 
 class FakeProc:
@@ -867,7 +867,7 @@ class TestParseInfo:
                         "title_version": 65536,
                         "application_title_id_hex": "0100000000010000",
                         "control": {
-                            "icon": {"png_bytes": list(_FAKE_PNG)},
+                            "icon": {"png_base64": _FAKE_PNG},
                             "display_version": "1.0.0",
                             "supported_languages": [
                                 "AmericanEnglish",
@@ -904,8 +904,8 @@ class TestParseInfo:
                     "content_kind": "game",
                     "compressed": True,
                     "format": "cia",
-                    "icon": {"png_bytes": list(_FAKE_PNG)},
-                    "small_icon": {"png_bytes": list(_FAKE_PNG + b"2")},
+                    "icon": {"png_base64": _FAKE_PNG},
+                    "small_icon": {"png_base64": _FAKE_PNG},
                     "smdh": {
                         "region_names": ["North America", "Japan"],
                         "titles": [
@@ -932,7 +932,7 @@ class TestParseInfo:
                     "title_id_hex": "0005000010143500",
                     "title_version": 16,
                     "content_kind": "game",
-                    "image": {"png_bytes": list(_FAKE_PNG)},
+                    "image": {"png_base64": _FAKE_PNG},
                     "source_kind": "disc (GM0005000010143500)",
                     "meta": {
                         "product_code": "WUP-P-ARZE",
@@ -969,7 +969,7 @@ class TestParseInfo:
                     "disc_version": 2,
                     "region": "Usa",
                     "container": "RVZ",
-                    "banner_image": {"png_bytes": list(_FAKE_PNG)},
+                    "banner_image": {"png_base64": _FAKE_PNG},
                     "banner": {
                         "titles": [
                             {"language": "Default", "long_game_name": "ZELDA"},
@@ -1007,7 +1007,7 @@ class TestParseInfo:
                         ]
                     },
                     "maker_name": "Nintendo",
-                    "image": {"png_bytes": list(_FAKE_PNG)},
+                    "image": {"png_base64": _FAKE_PNG},
                 },
                 RomConvertoInfo(title_id="534D4E45", title_version=3),
                 id="rvl-prefers-the-tmd-title-version",
@@ -1016,6 +1016,17 @@ class TestParseInfo:
                 {"kind": "rvl", "game_id": "RZTE01"},
                 RomConvertoInfo(title_id="525A5445"),
                 id="rvl-hex-encodes-game-id",
+            ),
+            pytest.param(
+                {
+                    "kind": "wad",
+                    "container": "WAD",
+                    "title_id": "00010001574B5445",
+                    "title_version": 1,
+                    "image": {"png_base64": _FAKE_PNG},
+                },
+                RomConvertoInfo(title_id="00010001574B5445", title_version=1),
+                id="wad-reads-the-full-title-id",
             ),
             pytest.param(
                 {
@@ -1030,7 +1041,7 @@ class TestParseInfo:
                                 ["English", "Homebrew Game\nby TestDev\nfinal release"],
                             ]
                         },
-                        "icon": {"png_bytes": list(_FAKE_PNG)},
+                        "icon": {"png_base64": _FAKE_PNG},
                     },
                 },
                 RomConvertoInfo(title_id="ARZE"),
@@ -1044,9 +1055,9 @@ class TestParseInfo:
                         "title_name": "Stubbs the Zombie",
                         "version": 1,
                         "region_names": ["NTSC-U"],
-                        "icon": {"png_bytes": list(_FAKE_PNG)},
+                        "icon": {"png_base64": _FAKE_PNG},
                     },
-                    "xex": {"icon": {"png_bytes": list(_FAKE_PNG + b"2")}},
+                    "xex": {"icon": {"png_base64": _FAKE_PNG}},
                 },
                 RomConvertoInfo(title_id="TT-027"),
                 id="xbox-reads-the-xbe-title-id",
@@ -1059,7 +1070,7 @@ class TestParseInfo:
                         "title_name": "Halo 3",
                         "version": "1.0.0.0",
                         "region_names": ["NTSC-U", "PAL"],
-                        "icon": {"png_bytes": list(_FAKE_PNG)},
+                        "icon": {"png_base64": _FAKE_PNG},
                     },
                 },
                 RomConvertoInfo(title_id="4D5307E6"),
@@ -1083,7 +1094,7 @@ class TestParseInfo:
                         "title_name": "Halo 3",
                         "version": "2.0.4552.0",
                         "region_names": ["RegionFree"],
-                        "icon": {"png_bytes": list(_FAKE_PNG)},
+                        "icon": {"png_base64": _FAKE_PNG},
                     },
                 },
                 RomConvertoInfo(title_id="4D5307DC"),
@@ -1119,7 +1130,7 @@ class TestParseInfo:
                     "content_kind": "update",
                     "disc_version": "1.00",
                     "psp_system_ver": "5.55",
-                    "icon": {"png_bytes": list(_FAKE_PNG)},
+                    "icon": {"png_base64": _FAKE_PNG},
                 },
                 RomConvertoInfo(title_id="UCUS-98696"),
                 id="pbp-reads-the-disc-id",
@@ -1158,8 +1169,8 @@ class TestParseInfo:
                         "title_id": "UCUS98718",
                         "content_kind": "game",
                         "version": "1.00",
-                        "icon": {"png_bytes": list(_FAKE_PNG)},
-                        "background": {"png_bytes": list(_FAKE_PNG)},
+                        "icon": {"png_base64": _FAKE_PNG},
+                        "background": {"png_base64": _FAKE_PNG},
                     },
                 },
                 RomConvertoInfo(title_id="UCUS-98718"),
