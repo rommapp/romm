@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Oldest supported version. Unmarked so updates cannot raise it off that floor.
+          # The oldest supported version. It has no marker comment, so Renovate leaves it alone.
           - postgres: "16"
           # renovate: datasource=docker depName=postgres
           - postgres: "19"

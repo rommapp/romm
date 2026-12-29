@@ -62,7 +62,7 @@ jobs:
         include:
           - db: mariadb
           - db: mysql
-          # Oldest supported version. Unmarked so updates cannot raise it off that floor.
+          # The oldest supported version. It has no marker comment, so Renovate leaves it alone.
           - db: postgresql
             postgres: "16"
           - db: postgresql
@@ -79,7 +79,7 @@ jobs:
           MYSQL_DATABASE: romm_test
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
-      # An empty image skips the service, so only the legs that need it start it.
+      # An empty image skips the service, so it starts only in the legs that need it.
       mysql:
         image: ${{ matrix.db == 'mysql' && 'mysql:8.4.13' || '' }}
         ports:
