@@ -50,6 +50,13 @@ jobs:
               - ".python-version"
               - "Dockerfile"
               - "docker/Dockerfile"
+              # test_postgresql_versions.py checks the PostgreSQL versions in these.
+              - "docker-compose.yml"
+              - "examples/docker-compose.example.yml"
+              - ".github/workflows/copilot-setup-steps.yml"
+              - ".github/workflows/docker-pr.yml"
+              - ".github/workflows/e2e.yml"
+              - ".github/workflows/migrations.yml"
 
   pytest:
     needs: changes

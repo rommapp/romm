@@ -39,6 +39,7 @@ services:
 
   # For new installs. If you already run RomM on MariaDB, keep your existing Compose file, driver
   # setting and database volume: PostgreSQL starts empty, and RomM does not copy your data across.
+  # RomM needs PostgreSQL 16 or newer.
   romm-db:
     image: postgres:19
     container_name: romm-db

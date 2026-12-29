@@ -20,12 +20,14 @@ Query SQL that differs between engines lives in `utils/sql_dialect.py` (`Dialect
 
 Queries and migrations must work on PostgreSQL 16 and must not branch on the server version. Startup checks and warnings may read the version.
 
+The minimum, newest tested and default versions are the `*_POSTGRESQL_MAJOR` constants in `utils/database.py`. `tests/test_postgresql_versions.py` fails when CI, the compose files or the setup docs name other versions, and `tools/generate_database_requirements.py` prints the docs' table from them.
+
 The minimum can be raised for a feature that is worth it. If a newer feature would do the job clearly better, don't work around it silently:
 
 1. If version 16 can do the job reasonably well, write the query or migration for it. Name the newer feature and its benefit in the PR description, and tell the user.
 2. If version 16 can't do it well, stop and tell the user. Make the case in an issue that covers the feature, its measured benefit over the best version 16 approach, and which users would have to upgrade.
 3. If the team agrees, the new minimum is announced at least one release ahead, with an upgrade guide.
-4. The minimum is raised in its own PR (CI, docs and any startup check), and the feature follows in a later one.
+4. The minimum is raised in its own PR (the constant, CI, docs and any startup check), and the feature follows in a later one.
 
 ## Gallery search
 

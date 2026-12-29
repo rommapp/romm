@@ -225,6 +225,12 @@ def is_mysql_server(dialect: sa.Dialect) -> bool:
 MIN_MARIADB_VERSION = (10, 11)
 MIN_MYSQL_VERSION = (8, 0, 17)
 
+# Major versions rather than tuples, where (19, 1) would count as newer than (19,).
+MIN_POSTGRESQL_MAJOR = 16
+NEWEST_TESTED_POSTGRESQL_MAJOR = 19
+# What the example compose file gives new installs.
+DEFAULT_POSTGRESQL_MAJOR = 19
+
 
 def _server_engine_name(dialect: sa.Dialect) -> str:
     """The display name of the connected server's engine."""
