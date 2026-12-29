@@ -1,4 +1,6 @@
+import json
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -425,3 +427,75 @@ def test_update_converto_settings_rejects_invalid_values(
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     update_converto_settings.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        (
+            "add_exclusion",
+            "/api/config/exclude",
+            {"exclusion_type": "EXCLUDED_MULTI_FILES", "exclusion_value": "%s"},
+        ),
+        (
+            "add_platform_binding",
+            "/api/config/system/platforms",
+            {"fs_slug": "gc", "slug": "%s"},
+        ),
+        (
+            "add_platform_binding",
+            "/api/config/system/platforms",
+            {"fs_slug": "%s", "slug": "ngc"},
+        ),
+        (
+            "add_platform_version",
+            "/api/config/system/versions",
+            {"fs_slug": "%s", "slug": "ngc"},
+        ),
+        (
+            "update_scan_settings",
+            "/api/config/scan",
+            {**_scan_payload(), "region_priority": ["us", "%s"]},
+        ),
+        (
+            "update_scan_settings",
+            "/api/config/scan",
+            {**_scan_payload(), "language_priority": ["%s"]},
+        ),
+    ],
+)
+@pytest.mark.parametrize("text", ["\\ud800", "a\\u0000b", "a\\nb"])
+def test_text_no_response_can_hold_is_never_written(
+    client,
+    access_token: str,
+    method: str,
+    path: str,
+    payload: dict[str, Any],
+    text: str,
+):
+    with patch.object(cm, method) as write:
+        response = client.request(
+            "PUT" if method == "update_scan_settings" else "POST",
+            path,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            },
+            content=json.dumps(payload).replace("%s", text),
+        )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    write.assert_not_called()
+
+
+@pytest.mark.parametrize("fs_slug", ["./gba", "gba/", "..", "."])
+def test_a_mapping_is_for_one_folder(client, access_token: str, fs_slug: str):
+    with patch.object(cm, "add_platform_binding") as add_platform_binding:
+        response = client.post(
+            "/api/config/system/platforms",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"fs_slug": fs_slug, "slug": "gba"},
+        )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    add_platform_binding.assert_not_called()

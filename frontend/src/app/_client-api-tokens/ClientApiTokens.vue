@@ -192,14 +192,9 @@ async function deleteToken(token: ClientTokenSchema) {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-delete-token", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

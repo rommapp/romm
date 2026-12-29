@@ -138,6 +138,13 @@ class TestLoadBundleEntries:
         with pytest.raises(zipfile.BadZipFile):
             _load_bundle_entries(_bundle_file(tmp_path, entries))
 
+    def test_rejects_a_deflate64_member(self, tmp_path: Path):
+        path = tmp_path / "bundle.zip"
+        with zipfile.ZipFile(path, "w", 9) as bundle:
+            bundle.writestr("DATA.BIN", b"data" * 100)
+        with pytest.raises(zipfile.BadZipFile, match="Deflate64"):
+            _load_bundle_entries(path)
+
 
 class TestParseSfo:
     def test_rejects_bad_magic(self):

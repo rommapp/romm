@@ -67,6 +67,8 @@ router = APIRouter(
 
 
 PKGI_CONTENT_TYPE_400 = "The content type is not one this feed supports."
+# Whatever `str.splitlines` breaks at, and every other control character.
+LINE_BREAKS_AND_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 PLATFORM_SLUG_404 = "No platform the caller can see has this slug."
 
 
@@ -291,6 +293,19 @@ def format_pkgj_datetime(value: datetime | None) -> str:
     return ""
 
 
+def feed_text(value: str) -> str:
+    return LINE_BREAKS_AND_CONTROLS.sub(" ", value).strip()
+
+
+def feed_line(values: Sequence[str], delimiter: str = ",") -> str:
+    """One entry of a text feed, whose readers split it at any line break or tab."""
+    output = io.StringIO()
+    csv.writer(output, delimiter=delimiter, quoting=csv.QUOTE_MINIMAL).writerow(
+        map(feed_text, values)
+    )
+    return output.getvalue().strip()
+
+
 def text_response(lines: list[str], filename: str) -> Response:
     return Response(
         content="\n".join(lines),
@@ -355,21 +370,20 @@ def pkgi_ps3_feed(
             )
 
             # Format: contentid,type,name,description,rap,url,size,checksum
-            output = io.StringIO()
-            writer = csv.writer(output, quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgi_item.contentid,
-                    str(pkgi_item.type),
-                    pkgi_item.name,
-                    pkgi_item.description,
-                    pkgi_item.rap,
-                    pkgi_item.url,
-                    str(pkgi_item.size),
-                    pkgi_item.checksum,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgi_item.contentid,
+                        str(pkgi_item.type),
+                        pkgi_item.name,
+                        pkgi_item.description,
+                        pkgi_item.rap,
+                        pkgi_item.url,
+                        str(pkgi_item.size),
+                        pkgi_item.checksum,
+                    ],
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, f"pkgi_{content_type_enum.value}.txt")
 
@@ -426,21 +440,20 @@ def pkgi_psvita_feed(
             )
 
             # Format: contentid,flags,name,name2,zrif,url,size,checksum
-            output = io.StringIO()
-            writer = csv.writer(output, quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgi_item.contentid,
-                    str(pkgi_item.flags),
-                    pkgi_item.name,
-                    pkgi_item.name2,
-                    pkgi_item.zrif,
-                    pkgi_item.url,
-                    str(pkgi_item.size),
-                    pkgi_item.checksum,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgi_item.contentid,
+                        str(pkgi_item.flags),
+                        pkgi_item.name,
+                        pkgi_item.name2,
+                        pkgi_item.zrif,
+                        pkgi_item.url,
+                        str(pkgi_item.size),
+                        pkgi_item.checksum,
+                    ],
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, f"pkgi_{content_type_enum.value}.txt")
 
@@ -500,21 +513,20 @@ def pkgi_psp_feed(
             )
 
             # Format: contentid,type,name,description,rap,url,size,checksum
-            output = io.StringIO()
-            writer = csv.writer(output, quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgi_item.contentid,
-                    str(pkgi_item.type),
-                    pkgi_item.name,
-                    pkgi_item.description,
-                    pkgi_item.rap,
-                    pkgi_item.url,
-                    str(pkgi_item.size),
-                    pkgi_item.checksum,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgi_item.contentid,
+                        str(pkgi_item.type),
+                        pkgi_item.name,
+                        pkgi_item.description,
+                        pkgi_item.rap,
+                        pkgi_item.url,
+                        str(pkgi_item.size),
+                        pkgi_item.checksum,
+                    ],
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, f"pkgi_{content_type_enum.value}.txt")
 
@@ -705,7 +717,7 @@ def kekatsu_ds_feed(
 
         # Create Kekatsu DS item
         kekatsu_item = KekatsuDSItemSchema(
-            title=rom.name or rom.fs_name_no_tags,
+            title=feed_text(rom.name or "") or rom.fs_name_no_tags,
             platform=platform.slug,
             region=rom.regions[0] if rom.regions else "ANY",
             version=rom.revision or "1.0.0",
@@ -717,22 +729,22 @@ def kekatsu_ds_feed(
         )
 
         # Format: title	platform	region	version	author	download_url	filename	size	box_art_url
-        output = io.StringIO()
-        writer = csv.writer(output, delimiter="\t", quoting=csv.QUOTE_MINIMAL)
-        writer.writerow(
-            [
-                kekatsu_item.title,
-                kekatsu_item.platform,
-                kekatsu_item.region,
-                kekatsu_item.version,
-                kekatsu_item.author,
-                kekatsu_item.download_url,
-                kekatsu_item.filename,
-                str(kekatsu_item.size),
-                kekatsu_item.box_art_url,
-            ]
+        txt_lines.append(
+            feed_line(
+                [
+                    kekatsu_item.title,
+                    kekatsu_item.platform,
+                    kekatsu_item.region,
+                    kekatsu_item.version,
+                    kekatsu_item.author,
+                    kekatsu_item.download_url,
+                    kekatsu_item.filename,
+                    str(kekatsu_item.size),
+                    kekatsu_item.box_art_url,
+                ],
+                delimiter="\t",
+            )
         )
-        txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, f"kekatsu_{platform_slug}.txt")
 
@@ -785,24 +797,24 @@ def pkgj_psp_games_feed(request: Request) -> Response:
                 sha_256=file.sha1_hash or "",
             )
 
-            output = io.StringIO()
-            writer = csv.writer(output, delimiter="\t", quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgj_item.title_id,
-                    pkgj_item.region,
-                    pkgj_item.type,
-                    pkgj_item.name,
-                    pkgj_item.download_link,
-                    pkgj_item.content_id,
-                    pkgj_item.last_modified,
-                    pkgj_item.rap,
-                    pkgj_item.download_rap_file,
-                    str(pkgj_item.file_size),
-                    pkgj_item.sha_256,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgj_item.title_id,
+                        pkgj_item.region,
+                        pkgj_item.type,
+                        pkgj_item.name,
+                        pkgj_item.download_link,
+                        pkgj_item.content_id,
+                        pkgj_item.last_modified,
+                        pkgj_item.rap,
+                        pkgj_item.download_rap_file,
+                        str(pkgj_item.file_size),
+                        pkgj_item.sha_256,
+                    ],
+                    delimiter="\t",
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, "pkgj_psp_games.txt")
 
@@ -854,23 +866,23 @@ def pkgj_psp_dlcs_feed(request: Request) -> Response:
                 sha_256=file.sha1_hash or "",
             )
 
-            output = io.StringIO()
-            writer = csv.writer(output, delimiter="\t", quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgj_item.title_id,
-                    pkgj_item.region,
-                    pkgj_item.name,
-                    pkgj_item.download_link,
-                    pkgj_item.content_id,
-                    pkgj_item.last_modified,
-                    pkgj_item.rap,
-                    pkgj_item.download_rap_file,
-                    str(pkgj_item.file_size),
-                    pkgj_item.sha_256,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgj_item.title_id,
+                        pkgj_item.region,
+                        pkgj_item.name,
+                        pkgj_item.download_link,
+                        pkgj_item.content_id,
+                        pkgj_item.last_modified,
+                        pkgj_item.rap,
+                        pkgj_item.download_rap_file,
+                        str(pkgj_item.file_size),
+                        pkgj_item.sha_256,
+                    ],
+                    delimiter="\t",
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, "pkgj_psp_dlc.txt")
 
@@ -923,25 +935,25 @@ def pkgj_psv_games_feed(request: Request) -> Response:
                 app_version="",
             )
 
-            output = io.StringIO()
-            writer = csv.writer(output, delimiter="\t", quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgj_item.title_id,
-                    pkgj_item.region,
-                    pkgj_item.name,
-                    pkgj_item.download_link,
-                    pkgj_item.zrif,
-                    pkgj_item.content_id,
-                    pkgj_item.last_modified,
-                    pkgj_item.original_name,
-                    str(pkgj_item.file_size),
-                    pkgj_item.sha_256,
-                    pkgj_item.required_fw,
-                    pkgj_item.app_version,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgj_item.title_id,
+                        pkgj_item.region,
+                        pkgj_item.name,
+                        pkgj_item.download_link,
+                        pkgj_item.zrif,
+                        pkgj_item.content_id,
+                        pkgj_item.last_modified,
+                        pkgj_item.original_name,
+                        str(pkgj_item.file_size),
+                        pkgj_item.sha_256,
+                        pkgj_item.required_fw,
+                        pkgj_item.app_version,
+                    ],
+                    delimiter="\t",
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, "pkgj_psvita_games.txt")
 
@@ -991,22 +1003,22 @@ def pkgj_psv_dlcs_feed(request: Request) -> Response:
                 sha_256=file.sha1_hash or "",
             )
 
-            output = io.StringIO()
-            writer = csv.writer(output, delimiter="\t", quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgj_item.title_id,
-                    pkgj_item.region,
-                    pkgj_item.name,
-                    pkgj_item.download_link,
-                    pkgj_item.zrif,
-                    pkgj_item.content_id,
-                    pkgj_item.last_modified,
-                    str(pkgj_item.file_size),
-                    pkgj_item.sha_256,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgj_item.title_id,
+                        pkgj_item.region,
+                        pkgj_item.name,
+                        pkgj_item.download_link,
+                        pkgj_item.zrif,
+                        pkgj_item.content_id,
+                        pkgj_item.last_modified,
+                        str(pkgj_item.file_size),
+                        pkgj_item.sha_256,
+                    ],
+                    delimiter="\t",
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, "pkgj_psvita_dlc.txt")
 
@@ -1054,21 +1066,21 @@ def pkgj_psx_games_feed(request: Request) -> Response:
                 sha_256=file.sha1_hash or "",
             )
 
-            output = io.StringIO()
-            writer = csv.writer(output, delimiter="\t", quoting=csv.QUOTE_MINIMAL)
-            writer.writerow(
-                [
-                    pkgj_item.title_id,
-                    pkgj_item.region,
-                    pkgj_item.name,
-                    pkgj_item.download_link,
-                    pkgj_item.content_id,
-                    pkgj_item.last_modified,
-                    pkgj_item.original_name,
-                    str(pkgj_item.file_size),
-                    pkgj_item.sha_256,
-                ]
+            txt_lines.append(
+                feed_line(
+                    [
+                        pkgj_item.title_id,
+                        pkgj_item.region,
+                        pkgj_item.name,
+                        pkgj_item.download_link,
+                        pkgj_item.content_id,
+                        pkgj_item.last_modified,
+                        pkgj_item.original_name,
+                        str(pkgj_item.file_size),
+                        pkgj_item.sha_256,
+                    ],
+                    delimiter="\t",
+                )
             )
-            txt_lines.append(output.getvalue().strip())
 
     return text_response(txt_lines, "pkgj_psx_games.txt")

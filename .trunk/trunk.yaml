@@ -20,7 +20,7 @@ plugins:
 runtimes:
   enabled:
     - go@1.21.0
-    - node@22.16.0
+    - node@22.18.0
     - python@3.14.4
 # This is the section where you manage your linters. (https://docs.trunk.io/check/configuration)
 lint:
@@ -32,20 +32,19 @@ lint:
     - mypy
   enabled:
     - zizmor@1.33.1
-    # pinact 5 accepts only --format, but the Trunk plugin release passes -format.
-    - pinact@4.1.1
+    - pinact@5.0.2
     - dotenv-linter@4.0.0
-    - hadolint@2.17.0
+    - hadolint@2.18.0
     - markdownlint@0.50.1
     - eslint@10.17.0
     - actionlint@1.17.1
     - bandit@1.9.4
     - black@26.12.0
-    - checkov@3.4.15
+    - checkov@3.4.18
     - git-diff-check
     - prose-check
     - isort@9.0.2
-    - osv-scanner@2.8.0
+    - osv-scanner@2.8.1
     - prettier@3.10.3:
         packages:
           - "@trivago/prettier-plugin-sort-imports@7.0.0"
@@ -55,7 +54,7 @@ lint:
     - shfmt@3.15.0
     - taplo@0.10.0
     - trivy@0.77.0
-    - trufflehog@3.100.2
+    - trufflehog@3.101.0
     - yamllint@1.38.0
   ignore:
     - linters: [ALL]

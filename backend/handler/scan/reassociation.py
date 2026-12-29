@@ -37,6 +37,59 @@ async def list_new_folder_files(
     return names
 
 
+class MissingRoms:
+    """Rules out new files that no missing entry can match, without a query for each."""
+
+    def __init__(self, platform_id: int, *, any_missing: bool) -> None:
+        self._identities = (
+            db_rom_handler.get_missing_rom_identities(platform_id)
+            if any_missing
+            else None
+        )
+        if self._identities:
+            self._hashes = {
+                tuple(map(_collation_key, hashes)) for hashes in self._identities.hashes
+            }
+            self._title_ids = set(map(_collation_key, self._identities.title_ids))
+
+    def may_hold(self, parsed: ParsedRomFiles, fs_name: str) -> bool:
+        """Whether `find_missing_rom` could find an entry for these files, or raise."""
+        # The query fails on a folder ROM with a file name that isn't valid UTF-8.
+        if not all(map(_is_utf8, (f.file_name for f in parsed.rom_files))):
+            return True
+        if self._identities is None:
+            return False
+        hashes = (parsed.crc_hash, parsed.md5_hash, parsed.sha1_hash)
+        title_id = parsed.identity.title_id
+        return (
+            tuple(map(_collation_key, hashes)) in self._hashes
+            or bool(title_id and self._may_hold_title_id(title_id))
+            or fs_name in self._identities.fs_names
+            or any(f.file_name in self._identities.file_names for f in parsed.rom_files)
+        )
+
+    def _may_hold_title_id(self, title_id: str) -> bool:
+        key = _collation_key(title_id)
+        return key is None or key in self._title_ids or None in self._title_ids
+
+
+def _is_utf8(name: str) -> bool:
+    try:
+        name.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _collation_key(value: str) -> str | None:
+    """Normalize `value` like a collation that ignores case and trailing spaces.
+
+    Returns:
+        None for a value with non-ASCII characters, which only the database can compare.
+    """
+    return value.lower().rstrip(" ") if value.isascii() else None
+
+
 def find_shared_fs_names(
     fs_roms: Iterable[FSRom], folder_files: Iterable[str] = ()
 ) -> frozenset[str]:

@@ -22,7 +22,7 @@ services:
     volumes:
       - postgres-db:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "5433:5432" # 5432 is the RomM database
     networks:
       - romm_default
 

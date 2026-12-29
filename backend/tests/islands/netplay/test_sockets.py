@@ -1,5 +1,6 @@
 """Authorization for the netplay socket namespace."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, Mock
@@ -8,6 +9,10 @@ import pytest
 from tests.factories import make_device_token
 
 from handler.auth.constants import Scope
+from handler.auth.permission_events import (
+    close_unplayable_games,
+    emit_permissions_changed,
+)
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -28,6 +33,7 @@ from islands.netplay.endpoints.sockets import (
     CLIENT_TOKEN_ID_SESSION_KEY,
     RoomData,
     RoomDataExtra,
+    close_unplayable_rooms,
     connect,
     data_message,
     disconnect,
@@ -36,7 +42,7 @@ from islands.netplay.endpoints.sockets import (
     open_room,
     webrtc_signal,
 )
-from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom
+from islands.netplay.room_store import NetplayPlayerInfo, NetplayRoom, netplay_handler
 from models.device import Device
 from models.permission import PermAction, PermEntity
 from models.user import User
@@ -134,7 +140,9 @@ def server(mocker) -> Mock:
 def rooms(mocker) -> Mock:
     """The room store, plus the ROM and permission lookups the gate uses."""
     store: dict[str, NetplayRoom] = {}
-    handler = mocker.patch.object(netplay_module, "netplay_handler")
+    handler = mocker.patch.object(
+        netplay_module, "netplay_handler", lock=netplay_handler.lock
+    )
 
     async def get(session_id: str) -> NetplayRoom | None:
         return store.get(session_id)
@@ -144,6 +152,7 @@ def rooms(mocker) -> Mock:
 
     handler.get = AsyncMock(side_effect=get)
     handler.set = AsyncMock(side_effect=set_)
+    handler.get_all = AsyncMock(side_effect=lambda: dict(store))
     handler.delete = AsyncMock()
 
     mocker.patch.object(db_rom_handler, "get_rom_visibility", return_value=VISIBLE_ROM)
@@ -273,6 +282,25 @@ class TestOpenRoomAuthorization:
         assert "room-1" in rooms.store
         server.enter_room.assert_awaited_once_with("sid", ROOM_1)
         server.emit.assert_awaited_once()
+
+    async def test_a_rom_hidden_while_the_room_is_stored_opens_none(
+        self, server, rooms, authorized
+    ):
+        """A change that lists the rooms just before this one is stored misses it."""
+        store = rooms.handler.set.side_effect
+
+        async def hide_then_store(session_id: str, room: NetplayRoom) -> None:
+            rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+            await close_unplayable_rooms([1])
+            await store(session_id, room)
+
+        rooms.handler.set.side_effect = hide_then_store
+
+        result = await open_room("sid", _open())
+
+        assert result is not None and "Not authorized" in result
+        rooms.handler.delete.assert_awaited_once_with(["room-1"])
+        server.enter_room.assert_not_awaited()
 
     async def test_keeps_the_connect_identity_in_the_room_session(
         self, mocker, server, rooms
@@ -525,6 +553,236 @@ class TestRoomPassword:
         assert await join_room("sid", _join()) == "Incorrect password"
 
         server.enter_room.assert_not_awaited()
+
+
+class TestPayloads:
+    @pytest.mark.parametrize("value", ["\ud800", "x" * 256, ["a"], {"a": 1}])
+    @pytest.mark.parametrize(
+        "field", ["sessionid", "userid", "room_name", "player_name", "domain"]
+    )
+    async def test_a_malformed_text_field_opens_no_room(
+        self, server, rooms, authorized, field, value
+    ):
+        data = cast(Any, _open())
+        data["extra"][field] = value
+
+        assert await open_room("sid", data) == "Invalid data"
+        assert await join_room("sid", data) == "Invalid data"
+        assert rooms.store == {}
+
+    @pytest.mark.parametrize("data", [None, "room", {}, {"extra": None}])
+    async def test_a_payload_without_extra_is_refused(self, server, rooms, data):
+        assert await open_room("sid", data) == "Invalid data"
+
+    async def test_a_numeric_player_id_is_the_same_player_as_its_text(
+        self, server, rooms, authorized
+    ):
+        rooms.store["room-1"] = _room(players={"7": _player("sid-owner", "O", "7")})
+        data = cast(Any, _join())
+        data["extra"]["userid"] = 7
+
+        assert await join_room("sid", data) == "Player already in room"
+
+    async def test_the_player_count_is_capped(self, server, rooms, authorized):
+        await open_room("sid", _open() | {"maxPlayers": 10**9})
+
+        assert rooms.store["room-1"]["max_players"] == 16
+
+
+class TestPasswordAttempts:
+    @pytest.fixture(autouse=True)
+    def addresses(self, mocker) -> dict[str, str]:
+        sync_cache.flushall()
+        known = {"sid": "10.0.0.1", "sid-other": "10.0.0.2"}
+        mocker.patch.object(
+            netplay_socket_handler.socket_server,
+            "get_environ",
+            lambda sid, namespace=None: {"asgi.scope": {"client": (known[sid], 1)}},
+        )
+        return known
+
+    async def test_an_address_gets_a_limited_number_per_window(self, server, rooms):
+        rooms.store["room-1"] = _room(password="hunter2")
+        answers = [await join_room("sid", _join(password="no")) for _ in range(30)]
+        assert answers[:5] == ["Incorrect password"] * 5
+
+        # The right password is refused too, or the answer would still tell.
+        refused = await join_room("sid", _join(password="hunter2"))
+        assert isinstance(refused, str) and "Too many" in refused
+        assert isinstance(
+            await join_room("sid-other", _join(password="hunter2")), tuple
+        )
+
+    async def test_a_join_without_a_password_is_no_attempt(self, server, rooms):
+        rooms.store["room-1"] = _room(password="hunter2")
+        for _ in range(30):
+            await join_room("sid", _join())
+
+        assert isinstance(await join_room("sid", _join(password="hunter2")), tuple)
+
+
+class TestPermissionChange:
+    @pytest.fixture
+    def close(self, mocker, server):
+        mocker.patch.object(
+            db_user_handler, "get_user", return_value=_user(Scope.ROMS_READ)
+        )
+        return mocker.patch.object(
+            netplay_socket_handler.socket_server, "disconnect", AsyncMock()
+        )
+
+    async def _join_two(self, rooms: Mock, password: str | None = None) -> None:
+        rooms.store["room-1"] = _room(
+            password=password, players={"o": _player("sid-owner", "O", "o")}
+        )
+        await join_room("sid", _join(password=password))
+
+    async def test_a_player_who_lost_the_rom_is_disconnected(
+        self, server, rooms, authorized, close
+    ):
+        await self._join_two(rooms)
+        rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+
+        await emit_permissions_changed(1)
+
+        close.assert_awaited_once_with("sid")
+
+    async def test_other_users_and_players_who_kept_it_stay(
+        self, server, rooms, authorized, close
+    ):
+        await self._join_two(rooms)
+
+        await emit_permissions_changed(1)
+        rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+        await emit_permissions_changed(2)
+
+        close.assert_not_awaited()
+
+    async def test_a_new_rating_checks_every_player_of_that_game(
+        self, server, rooms, authorized, close
+    ):
+        await self._join_two(rooms)
+        rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+
+        await close_unplayable_games([ROM_ID + 1])
+        close.assert_not_awaited()
+
+        await close_unplayable_games([ROM_ID])
+        close.assert_awaited_once_with("sid")
+
+    async def test_a_password_guest_stays(self, server, rooms, authorized, close):
+        await self._join_two(rooms, password="hunter2")
+        rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+
+        await emit_permissions_changed(1)
+
+        close.assert_not_awaited()
+
+    async def test_a_host_who_may_no_longer_open_rooms_is_disconnected(
+        self, server, rooms, authorized, close
+    ):
+        await open_room("sid", _open())
+        _grant(rooms, PermAction.READ)
+
+        await emit_permissions_changed(1)
+
+        close.assert_awaited_once_with("sid")
+
+    async def test_a_player_needs_only_read_access_to_stay(
+        self, server, rooms, authorized, close
+    ):
+        """Also once the host left, which makes a player the room's owner."""
+        await open_room("sid-host", _open())
+        await join_room("sid", _join())
+        _grant(rooms, PermAction.READ)
+        await leave_room("sid-host")
+        assert rooms.store["room-1"]["owner"] == "sid"
+
+        await emit_permissions_changed(1)
+
+        close.assert_not_awaited()
+
+    async def test_accounts_are_never_sent_to_the_players(
+        self, server, rooms, authorized
+    ):
+        await open_room("sid", _open())
+
+        assert rooms.store["room-1"]["accounts"] == {"sid": 1}
+        assert all("accounts" not in str(c) for c in server.emit.await_args_list)
+
+
+class TestSimultaneousChanges:
+    """Every change to a room is kept when several arrive at once."""
+
+    @pytest.fixture
+    async def store(self, mocker, rooms, authorized):
+        """The Redis room store, with every read slow enough for the others to overlap it."""
+        read = netplay_handler.get
+
+        async def slow_get(session_id: str) -> NetplayRoom | None:
+            room = await read(session_id)
+            await asyncio.sleep(0.02)
+            return room
+
+        mocker.patch.object(netplay_module, "netplay_handler", netplay_handler)
+        mocker.patch.object(netplay_handler, "get", slow_get)
+        room = _room(players={"owner": _player("sid-owner", "Owner", "owner")})
+        await netplay_handler.set("room-1", room)
+        yield netplay_handler
+        await netplay_handler.delete(["room-1"])
+
+    async def test_joins_keep_every_player_and_account(self, server, store):
+        await asyncio.gather(
+            *(join_room(f"sid-{n}", _join(player_id=f"p{n}")) for n in range(3))
+        )
+
+        room = await store.get("room-1")
+        assert set(room["players"]) == {"owner", "p0", "p1", "p2"}
+        assert set(room["accounts"]) == {"sid-0", "sid-1", "sid-2"}
+
+    async def test_a_join_and_a_leave_both_land(self, server, store):
+        await join_room("sid-1", _join(player_id="p1"))
+
+        await asyncio.gather(
+            leave_room("sid-1"), join_room("sid-2", _join(player_id="p2"))
+        )
+
+        room = await store.get("room-1")
+        assert set(room["players"]) == {"owner", "p2"}
+        assert set(room["accounts"]) == {"sid-2"}
+
+    async def test_only_one_socket_opens_a_room_id(self, server, store):
+        results = await asyncio.gather(
+            *(open_room(f"sid-{n}", _open(session_id="room-2")) for n in range(3))
+        )
+
+        assert sorted(map(str, results)) == ["None"] + ["Room already exists"] * 2
+        await store.delete(["room-2"])
+
+    async def test_a_permission_change_reaches_a_join_under_way(
+        self, mocker, server, rooms, store
+    ):
+        mocker.patch.object(
+            db_user_handler, "get_user", return_value=_user(Scope.ROMS_READ)
+        )
+        close = mocker.patch.object(
+            netplay_socket_handler.socket_server, "disconnect", AsyncMock()
+        )
+        save = netplay_handler.set
+
+        async def slow_set(session_id: str, room: NetplayRoom) -> int:
+            rooms.permissions.return_value.can_see_rom = Mock(return_value=False)
+            closing.append(asyncio.create_task(close_unplayable_rooms([1])))
+            await asyncio.sleep(0.05)
+            return await save(session_id, room)
+
+        closing: list[asyncio.Task[None]] = []
+        mocker.patch.object(netplay_handler, "set", slow_set)
+
+        assert not isinstance(await join_room("sid-1", _join(player_id="p1")), str)
+        await asyncio.gather(*closing)
+
+        close.assert_awaited_once_with("sid-1")
 
 
 class TestRoomIsolation:

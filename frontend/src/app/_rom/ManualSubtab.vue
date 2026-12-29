@@ -30,7 +30,7 @@ import { RButton, RDropzone, REmptyState, RSelect } from "@/lib";
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
-  () => import("@/app/_rom/PdfViewer.vue"),
+  () => import("@/app/_rom/PdfViewer/PdfViewer.vue"),
 );
 const MarkdownViewer = defineAsyncComponent(
   () => import("@/app/_rom/MarkdownViewer.vue"),

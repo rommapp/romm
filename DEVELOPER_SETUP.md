@@ -123,6 +123,8 @@ uv sync --all-extras --dev
 docker compose up -d
 ```
 
+The dev database is PostgreSQL. To develop against MariaDB instead, run your own server, set `ROMM_DB_DRIVER=mariadb`, `DB_HOST` and `DB_PORT=3306` in `.env`, and create the test database with `backend/romm_test/setup.sql`. Tests default to PostgreSQL whatever `.env` says, so run them with `ROMM_DB_DRIVER=mariadb DB_PORT=3306 uv run pytest`. If your `.env` still selects MariaDB from an earlier checkout, set `ROMM_DB_DRIVER=postgresql` and `DB_PORT=5432`.
+
 #### - Run the backend
 
 _Migrations will be run automatically when running the backend._
@@ -134,7 +136,7 @@ uv run python3 main.py
 
 #### - Run the task workers
 
-A manual task run is refused, and a scheduled job stays queued, until an RQ worker listens on its queue; scans and streaming teardowns each have a worker of their own. Each command is a foreground process, so run them in separate terminals. `-c config` reads the Redis connection from the same `REDIS_*` settings in `.env` the backend uses.
+A manual task run is refused, and a scheduled job stays queued, until an RQ worker listens on its queue; scans, push-pull syncs and streaming teardowns each have a worker of their own. Each command is a foreground process, so run them in separate terminals. `-c config` reads the Redis connection from the same `REDIS_*` settings in `.env` the backend uses.
 
 ```sh
 cd backend
@@ -144,6 +146,11 @@ uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-
 ```sh
 cd backend
 uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler scans
+```
+
+```sh
+cd backend
+uv run rq worker -c config --worker-class handler.jobs.worker.RomMWorker --with-scheduler sync
 ```
 
 ```sh
@@ -251,10 +258,10 @@ uv run mypy --config-file ../.trunk/configs/mypy.ini .
 
 ## Test setup
 
-### - Create the test user and database with root user
+### - Create the test user and database
 
 ```sh
-docker exec -i romm-db-dev mariadb -uroot -p<root password> < backend/romm_test/setup.sql
+docker exec -i romm-db-dev sh -c 'psql -U "$POSTGRES_USER" -d postgres' < backend/romm_test/setup_postgresql.sql
 ```
 
 ### - Run tests
@@ -269,4 +276,4 @@ uv run pytest [path/file]
 uv run pytest -n auto
 ```
 
-_Each `-n` worker gets its own database (`romm_test_gw0`, `romm_test_gw1`, ...), created on demand; `setup.sql` grants the test user the rights to create them. On MariaDB, a new worker database is copied from `romm_test_template_<digest>`, which the run migrates once and keeps for later runs. The digest covers `alembic/`, `models/` and `utils/`, so editing any of them builds a new template. To migrate from scratch, drop both the worker databases and the template. On a machine with many cores, cap the workers with `--maxprocesses 4` (CI's count) to keep the load on the database down. A serial run of the whole suite takes 20+ minutes. Drop `-n auto` when debugging with `--pdb` or `-s`, which don't work under parallel workers._
+_Each `-n` worker gets its own database (`romm_test_gw0`, `romm_test_gw1`, ...), created on demand; the setup script grants the test user the rights to create them. On MariaDB, a new worker database is copied from `romm_test_template_<digest>`, which the run migrates once and keeps for later runs. The digest covers `alembic/`, `models/` and `utils/`, so editing any of them builds a new template. To migrate from scratch, drop both the worker databases and the template. On a machine with many cores, cap the workers with `--maxprocesses 4` (CI's count) to keep the load on the database down. A serial run of the whole suite takes 20+ minutes. Drop `-n auto` when debugging with `--pdb` or `-s`, which don't work under parallel workers._

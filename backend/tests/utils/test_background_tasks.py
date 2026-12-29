@@ -47,3 +47,27 @@ async def test_waiting_logs_what_a_task_raised():
 
     log.error.assert_called_once()
     assert isinstance(log.error.call_args.kwargs["exc_info"], ConnectionError)
+
+
+async def test_waiting_returns_when_a_task_just_finished():
+    async def quick() -> None:
+        pass
+
+    task = background_tasks.fire_and_forget(quick())
+    # Resumes after the task ran, and before its done callbacks do.
+    await asyncio.sleep(0)
+    assert task in background_tasks._background_tasks
+
+    turns = 0
+    gather = asyncio.gather
+
+    def counted(*tasks, **kwargs):
+        nonlocal turns
+        turns += 1
+        assert turns < 5, "waiting never lets the loop run"
+        return gather(*tasks, **kwargs)
+
+    with patch.object(asyncio, "gather", counted):
+        await background_tasks.wait_for_background_tasks()
+
+    assert task.done()

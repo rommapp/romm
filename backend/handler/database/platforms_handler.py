@@ -157,6 +157,12 @@ class DBPlatformsHandler(DBBaseHandler):
         return list(session.scalars(query.with_only_columns(Platform.id)).all())
 
     @begin_session
+    def get_fs_slugs_by_id(self, session: Session = INJECTED_SESSION) -> dict[int, str]:
+        """Every platform's folder name, keyed by platform id."""
+        rows = session.execute(select(Platform.id, Platform.fs_slug)).all()
+        return {row.id: row.fs_slug for row in rows}
+
+    @begin_session
     @with_firmware
     def get_platform_by_fs_slug(
         self,
@@ -164,6 +170,8 @@ class DBPlatformsHandler(DBBaseHandler):
         query: Select[Platform] = INJECTED_PLATFORM_QUERY,
         session: Session = INJECTED_SESSION,
     ) -> Platform | None:
+        # Two rows can share a folder, so the order keeps the answer stable.
+        query = query.order_by(Platform.id)
         platform = session.scalar(query.filter_by(fs_slug=fs_slug).limit(1))
         if platform:
             return platform
@@ -215,6 +223,7 @@ class DBPlatformsHandler(DBBaseHandler):
         fs_platforms_to_keep: list[str],
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Platform]:
+        """Flag every platform without a folder, and its ROMs, as missing."""
         missing_platforms = (
             session.scalars(
                 select(Platform)
@@ -229,22 +238,22 @@ class DBPlatformsHandler(DBBaseHandler):
             .unique()
             .all()
         )
+        if not missing_platforms:
+            return missing_platforms
+
+        ids = [platform.id for platform in missing_platforms]
+        # Skipping flagged rows keeps `updated_at` usable as an incremental signal.
         session.execute(
             update(Platform)
-            .where(
-                or_(
-                    Platform.fs_slug.not_in(fs_platforms_to_keep),
-                    Platform.slug.is_(None),
-                )
-            )
-            .values(**{"missing_from_fs": True})
-            .execution_options(synchronize_session="fetch")
+            .where(Platform.id.in_(ids), Platform.missing_from_fs.is_(False))
+            .values(missing_from_fs=True)
+            # The returned platforms carry the new flag.
+            .execution_options(synchronize_session="evaluate")
         )
-
         session.execute(
             update(Rom)
-            .where(Rom.platform_id.in_([p.id for p in missing_platforms]))
-            .values(**{"missing_from_fs": True})
-            .execution_options(synchronize_session="fetch")
+            .where(Rom.platform_id.in_(ids), Rom.missing_from_fs.is_(False))
+            .values(missing_from_fs=True)
+            .execution_options(synchronize_session=False)
         )
         return missing_platforms

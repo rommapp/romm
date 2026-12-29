@@ -22,7 +22,6 @@ import io
 import os
 import re
 import zipfile
-import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -59,6 +58,7 @@ from models.user import User
 from utils.filesystem import check_filename_length, sanitize_filename
 from utils.memory_cards import content_hash_of_bytes
 from utils.uploads import is_emulator_folder_name
+from utils.zip_bounds import ZIP_MEMBER_ERRORS, uses_deflate64
 
 # Slot number encoded in each emulator's state filename, e.g. PCSX2 writes
 # "SERIAL (CRC).03.p2s" for slot 3 and Dolphin writes "GAMEID.s03". Resuming
@@ -263,9 +263,11 @@ def extract_state_screenshot(emulator: str, state_content: bytes) -> bytes | Non
         return None
     try:
         with zipfile.ZipFile(io.BytesIO(state_content)) as zf:
+            if uses_deflate64(zf.getinfo(_SCREENSHOT_ZIP_ENTRY)):
+                return None
             with zf.open(_SCREENSHOT_ZIP_ENTRY) as entry:
                 data = entry.read(SCREENSHOT_MAX_BYTES + 1)
-    except (KeyError, zipfile.BadZipFile, zlib.error, EOFError, OSError) as exc:
+    except (KeyError, zipfile.BadZipFile, *ZIP_MEMBER_ERRORS) as exc:
         # Never fatal: the state still syncs, it just has no thumbnail.
         log.warning("could not extract state screenshot, %s", exc)
         return None

@@ -171,3 +171,15 @@ def test_stats_asset_totals_skip_hidden_roms(
         3,
         3,
     ]
+
+
+def test_a_negative_limit_of_virtual_collections_is_refused(
+    client: TestClient, viewer_user: User
+):
+    response = client.get(
+        "/api/collections/virtual",
+        params={"type": "genre", "limit": -1},
+        headers=user_headers(viewer_user),
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

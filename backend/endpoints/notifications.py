@@ -95,7 +95,10 @@ async def mark_notifications_read(
     """Mark the given notifications read, or all of them when `ids` is null."""
     db_notification_handler.mark_read(request.user.id, payload.ids)
     await socket_handler.emit_to_user(
-        request.user.id, NOTIFICATIONS_READ_EVENT, {"ids": payload.ids}
+        request.user.id,
+        NOTIFICATIONS_READ_EVENT,
+        {"ids": payload.ids},
+        scope=Scope.ME_READ,
     )
 
 
@@ -123,7 +126,10 @@ async def dismiss_notification(
             detail="Notification not found",
         )
     await socket_handler.emit_to_user(
-        request.user.id, NOTIFICATIONS_DISMISSED_EVENT, {"ids": [notification_id]}
+        request.user.id,
+        NOTIFICATIONS_DISMISSED_EVENT,
+        {"ids": [notification_id]},
+        scope=Scope.ME_READ,
     )
 
 
@@ -132,5 +138,8 @@ async def dismiss_all_notifications(request: Request) -> None:
     """Dismiss all of the caller's notifications."""
     db_notification_handler.delete_notifications(request.user.id)
     await socket_handler.emit_to_user(
-        request.user.id, NOTIFICATIONS_DISMISSED_EVENT, {"ids": None}
+        request.user.id,
+        NOTIFICATIONS_DISMISSED_EVENT,
+        {"ids": None},
+        scope=Scope.ME_READ,
     )

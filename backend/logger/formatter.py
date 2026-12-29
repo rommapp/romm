@@ -71,6 +71,50 @@ def strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
+# Characters that move a terminal's cursor, start a line in some viewer, reorder
+# text, or can't be encoded. Tab and newline are matched apart.
+_CONTROL_CHARS: Final = (
+    r"\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff"
+)
+_COLORS: Final = "|".join(
+    re.escape(code)
+    for code in (
+        RED,
+        LIGHTRED,
+        GREEN,
+        LIGHTYELLOW,
+        YELLOW,
+        BLUE,
+        CYAN,
+        LIGHTMAGENTA,
+        RESET,
+        RESET_ALL,
+    )
+)
+_CONTROL_RE: Final = re.compile(rf"({_COLORS})|[{_CONTROL_CHARS}]")
+_CONTROL_OR_NEWLINE_RE: Final = re.compile(rf"({_COLORS})|[\n{_CONTROL_CHARS}]")
+_BLOCK_INDENT: Final = "    "
+
+
+def _escape_match(match: re.Match[str]) -> str:
+    # The colours are the ones `highlight()` adds.
+    return match[1] or match[0].encode("unicode_escape").decode()
+
+
+def escape_control(text: str, *, keep_newlines: bool = False) -> str:
+    """Show control characters as escapes, so logged text can't pass for log structure."""
+    pattern = _CONTROL_RE if keep_newlines else _CONTROL_OR_NEWLINE_RE
+    return pattern.sub(_escape_match, text)
+
+
+def _indent_block(text: str) -> str:
+    """A traceback with every line indented, so none can pass for a separate log line."""
+    return "\n".join(
+        _BLOCK_INDENT + line
+        for line in escape_control(text, keep_newlines=True).split("\n")
+    )
+
+
 SENSITIVE_KEYS: Final = {
     "Authorization",
     "Client-ID",
@@ -225,24 +269,36 @@ class Formatter(logging.Formatter):
             The formatted log record as a string.
         """
         unredacted = getattr(record, _UNREDACTED_ATTR, None)
+        exc_text = (
+            self.formatException(record.exc_info)
+            if record.exc_info
+            else record.exc_text
+        )
+        stack_info = record.stack_info
         if unredacted is not None:
-            # Format a copy so later handlers and the Sentry hook still see the redacted record.
             # Only the message is shown in full: a traceback can carry other secrets.
-            exc_text = (
-                self.formatException(record.exc_info)
-                if record.exc_info
-                else record.exc_text
+            exc_text = redact_sensitive(exc_text) if exc_text else None
+            stack_info = redact_sensitive(stack_info) if stack_info else None
+
+        if hasattr(record, "pprint"):
+            # RedactFilter leaves a pprint record's msg untouched, so it prints as
+            # is. pformat escapes the strings inside, and its newlines are layout.
+            message = pformat(record.msg)
+        else:
+            message = escape_control(
+                (record.getMessage() if unredacted is None else unredacted).rstrip()
             )
-            overrides: dict[str, Any] = {
-                "exc_text": redact_sensitive(exc_text) if exc_text else None,
-                "stack_info": (
-                    redact_sensitive(record.stack_info) if record.stack_info else None
-                ),
+        # Format a copy so later handlers and the Sentry hook still see the redacted record.
+        record = logging.makeLogRecord(
+            {
+                **vars(record),
+                "msg": message,
+                "args": None,
+                "exc_info": None,
+                "exc_text": _indent_block(exc_text) if exc_text else None,
+                "stack_info": _indent_block(stack_info) if stack_info else None,
             }
-            # RedactFilter leaves a pprint record's msg untouched, so it prints as is.
-            if not hasattr(record, "pprint"):
-                overrides |= {"msg": unredacted, "args": None}
-            record = logging.makeLogRecord({**vars(record), **overrides})
+        )
         level = "%(levelname)s"
         dots = f"{RESET}:"
         module_label = resolve_module_name(record).lower()
@@ -250,9 +306,6 @@ class Formatter(logging.Formatter):
         identifier_warning = f"  {BLUE}[RomM]{LIGHTMAGENTA}[{module_label}]"
         identifier_critical = f" {BLUE}[RomM]{LIGHTMAGENTA}[{module_label}]"
         msg = f"{RESET_ALL}%(message)s"
-
-        message = pformat(record.msg) if hasattr(record, "pprint") else "%(message)s"
-        msg = f"{RESET_ALL}{message}"
         date = f"{CYAN}[%(asctime)s] "
         formats = {
             logging.DEBUG: f"{LIGHTMAGENTA}{level}{dots}{identifier}{date}{msg}",

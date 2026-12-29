@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from utils.html_text import html_to_text
@@ -60,3 +62,13 @@ def test_html_to_text(value: str | None, expected: str):
 )
 def test_html_to_text_keeps_literal_angle_brackets(value: str):
     assert html_to_text(value) == value
+
+
+def test_a_long_run_of_spaces_takes_linear_time():
+    start = time.monotonic()
+    assert html_to_text("a" + " " * 200_000 + "b").startswith("a")
+    assert time.monotonic() - start < 2
+
+
+def test_trailing_spaces_are_dropped_from_each_line():
+    assert html_to_text("one \t <br>two") == "one\ntwo"

@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
+import api from "@/app/services/api";
 import i18n, { loadLocale } from "@/locales";
 import LogViewer from "./LogViewer.vue";
 
@@ -61,6 +62,19 @@ describe("LogViewer", () => {
       "[1970-01-01T00:00:01.000Z] ERROR [rq] second",
     ]);
     expect(opts).toEqual({ successMessage: "Logs copied to clipboard" });
+  });
+
+  it("indents the later lines of a copied message", async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: [{ ts: 0, level: "INFO", module: "scan", message: "one\ntwo" }],
+    });
+    const wrapper = await render();
+
+    await wrapper.find('[aria-label="Copy to clipboard"]').trigger("click");
+
+    expect(copy.mock.calls[0]![0]).toBe(
+      "[1970-01-01T00:00:00.000Z] INFO [scan] one\n    two",
+    );
   });
 
   it("copies a single line when its row is clicked", async () => {

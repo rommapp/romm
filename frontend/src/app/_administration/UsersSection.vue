@@ -25,6 +25,7 @@ import storeAuth from "@/app/stores/auth";
 import storeUsers, { type User } from "@/app/stores/users";
 import type { Events } from "@/app/types/emitter";
 import { formatTimestamp } from "@/app/utils";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { userAvatarUrl } from "@/app/utils/userAvatar";
 import {
   RButton,
@@ -207,12 +208,7 @@ async function toggleEnabled(user: User, enabled: boolean) {
     await userApi.updateUser(user);
   } catch (err) {
     user.enabled = !enabled; // revert on failure
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    const detail =
-      e?.response?.data?.detail || e?.response?.statusText || e?.message;
+    const detail = errorMessage(err);
     snackbar.error(
       enabled
         ? t("settings.unable-to-enable-user", { detail })
@@ -238,15 +234,10 @@ async function deleteUser(user: User) {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-delete-user", {
         username: user.username,
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

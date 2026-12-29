@@ -19,6 +19,7 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import { useVisiblePoll } from "@/app/composables/useVisiblePoll";
 import taskApi from "@/app/services/api/task";
 import { convertCronExperssion, formatTimestamp } from "@/app/utils";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { TaskStatusItem, type TaskStatusResponse } from "@/app/utils/tasks";
 import { RButton, RIcon, RSpinner } from "@/lib";
 
@@ -93,17 +94,7 @@ async function runTask({ name, title, destructive }: TaskInfo) {
     });
     await fetchTaskStatus();
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    snackbar.error(
-      e?.response?.data?.detail ||
-        e?.response?.statusText ||
-        e?.message ||
-        t("settings.task-failed"),
-      { icon: "mdi-close-circle" },
-    );
+    snackbar.error(errorMessage(err), { icon: "mdi-close-circle" });
   } finally {
     startingTasks.value.delete(name);
   }

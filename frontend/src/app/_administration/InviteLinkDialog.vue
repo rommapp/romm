@@ -9,6 +9,7 @@ import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import userApi from "@/app/services/api/user";
 import { getRoleIcon } from "@/app/utils";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RIcon, RSelect } from "@/lib";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 
@@ -58,14 +59,9 @@ async function createInviteLink() {
       icon: "mdi-check-bold",
     });
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-create-invite-link", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

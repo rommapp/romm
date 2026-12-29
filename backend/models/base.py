@@ -50,6 +50,8 @@ def compute_file_name_no_tags(file_name: str) -> str:
     Only tag groups at the end are removed (repeatedly), so a title that
     legitimately contains parentheses/brackets mid-name is not truncated.
     """
+    # Each unclosed bracket rereads the rest of the name.
+    file_name = file_name[-FILE_NAME_MAX_LENGTH:]
     name = compute_file_name_no_ext(file_name)
     if file_name.lower().endswith(PICO8_CARTRIDGE_EXTENSION):
         name = name[: -len(".p8")]

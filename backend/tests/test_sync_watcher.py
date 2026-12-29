@@ -18,7 +18,7 @@ from handler.database import (
     db_save_handler,
     db_sync_session_handler,
 )
-from handler.filesystem.assets_handler import hash_save_file
+from handler.filesystem.assets_handler import hash_save_content
 from handler.filesystem.sync_handler import FSSyncHandler
 from models.assets import Save
 from models.device import Device, SyncMode
@@ -80,41 +80,6 @@ class TestExtractDeviceAndPlatform:
 
         result = _extract_device_and_platform("/totally/different/path")
         assert result is None
-
-
-class TestEnsureConflictsDir:
-    @pytest.fixture
-    def temp_dir(self):
-        d = tempfile.mkdtemp()
-        yield d
-        shutil.rmtree(d, ignore_errors=True)
-
-    @pytest.fixture
-    def handler(self):
-        return FSSyncHandler.__new__(FSSyncHandler)
-
-    @pytest.fixture(autouse=True)
-    def patch_base_path(self, handler: FSSyncHandler, temp_dir):
-        handler.base_path = Path(temp_dir)
-        with patch("sync_watcher.get_fs_sync_handler", return_value=handler):
-            yield
-
-    def test_creates_directory_and_returns_path(self, temp_dir):
-        from sync_watcher import _ensure_conflicts_dir
-
-        result = _ensure_conflicts_dir("device-1", "gba")
-        expected = os.path.join(temp_dir, "device-1", "conflicts", "gba")
-        assert result == expected
-        assert os.path.isdir(expected)
-
-    def test_idempotent_no_error_on_second_call(self, temp_dir):
-        from sync_watcher import _ensure_conflicts_dir
-
-        _ensure_conflicts_dir("device-1", "gba")
-        result = _ensure_conflicts_dir("device-1", "gba")
-        expected = os.path.join(temp_dir, "device-1", "conflicts", "gba")
-        assert result == expected
-        assert os.path.isdir(expected)
 
 
 class TestProcessSyncChanges:
@@ -595,7 +560,8 @@ class TestProcessIncomingFileBaseline:
         server_zip = Path(temp_dir) / "server.zip"
         write_zip(server_zip, zipfile.ZIP_DEFLATED)
         assert Path(incoming_file).read_bytes() != server_zip.read_bytes()
-        server_hash = hash_save_file(server_zip)
+        with server_zip.open("rb") as server_file:
+            server_hash = hash_save_content(server_file)
         assert server_hash is not None
 
         save = self._save(
@@ -672,6 +638,31 @@ class TestProcessSyncChangesGrouping:
             "deck": [("gba", "a.srm", deck_a), ("snes", "b.srm", deck_b)],
             "handheld": [("gba", "c.srm", handheld)],
         }
+
+    @pytest.mark.parametrize("linked", ["file", "platform", "incoming"])
+    def test_a_change_reached_through_a_link_does_nothing(
+        self, sync_root: Path, linked: str
+    ):
+        from sync_watcher import process_sync_changes
+
+        elsewhere = Path(_incoming(sync_root, "other", "gba", "a.srm"))
+        path = sync_root / "deck" / "incoming" / "gba" / "a.srm"
+        link, target = {
+            "file": (path, elsewhere),
+            "platform": (path.parent, elsewhere.parent),
+            "incoming": (path.parents[1], elsewhere.parents[1]),
+        }[linked]
+        link.parent.mkdir(parents=True)
+        link.symlink_to(target)
+        assert path.read_bytes() == b"device bytes"
+
+        with (
+            patch("sync_watcher.ENABLE_SYNC_FOLDER_WATCHER", True),
+            patch("sync_watcher._process_device_incoming") as process,
+        ):
+            process_sync_changes([("added", str(path))])
+
+        process.assert_not_called()
 
     def test_changes_outside_any_incoming_folder_do_nothing(self, sync_root: Path):
         from sync_watcher import process_sync_changes

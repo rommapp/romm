@@ -87,7 +87,12 @@ class TestConnect:
             username="root",
             known_hosts=ANY,
             connect_timeout=CONNECT_TIMEOUT_SECONDS,
+            config=None,
             client_keys=[str(keys_dir / "deck-1.pem")],
+            agent_path=None,
+            host_based_auth=False,
+            gss_kex=False,
+            gss_auth=False,
         )
         # The allowlist check and the connection share one parse of the file.
         call = ssh_connect.await_args
@@ -156,7 +161,7 @@ class TestConnect:
 
         kwargs = _connect_kwargs(ssh_connect)
         assert kwargs["password"] == "hunter2"
-        assert "client_keys" not in kwargs
+        assert kwargs["client_keys"] is None
 
     async def test_refuses_without_any_credentials(
         self, handler: SSHSyncHandler, known_hosts: Path, ssh_connect
@@ -262,6 +267,40 @@ class TestConnect:
             )
 
         ssh_connect.assert_not_awaited()
+
+
+async def test_a_password_device_never_signs_in_with_the_servers_own_key(
+    handler: SSHSyncHandler, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The host trusts the server account's key, and the device's password is wrong."""
+    own_key = asyncssh.generate_private_key("ssh-ed25519")
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    own_key.write_private_key(home / ".ssh" / "id_ed25519")
+    monkeypatch.setenv("HOME", str(home))
+    trusted = tmp_path / "authorized_keys"
+    trusted.write_bytes(own_key.export_public_key())
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+
+    async with await asyncssh.listen(
+        "127.0.0.1", 0, server_host_keys=[host_key], authorized_client_keys=str(trusted)
+    ) as server:
+        port = server.get_port()
+        # What the account's own `ssh` would do.
+        async with asyncssh.connect("127.0.0.1", port, known_hosts=None):
+            pass
+        hosts = tmp_path / "server_known_hosts"
+        public = host_key.export_public_key().decode()
+        hosts.write_text(f"[127.0.0.1]:{port} {public}")
+        monkeypatch.setattr(ssh_handler, "SYNC_SSH_KNOWN_HOSTS_PATH", str(hosts))
+
+        with pytest.raises(asyncssh.PermissionDenied):
+            connection = await handler.connect(
+                {"ssh_host": "127.0.0.1", "ssh_port": port, "ssh_password": "wrong"},
+                device_id="deck-1",
+            )
+            # The server waits for its connections to end.
+            connection.abort()
 
 
 def test_the_handler_is_created_once(keys_dir: Path):

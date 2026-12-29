@@ -23,6 +23,7 @@ import { useUnloadGuard } from "@/app/composables/useUnloadGuard";
 import configApi from "@/app/services/api/config";
 import storeAuth from "@/app/stores/auth";
 import storeConfig, { type Config } from "@/app/stores/config";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { RAlert, RSelect, RButton, RSpinner } from "@/lib";
 
 const { t } = useI18n();
@@ -301,12 +302,7 @@ async function onSave() {
     await configStore.fetchConfig();
     snackbar.success(t("settings.scan-settings-saved"));
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
-    const detail =
-      e?.response?.data?.detail || e?.response?.statusText || e?.message;
+    const detail = errorMessage(err);
     snackbar.error(t("settings.scan-settings-save-error", { detail }));
   } finally {
     saving.value = false;

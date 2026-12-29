@@ -5,11 +5,17 @@ import hashlib
 
 import pytest
 from fastapi import status
+from fastapi.testclient import TestClient
+from httpx2 import Response
 from tests.auth_helpers import bearer
+from tests.factories import make_save
 
 from config import APPDATA_MAX_USER_BYTES
+from handler.assets.store import pin_app_data, release_app_data_pins
+from handler.database import db_save_handler
 from handler.filesystem import app_data_handler as app_data_module
 from handler.filesystem import fs_app_data_handler, fs_asset_handler
+from models.assets import Save
 
 URL = "/api/users/me/appdata"
 
@@ -32,8 +38,12 @@ def _put(client, token, path="argosy/movable.sed", content=b"ONE", **headers):
     )
 
 
+def _md5(content: bytes) -> str:
+    return hashlib.md5(content).hexdigest()
+
+
 def _etag(content: bytes) -> str:
-    return f'"{hashlib.md5(content).hexdigest()}"'
+    return f'"{_md5(content)}"'
 
 
 def test_requires_auth(client):
@@ -201,3 +211,181 @@ async def test_delete_all_waits_for_a_write_in_progress(
     await asyncio.gather(write, delete)
 
     assert await fs_app_data_handler.list_entries(admin_user) == []
+
+
+PINNED_URL = "/api/users/me/appdata-pinned"
+
+
+def _stamp(client: TestClient, token: str, save: Save, content: bytes) -> Response:
+    return client.put(
+        f"/api/saves/{save.id}",
+        params={"appdata_hash": _md5(content)},
+        headers=bearer(token),
+    )
+
+
+def _pinned(client: TestClient, token: str, content: bytes, **headers: str) -> Response:
+    return client.get(
+        f"{PINNED_URL}/{_md5(content)}", headers={**bearer(token), **headers}
+    )
+
+
+def test_a_stamped_save_pins_the_value_past_replace_and_delete(
+    client, access_token, assets_dir, save
+):
+    _put(client, access_token, path="identity/3ds")
+    assert _pinned(client, access_token, b"ONE").status_code == (
+        status.HTTP_404_NOT_FOUND
+    )
+
+    assert _stamp(client, access_token, save, b"ONE").status_code == status.HTTP_200_OK
+    _put(client, access_token, path="identity/3ds", content=b"TWO!")
+    client.delete(f"{URL}/identity/3ds", headers=bearer(access_token))
+
+    fetched = _pinned(client, access_token, b"ONE")
+    assert fetched.status_code == status.HTTP_200_OK
+    assert fetched.content == b"ONE"
+    assert fetched.headers["etag"] == _etag(b"ONE")
+    cached = _pinned(client, access_token, b"ONE", **{"If-None-Match": _etag(b"ONE")})
+    assert cached.status_code == status.HTTP_304_NOT_MODIFIED
+
+
+def test_an_uploaded_save_pins_the_value(client, access_token, assets_dir, rom):
+    _put(client, access_token, path="identity/3ds")
+
+    uploaded = client.post(
+        "/api/saves",
+        params={"rom_id": rom.id, "appdata_hash": _md5(b"ONE")},
+        files={"saveFile": ("game.sav", b"SAVE", "application/octet-stream")},
+        headers=bearer(access_token),
+    )
+
+    assert uploaded.status_code == status.HTTP_200_OK
+    assert _pinned(client, access_token, b"ONE").content == b"ONE"
+
+
+def test_a_hash_no_value_has_is_recorded_but_not_pinned(
+    client, access_token, assets_dir, save
+):
+    stamped = _stamp(client, access_token, save, b"GONE")
+
+    assert stamped.json()["appdata_hash"] == _md5(b"GONE")
+    assert _pinned(client, access_token, b"GONE").status_code == (
+        status.HTTP_404_NOT_FOUND
+    )
+
+
+def test_writes_alone_pin_nothing(client, access_token, assets_dir):
+    _put(client, access_token)
+    _put(client, access_token, content=b"TWO!")
+
+    for content in (b"ONE", b"TWO!"):
+        assert _pinned(client, access_token, content).status_code == (
+            status.HTTP_404_NOT_FOUND
+        )
+
+
+def test_pinned_values_are_private(
+    client, access_token, viewer_access_token, assets_dir, save
+):
+    _put(client, access_token)
+    _stamp(client, access_token, save, b"ONE")
+
+    other = _pinned(client, viewer_access_token, b"ONE")
+
+    assert other.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_pinned_rejects_a_value_that_is_not_an_md5(client, access_token, assets_dir):
+    response = client.get(f"{PINNED_URL}/{'A' * 32}", headers=bearer(access_token))
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_deleting_the_last_save_with_the_hash_releases_the_pin(
+    client, access_token, assets_dir, save, rom, admin_user
+):
+    other = make_save(rom, admin_user, "other.sav", file_size_bytes=1)
+    _put(client, access_token)
+    _stamp(client, access_token, save, b"ONE")
+    _stamp(client, access_token, other, b"ONE")
+
+    def delete(save_id: int):
+        return client.post(
+            "/api/saves/delete", json={"saves": [save_id]}, headers=bearer(access_token)
+        )
+
+    assert delete(save.id).status_code == status.HTTP_200_OK
+    assert _pinned(client, access_token, b"ONE").status_code == status.HTTP_200_OK
+
+    assert delete(other.id).status_code == status.HTTP_200_OK
+    assert _pinned(client, access_token, b"ONE").status_code == (
+        status.HTTP_404_NOT_FOUND
+    )
+
+
+def test_a_new_pin_releases_the_ones_no_save_records(
+    client, access_token, assets_dir, save
+):
+    _put(client, access_token)
+    _stamp(client, access_token, save, b"ONE")
+    _put(client, access_token, content=b"TWO!")
+
+    _stamp(client, access_token, save, b"TWO!")
+
+    assert _pinned(client, access_token, b"TWO!").content == b"TWO!"
+    assert _pinned(client, access_token, b"ONE").status_code == (
+        status.HTTP_404_NOT_FOUND
+    )
+
+
+def test_pins_past_the_limit_are_skipped(
+    client, access_token, assets_dir, save, rom, admin_user, monkeypatch
+):
+    monkeypatch.setattr(app_data_module, "APPDATA_MAX_USER_BYTES", 5)
+    other = make_save(rom, admin_user, "other.sav", file_size_bytes=1)
+    _put(client, access_token, path="a/one", content=b"123")
+    _stamp(client, access_token, save, b"123")
+    _put(client, access_token, path="a/one", content=b"456")
+
+    stamped = _stamp(client, access_token, other, b"456")
+
+    assert stamped.json()["appdata_hash"] == _md5(b"456")
+    assert _pinned(client, access_token, b"456").status_code == (
+        status.HTTP_404_NOT_FOUND
+    )
+    assert _pinned(client, access_token, b"123").content == b"123"
+
+
+async def test_a_save_stamped_during_a_release_keeps_its_pin(
+    admin_user, assets_dir, save, monkeypatch
+):
+    await fs_app_data_handler.write(admin_user, "argosy", "key", b"data")
+    assert await fs_app_data_handler.pin(admin_user, _md5(b"data"))
+    started, resume = asyncio.Event(), asyncio.Event()
+    unpin = fs_app_data_handler.unpin
+
+    async def slow_unpin(user, content_hashes):
+        started.set()
+        await resume.wait()
+        await unpin(user, content_hashes)
+
+    monkeypatch.setattr(fs_app_data_handler, "unpin", slow_unpin)
+    release = asyncio.create_task(release_app_data_pins(admin_user))
+    await started.wait()
+    db_save_handler.update_save(save.id, {"appdata_hash": _md5(b"data")}, touch=False)
+    pin = asyncio.create_task(pin_app_data(admin_user, _md5(b"data")))
+    # Long enough for an unserialized pin to see the copy the release is about to drop.
+    await asyncio.wait({pin}, timeout=0.2)
+    resume.set()
+    await asyncio.gather(release, pin)
+
+    assert await fs_app_data_handler.read_pinned(admin_user, _md5(b"data")) == b"data"
+
+
+async def test_delete_all_removes_the_users_pins(admin_user, assets_dir):
+    await fs_app_data_handler.write(admin_user, "argosy", "key", b"data")
+    assert await fs_app_data_handler.pin(admin_user, _md5(b"data"))
+
+    await fs_app_data_handler.delete_all(admin_user)
+
+    assert await fs_app_data_handler.pinned_sizes(admin_user) == {}

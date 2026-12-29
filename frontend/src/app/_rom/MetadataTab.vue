@@ -14,6 +14,7 @@ import { VERIFICATION_DATABASES } from "@/app/_rom/romVerification";
 import HashChip from "@/app/components/shared/HashChip.vue";
 import type { DetailedRom } from "@/app/stores/roms";
 import { formatBytes, isSwitchSystem } from "@/app/utils";
+import { webUrl } from "@/app/utils/externalUrl";
 import { RTag } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -84,7 +85,7 @@ function urlsFrom(meta: Record<string, unknown> | null | undefined): string[] {
   const raw = meta?.download_urls;
   if (!Array.isArray(raw)) return [];
   return raw.filter(
-    (u): u is string => typeof u === "string" && /^https?:\/\//i.test(u),
+    (u): u is string => typeof u === "string" && webUrl(u) !== null,
   );
 }
 

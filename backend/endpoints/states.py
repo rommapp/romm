@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -23,6 +24,7 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import (
     get_rom_visibility_filter,
     owned_rom_asset_or_404,
+    owned_rom_assets_or_404,
     readable_rom_asset_or_404,
     visible_rom_or_404,
 )
@@ -49,14 +51,14 @@ from utils.uploads import (
     check_emulator_folder_name,
     sanitize_asset_filename,
 )
-from utils.validation import RomIdScope, narrow_rom_id_scope
+from utils.validation import BulkIds, RomIdScope, ValueList, narrow_rom_id_scope
 
 
 async def _delete_state(state: State) -> None:
     """Drop a state row with its file and screenshot."""
     # Read first: a screenshot linked by `state_id` goes with the row.
-    screenshot = state.screenshot
-    db_state_handler.delete_state(state.id)
+    screenshot = await asyncio.to_thread(lambda: state.screenshot)
+    await asyncio.to_thread(db_state_handler.delete_state, state.id)
     await remove_asset_file(state.full_path, "State file")
     await release_thumbnail(screenshot)
 
@@ -146,7 +148,7 @@ async def add_state(
     """Upload a state file for a ROM."""
     check_asset_upload_size(stateFile, "State file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(stateFile, "State file")
+    await check_upload_archive(stateFile, "State file")
 
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 
@@ -340,7 +342,7 @@ async def update_state(
     """Update a state file."""
     check_asset_upload_size(stateFile, "State file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(stateFile, "State file")
+    await check_upload_archive(stateFile, "State file")
 
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 
@@ -468,7 +470,7 @@ def update_state_labels(
     request: Request,
     id: StateIdPath,
     labels: Annotated[
-        list[str],
+        ValueList[str],
         Body(
             embed=True,
             description="The new list of labels. It replaces the existing labels.",
@@ -545,7 +547,7 @@ async def rename_state(
 async def delete_states(
     request: Request,
     states: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of states ids to delete from database.",
             embed=True,
@@ -559,16 +561,12 @@ async def delete_states(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
 
     affected_rom_ids: set[int] = set()
+    found = await asyncio.to_thread(
+        db_state_handler.get_states_by_ids, request.user.id, states
+    )
     # Resolved up front, so a bad id fails the batch before anything is removed.
-    owned = [
-        owned_rom_asset_or_404(
-            request,
-            db_state_handler.get_state_by_id(state_id),
-            f"State with ID {state_id} not found",
-        )
-        for state_id in states
-    ]
-    assert_backups(owned)
+    owned = owned_rom_assets_or_404(request, states, found, "State")
+    await asyncio.to_thread(assert_backups, owned)
     for state in owned:
         affected_rom_ids.add(state.attached_rom_id)
         log.info(
@@ -576,6 +574,8 @@ async def delete_states(
         )
         await _delete_state(state)
 
-    refresh_affected_smart_collections(list(affected_rom_ids), membership_only=True)
+    await asyncio.to_thread(
+        refresh_affected_smart_collections, list(affected_rom_ids), membership_only=True
+    )
 
     return states

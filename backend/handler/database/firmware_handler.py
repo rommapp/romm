@@ -114,6 +114,16 @@ class DBFirmwareHandler(DBBaseHandler):
         return session.scalars(select(Firmware).filter_by(id=id)).one()
 
     @begin_session
+    def get_firmware_by_ids(
+        self, ids: Collection[int], session: Session = INJECTED_SESSION
+    ) -> dict[int, Firmware]:
+        """The firmware among `ids`, by id."""
+        if not ids:
+            return {}
+        rows = session.scalars(select(Firmware).where(Firmware.id.in_(ids))).all()
+        return {firmware.id: firmware for firmware in rows}
+
+    @begin_session
     def delete_firmware(
         self,
         id: int,
@@ -152,6 +162,8 @@ class DBFirmwareHandler(DBBaseHandler):
                 and_(
                     Firmware.platform_id == platform_id,
                     Firmware.file_name.not_in(fs_firmwares_to_keep),
+                    # Skipping flagged rows keeps `updated_at` usable as an incremental signal.
+                    Firmware.missing_from_fs.is_(False),
                 )
             )
             .values(**{"missing_from_fs": True})

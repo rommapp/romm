@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from tests._zipfile_shim import reload_zipfile
 
+from adapters.services import rahasher
 from adapters.services.rahasher import (
     PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID,
     RA_BUFFER_HASH_UNSUPPORTED,
@@ -75,9 +76,11 @@ class TestRAHasherService:
     async def test_calculate_hash_success(self, service: RAHasherService):
         """Test successful hash calculation."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0  # RAHasher returns 0 on success
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0  # RAHasher returns 0 on success
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -85,8 +88,21 @@ class TestRAHasherService:
             )
 
         assert result == "a1b2c3d4e5f6789012345678901234ab"
-        mock_proc.wait.assert_called_once()
-        mock_proc.stdout.read.assert_called_once()
+        mock_proc.communicate.assert_called_once()
+
+    async def test_a_hash_past_its_deadline_is_given_up(
+        self, service: RAHasherService, monkeypatch: pytest.MonkeyPatch
+    ):
+        process = await asyncio.create_subprocess_exec("sleep", "60")
+        monkeypatch.setattr(rahasher, "_RAHASHER_TIMEOUT", 0.05)
+
+        with patch("asyncio.create_subprocess_exec", return_value=process):
+            result = await service.calculate_hash(
+                {"ra_id": 7, "slug": "nes"}, "/path/to/game.nes"
+            )
+
+        assert result == ""
+        assert process.returncode is not None
 
     @pytest.mark.asyncio
     async def test_calculate_hash_rahasher_not_found(self, service: RAHasherService):
@@ -105,8 +121,8 @@ class TestRAHasherService:
     async def test_calculate_hash_rahasher_failure(self, service: RAHasherService):
         """Test when RAHasher fails with non-1 return code."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 2  # Error return code
-        mock_proc.stderr.read.return_value = b"Error processing file"
+        mock_proc.returncode = 2  # Error return code
+        mock_proc.communicate.return_value = (b"", b"Error processing file")
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -114,16 +130,16 @@ class TestRAHasherService:
             )
 
         assert result == ""
-        mock_proc.wait.assert_called_once()
-        mock_proc.stderr.read.assert_called_once()
+        mock_proc.communicate.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_calculate_hash_no_stdout(self, service: RAHasherService):
-        """Test when RAHasher has no stdout."""
+    async def test_calculate_hash_failure_without_output(
+        self, service: RAHasherService
+    ):
+        """Test when RAHasher fails without printing anything."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout = None
-        mock_proc.stderr = None
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"")
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -136,9 +152,8 @@ class TestRAHasherService:
     async def test_calculate_hash_empty_output(self, service: RAHasherService):
         """Test when RAHasher returns empty output."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b""
-        mock_proc.stderr = None
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"")
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -151,9 +166,8 @@ class TestRAHasherService:
     async def test_calculate_hash_invalid_hash_format(self, service: RAHasherService):
         """Test when RAHasher returns invalid hash format."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b"invalid-hash-format\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"invalid-hash-format\n", b"")
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -166,11 +180,11 @@ class TestRAHasherService:
     async def test_calculate_hash_with_extra_output(self, service: RAHasherService):
         """Test when RAHasher returns hash with extra text."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = (
-            b"Processing file... Hash: a1b2c3d4e5f6789012345678901234ab Done.\n"
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"Processing file... Hash: a1b2c3d4e5f6789012345678901234ab Done.\n",
+            b"",
         )
-        mock_proc.stderr = None
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -183,9 +197,11 @@ class TestRAHasherService:
     async def test_calculate_hash_subprocess_args(self, service: RAHasherService):
         """Test that subprocess is called with correct arguments."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -213,9 +229,11 @@ class TestRAHasherService:
 
         for platform_id, file_path, platform_slug in test_cases:
             mock_proc = AsyncMock()
-            mock_proc.wait.return_value = 0
-            mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-            mock_proc.stderr = None
+            mock_proc.returncode = 0
+            mock_proc.communicate.return_value = (
+                b"a1b2c3d4e5f6789012345678901234ab\n",
+                b"",
+            )
 
             with patch(
                 "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -238,8 +256,8 @@ class TestRAHasherService:
     async def test_calculate_hash_stderr_handling(self, service: RAHasherService):
         """Test proper handling of stderr when RAHasher fails."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 2
-        mock_proc.stderr.read.return_value = b"File not supported"
+        mock_proc.returncode = 2
+        mock_proc.communicate.return_value = (b"", b"File not supported")
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -247,21 +265,7 @@ class TestRAHasherService:
             )
 
         assert result == ""
-        mock_proc.stderr.read.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_calculate_hash_stderr_none(self, service: RAHasherService):
-        """Test handling when stderr is None."""
-        mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 2
-        mock_proc.stderr = None
-
-        with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
-            result = await service.calculate_hash(
-                {"ra_id": 7, "slug": "nes"}, "/path/to/game.nes"
-            )
-
-        assert result == ""
+        mock_proc.communicate.assert_called_once()
 
 
 class TestRAHasherArchiveSkip:
@@ -309,9 +313,11 @@ class TestRAHasherArchiveSkip:
         archive = _write_zip(tmp_path / "game.zip", ["game.nes"])
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -354,9 +360,11 @@ class TestRAHasherArchiveSkip:
         cue.write_bytes(b"fake")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -384,9 +392,11 @@ class TestRAHasherArchiveSkip:
         large = _write_zip(tmp_path / "large.zip", ["large.gba"], payload=b"l" * 500)
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -410,9 +420,11 @@ class TestRAHasherArchiveSkip:
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -521,9 +533,11 @@ class TestRAHasherWildcardFolderResolution:
         cue.write_bytes(b"x" * 50)
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"8c8db8c41e2a4c7d0ef7fc1c2f74ef7a\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"8c8db8c41e2a4c7d0ef7fc1c2f74ef7a\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -554,9 +568,11 @@ class TestRAHasherWildcardFolderResolution:
         big.write_bytes(b"x" * 9000)
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -580,9 +596,8 @@ class TestRAHasherWildcardFolderResolution:
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b""
-        mock_proc.stderr.read.return_value = b"Could not open track"
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"Could not open track")
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             result = await service.calculate_hash(
@@ -632,9 +647,11 @@ class TestRAHasherPspNativeHashing:
         psp_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -661,9 +678,11 @@ class TestRAHasherPspNativeHashing:
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch("adapters.services.rahasher.calculate_psp_ra_hash") as mock_native,
@@ -681,9 +700,11 @@ class TestRAHasherPspNativeHashing:
         psp_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSP]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch("adapters.services.rahasher.calculate_psp_ra_hash") as mock_native,
@@ -779,9 +800,11 @@ class TestRAHasherRvzNativeHashing:
         ngc_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.NGC]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -808,9 +831,11 @@ class TestRAHasherRvzNativeHashing:
         psx_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.PSX]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -837,9 +862,11 @@ class TestRAHasherRvzNativeHashing:
         platform_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[ups]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -997,9 +1024,11 @@ class TestRAHasherM3uNativeResolution:
         m3u.write_text("game (Disc 1).cue\ngame (Disc 2).cue\n")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch(
             "asyncio.create_subprocess_exec", return_value=mock_proc
@@ -1024,9 +1053,8 @@ class TestRAHasherM3uNativeResolution:
         m3u.write_text("game.rvz\n")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b""
-        mock_proc.stderr.read.return_value = b"Could not open track"
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"Could not open track")
 
         with (
             patch(
@@ -1060,9 +1088,8 @@ class TestRAHasherM3uNativeResolution:
         m3u.write_text("game (Disc 1).rvz\n")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b""
-        mock_proc.stderr.read.return_value = b"Could not open file"
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"Could not open file")
 
         with (
             patch(
@@ -1091,9 +1118,8 @@ class TestRAHasherM3uNativeResolution:
         disc1 = self._make_ngc_folder(tmp_path)
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 1
-        mock_proc.stdout.read.return_value = b""
-        mock_proc.stderr.read.return_value = b"Not a Gamecube disc"
+        mock_proc.returncode = 1
+        mock_proc.communicate.return_value = (b"", b"Not a Gamecube disc")
 
         with (
             patch(
@@ -1148,9 +1174,11 @@ class TestRAHasherArchiveExtraction:
         extractor = self._fake_extractor("game.gba")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -1180,9 +1208,11 @@ class TestRAHasherArchiveExtraction:
         archive = _write_zip(tmp_path / "game.zip", ["game.gba"])
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -1234,9 +1264,11 @@ class TestRAHasherArchiveExtraction:
         extractor = self._fake_extractor("Fatal Fury (USA).md")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -1289,9 +1321,11 @@ class TestRAHasherArchiveExtraction:
         arcade_id = PLATFORM_SLUG_TO_RETROACHIEVEMENTS_ID[UPS.ARCADE]
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -1345,9 +1379,11 @@ class TestRAHasherArchiveExtraction:
         extractor = self._fake_extractor("game.gba")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -1405,9 +1441,11 @@ class TestRAHasherArchiveExtraction:
         extractor = self._fake_extractor("game.gba")
 
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with (
             patch(
@@ -1459,9 +1497,11 @@ class TestRAHasherServicePerformance:
     async def test_concurrent_hash_calculations(self, service: RAHasherService):
         """Test multiple concurrent hash calculations."""
         mock_proc = AsyncMock()
-        mock_proc.wait.return_value = 0
-        mock_proc.stdout.read.return_value = b"a1b2c3d4e5f6789012345678901234ab\n"
-        mock_proc.stderr = None
+        mock_proc.returncode = 0
+        mock_proc.communicate.return_value = (
+            b"a1b2c3d4e5f6789012345678901234ab\n",
+            b"",
+        )
 
         with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
             # Run 5 concurrent hash calculations

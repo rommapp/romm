@@ -16,7 +16,7 @@ from tests.islands.snapshots.pushes import (
     stored_files,
 )
 
-from handler.database import db_rom_handler
+from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_session
 from islands.snapshots import retention
 from islands.snapshots.content.manifest import Manifest
@@ -243,7 +243,9 @@ async def test_a_detached_channel_keeps_everything(
     survivors = [r for r, ok in zip(results, alive(*results), strict=True) if ok]
     db_rom_handler.delete_rom(rom.id)
 
-    released = db_snapshot_handler.prune_channel(channel_id, keep=1)
+    released = db_snapshot_handler.prune_channel(
+        channel_id, keep=1, author_id=admin_user.id
+    )
 
     assert released.saves == [] and released.states == []
     assert all(alive(*survivors))
@@ -359,3 +361,50 @@ async def test_deleting_a_channel_keeps_its_current_and_frees_its_legacy_saves(
     with sync_session() as session:
         remaining = {row.id: row.channel_id for row in session.query(Save)}
     assert remaining == {results[-1].snapshot.save_id: None, save.id: None}
+
+
+async def test_a_push_prunes_only_its_authors_own_snapshots(
+    admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
+):
+    owners = [await first_push(admin_user, rom, hashed_file)]
+    owners.append(await push_save(admin_user, rom, hashed_file, owners[0], b"owner"))
+    channel_id = owners[0].snapshot.channel_id
+    assert channel_id is not None
+    db_snapshot_handler.update_channel(channel_id, {"is_public": True})
+
+    guests = [await push_save(editor_user, rom, hashed_file, owners[-1], b"guest")]
+    for n in range(4):
+        guests.append(
+            await push_save(
+                editor_user, rom, hashed_file, guests[-1], f"guest {n}".encode()
+            )
+        )
+
+    assert alive(*owners) == [True, True]
+    assert alive(*guests) == [False, False, False, True, True]
+
+    newest = await push_save(admin_user, rom, hashed_file, guests[-1], b"owner again")
+
+    assert alive(*owners, newest) == [False, True, True]
+    assert alive(*guests[-2:]) == [True, True]
+
+
+async def test_an_owners_push_prunes_a_deleted_users_snapshots_apart_from_its_own(
+    admin_user: User, editor_user: User, rom: Rom, hashed_file: RomFile
+):
+    first = await first_push(admin_user, rom, hashed_file)
+    channel_id = first.snapshot.channel_id
+    assert channel_id is not None
+    db_snapshot_handler.update_channel(channel_id, {"is_public": True})
+    guests = [first]
+    for n in range(2):
+        guests.append(
+            await push_save(
+                editor_user, rom, hashed_file, guests[-1], f"guest {n}".encode()
+            )
+        )
+    db_user_handler.delete_user(editor_user.id)
+
+    await push_save(admin_user, rom, hashed_file, guests[-1], b"owner")
+
+    assert alive(*guests) == [True, True, True]

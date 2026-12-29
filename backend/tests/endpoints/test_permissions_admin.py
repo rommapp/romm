@@ -3,14 +3,14 @@ end-to-end effect on a member's /permissions/me."""
 
 from unittest.mock import AsyncMock
 
-from tests.auth_helpers import bearer, user_headers
-from tests.factories import make_device_token
+from tests.auth_helpers import bearer, hide, user_headers
+from tests.factories import make_device_token, make_platform, make_rom
 
-from endpoints import permissions as permissions_endpoints
-from handler.database import db_user_handler
+from handler.auth import permission_events
+from handler.database import db_permission_handler, db_user_handler
 from handler.database.base_handler import sync_session
 from handler.database.permissions_handler import DBPermissionsHandler
-from models.permission import PermissionGroup
+from models.permission import PermEntity, PermissionGroup
 
 
 def _fresh_user_auth(user_id):
@@ -203,7 +203,7 @@ def test_a_permission_change_closes_the_users_device_sockets(
 ):
     token, _ = make_device_token(viewer_user, None, scopes="devices.read")
     close = mocker.patch.object(
-        permissions_endpoints, "close_client_token_sockets", AsyncMock()
+        permission_events, "close_client_token_sockets", AsyncMock()
     )
 
     response = client.put(
@@ -234,7 +234,7 @@ def test_a_group_edit_closes_every_members_device_sockets_at_once(
         viewer_token, _ = make_device_token(viewer_user, None, scopes="devices.read")
         editor_token, _ = make_device_token(editor_user, None, scopes="devices.read")
         close = mocker.patch.object(
-            permissions_endpoints, "close_client_token_sockets", AsyncMock()
+            permission_events, "close_client_token_sockets", AsyncMock()
         )
 
         response = client.put(
@@ -249,6 +249,25 @@ def test_a_group_edit_closes_every_members_device_sockets_at_once(
         assert sorted(close.await_args.args[0]) == sorted(
             [viewer_token.id, editor_token.id]
         )
+    finally:
+        _cleanup()
+
+
+def test_hiding_a_game_ends_the_users_play_of_it(
+    mocker, client, access_token, viewer_user
+):
+    close_rooms = mocker.patch.object(
+        permission_events, "close_unplayable_rooms", AsyncMock()
+    )
+    end_streams = mocker.patch.object(permission_events, "enforce_access", AsyncMock())
+    try:
+        client.post(
+            "/api/permissions/hidden",
+            headers=bearer(access_token),
+            json={"entity": "roms", "entity_id": 11, "user_id": viewer_user.id},
+        )
+        close_rooms.assert_awaited_once_with((viewer_user.id,))
+        end_streams.assert_called_once_with((viewer_user.id,))
     finally:
         _cleanup()
 
@@ -339,3 +358,81 @@ def test_delete_group_falls_members_back(client, access_token, viewer_user):
     assert user.permission_group_id is None
     actions, _ = _me_actions(client, viewer_user.id)
     assert "collection.create" in actions  # default viewer behaviour restored
+
+
+def test_hiding_a_platform_covers_every_row_on_its_folder(
+    client, access_token, viewer_user
+):
+    hidden, respelled, spaced, other = (
+        make_platform("gba", fs_slug=fs_slug)
+        for fs_slug in ("gba", "./GBA", " gba", "snes")
+    )
+
+    def change(method: str, entity_id: int) -> list[int]:
+        client.request(
+            method,
+            "/api/permissions/hidden",
+            headers=bearer(access_token),
+            json={
+                "entity": "platforms",
+                "entity_id": entity_id,
+                "user_id": viewer_user.id,
+            },
+        ).raise_for_status()
+        return sorted(_me_actions(client, viewer_user.id)[1]["hidden"]["platforms"])
+
+    shared = sorted([hidden.id, respelled.id, spaced.id])
+    assert change("POST", hidden.id) == shared
+    # A hide on some of the rows is completed, not refused.
+    assert change("POST", spaced.id) == shared
+    assert change("POST", other.id) == sorted([*shared, other.id])
+    assert change("DELETE", respelled.id) == [other.id]
+
+
+def test_hiding_a_rom_covers_the_same_file_on_every_row(
+    client, access_token, viewer_user
+):
+    platform, twin, other = (
+        make_platform("gba", fs_slug=fs_slug) for fs_slug in ("gba", "./gba", "snes")
+    )
+    secret, secret_twin = make_rom(platform, "Secret"), make_rom(twin, "Secret")
+    make_rom(twin, "secret")
+    make_rom(twin, "Open")
+    make_rom(other, "Secret")
+
+    def change(method: str, entity_id: int) -> list[int]:
+        client.request(
+            method,
+            "/api/permissions/hidden",
+            headers=bearer(access_token),
+            json={"entity": "roms", "entity_id": entity_id, "user_id": viewer_user.id},
+        ).raise_for_status()
+        return sorted(_me_actions(client, viewer_user.id)[1]["hidden"]["roms"])
+
+    assert change("POST", secret.id) == sorted([secret.id, secret_twin.id])
+    assert change("DELETE", secret_twin.id) == []
+
+
+def test_a_new_row_for_a_hidden_file_is_hidden_too(viewer_user):
+    platform, twin, other = (
+        make_platform("gba", fs_slug=fs_slug) for fs_slug in ("gba", "./gba", "snes")
+    )
+    secret = make_rom(platform, "Secret")
+    group_id = db_permission_handler.get_default_group_id()
+    hide(PermEntity.ROMS, secret.id, user_id=viewer_user.id)
+    hide(PermEntity.ROMS, secret.id, group_id=group_id)
+
+    added = make_rom(twin, "Secret")
+    make_rom(twin, "secret")
+    make_rom(other, "Secret")
+    # A rescan of a known ROM leaves its hides as they are.
+    db_permission_handler.remove_hidden_entity(
+        PermEntity.ROMS, added.id, group_id=group_id
+    )
+    make_rom(twin, "Secret", id=added.id)
+
+    hidden = db_permission_handler.get_hidden_entities()
+    assert {(h.entity_id, h.user_id, h.group_id) for h in hidden} == {
+        (secret.id, viewer_user.id, None),
+        (added.id, viewer_user.id, None),
+    }

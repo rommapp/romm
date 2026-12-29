@@ -78,6 +78,56 @@ globalThis.BinFile = new Proxy(BaseBinFile, {
   },
 });
 
+// Bytes a parser may read past the end of a patch: some real patches end a
+// little short, or carry a stray byte after their end marker.
+const MAX_OVERRUN = 16;
+// Shorter runs cost less memory as plain arrays than as views.
+const MIN_VIEW_BYTES = 64;
+
+function assertInFile(file, length) {
+  // Written so that a NaN or negative length fails too.
+  if (!(length >= 0 && file.offset + length <= file.fileSize + MAX_OVERRUN)) {
+    throw new Error("The patch ends before the data it declares");
+  }
+}
+
+const readBytes = BaseBinFile.prototype.readBytes;
+BaseBinFile.prototype.readBytes = function (length) {
+  assertInFile(this, length);
+  const end = this.offset + length;
+  if (length < MIN_VIEW_BYTES || end > this.fileSize) {
+    return readBytes.call(this, length);
+  }
+  this._lastRead = this._u8array.subarray(this.offset, end);
+  this.offset = end;
+  return this._lastRead;
+};
+
+// Only the patch is held to its end: formats read a ROM past its own on purpose.
+function boundReads(patchFile) {
+  for (const [name, size] of [
+    ["readU8", 1],
+    ["readU16", 2],
+    ["readU24", 3],
+    ["readU32", 4],
+    ["readU64", 8],
+  ]) {
+    const read = patchFile[name];
+    patchFile[name] = function () {
+      assertInFile(this, size);
+      return read.call(this);
+    };
+  }
+  const skip = patchFile.skip;
+  patchFile.skip = function (length) {
+    // Parsers step back at most over the four bytes they just read.
+    if (!(length >= -4)) {
+      throw new Error("The patch declares a negative length");
+    }
+    skip.call(this, length);
+  };
+}
+
 try {
   // Validate input files exist
   if (!fs.existsSync(romPath)) {
@@ -90,6 +140,9 @@ try {
   // Load files using BinFile (Node.js mode accepts file paths)
   const romFile = new BinFile(romPath);
   const patchFile = new BinFile(patchPath);
+  boundReads(patchFile);
+  // A GBA APS patch checks the ROM in 64 KB blocks, and the last one can be shorter.
+  romFile.readBytes = readBytes;
 
   // Parse the patch format
   const patch = RomPatcher.parsePatchFile(patchFile);

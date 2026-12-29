@@ -3,6 +3,7 @@ from typing import Final
 
 from logger.formatter import (
     STDOUT_ONLY_ATTR,
+    escape_control,
     redact_sensitive,
     resolve_module_name,
     strip_ansi,
@@ -42,12 +43,16 @@ class LogStreamHandler(logging.Handler):
             from utils import json_module
 
             module = resolve_module_name(record)
+            # Each record is an entry of its own, so its newlines can stay.
+            message = escape_control(
+                strip_ansi(record.getMessage()), keep_newlines=True
+            )
             payload = json_module.dumps(
                 {
                     "ts": int(record.created * 1000),
                     "level": record.levelname,
                     "module": module.lower(),
-                    "message": redact_sensitive(strip_ansi(record.getMessage())),
+                    "message": redact_sensitive(message),
                 }
             )
 

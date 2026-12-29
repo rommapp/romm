@@ -8,17 +8,19 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-# Host networking reaches the MariaDB service on localhost. The image
+# Host networking reaches the PostgreSQL service on localhost. The image
 # generates its own auth key and runs its own valkey when none is set.
-# The watchers are off by default; turning them on (and streaming in the
+# The watchers and push-pull are off by default; turning them on (and streaming in the
 # config) means every longrun in the s6 tree is expected up.
 docker run -d --name romm --network host "$@" \
+	-e ROMM_DB_DRIVER=postgresql \
 	-e DB_HOST=127.0.0.1 \
 	-e DB_NAME=romm \
 	-e DB_USER=romm \
 	-e DB_PASSWD=passwd \
 	-e ENABLE_RESCAN_ON_FILESYSTEM_CHANGE=true \
 	-e ENABLE_SYNC_FOLDER_WATCHER=true \
+	-e ENABLE_SYNC_PUSH_PULL=true \
 	-v "${RUNNER_TEMP}/library:/romm/library" \
 	-v "${RUNNER_TEMP}/config:/romm/config" \
 	romm:pr

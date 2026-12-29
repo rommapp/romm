@@ -114,6 +114,7 @@ def test_reset_password_rejects_an_expired_token(client, admin_user: User):
         {"alg": ALGORITHM},
         {
             "sub": admin_user.username,
+            "uid": admin_user.id,
             "type": "reset",
             "jti": "expired",
             "exp": int(time.time()) - 1,
@@ -305,3 +306,60 @@ def test_oidc_endpoints_refuse_when_oidc_is_disabled(client: TestClient, path: s
 
     assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
     assert response.json()["detail"] == "OAuth disabled"
+
+
+def test_changing_the_password_ends_earlier_reset_links(client, admin_user: User):
+    first = auth_handler.generate_password_reset_token(admin_user)
+    second = auth_handler.generate_password_reset_token(admin_user)
+    assert _reset_password(client, second).status_code == status.HTTP_200_OK
+
+    assert _reset_password(client, first, "another_password").status_code == (
+        status.HTTP_400_BAD_REQUEST
+    )
+
+    later = auth_handler.generate_password_reset_token(admin_user)
+    assert _reset_password(client, later).status_code == status.HTTP_200_OK
+
+
+def test_a_reset_link_does_not_follow_its_username_to_another_account(
+    client, admin_user: User, editor_user: User
+):
+    token = auth_handler.generate_password_reset_token(editor_user)
+    db_user_handler.update_user(editor_user.id, {"username": "renamed"})
+    other = db_user_handler.add_user(
+        User(username=editor_user.username, hashed_password="kept")
+    )
+
+    assert _reset_password(client, token).status_code == status.HTTP_400_BAD_REQUEST
+    unchanged = db_user_handler.get_user(other.id)
+    assert unchanged is not None
+    assert unchanged.hashed_password == "kept"
+
+
+# {"alg":"none"} and {"sub":"test_admin"}, with no signature.
+UNSIGNED_TOKEN = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0X2FkbWluIn0."
+
+
+def test_an_unsigned_token_is_refused_as_invalid(client, admin_user: User):
+    reset = _reset_password(client, UNSIGNED_TOKEN)
+    register = client.post(
+        "/api/users/register",
+        json={
+            "username": "someone",
+            "email": "",
+            "password": "a-good-password",
+            "token": UNSIGNED_TOKEN,
+        },
+    )
+    refresh = client.post(
+        "/api/token",
+        data={"grant_type": "refresh_token", "refresh_token": UNSIGNED_TOKEN},
+    )
+    bearer = client.get(
+        "/api/users/me", headers={"Authorization": f"Bearer {UNSIGNED_TOKEN}"}
+    )
+
+    assert reset.status_code == status.HTTP_400_BAD_REQUEST
+    assert register.status_code == status.HTTP_400_BAD_REQUEST
+    assert refresh.status_code == status.HTTP_401_UNAUTHORIZED
+    assert bearer.status_code == status.HTTP_401_UNAUTHORIZED

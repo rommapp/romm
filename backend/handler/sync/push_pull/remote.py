@@ -5,11 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import IO, Protocol
+from typing import IO, Final, Protocol
+
+# How long one sync may keep a device's connection. What it didn't get to is
+# picked up by the next sync, as each save is stored on its own.
+DEVICE_SYNC_SECONDS: Final = 10 * 60
+# Far more than any save folder holds; bounds a hostile server's listing.
+MAX_LIST_ENTRIES: Final = 10_000
 
 
 class RemoteUnreachable(Exception):
-    """The device did not answer, as a device that is switched off does not."""
+    """The device does not answer: it is switched off, or stopped mid-sync."""
 
 
 class RemoteNotFound(Exception):
@@ -17,7 +23,7 @@ class RemoteNotFound(Exception):
 
 
 class RemoteFileTooLarge(Exception):
-    """A download passed the byte limit its caller set."""
+    """A download or a listing passed its limit."""
 
 
 @dataclass(frozen=True)
@@ -31,12 +37,16 @@ class RemoteEntry:
 
 
 class RemoteFs(Protocol):
-    """A connection to a device's files, closed with `close`."""
+    """A connection to a device's files, closed with `close`.
+
+    Every call raises `RemoteUnreachable` once the device stops answering.
+    """
 
     async def list(self, path: str) -> list[RemoteEntry]:
         """The files and folders in `path`, without `.` and `..`.
 
         Raises:
+            RemoteFileTooLarge: It holds more than `MAX_LIST_ENTRIES`.
             RemoteNotFound: `path` is not a directory on the device.
         """
         ...

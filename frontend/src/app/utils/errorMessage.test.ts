@@ -15,6 +15,17 @@ describe("errorMessage", () => {
     );
   });
 
+  it("names each refused value of a request", () => {
+    const refusal = refused([
+      { loc: ["body", "password"], msg: "Too long", type: "value_error" },
+      { loc: ["body", 0], msg: "Not a number" },
+    ]);
+
+    expect(errorMessage(refusal, "Could not save")).toBe(
+      "password: Too long; Not a number",
+    );
+  });
+
   it("puts the fallback in place of axios' generic message", () => {
     expect(errorMessage(refused([{ loc: ["body"] }]), "Could not save")).toBe(
       "Could not save",

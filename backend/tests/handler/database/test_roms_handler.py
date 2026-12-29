@@ -21,6 +21,7 @@ from tests.factories import (
     make_esrb_rated_rom,
     make_platform,
     make_rom,
+    make_rom_file,
     make_save,
     make_state,
 )
@@ -963,6 +964,42 @@ class TestScanFileLoaders:
 
         assert sorted(f.file_name for f in files) == ["disc1.bin", "disc2.bin"]
         assert all(f.rom.full_path == multi_file_rom.full_path for f in files)
+
+    def test_quick_scan_roms_leave_out_missing_and_fileless_roms(
+        self, platform: Platform
+    ):
+        present = make_rom(platform, "Present")
+        make_rom(platform, "Missing", missing_from_fs=True)
+        make_rom(platform, "Physical", is_physical=True)
+        make_rom(platform, "Unlisted")
+
+        roms = db_rom_handler.get_quick_scan_roms(
+            platform.id, ["Present.zip", "Missing.zip", "Physical.zip"]
+        )
+
+        assert [(rom.id, rom.full_path) for rom in roms] == [
+            (present.id, present.full_path)
+        ]
+
+    def test_quick_scan_files_stay_within_the_limit(self, platform: Platform):
+        counts = {"None": 0, "Two": 2, "Four": 4, "One": 1, "Last": 1}
+        roms = {name: make_rom(platform, name) for name in counts}
+        for name, count in counts.items():
+            for i in range(count):
+                make_rom_file(roms[name], f"{i}.bin")
+
+        read: list[dict[int, int]] = []
+        unread = [rom.id for rom in roms.values()]
+        while unread:
+            files, unread = db_rom_handler.get_quick_scan_files(unread, max_files=3)
+            read.append({rom_id: len(rows) for rom_id, rows in files.items()})
+
+        # "Four" never fits, so it is left out.
+        assert read == [
+            {roms["Two"].id: 2},
+            {},
+            {roms["One"].id: 1, roms["Last"].id: 1},
+        ]
 
 
 class TestSyncRomFilesWithReusedRows:

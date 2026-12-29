@@ -15,6 +15,7 @@ romm-init            oneshot   banner, OTEL detection, ROMM_AUTH_SECRET_KEY, syn
                   │       └── romm-nginx           longrun   reverse proxy on ROMM_PORT
                   ├── romm-rq-worker       longrun   high, default and low queues
                   ├── romm-rq-scan-worker  longrun   scans queue
+                  ├── romm-rq-sync-worker  longrun   sync queue (ENABLE_SYNC_PUSH_PULL)
                   ├── romm-rq-streaming-worker  longrun   streaming queue (only with streaming enabled)
                   ├── romm-rq-cron         longrun   periodic tasks from tasks/cron_config.py
                   ├── romm-watcher         longrun   (ENABLE_RESCAN_ON_FILESYSTEM_CHANGE)
@@ -54,8 +55,10 @@ s6 must be PID 1, so the container can't run under `--init` (`init: true` in Com
 Registered in `main.py`. Starlette runs the last-registered middleware outermost, so a request passes through them in this order:
 
 ```text
-Request → Context Vars → Session (Redis) → Authentication → CSRF → Upload size limits → CORS → Endpoint
+Request → Context Vars → Session (Redis) → Authentication → CSRF → Body size limits → CORS → Endpoint
 ```
+
+`BodySizeLimitMiddleware` bounds every API body. A route that takes files goes in `OWN_LIMIT_PATHS` beside it, with a limit of its own in `main.py`.
 
 ## Job queues
 
@@ -67,13 +70,14 @@ Jobs run on RQ (`handler/redis_handler.py`):
 | `default_queue`   | Standard background work                       |
 | `low_prio_queue`  | Cleanups, conversions, metadata refreshes      |
 | `scan_queue`      | Library scans, consumed by a worker of its own |
+| `sync_queue`      | Push-pull syncs, on a worker of their own      |
 | `streaming_queue` | Reaper, exit saves; worker if streaming is on  |
 
 ## Scheduled tasks
 
 Scheduled tasks are declared in `tasks/registry.py` and registered with RQ's cron scheduler by `tasks/cron_config.py`, which the `rq cron` process loads at start. The registry holds each task's `TaskSpec` (title, schedule, queue, timeout) and the dotted path to the `Task` that runs it, which `get_task` imports only when a job runs. The scheduler, the tasks API and the worker's failure reporting read specs alone, so they never load task code. A task is registered only when it is enabled and has a cron string, so turning one off takes effect at the next restart, with nothing to unschedule. Each task's toggle and default schedule are in its spec and in `env.template`. Delayed jobs, which is how the filesystem watcher defers a rescan, are released by the worker itself (`--with-scheduler`).
 
-Everything is registered on `low_prio_queue`. A scan is registered as a dispatch job that enqueues the real scan onto `scan_queue`, because cron can attach no failure callback and a scan needs one to report a worker that died mid-scan.
+Everything is registered on `low_prio_queue`, except the push-pull sync (`sync_queue`) and the streaming reaper (`streaming_queue`). A scan is registered as a dispatch job that enqueues the real scan onto `scan_queue`, because cron can attach no failure callback and a scan needs one to report a worker that died mid-scan.
 
 ## Manual tasks
 

@@ -1,8 +1,10 @@
+import asyncio
 import io
 import zipfile
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -625,6 +627,15 @@ class TestWritesDuringSync:
         assert slot_versions(admin_user, zelda) == []
 
 
+def test_a_stored_deflate64_save_is_not_sent(psp: Platform, tmp_path: Path):
+    path = tmp_path / "save.zip"
+    with zipfile.ZipFile(path, "w", 9) as zf:
+        zf.writestr(f"{FOLDER}/DATA.BIN", b"data" * 100)
+
+    with pytest.raises(engine.SaveInvalid, match="Deflate64"):
+        engine._stored_members(str(path), FOLDER, psp_dir(psp))
+
+
 class TestFolders:
     async def test_pulls_a_folder_as_one_zipped_version(
         self, device, remote, psp, gta, admin_user
@@ -843,6 +854,53 @@ class TestSyncDevice:
             user_id=device.user_id, device_id=device.id
         )
         assert session.status == SyncSessionStatus.FAILED
+
+    async def test_a_sync_past_its_time_is_stopped(
+        self, device, connect, remote, gba, zelda, monkeypatch
+    ):
+        async def never(_path: str) -> None:
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(engine, "DEVICE_SYNC_SECONDS", 0.05)
+        monkeypatch.setattr(remote, "list", never)
+
+        async with asyncio.timeout(5):
+            result = await sync_device(device)
+
+        assert result["status"] == "failed"
+        assert result["error"].startswith("Stopped after")
+        [session] = db_sync_session_handler.get_sessions(user_id=device.user_id)
+        assert session.status == SyncSessionStatus.FAILED
+        assert remote.closed
+        # The next sync may start at once.
+        monkeypatch.undo()
+        assert not await async_cache.keys(f"{CACHE_PREFIX}:lock:*")
+
+    async def test_a_device_that_stops_answering_ends_the_sync(
+        self, device, connect, remote, gba, zelda, monkeypatch
+    ):
+        for index in range(3):
+            remote.add_file(f"{GBA_DIR}/Zelda ({index}).srm", b"save")
+        stat = AsyncMock(side_effect=RemoteUnreachable("gone"))
+        monkeypatch.setattr(remote, "stat", stat)
+        monkeypatch.setattr(SaveLocation, "match_rom", AsyncMock(return_value=zelda))
+
+        result = await sync_device(device)
+
+        assert result["status"] == "failed"
+        stat.assert_awaited_once()
+
+    async def test_refuses_more_saves_than_one_sync_takes(
+        self, device, connect, remote, gba, zelda, monkeypatch
+    ):
+        monkeypatch.setattr(engine, "_MAX_SYNC_ENTRIES", 2)
+        for index in range(3):
+            remote.add_file(f"{GBA_DIR}/{index}.srm", b"save")
+
+        result = await sync_device(device)
+
+        assert result["status"] == "failed"
+        assert "saves" in result["error"]
 
     async def test_refuses_a_second_sync_of_the_same_host(self, device, connect, gba):
         await async_cache.set(f"{CACHE_PREFIX}:lock:ssh:deck.local:22:root", "1")

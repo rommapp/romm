@@ -64,7 +64,7 @@ def upgrade() -> None:
                 unique=True,
                 if_not_exists=True,
             )
-        # 0091 made this index unique; the digest carries that role now.
+        # The digest index keeps paths unique, so this lookup index must not be unique.
         if LOOKUP_INDEX_NAME not in indexes or indexes[LOOKUP_INDEX_NAME]["unique"]:
             batch_op.drop_index(LOOKUP_INDEX_NAME, if_exists=True)
             batch_op.create_index(

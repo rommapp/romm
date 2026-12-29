@@ -1,0 +1,29 @@
+"""Run a command for each batch of file changes: `run_on_change.py FOLDER COMMAND [ARG ...]`."""
+
+import json
+import subprocess  # trunk-ignore(bandit/B404)
+import sys
+from pathlib import Path
+from typing import Any
+
+
+def read_changes() -> list[Any]:
+    """The `(event, path)` pairs this process was run for."""
+    changes: list[Any] = json.load(sys.stdin)
+    return changes
+
+
+def run_on_change(folder: str, command: list[str]) -> None:
+    """Run `command` for each batch of changes, for as long as this process lives."""
+    # Imported here, as the command reads its changes through this module.
+    from watchfiles import watch
+
+    for changes in watch(Path(folder).resolve(strict=True), raise_interrupt=False):
+        batch = json.dumps([(change.raw_str(), path) for change, path in changes])
+        # A command that fails has logged why, and the next batch still gets its turn.
+        # trunk-ignore(bandit/B603): the command is this process's own argument.
+        subprocess.run(command, input=batch.encode(), check=False)
+
+
+if __name__ == "__main__":
+    run_on_change(sys.argv[1], sys.argv[2:])

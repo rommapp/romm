@@ -7,10 +7,10 @@ a patch file to a ROM file.
 import asyncio
 import copy
 import json
+import resource
 import shutil
 import time
 import zipfile
-import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from config import (
     ROM_PATCHER_MAX_FILE_SIZE_BYTES,
     ROM_PATCHER_TIMEOUT,
 )
+from logger.logger import log
 from utils.archives import (
     FILE_READ_CHUNK_SIZE,
     ArchiveReadError,
@@ -30,6 +31,7 @@ from utils.archives import (
     read_zip_archive_files,
 )
 from utils.filesystem import archive_suffix
+from utils.zip_bounds import ZIP_MEMBER_ERRORS
 
 PATCHER_SCRIPT = Path(__file__).parent / "patcher.js"
 
@@ -57,6 +59,13 @@ def is_patch_file_name(file_name: str) -> bool:
 # Hacks may double a ROM or expand a small one to its console's largest
 # cartridge, but never further; the patch's own declared size is not trusted.
 MIN_PATCH_OUTPUT_GROWTH_BYTES = 64 * 1024 * 1024
+
+# What Node needs besides the files it loads. It maps over half of this at start,
+# and touches little of it.
+_PATCHER_BASE_MEMORY_BYTES = 1024 * 1024 * 1024
+# RomPatcher.js keeps a patch as one JavaScript object per change, so one made of
+# tiny changes takes many times its size.
+_PATCHER_MEMORY_PER_PATCH_BYTE = 96
 
 # Exit code patcher.js uses when the patch declares too large an output.
 _OUTPUT_TOO_LARGE_EXIT_CODE = 3
@@ -203,7 +212,7 @@ def _extract_zip_member(
         raise
     # Looked up at raise time: several test modules reload zipfile, which
     # rebinds BadZipFile and would let it escape a module-level tuple.
-    except (EOFError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as e:
+    except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS) as e:
         raise PatcherInputError("The ROM archive could not be read") from e
 
     try:
@@ -245,7 +254,7 @@ def _read_zip_entry(
         with archive.open(entry, "r") as source:
             while chunk := source.read(FILE_READ_CHUNK_SIZE):
                 yield chunk
-    except (EOFError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as e:
+    except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS) as e:
         raise PatcherInputError("The ROM archive could not be read") from e
 
 
@@ -258,7 +267,7 @@ def _rebuild_zip(
 ) -> None:
     try:
         source_archive = zipfile.ZipFile(archive_path, "r")
-    except (EOFError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as e:
+    except (zipfile.BadZipFile, *ZIP_MEMBER_ERRORS) as e:
         raise PatcherInputError("The ROM archive could not be read") from e
 
     try:
@@ -294,6 +303,28 @@ def _rebuild_zip(
         raise
 
 
+def _patcher_memory_limit(rom_size: int, patch_size: int) -> int:
+    """Bytes of memory the patcher may allocate for files of these sizes."""
+    return (
+        _PATCHER_BASE_MEMORY_BYTES
+        + rom_size
+        + max_patch_output_size(rom_size)
+        + patch_size * _PATCHER_MEMORY_PER_PATCH_BYTE
+    )
+
+
+def _limit_memory(pid: int, limit: int) -> None:
+    """Cap the memory a running child process can allocate, where the OS can."""
+    # macOS has no prlimit.
+    if not hasattr(resource, "prlimit"):
+        return
+    try:
+        # RLIMIT_AS would also count address space V8 reserves and never uses.
+        resource.prlimit(pid, resource.RLIMIT_DATA, (limit, limit))
+    except (OSError, ValueError) as e:
+        log.warning(f"Could not limit the patcher's memory: {e}")
+
+
 async def _apply_binary_patch(
     rom_path: Path, patch_path: Path, output_path: Path
 ) -> bool:
@@ -308,6 +339,7 @@ async def _apply_binary_patch(
     declares an output larger than :func:`max_patch_output_size` allows.
     """
     rom_size = (await AnyioPath(rom_path).stat()).st_size
+    patch_size = (await AnyioPath(patch_path).stat()).st_size
     proc = await asyncio.create_subprocess_exec(
         "node",
         str(PATCHER_SCRIPT),
@@ -318,10 +350,14 @@ async def _apply_binary_patch(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+    _limit_memory(proc.pid, _patcher_memory_limit(rom_size, patch_size))
     try:
         stdout, stderr = await asyncio.wait_for(
             proc.communicate(), timeout=ROM_PATCHER_TIMEOUT
         )
+    except asyncio.CancelledError:
+        proc.kill()
+        raise
     except TimeoutError as e:
         proc.kill()
         await proc.wait()

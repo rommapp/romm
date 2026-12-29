@@ -24,6 +24,13 @@ async def _members(key: str) -> set[str]:
     return {as_text(member) for member in await async_cache.smembers(key)}
 
 
+def _rooms(enter_room: AsyncMock) -> list[str]:
+    assert all(
+        call.kwargs == {"namespace": NAMESPACE} for call in enter_room.await_args_list
+    )
+    return [call.args[1] for call in enter_room.await_args_list]
+
+
 @pytest.fixture
 def socket_session(mocker) -> dict[str, Any]:
     stored: dict[str, Any] = {}
@@ -81,47 +88,33 @@ class TestConnect:
 
         await devices.connect("sid-1", {}, {"token": raw})
 
-        enter_room.assert_awaited_once_with(
-            "sid-1", "device:dev-socket", namespace=NAMESPACE
-        )
+        assert "device:dev-socket" in _rooms(enter_room)
         assert socket_session == {
             devices.CLIENT_TOKEN_ID_KEY: token.id,
             devices.DEVICE_ID_KEY: "dev-socket",
         }
 
-    async def test_joins_the_owners_rooms_its_scopes_cover(
+    async def test_joins_only_the_owners_rooms_its_scopes_cover(
         self, enter_room, admin_user, device_token
     ):
-        _, raw = device_token(admin_user, scopes="devices.read me.read roms.user.read")
+        _, raw = device_token(admin_user, scopes="devices.read me.read")
 
         await devices.connect("sid-1", {}, {"token": raw})
 
-        assert [c.args[1] for c in enter_room.await_args_list] == [
+        assert set(_rooms(enter_room)) == {
             "device:dev-socket",
-            f"user:{admin_user.id}",
-            f"activity:user:{admin_user.id}",
-        ]
-        assert all(
-            c.kwargs == {"namespace": NAMESPACE} for c in enter_room.await_args_list
-        )
-
-    async def test_skips_the_owners_rooms_without_their_scopes(
-        self, enter_room, admin_user, device_token
-    ):
-        _, raw = device_token(admin_user, scopes="devices.read roms.read")
-
-        await devices.connect("sid-1", {}, {"token": raw})
-
-        enter_room.assert_awaited_once_with(
-            "sid-1", "device:dev-socket", namespace=NAMESPACE
-        )
+            f"devices.read:user:{admin_user.id}",
+            f"me.read:user:{admin_user.id}",
+            "devices.read:device:dev-socket",
+            "me.read:device:dev-socket",
+        }
 
     async def test_accepts_a_bearer_header(self, enter_room, admin_user, device_token):
         _, raw = device_token(admin_user)
 
         await devices.connect("sid-1", {"HTTP_AUTHORIZATION": f"Bearer {raw}"}, None)
 
-        enter_room.assert_awaited_once()
+        assert "device:dev-socket" in _rooms(enter_room)
 
     async def test_tracks_the_socket_for_revocation_and_presence(
         self, enter_room, admin_user, device_token
@@ -462,5 +455,5 @@ class TestEmit:
         assert payload["id"] == "r1"
         assert [c.kwargs for c in manager.emit.await_args_list] == [
             {"room": "user:5"},
-            {"room": "user:5", "namespace": NAMESPACE},
+            {"room": "roms.read:user:5", "namespace": NAMESPACE},
         ]

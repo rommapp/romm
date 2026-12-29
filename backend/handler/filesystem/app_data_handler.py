@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,6 +31,7 @@ APP_DATA_MAX_VALUE_BYTES: Final = min(
 )
 
 _NAME_RE: Final = re.compile(APP_DATA_NAME_PATTERN)
+_HASH_RE: Final = re.compile(APP_DATA_HASH_PATTERN)
 
 
 class AppDataPreconditionFailed(Exception):
@@ -72,21 +73,40 @@ def etag_matches(header: str, content_hash: str | None) -> bool:
 
 
 class FSAppDataHandler:
-    """Per-user app data, one file per key under the user's assets folder."""
+    """Per-user app data, one file per key under the user's assets folder.
+
+    A value whose hash a save records is also kept as a pinned copy named by that hash.
+    """
 
     def __init__(self, assets: FSAssetsHandler) -> None:
         self._assets = assets
         self._locks: dict[int, asyncio.Lock] = {}
+        self._pin_locks: dict[int, asyncio.Lock] = {}
 
     # Serializes a user's writes within this process only; across workers they are best effort.
     def _lock(self, user: User) -> asyncio.Lock:
         return self._locks.setdefault(user.id, asyncio.Lock())
+
+    # Serializes a user's pins and releases, within this process only like writes.
+    def pin_lock(self, user: User) -> asyncio.Lock:
+        return self._pin_locks.setdefault(user.id, asyncio.Lock())
 
     def _root_path(self, user: User) -> str:
         return os.path.join(self._assets.user_folder_path(user), "appdata")
 
     def _root(self, user: User) -> Path:
         return self._assets.validate_path(self._root_path(user))
+
+    def _pinned_root_path(self, user: User) -> str:
+        return os.path.join(self._assets.user_folder_path(user), "appdata_pinned")
+
+    def _pinned_root(self, user: User) -> AnyioPath:
+        return AnyioPath(self._assets.validate_path(self._pinned_root_path(user)))
+
+    def _pinned_file(self, user: User, content_hash: str) -> AnyioPath:
+        if not _HASH_RE.fullmatch(content_hash):
+            raise ValueError("The content hash is not an MD5.")
+        return self._pinned_root(user) / content_hash
 
     def _file(self, user: User, namespace: str, key: str) -> Path:
         if not _is_name(namespace, APP_DATA_NAMESPACE_MAX_LENGTH) or not _is_name(
@@ -222,4 +242,53 @@ class FSAppDataHandler:
         async with self._lock(user):
             with suppress(FileNotFoundError):
                 await self._assets.remove_directory(self._root_path(user))
+        async with self.pin_lock(user):
+            with suppress(FileNotFoundError):
+                await self._assets.remove_directory(self._pinned_root_path(user))
         self._locks.pop(user.id, None)
+        self._pin_locks.pop(user.id, None)
+
+    async def pinned_sizes(self, user: User) -> dict[str, int]:
+        """Return the size in bytes of each pinned copy, keyed by content hash."""
+        root = self._pinned_root(user)
+        sizes: dict[str, int] = {}
+        if not await root.is_dir():
+            return sizes
+        async for file in root.iterdir():
+            if _HASH_RE.fullmatch(file.name):
+                with suppress(FileNotFoundError):
+                    sizes[file.name] = (await file.stat()).st_size
+        return sizes
+
+    async def is_pinned(self, user: User, content_hash: str) -> bool:
+        return await self._pinned_file(user, content_hash).is_file()
+
+    async def read_pinned(self, user: User, content_hash: str) -> bytes | None:
+        try:
+            return await self._pinned_file(user, content_hash).read_bytes()
+        except (FileNotFoundError, IsADirectoryError):
+            return None
+
+    async def pin(self, user: User, content_hash: str) -> bool:
+        """Copy the current value with this hash, and return whether a copy is kept."""
+        pinned = await self.pinned_sizes(user)
+        if content_hash in pinned:
+            return True
+        # Pinned copies get the same limits as current values, counted separately.
+        if len(pinned) >= APP_DATA_MAX_USER_ENTRIES:
+            return False
+        async for file in self._files(user):
+            loaded = await self._load(Path(file), file.parent.name, file.name)
+            if loaded and loaded[1].content_hash == content_hash:
+                data = loaded[0]
+                break
+        else:
+            return False
+        if sum(pinned.values()) + len(data) > APPDATA_MAX_USER_BYTES:
+            return False
+        await self._assets.write_file(data, self._pinned_root_path(user), content_hash)
+        return True
+
+    async def unpin(self, user: User, content_hashes: Iterable[str]) -> None:
+        for content_hash in content_hashes:
+            await self._pinned_file(user, content_hash).unlink(missing_ok=True)

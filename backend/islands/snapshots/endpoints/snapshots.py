@@ -14,6 +14,7 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    field_validator,
     model_validator,
 )
 from starlette.datastructures import UploadFile
@@ -37,6 +38,7 @@ from handler.filesystem.assets_handler import (
     check_upload,
     save_shape_of,
 )
+from handler.middleware.upload_size_middleware import MAX_BODY_BYTES
 from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.content.manifest import CARRY, Manifest, SaveEntry
 from islands.snapshots.content.neutral import NeutralUnitRejected, check_neutral_unit
@@ -81,8 +83,10 @@ from models.rom import Rom, RomFile
 from models.snapshot import STATE_SLOT_MAX_LENGTH, Snapshot, SnapshotKind
 from models.user import User
 from utils.auth import create_or_find_web_device, require_device, token_device_id
+from utils.json_module import loads_strict
 from utils.router import APIRouter
 from utils.uploads import check_asset_upload_size, check_emulator_folder_name
+from utils.validation import MAX_LIST_VALUES
 
 router = APIRouter(prefix="/snapshots", tags=["snapshots"])
 
@@ -206,6 +210,13 @@ class ManifestPayload(ChannelKeyPayload):
         default=None, max_length=EMULATOR_VERSION_MAX_LENGTH
     )
 
+    @field_validator("states")
+    @classmethod
+    def _bank_size(cls, value: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        if sum(map(len, value.values())) > MAX_LIST_VALUES:
+            raise ValueError(f"a snapshot holds at most {MAX_LIST_VALUES} states")
+        return value
+
     def to_manifest(
         self, copied: SaveEntry | None = None, source: Save | None = None
     ) -> Manifest:
@@ -269,8 +280,12 @@ def rom_hidden(request: Request, rom_id: int | None) -> bool:
 
 
 def readable_channel(request: Request, channel: Channel) -> bool:
-    return (channel.user_id == request.user.id or channel.is_public) and not rom_hidden(
-        request, channel.rom_id
+    # A detached channel has no ROM left to check, but keeps its platform.
+    hidden_platform_ids = get_rom_visibility_filter(request).hidden_platform_ids
+    return (
+        channel.readable_by(request.user.id)
+        and channel.platform_id not in hidden_platform_ids
+        and not rom_hidden(request, channel.rom_id)
     )
 
 
@@ -332,8 +347,10 @@ def _readable_snapshot_or_404(
         if snapshot.channel_id
         else None
     )
-    if not snapshot.readable_by(request.user.id, channel) or rom_hidden(
-        request, snapshot.rom_id
+    if (
+        not snapshot.readable_by(request.user.id, channel)
+        or (channel is not None and not readable_channel(request, channel))
+        or rom_hidden(request, snapshot.rom_id)
     ):
         raise _not_found()
     return snapshot, channel
@@ -515,11 +532,11 @@ def _unprocessable(key: str, reason: str) -> HTTPException:
     )
 
 
-def _upload_members(key: str, upload: UploadFile) -> tuple[list[str], bool]:
+async def _upload_members(key: str, upload: UploadFile) -> tuple[list[str], bool]:
     """The upload's archive entries, or its own name for a raw file, and
     whether it is an archive."""
     try:
-        names = check_upload(upload.file)
+        names = await asyncio.to_thread(check_upload, upload.file)
     except UnsafeArchive as exc:
         raise _unprocessable(key, str(exc)) from exc
     if names is None:
@@ -532,17 +549,22 @@ async def _read_push(
 ) -> tuple[ManifestPayload, dict[str, UploadPart], list[str]]:
     """The push's manifest, its content parts, and the save part's members."""
     form = await request.form()
-    raw = form.get("manifest")
-    if not isinstance(raw, str):
-        if raw is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="A manifest part is required",
-            )
-        raw = (await raw.read()).decode()
+    part = form.get("manifest")
+    if part is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A manifest part is required",
+        )
+    # The form parser holds a text part to the same size, but not a file part.
+    raw = part if isinstance(part, str) else await part.read(MAX_BODY_BYTES + 1)
+    if len(raw) > MAX_BODY_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"The manifest exceeds the maximum allowed size of {MAX_BODY_BYTES} bytes",
+        )
     try:
-        payload = ManifestPayload.model_validate(json.loads(raw))
-    except (json.JSONDecodeError, ValidationError) as exc:
+        payload = ManifestPayload.model_validate(loads_strict(raw))
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
@@ -586,7 +608,7 @@ async def _read_push(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown part {key}"
             )
-        members, archived = _upload_members(key, upload)
+        members, archived = await _upload_members(key, upload)
         if key == SAVE_PART:
             save_members, save_archived = members, archived
         screenshot = uploads.get(

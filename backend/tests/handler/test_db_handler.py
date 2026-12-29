@@ -8,6 +8,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import Dialect
 from sqlalchemy.exc import IntegrityError
 from tests.factories import (
+    make_firmware,
     make_platform,
     make_rom,
     make_save,
@@ -19,6 +20,7 @@ from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 from handler.auth.base_handler import auth_handler
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
+    db_firmware_handler,
     db_platform_handler,
     db_rom_handler,
     db_save_handler,
@@ -46,6 +48,53 @@ def test_platforms():
     db_platform_handler.mark_missing_platforms([])
     platforms = db_platform_handler.get_platforms()
     assert len(platforms) == 1
+
+
+LONG_AGO = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+
+def test_mark_missing_platforms_writes_only_rows_that_change():
+    # A client syncing by `updated_after` must not download flagged rows again.
+    gone = make_platform("gone", missing_from_fs=True, updated_at=LONG_AGO)
+    newly_gone = make_platform("newly-gone", updated_at=LONG_AGO)
+    kept = make_platform("kept", updated_at=LONG_AGO)
+    roms = [
+        make_rom(platform, name, missing_from_fs=missing, updated_at=LONG_AGO)
+        for platform, name, missing in [
+            (gone, "Old", True),
+            (gone, "New", False),
+            (newly_gone, "Game", False),
+            (kept, "Game", False),
+        ]
+    ]
+
+    returned = db_platform_handler.mark_missing_platforms(["kept"])
+
+    assert [(p.fs_slug, p.missing_from_fs) for p in returned] == [
+        ("gone", True),
+        ("newly-gone", True),
+    ]
+    with sync_session() as session:
+        platforms = [session.get_one(Platform, p.id) for p in (gone, newly_gone, kept)]
+        assert [p.missing_from_fs for p in platforms] == [True, True, False]
+        assert [p.updated_at.year > 2020 for p in platforms] == [False, True, False]
+        stored = [session.get_one(Rom, rom.id) for rom in roms]
+        assert [r.missing_from_fs for r in stored] == [True, True, True, False]
+        assert [r.updated_at.year > 2020 for r in stored] == [False, True, True, False]
+
+
+def test_mark_missing_firmware_writes_only_rows_that_change():
+    platform = make_platform("gone")
+    make_firmware(platform, "a.bin", missing=True, updated_at=LONG_AGO)
+    make_firmware(platform, "b.bin", updated_at=LONG_AGO)
+
+    db_firmware_handler.mark_missing_firmware(platform.id, [])
+    # The rows it returns are read before the write.
+    returned = db_firmware_handler.mark_missing_firmware(platform.id, [])
+
+    assert [
+        (f.file_name, f.missing_from_fs, f.updated_at.year > 2020) for f in returned
+    ] == [("a.bin", True, False), ("b.bin", True, True)]
 
 
 FILELESS_KINDS = pytest.mark.parametrize(

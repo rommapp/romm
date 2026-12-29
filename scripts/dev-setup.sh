@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the pinned toolchain and project dependencies, skipping satisfied steps.
-# --db also installs and starts MariaDB with the pytest database (Debian/Ubuntu).
+# --db also installs and starts PostgreSQL with the pytest database (Debian/Ubuntu).
+# --mariadb does the same for MariaDB.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,11 +10,13 @@ mkdir -p "${LOCAL_BIN}"
 export PATH="${LOCAL_BIN}:${PATH}:/usr/sbin:/sbin"
 
 with_db=false
+with_mariadb=false
 for arg in "$@"; do
 	case "${arg}" in
 	--db) with_db=true ;;
+	--mariadb) with_mariadb=true ;;
 	*)
-		echo "usage: scripts/dev-setup.sh [--db]" >&2
+		echo "usage: scripts/dev-setup.sh [--db] [--mariadb]" >&2
 		exit 2
 		;;
 	esac
@@ -147,6 +150,16 @@ setup_trunk() {
 }
 
 setup_db() {
+	apt_install postgresql
+	if ! pg_isready -q; then
+		log "Starting PostgreSQL"
+		as_root service postgresql start >/dev/null
+	fi
+	# Piped, since the postgres user may not be able to read the checkout.
+	as_root su postgres -c "psql -q -v ON_ERROR_STOP=1" <"${ROOT}/backend/romm_test/setup_postgresql.sql"
+}
+
+setup_mariadb() {
 	apt_install mariadb-server
 	if ! mariadb-admin ping --silent >/dev/null 2>&1; then
 		log "Starting MariaDB"
@@ -161,6 +174,7 @@ setup_node
 setup_frontend
 setup_trunk
 if [[ ${with_db} == true ]]; then setup_db; fi
+if [[ ${with_mariadb} == true ]]; then setup_mariadb; fi
 
 uv_version="$(uv --version)"
 python_version="$(cd "${ROOT}" && uv run --quiet python --version)"

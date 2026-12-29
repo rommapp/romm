@@ -90,6 +90,20 @@ class DBScreenshotsHandler(DBBaseHandler):
         return session.scalars(query.limit(1)).first()
 
     @begin_session
+    def has_screenshot_named(
+        self,
+        user_id: int,
+        rom_id: int,
+        file_name: str,
+        session: Session = INJECTED_SESSION,
+    ) -> bool:
+        """Whether the user has a screenshot of the ROM under exactly this file name."""
+        query = select(Screenshot.id).filter_by(
+            user_id=user_id, rom_id=rom_id, file_name=file_name
+        )
+        return session.scalar(query.limit(1)) is not None
+
+    @begin_session
     def get_screenshot_by_id(
         self,
         id: int,

@@ -67,15 +67,20 @@ def _disc_order(file: RomFile) -> tuple[bool, int, str]:
     return (number is None, number or 0, file.file_name)
 
 
+# Far above any real playlist, whose lines are a few disc names.
+_MAX_PLAYLIST_CHARS = 1024 * 1024
+
+
 def _playlist_entries(m3u_path: Path) -> list[list[Path]] | None:
     """Each disc line's possible paths, literal first since a POSIX name may
     hold the backslashes Windows playlists separate folders with."""
     try:
-        lines = m3u_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        with m3u_path.open(encoding="utf-8-sig", errors="replace") as playlist:
+            lines = playlist.read(_MAX_PLAYLIST_CHARS).splitlines()
     except OSError:
         return None
     entries = []
-    for line in lines:
+    for line in dict.fromkeys(lines):
         entry = line.strip()
         if not entry or entry.startswith("#"):
             continue

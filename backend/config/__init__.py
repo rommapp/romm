@@ -36,6 +36,9 @@ def _get_env_set(var: str, fallback: str | None = None) -> frozenset[str]:
 ROMM_BASE_URL: Final[str] = _get_env("ROMM_BASE_URL", "http://0.0.0.0")
 ROMM_PORT: Final[int] = safe_int(_get_env("ROMM_PORT"), 8080)
 
+# The largest Socket.IO message a client may send, attachments included.
+MAX_SOCKET_MESSAGE_BYTES: Final = 1_000_000
+
 # GUNICORN
 DEV_MODE: Final[bool] = safe_str_to_bool(_get_env("DEV_MODE"))
 DEV_HOST: Final[str] = _get_env("DEV_HOST", "127.0.0.1")
@@ -95,12 +98,15 @@ ROM_CONVERTO_CACHE_PATH: Final[str] = f"{CACHE_BASE_PATH}/converts"
 
 # DATABASE
 DB_HOST: Final[str | None] = _get_env("DB_HOST")
-DB_PORT: Final[int] = safe_int(_get_env("DB_PORT"), 3306)
 DB_USER: Final[str | None] = _get_env("DB_USER")
 DB_PASSWD: Final[str | None] = _get_env("DB_PASSWD")
 DB_NAME: Final[str] = _get_env("DB_NAME", "romm")
 DB_QUERY_JSON: Final[str | None] = _get_env("DB_QUERY_JSON")
+# An unset driver stays MariaDB, which installs that predate the setting run on.
 ROMM_DB_DRIVER: Final[str] = _get_env("ROMM_DB_DRIVER", "mariadb")
+DB_PORT: Final[int] = safe_int(
+    _get_env("DB_PORT"), 5432 if ROMM_DB_DRIVER == "postgresql" else 3306
+)
 # Kept under the idle `wait_timeout` a host may impose; -1 never recycles.
 DB_POOL_RECYCLE_SECONDS: Final[int] = safe_int(_get_env("DB_POOL_RECYCLE_SECONDS"), 300)
 
@@ -524,7 +530,7 @@ MAX_AUTOCLEANUP_LIMIT: Final[int] = max(
 )
 # Versions the server keeps per save slot whatever the client asks; 0 disables.
 MAX_SAVES_PER_SLOT: Final[int] = max(0, safe_int(_get_env("MAX_SAVES_PER_SLOT"), 50))
-# Snapshots each save channel keeps, current included and pinned ones uncounted.
+# Snapshots each author keeps in a save channel. The current one counts, pinned ones don't.
 SNAPSHOT_RETENTION: Final[int] = max(1, safe_int(_get_env("SNAPSHOT_RETENTION"), 10))
 # Days a branch a stale push left behind is kept, pinned ones excepted.
 SNAPSHOT_BRANCH_LIFETIME_DAYS: Final[int] = max(

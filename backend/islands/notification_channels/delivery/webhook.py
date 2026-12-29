@@ -13,7 +13,7 @@ import httpx2
 from config import has_proxy_env
 from islands.notification_channels.config import WebhookConfig
 from utils.context import create_httpx_async_client
-from utils.ssrf import validate_url_for_http_request
+from utils.ssrf import validate_url_for_http_request, validate_url_syntax
 from utils.validation import ValidationError
 
 from .messages import OutboundMessage
@@ -58,11 +58,12 @@ def check_url(url: str, allow_private: bool) -> None:
         port_ok = False
     if not port_ok:
         raise ValueError("The URL's port isn't valid")
-    if not allow_private:
-        try:
+    try:
+        validate_url_syntax(url)
+        if not allow_private:
             validate_url_for_http_request(url, allowlist=NO_INTERNAL_ORIGINS)
-        except ValidationError as exc:
-            raise ValueError(exc.message) from exc
+    except ValidationError as exc:
+        raise ValueError(exc.message) from exc
 
 
 def _json_payload(message: OutboundMessage) -> dict[str, Any]:
@@ -150,6 +151,6 @@ async def send(
         ) from exc
     except ValidationError as exc:
         raise WebhookError(exc.message) from exc
-    except httpx2.HTTPError as exc:
+    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
         reason = str(exc) or type(exc).__name__
         raise WebhookError(f"Could not reach {host}: {reason}") from exc

@@ -37,6 +37,7 @@ import type { Events } from "@/app/types/emitter";
 import type { UserItem } from "@/app/types/user";
 import { formatTimestamp, getRoleIcon } from "@/app/utils";
 import { needsCurrentPassword } from "@/app/utils/currentPassword";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { userAvatarUrl } from "@/app/utils/userAvatar";
 import { RButton, RIcon, RSkeletonBlock, RTag, RTextField } from "@/lib";
 
@@ -143,14 +144,9 @@ async function applyChanges() {
     if (userToEdit.value) snapshot(userToEdit.value);
     userToEdit.value.avatar = undefined;
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-edit-user", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

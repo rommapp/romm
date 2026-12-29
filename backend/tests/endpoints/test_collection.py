@@ -815,12 +815,17 @@ class TestArtworkUpload:
         assert file_ext == "png"
 
 
-class TestLocalFileCoverUrl:
+class TestCoverUrl:
     @pytest.mark.parametrize(
-        "url_cover", ["file://n64/cover.png", "launchbox-file://Images/a.png"]
+        "url_cover",
+        [
+            "file://n64/cover.png",
+            "launchbox-file://Images/a.png",
+            "\thttps://example.com/cover.png",
+        ],
     )
     @patch.object(FSResourcesHandler, "get_cover", new_callable=AsyncMock)
-    def test_add_collection_rejects_local_file_url(
+    def test_add_collection_rejects_a_url_it_cant_fetch(
         self,
         get_cover_mock: AsyncMock,
         client,
@@ -843,10 +848,15 @@ class TestLocalFileCoverUrl:
         )
 
     @pytest.mark.parametrize(
-        "url_cover", ["file://n64/cover.png", "LAUNCHBOX-FILE://Images/a.png"]
+        "url_cover",
+        [
+            "file://n64/cover.png",
+            "LAUNCHBOX-FILE://Images/a.png",
+            "\thttps://example.com/cover.png",
+        ],
     )
     @patch.object(FSResourcesHandler, "get_cover", new_callable=AsyncMock)
-    def test_update_collection_rejects_local_file_url(
+    def test_update_collection_rejects_a_url_it_cant_fetch(
         self,
         get_cover_mock: AsyncMock,
         client,
@@ -866,6 +876,42 @@ class TestLocalFileCoverUrl:
         )
         assert refreshed is not None
         assert refreshed.url_cover == collection.url_cover
+
+    @patch.object(
+        FSResourcesHandler,
+        "get_cover",
+        new_callable=AsyncMock,
+        return_value=("small.png", "big.png"),
+    )
+    def test_collections_reject_an_internal_origin_url(
+        self,
+        get_cover_mock: AsyncMock,
+        client,
+        access_token: str,
+        collection: Collection,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setattr(
+            "utils.ssrf.INTERNAL_ORIGIN_ALLOWLIST",
+            frozenset({("192.168.1.50", 8000)}),
+        )
+        headers = {"Authorization": f"Bearer {access_token}"}
+        url_cover = "http://192.168.1.50:8000/any/path"
+
+        added = client.post(
+            "/api/collections",
+            data={"name": "Internal Cover", "url_cover": url_cover},
+            headers=headers,
+        )
+        updated = client.put(
+            f"/api/collections/{collection.id}",
+            data={"rom_ids": "[]", "url_cover": url_cover},
+            headers=headers,
+        )
+
+        assert added.status_code == status.HTTP_400_BAD_REQUEST
+        assert updated.status_code == status.HTTP_400_BAD_REQUEST
+        get_cover_mock.assert_not_awaited()
 
     @patch.object(
         FSResourcesHandler,
@@ -931,7 +977,9 @@ class TestSmartCollectionEndpoints:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["rom_ids"] == [rom.id]
 
-    @pytest.mark.parametrize("criteria", ["[]", "1", '"x"', "null"])
+    @pytest.mark.parametrize(
+        "criteria", ["[]", "1", '"x"', "null", '{"a": NaN}', "[" * 50_000]
+    )
     def test_non_object_criteria_are_rejected(
         self, client, access_token: str, admin_user: User, criteria: str
     ):

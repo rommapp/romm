@@ -1,8 +1,10 @@
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from models.rom import RomFileCategory
+from utils import m3u
 from utils.m3u import (
     disc_files,
     disc_number,
@@ -558,3 +560,24 @@ class TestPlaylistOrder:
         assert generate_m3u_content(files, hidden_folder=False) == (
             b"G (Disc 2).chd\nG (Disc 10).chd"
         )
+
+
+def test_a_disc_listed_many_times_counts_once(tmp_path: Path):
+    disc = tmp_path / "disc1.chd"
+    disc.write_bytes(b"disc")
+    playlist = tmp_path / "game.m3u"
+    playlist.write_text("disc1.chd\n" * 50_000)
+
+    assert playlist_discs(playlist) == [disc]
+
+
+def test_a_playlist_is_read_up_to_its_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    for name in ("1.chd", "2.chd", "3.chd"):
+        (tmp_path / name).write_bytes(b"disc")
+    playlist = tmp_path / "game.m3u"
+    playlist.write_text("1.chd\n2.chd\n3.chd\n")
+    monkeypatch.setattr(m3u, "_MAX_PLAYLIST_CHARS", 12)
+
+    assert playlist_discs(playlist) == [tmp_path / "1.chd", tmp_path / "2.chd"]

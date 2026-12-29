@@ -38,7 +38,14 @@ from handler.sync.push_pull.consoles import (
 )
 from logger.logger import log
 from models.audit_event import AuditAction
-from models.device import Device, SyncMode
+from models.device import (
+    DEVICE_IP_ADDRESS_MAX_LENGTH,
+    DEVICE_LABEL_MAX_LENGTH,
+    DEVICE_MAC_ADDRESS_MAX_LENGTH,
+    DEVICE_NAME_MAX_LENGTH,
+    Device,
+    SyncMode,
+)
 from utils.auth import require_device, token_reaches_device
 from utils.client_tokens import record_token_event
 from utils.router import APIRouter
@@ -58,6 +65,15 @@ INVALID_SYNC_CONFIG = (
     " is not allowed or whose `sync_config` is not valid for it, or the request"
     " changes the `client` or `user_id` of a console that has synced saves."
 )
+
+DeviceName = Annotated[str, StringConstraints(max_length=DEVICE_NAME_MAX_LENGTH)]
+DeviceLabel = Annotated[str, StringConstraints(max_length=DEVICE_LABEL_MAX_LENGTH)]
+DeviceIpAddress = Annotated[
+    str, StringConstraints(max_length=DEVICE_IP_ADDRESS_MAX_LENGTH)
+]
+DeviceMacAddress = Annotated[
+    str, StringConstraints(max_length=DEVICE_MAC_ADDRESS_MAX_LENGTH)
+]
 
 # Flags a device reports about itself, such as {"remote_install": true}.
 DeviceCapabilities = Annotated[
@@ -91,13 +107,13 @@ def _checked_sync_settings(
 
 
 class DeviceCreatePayload(BaseModel):
-    name: str | None = None
-    platform: str | None = None
-    client: str | None = None
-    client_version: str | None = None
-    ip_address: str | None = None
-    mac_address: str | None = None
-    hostname: str | None = None
+    name: DeviceName | None = None
+    platform: DeviceLabel | None = None
+    client: DeviceLabel | None = None
+    client_version: DeviceLabel | None = None
+    ip_address: DeviceIpAddress | None = None
+    mac_address: DeviceMacAddress | None = None
+    hostname: DeviceName | None = None
     sync_mode: SyncMode | None = None
     sync_config: dict[str, Any] | None = None
     capabilities: DeviceCapabilities | None = None
@@ -113,13 +129,13 @@ class DeviceCreatePayload(BaseModel):
 
 
 class DeviceUpdatePayload(BaseModel):
-    name: str | None = None
-    platform: str | None = None
-    client: str | None = None
-    client_version: str | None = None
-    ip_address: str | None = None
-    mac_address: str | None = None
-    hostname: str | None = None
+    name: DeviceName | None = None
+    platform: DeviceLabel | None = None
+    client: DeviceLabel | None = None
+    client_version: DeviceLabel | None = None
+    ip_address: DeviceIpAddress | None = None
+    mac_address: DeviceMacAddress | None = None
+    hostname: DeviceName | None = None
     sync_enabled: bool | None = None
     sync_mode: SyncMode | None = None
     sync_config: dict[str, Any] | None = None

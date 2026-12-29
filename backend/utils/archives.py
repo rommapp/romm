@@ -6,6 +6,7 @@ import io
 import lzma
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -13,32 +14,26 @@ import threading
 import time
 import zipfile
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from compression import zstd
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Final, Protocol, Self
 
 import magic
-import zipfile_inflate64  # trunk-ignore(ruff/F401): Patches zipfile to support Enhanced Deflate
 
+import utils.zip_bounds  # noqa: F401  # adds Deflate64 to zipfile
 from config import SEVEN_ZIP_TIMEOUT
 from logger.logger import log
 from utils.filesystem import (
     ARCHIVE_FORMAT_BY_SUFFIX,
     COMPRESSED_FILE_EXTENSIONS,
+    FILE_NAME_MAX_BYTES,
     ArchiveFormat,
 )
 
-_inflate64_get_compressor = zipfile._get_compressor  # type: ignore[attr-defined]
-
-
-def _get_compressor(compress_type: int, compresslevel: int | None = None) -> object:
-    # zipfile_inflate64's patch takes only compress_type, but CPython passes
-    # compresslevel too, so every zip write would raise TypeError without this.
-    return _inflate64_get_compressor(compress_type)
-
-
-zipfile._get_compressor = _get_compressor  # type: ignore[attr-defined]
+# Far above any real game set, for the formats an external tool lists.
+MAX_ARCHIVE_MEMBERS: Final = 200_000
 
 # 7zip archives are read through 7zz.
 SEVEN_ZIP_PATH = "/usr/bin/7zz"
@@ -77,6 +72,11 @@ _DECOMPRESS_ERRORS: Final = (
     EOFError,
     zlib.error,
     lzma.LZMAError,
+    zstd.ZstdError,
+    # tarfile recurses into chained headers and lets a bad number through.
+    RecursionError,
+    ValueError,
+    OverflowError,
 )
 
 # zlib's window bits for gzip framing, and the magic that opens a gzip member.
@@ -99,6 +99,12 @@ CHD_MIME_TYPE: Final = "application/x-mame-chd"
 # Hashing runs in threads and hashlib/zlib release the GIL per chunk, so small
 # chunks make concurrent scans contend instead of overlapping.
 FILE_READ_CHUNK_SIZE: Final = 1024 * 256
+
+# Free space an extraction leaves on its disk, at most.
+_DISK_RESERVE_BYTES: Final = 1024 * 1024 * 1024
+# The reserves of the extractions under way, by device.
+_DISK_RESERVES: Final[dict[int, list[int]]] = {}
+_DISK_RESERVES_LOCK: Final = threading.Lock()
 _MIME_DETECTOR = magic.Magic(mime=True)
 _MIME_DETECTOR_LOCK = threading.Lock()
 
@@ -255,11 +261,9 @@ def _open_tarball(file_path: Path) -> tarfile.TarFile | None:
         return None
     # tarfile opens a zero-filled first block as an empty archive, which a
     # compressed disc image can start with, so require a first member.
-    try:
-        if tf.next() is not None:
-            return tf
-    except _DECOMPRESS_ERRORS:
-        pass
+    # Only looked at: next() would take it from the caller's own walk.
+    if tf.firstmember is not None:  # type: ignore[attr-defined]
+        return tf
     tf.close()
     return None
 
@@ -422,6 +426,7 @@ def _iter_chunks(
         tarfile.TarError,
         zlib.error,
         lzma.LZMAError,
+        zstd.ZstdError,
         EOFError,
         OSError,
         # inflate64 reports a corrupt Deflate64 stream as a ValueError.
@@ -537,7 +542,7 @@ def read_tar_archive_files(
                     yield member.name, member.size, _iter_chunks(
                         ef, file_path, name, deadline
                     )
-    except (tarfile.TarError, OSError) as e:
+    except _DECOMPRESS_ERRORS as e:
         raise ArchiveReadError(f"Error reading tar {file_path}: {e}") from e
 
 
@@ -690,6 +695,36 @@ def _unescape_mtree_path(raw: bytes) -> str:
     return unescaped.decode("utf-8", errors="surrogateescape")
 
 
+def _iter_listing(command: list[str]) -> Iterator[bytes]:
+    """Yield the lines an archive tool prints, raising `ArchiveReadError` if it fails."""
+    deadline = _read_deadline()
+    try:
+        with (
+            subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                shell=False,  # trunk-ignore(bandit/B603): binary paths are hardcoded, args are validated
+            ) as process,
+            _kill_at_deadline(process, deadline),
+        ):
+            assert process.stdout is not None
+            try:
+                yield from process.stdout
+            except GeneratorExit:
+                process.kill()
+                raise
+    except OSError as e:
+        raise ArchiveReadError(str(e)) from e
+    if process.returncode != 0:
+        raise ArchiveReadError(f"listing failed with code {process.returncode}")
+
+
+def _check_member_count(count: int) -> None:
+    if count > MAX_ARCHIVE_MEMBERS:
+        raise ArchiveReadError(f"it holds more than {MAX_ARCHIVE_MEMBERS} members")
+
+
 def _list_rar_file_members(file_path: Path) -> list[tuple[str, int]]:
     """List `(member_path, size)` for every file member of a RAR archive.
 
@@ -698,31 +733,25 @@ def _list_rar_file_members(file_path: Path) -> list[tuple[str, int]]:
     for names containing spaces. Only headers are read, so listing stays cheap
     regardless of archive size.
     """
+    command = [
+        BSDTAR_PATH,
+        "-cf",
+        "-",
+        "--format=mtree",
+        "--options=!all,type,size",
+        f"@{file_path}",
+    ]
     try:
-        result = subprocess.run(
-            [
-                BSDTAR_PATH,
-                "-cf",
-                "-",
-                "--format=mtree",
-                "--options=!all,type,size",
-                f"@{file_path}",
-            ],
-            capture_output=True,
-            check=True,
-            timeout=SEVEN_ZIP_TIMEOUT,
-            shell=False,  # trunk-ignore(bandit/B603): bsdtar path is hardcoded, args are validated
-        )
-    except (
-        subprocess.TimeoutExpired,
-        subprocess.CalledProcessError,
-        FileNotFoundError,
-    ) as e:
+        return list(_parse_mtree_files(_iter_listing(command)))
+    except ArchiveReadError as e:
         log.error(f"Error listing RAR archive {file_path}: {e}")
         return []
 
-    entries: list[tuple[str, int]] = []
-    for line in result.stdout.splitlines():
+
+def _parse_mtree_files(lines: Iterable[bytes]) -> Iterator[tuple[str, int]]:
+    count = 0
+    for line in lines:
+        line = line.rstrip(b"\r\n")
         # "#" starts a comment, "/" an mtree directive; neither is an entry.
         if not line or line.startswith((b"#", b"/")):
             continue
@@ -740,9 +769,9 @@ def _list_rar_file_members(file_path: Path) -> list[tuple[str, int]]:
         # names are not.
         name = _unescape_mtree_path(raw_path).removeprefix("./")
         if name:
-            entries.append((name, size))
-
-    return entries
+            count += 1
+            _check_member_count(count)
+            yield name, size
 
 
 def _archive_member_command(file_path: Path, member: str) -> list[str]:
@@ -773,22 +802,15 @@ def _list_archive_file_members(file_path: Path) -> list[tuple[str, int]]:
         return _list_rar_file_members(file_path)
 
     try:
-        result = subprocess.run(
-            [SEVEN_ZIP_PATH, "l", "-slt", "-ba", str(file_path)],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=SEVEN_ZIP_TIMEOUT,
-            shell=False,  # trunk-ignore(bandit/B603): 7z path is hardcoded, args are validated
+        return _parse_7z_files(
+            _iter_listing([SEVEN_ZIP_PATH, "l", "-slt", "-ba", str(file_path)])
         )
-    except (
-        subprocess.TimeoutExpired,
-        subprocess.CalledProcessError,
-        FileNotFoundError,
-    ) as e:
+    except ArchiveReadError as e:
         log.error(f"Error listing archive {file_path}: {e}")
         return []
 
+
+def _parse_7z_files(lines: Iterable[bytes]) -> list[tuple[str, int]]:
     entries: list[tuple[str, int]] = []
     current_file: str | None = None
     current_size = 0
@@ -797,9 +819,11 @@ def _list_archive_file_members(file_path: Path) -> list[tuple[str, int]]:
     def _commit() -> None:
         if current_file and not current_is_dir:
             entries.append((current_file, current_size))
+            _check_member_count(len(entries))
 
-    for line in result.stdout.split("\n"):
-        line = line.lstrip()
+    for raw_line in lines:
+        # Undecodable names encode back to the same bytes when passed to 7zz.
+        line = os.fsdecode(raw_line.rstrip(b"\r\n")).lstrip()
         if line.startswith("Path = "):
             _commit()
             current_file = line.split(" = ", 1)[1]
@@ -827,10 +851,8 @@ def list_archive_members(file_path: Path) -> list[str]:
                     entry.filename for entry in archive.infolist() if not entry.is_dir()
                 ]
         if archive_format == "tar":
-            with tarfile.open(file_path, "r:*") as archive:
-                return [
-                    entry.name for entry in archive.getmembers() if not entry.isdir()
-                ]
+            with tarfile.open(file_path, "r|*") as archive:
+                return [entry.name for entry in archive if not entry.isdir()]
         if archive_format in ("7z", "rar"):
             entries = _list_archive_file_members(file_path)
             if not entries:
@@ -989,21 +1011,56 @@ def read_archive_member(file_path: Path, member: str, limit: int) -> bytes:
         ) from exc
 
 
+def _extracted_name(member: str) -> str:
+    """The file name a member is extracted under: its own, where a disk can hold it."""
+    name = Path(member).name
+    if name in ("", "..") or len(os.fsencode(name)) > FILE_NAME_MAX_BYTES:
+        suffix = Path(name).suffix
+        return f"rom{suffix}" if len(os.fsencode(suffix)) <= 16 else "rom"
+    return name
+
+
+@contextmanager
+def _shared_disk_reserve(dest_dir: Path) -> Iterator[Callable[[int], bool]]:
+    """Reserve free space on a disk for as long as an extraction writes to it.
+
+    Yields:
+        Whether writing that many bytes now leaves the reserve free, even when
+        the other extractions on the disk each write as much.
+    """
+    device = dest_dir.stat().st_dev
+    with _DISK_RESERVES_LOCK:
+        reserves = _DISK_RESERVES.setdefault(device, [])
+        own = min(shutil.disk_usage(dest_dir).free // 10, _DISK_RESERVE_BYTES)
+        # One that starts on a disk others are filling keeps to their reserve.
+        reserve = max([own, *reserves])
+        reserves.append(reserve)
+    try:
+        yield lambda size: (
+            shutil.disk_usage(dest_dir).free - size * len(reserves) >= reserve
+        )
+    finally:
+        with _DISK_RESERVES_LOCK:
+            reserves.remove(reserve)
+
+
 def _extract_member_to_dir(
     file_path: Path, member: str, dest_dir: Path, deadline: float
 ) -> Path | None:
     """Stream one archive member into `dest_dir`, named after its basename.
 
-    Returns None (leaving no partial file) when extraction fails or exceeds
-    the deadline.
+    Returns None (leaving no partial file) when extraction fails, exceeds
+    the deadline or would fill the disk.
     """
-    dest_path = dest_dir / Path(member).name
+    dest_path = dest_dir / _extracted_name(member)
     try:
+        disk_full = False
         # stderr goes to an unlinked temp file rather than a pipe: a pipe can
         # fill and block the extractor while this thread waits on stdout,
         # stalling past the deadline.
         with tempfile.TemporaryFile() as stderr_file:
             with (
+                _shared_disk_reserve(dest_dir) as leaves_reserve,
                 open(dest_path, "wb") as dest_file,
                 subprocess.Popen(
                     _archive_member_command(file_path, member),
@@ -1019,7 +1076,18 @@ def _extract_member_to_dir(
                         process.terminate()
                         expired.set()
                         break
+                    if not leaves_reserve(len(chunk)):
+                        disk_full = True
+                        process.kill()
+                        break
                     dest_file.write(chunk)
+
+            if disk_full:
+                log.error(
+                    f"Not enough free disk space to extract {member} from {file_path}"
+                )
+                dest_path.unlink(missing_ok=True)
+                return None
 
             if expired.is_set():
                 log.error(

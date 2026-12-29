@@ -20,6 +20,9 @@ from utils.rvz_hasher import (
     is_rvz_native_hash_file,
 )
 
+# Seconds for one file; RAHasher reads at most a few hundred MB of a disc.
+_RAHASHER_TIMEOUT = 15 * 60
+
 RAHASHER_VALID_HASH_REGEX = re.compile(r"[0-9a-f]{32}")
 
 # The only archive format RAHasher decompresses itself (via miniz). Any other
@@ -356,20 +359,27 @@ class RAHasherService:
             log.error("RAHasher executable not found in PATH")
             return ""
 
-        return_code = await proc.wait()
-        if return_code != 0:
-            if proc.stderr is not None:
-                stderr = (await proc.stderr.read()).decode("utf-8")
-            else:
-                stderr = None
-            log.error(f"RAHasher failed with code {return_code}. {stderr=}")
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(), timeout=_RAHASHER_TIMEOUT
+            )
+        except asyncio.CancelledError:
+            proc.kill()
+            raise
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            log.error(f"RAHasher took over {_RAHASHER_TIMEOUT}s on {hl(file_path)}")
             return ""
 
-        if proc.stdout is None:
-            log.error("RAHasher did not return a hash.")
+        if proc.returncode != 0:
+            log.error(
+                f"RAHasher failed with code {proc.returncode}. "
+                f"stderr={stderr.decode(errors='replace')!r}"
+            )
             return ""
 
-        file_hash = (await proc.stdout.read()).decode("utf-8").strip()
+        file_hash = stdout.decode(errors="replace").strip()
         if not file_hash:
             log.error(
                 f"RAHasher returned an empty hash for file {file_path} (platform ID: {platform['ra_id']})"

@@ -22,13 +22,16 @@ from config import (
     DISABLE_CSRF_PROTECTION,
     IS_PYTEST_RUN,
     MAX_ASSET_UPLOAD_SIZE_BYTES,
+    MAX_SOCKET_MESSAGE_BYTES,
     OIDC_ENABLED,
+    ROM_PATCHER_MAX_FILE_SIZE_BYTES,
     ROMM_AUTH_SECRET_KEY,
     ROMM_CORS_ALLOWED_ORIGINS,
     ROMM_SESSION_SECURE_COOKIE,
     cors_allow_credentials,
 )
 from endpoints.activity import router as activity_router
+from endpoints.app_data import pinned_router as app_data_pinned_router
 from endpoints.app_data import router as app_data_router
 from endpoints.audit_events import router as audit_events_router
 from endpoints.auth import router as auth_router
@@ -37,6 +40,7 @@ from endpoints.collections import router as collections_router
 from endpoints.configs import router as configs_router
 from endpoints.device import router as device_router
 from endpoints.device.auth import router as device_auth_router
+from endpoints.error_handlers import add_error_handlers
 from endpoints.export import router as export_router
 from endpoints.feeds import router as feeds_router
 from endpoints.firmware import router as firmware_router
@@ -63,7 +67,11 @@ from handler.auth.hybrid_auth import HybridAuthBackend
 from handler.auth.middleware.csrf_middleware import CSRFMiddleware
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.filesystem.app_data_handler import APP_DATA_MAX_VALUE_BYTES
-from handler.middleware.upload_size_middleware import UploadSizeLimitMiddleware
+from handler.middleware.upload_size_middleware import (
+    MAX_SYNC_MANIFEST_BYTES,
+    BodySizeLimitMiddleware,
+    UploadSizeLimitMiddleware,
+)
 from handler.socket_handler import netplay_socket_handler, socket_handler
 from islands.music.endpoints.playlists import router as music_playlists_router
 from islands.music.endpoints.tracks import router as music_router
@@ -130,6 +138,10 @@ before any route, so the routes don't list them:
   `/api/users/me/appdata` has a
   `Content-Length` header that is not a number (400), or a body larger than the
   server allows (413).
+- **401** or **413**: a body over 64 KiB without valid credentials (401), or one over
+  1 MiB (8 MiB on `/api/sync/negotiate`) on a route that takes no files (413).
+- **400** or **413**: a form with more than 100 text fields or a field over 1 MiB
+  (400), or with more than 2 MiB of text in all (413). Files don't count.
 """
 
 app = FastAPI(
@@ -161,7 +173,9 @@ app.add_middleware(
         re.compile(r"^/api/screenshots"),
         re.compile(r"^/api/snapshots"),
         re.compile(r"^/api/sync/retroarch"),
-        re.compile(r"^/api/roms/\d+$"),
+        re.compile(r"^/api/roms/\d+/?$"),
+        re.compile(r"^/api/collections"),
+        re.compile(r"^/api/users/\d+/?$"),
     ],
 )
 
@@ -179,6 +193,21 @@ app.add_middleware(
     max_size=APP_DATA_MAX_VALUE_BYTES,
     paths=[re.compile(r"^/api/users/me/appdata/")],
 )
+
+app.add_middleware(
+    UploadSizeLimitMiddleware,
+    max_size=ROM_PATCHER_MAX_FILE_SIZE_BYTES,
+    paths=[re.compile(r"^/api/roms/\d+/patch/?$")],
+)
+
+app.add_middleware(
+    UploadSizeLimitMiddleware,
+    max_size=MAX_SYNC_MANIFEST_BYTES,
+    paths=[re.compile(r"^/api/sync/negotiate/?$")],
+)
+
+# Last, so it runs before the limits above and turns away a signed-out caller.
+app.add_middleware(BodySizeLimitMiddleware)
 
 if not IS_PYTEST_RUN and not DISABLE_CSRF_PROTECTION:
     # CSRF protection (except endpoints listed in exempt_urls)
@@ -216,12 +245,15 @@ app.add_middleware(
 # Sets context vars in request-response cycle
 app.middleware("http")(set_context_middleware)
 
+add_error_handlers(app)
+
 app.include_router(heartbeat_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(activity_router, prefix="/api")
 app.include_router(audit_events_router, prefix="/api")
 app.include_router(user_router, prefix="/api")
 app.include_router(app_data_router, prefix="/api")
+app.include_router(app_data_pinned_router, prefix="/api")
 app.include_router(client_tokens_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(notification_channels_router, prefix="/api")
@@ -271,4 +303,11 @@ if __name__ == "__main__":
     asyncio.run(main())
 
     # Run application
-    uvicorn.run("main:app", host=DEV_HOST, port=DEV_PORT, reload=True, access_log=False)
+    uvicorn.run(
+        "main:app",
+        host=DEV_HOST,
+        port=DEV_PORT,
+        reload=True,
+        access_log=False,
+        ws_max_size=MAX_SOCKET_MESSAGE_BYTES,
+    )

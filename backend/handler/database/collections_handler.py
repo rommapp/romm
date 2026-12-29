@@ -1,7 +1,8 @@
+from collections.abc import Collection as AbstractCollection
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
-from itertools import batched
+from itertools import batched, chain
 from typing import Any
 
 from sqlalchemy import (
@@ -38,6 +39,7 @@ from models.collection import (
     SmartCollection,
     VirtualCollection,
     VirtualCollectionRom,
+    cover_urls,
 )
 from models.rom import Rom, RomFacets
 from utils.sql_dialect import json_array_contains_value
@@ -48,6 +50,8 @@ from .base_handler import DBBaseHandler, affected_rows
 COLLECTIONS_BATCH_SIZE = 100
 # How many leading members get their covers read by id before the criteria query runs again.
 SMART_COLLECTION_COVERS_BATCH_SIZE = 10 * MAX_COLLECTION_COVERS
+# ROMs per statement when reading covers for a whole list of smart collections.
+ROM_COVERS_BATCH_SIZE = 1000
 
 
 class DBCollectionsHandler(DBBaseHandler):
@@ -709,6 +713,7 @@ class DBCollectionsHandler(DBBaseHandler):
         query: S,
         smart_collection: SmartCollection,
         user_id: int | None,
+        visibility: RomVisibilityFilter,
         session: Session,
     ) -> S:
         """Apply a smart collection's stored criteria to a ROM query.
@@ -735,6 +740,7 @@ class DBCollectionsHandler(DBBaseHandler):
             user_id=user_id,
             collection_user_id=smart_collection.user_id,
             include_related=False,
+            visibility=visibility,
             session=session,
         )
 
@@ -743,6 +749,7 @@ class DBCollectionsHandler(DBBaseHandler):
         smart_collection: SmartCollection,
         *,
         user_id: int | None,
+        visibility: RomVisibilityFilter,
         session: Session,
     ) -> Select[*tuple[Any, ...]]:
         """Build the collection's criteria as a ROM query, sorted in the collection's own order."""
@@ -759,6 +766,7 @@ class DBCollectionsHandler(DBBaseHandler):
             query=query,
             smart_collection=smart_collection,
             user_id=user_id,
+            visibility=visibility,
             session=session,
         )
 
@@ -767,11 +775,13 @@ class DBCollectionsHandler(DBBaseHandler):
         self,
         smart_collection: SmartCollection,
         user_id: int | None = None,
+        *,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> Sequence[int]:
-        """Every member's id in collection order, selected alone so a sort-key index can serve it."""
+        """Every visible member's id in collection order, selected alone so a sort-key index can serve it."""
         members_query = self._smart_collection_members_query(
-            smart_collection, user_id=user_id, session=session
+            smart_collection, user_id=user_id, visibility=visibility, session=session
         ).with_only_columns(Rom.id)
 
         return session.scalars(members_query).all()
@@ -803,8 +813,11 @@ class DBCollectionsHandler(DBBaseHandler):
 
         if len(rom_ids) > len(head):
             criteria = self._smart_collection_members_query(
-                smart_collection, user_id=user_id, session=session
-            ).where(*visibility.clauses())
+                smart_collection,
+                user_id=user_id,
+                visibility=visibility,
+                session=session,
+            )
 
             def first_covers(cover: InstrumentedAttribute[str | None]) -> list[str]:
                 # One query with a limit, however few of the remaining members have covers.
@@ -822,17 +835,80 @@ class DBCollectionsHandler(DBBaseHandler):
         return small[:MAX_COLLECTION_COVERS], large[:MAX_COLLECTION_COVERS]
 
     @begin_session
+    def get_visible_smart_collection_covers(
+        self,
+        collections: Sequence[SmartCollection],
+        hidden_rom_ids: AbstractCollection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, tuple[list[str], list[str]]]:
+        """Each collection's small and large cover URLs, from its members outside `hidden_rom_ids`."""
+        visible = {
+            c.id: [r for r in c.rom_ids if r not in hidden_rom_ids] for c in collections
+        }
+        heads = {
+            id: rom_ids[:SMART_COLLECTION_COVERS_BATCH_SIZE]
+            for id, rom_ids in visible.items()
+        }
+        rom_ids = set(chain.from_iterable(heads.values()))
+        covers = {
+            row.id: row
+            for batch in batched(rom_ids, ROM_COVERS_BATCH_SIZE, strict=False)
+            for row in session.execute(
+                select(Rom.id, Rom.path_cover_s, Rom.path_cover_l).where(
+                    Rom.id.in_(batch)
+                )
+            ).all()
+        }
+
+        def urls(
+            collection: SmartCollection, cover: InstrumentedAttribute[str | None]
+        ) -> list[str]:
+            head = heads[collection.id]
+            paths = [
+                path
+                for rom_id in head
+                if rom_id in covers and (path := getattr(covers[rom_id], cover.key))
+            ]
+            for batch in batched(
+                visible[collection.id][len(head) :], ROM_COVERS_BATCH_SIZE, strict=False
+            ):
+                if len(paths) >= MAX_COLLECTION_COVERS:
+                    break
+                found = {
+                    row[0]: row[1]
+                    for row in session.execute(
+                        select(Rom.id, cover).where(Rom.id.in_(batch), cover != "")
+                    ).all()
+                }
+                paths += [path for rom_id in batch if (path := found.get(rom_id))]
+            return cover_urls(paths[:MAX_COLLECTION_COVERS], collection.updated_at)
+
+        return {
+            c.id: (urls(c, Rom.path_cover_s), urls(c, Rom.path_cover_l))
+            for c in collections
+        }
+
+    def _owner_visibilities(
+        self, user_ids: AbstractCollection[int], *, session: Session
+    ) -> dict[int, RomVisibilityFilter]:
+        from handler.database import db_permission_handler
+
+        return db_permission_handler.get_user_visibilities(
+            user_ids, include_disabled=True, session=session
+        )
+
+    @begin_session
     def refresh_smart_collection(
         self,
         id: int,
+        *,
+        owner_visibility: RomVisibilityFilter | None = None,
         session: Session = INJECTED_SESSION,
     ) -> SmartCollection | None:
-        """Recompute a smart collection's cached membership columns.
+        """Recompute a smart collection's cached membership columns, as its owner sees them.
 
-        Those columns back the collections list and the ROM detail page, and are
-        maintained on write: when the collection changes, and when the library
-        does. They describe the owner's view, since the row is shared and
-        criteria like `favorite` or `has_saves` answer differently per user.
+        Args:
+            owner_visibility: The owner's visibility, when the caller already read it.
         """
         smart_collection = session.scalar(
             select(SmartCollection).filter_by(id=id).limit(1)
@@ -840,16 +916,24 @@ class DBCollectionsHandler(DBBaseHandler):
         if not smart_collection:
             return None
 
+        owner_id = smart_collection.user_id
+        if owner_visibility is None:
+            owner_visibility = self._owner_visibilities([owner_id], session=session)[
+                owner_id
+            ]
         rom_ids = list(
             self.get_smart_collection_members(
-                smart_collection, user_id=smart_collection.user_id, session=session
+                smart_collection,
+                user_id=owner_id,
+                visibility=owner_visibility,
+                session=session,
             )
         )
         small, large = self.get_smart_collection_covers(
             smart_collection,
             rom_ids,
-            user_id=smart_collection.user_id,
-            visibility=UNRESTRICTED,
+            user_id=owner_id,
+            visibility=owner_visibility,
             session=session,
         )
         covers_small = [f"{FRONTEND_RESOURCES_PATH}/{c}" for c in small]
@@ -881,14 +965,28 @@ class DBCollectionsHandler(DBBaseHandler):
     @begin_session
     def refresh_smart_collections(
         self,
+        *,
+        user_ids: AbstractCollection[int] | None = None,
         session: Session = INJECTED_SESSION,
     ) -> int:
-        """Refresh every smart collection, e.g. once the library has changed."""
-        ids = session.scalars(select(SmartCollection.id)).all()
-        for id in ids:
-            self.refresh_smart_collection(id, session=session)
+        """Refresh every smart collection, e.g. once the library has changed.
 
-        return len(ids)
+        Args:
+            user_ids: Refresh only these users' collections, for a change in what they can see.
+        """
+        query = select(SmartCollection.id, SmartCollection.user_id)
+        if user_ids is not None:
+            query = query.where(SmartCollection.user_id.in_(user_ids))
+        rows = session.execute(query).all()
+        visibilities = self._owner_visibilities(
+            {row.user_id for row in rows}, session=session
+        )
+        for row in rows:
+            self.refresh_smart_collection(
+                row.id, owner_visibility=visibilities[row.user_id], session=session
+            )
+
+        return len(rows)
 
     @begin_session
     def refresh_smart_collections_scoped_to(
@@ -945,7 +1043,12 @@ class DBCollectionsHandler(DBBaseHandler):
             query = query.where(SmartCollection.user_id == user_id)
 
         candidates = set(rom_ids)
-        for smart_collection in session.scalars(query).all():
+        smart_collections = session.scalars(query).all()
+        visibilities = self._owner_visibilities(
+            {c.user_id for c in smart_collections}, session=session
+        )
+        for smart_collection in smart_collections:
+            owner_visibility = visibilities[smart_collection.user_id]
             criteria = smart_collection.filter_criteria
             if criterion is not None and (
                 not isinstance(criteria, Mapping) or criteria.get(criterion) is None
@@ -955,9 +1058,14 @@ class DBCollectionsHandler(DBBaseHandler):
                 smart_collection=smart_collection,
                 rom_ids=candidates,
                 user_id=smart_collection.user_id,
+                visibility=owner_visibility,
                 session=session,
             )
             cached = candidates & set(smart_collection.rom_ids)
             moved = matching != cached if membership_only else bool(matching or cached)
             if moved:
-                self.refresh_smart_collection(smart_collection.id, session=session)
+                self.refresh_smart_collection(
+                    smart_collection.id,
+                    owner_visibility=owner_visibility,
+                    session=session,
+                )

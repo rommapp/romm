@@ -22,6 +22,7 @@ import storeUsers from "@/app/stores/users";
 import type { Events } from "@/app/types/emitter";
 import type { UserItem } from "@/app/types/user";
 import { needsCurrentPassword } from "@/app/utils/currentPassword";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { userAvatarUrl } from "@/app/utils/userAvatar";
 import { RButton, RIcon, RSelect, RSpinner, RSwitch, RTextField } from "@/lib";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
@@ -328,14 +329,9 @@ async function save() {
     // A dialog reopened mid-save stays open, locked until this save settles.
     if (token === openToken) show.value = false;
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-edit-user", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

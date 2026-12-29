@@ -398,3 +398,17 @@ class TestAudioFileTypes:
     @pytest.mark.parametrize("name", ["a.spc", "b.txt", "mp3"])
     def test_other_files_are_not(self, name: str):
         assert not is_allowed_audio_file(name)
+
+
+@pytest.mark.parametrize(
+    ("track", "expected"),
+    [
+        ("9" * 5000, None),
+        ("0" * 5000 + "7", 7),
+        ("007/12", 7),
+        ("0", 0),
+        ("32768", None),
+    ],
+)
+def test_a_track_number_of_any_length_parses(track: str, expected: int | None):
+    assert track_meta_columns({"track": track})["track"] == expected

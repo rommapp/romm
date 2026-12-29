@@ -276,8 +276,8 @@ class TestAudience:
         with _captured_emits(DEVICES_NAMESPACE) as emit:
             await activity_handler.publish_active(entry)
 
-        assert f"activity:user:{admin_user.id}" in self._rooms(emit)
-        assert f"activity:user:{viewer_user.id}" in self._rooms(emit)
+        assert f"roms.user.read:user:{admin_user.id}" in self._rooms(emit)
+        assert f"roms.user.read:user:{viewer_user.id}" in self._rooms(emit)
         assert f"user:{admin_user.id}" not in self._rooms(emit)
 
     @pytest.mark.parametrize("hidden", ["rom", "platform", "age"])

@@ -342,6 +342,18 @@ class DBSavesHandler(DBBaseHandler):
         return session.scalars(query).all()
 
     @begin_session
+    def get_appdata_hashes(
+        self, user_id: int, session: Session = INJECTED_SESSION
+    ) -> set[str]:
+        """Return every app data hash the user's saves record."""
+        query: Select[str | None] = (
+            select(Save.appdata_hash)
+            .where(Save.user_id == user_id, Save.appdata_hash.is_not(None))
+            .distinct()
+        )
+        return {v for v in session.scalars(query).all() if v is not None}
+
+    @begin_session
     def get_save_ids(
         self,
         user_id: int,
@@ -378,6 +390,19 @@ class DBSavesHandler(DBBaseHandler):
         visibility toggle and community downloads, where the caller may not own
         the save. Mirrors db_screenshot_handler.get_screenshot_by_id."""
         return session.get(Save, id)
+
+    @begin_session
+    def get_saves_by_ids(
+        self,
+        user_id: int,
+        ids: Collection[int],
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, Save]:
+        """The user's saves among `ids`, by id."""
+        if not ids:
+            return {}
+        query = select(Save).where(Save.user_id == user_id, Save.id.in_(ids))
+        return {save.id: save for save in session.scalars(query).all()}
 
     @begin_session
     def get_rom_shared_saves(

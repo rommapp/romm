@@ -24,6 +24,7 @@ from models.limits import TITLE_ID_MAX_LENGTH
 from models.rom import (
     ARCADEDB_ID_MAX_LENGTH,
     FULL_PATH_HASH_LENGTH,
+    GENRE_SOURCE_MAX_LENGTH,
     IFDB_ID_MAX_LENGTH,
     RomFacets,
     RomSearch,
@@ -71,6 +72,9 @@ STEAM_METADATA_COLUMN = "steam_metadata"
 GOG_METADATA_COLUMN = "gog_metadata"
 ARCADEDB_METADATA_COLUMN = "arcadedb_metadata"
 IFDB_METADATA_COLUMN = "ifdb_metadata"
+
+GENRES_COLUMN = "generated_genres"
+GENRE_SOURCE_COLUMN = "genre_source"
 
 # Provider precedence per array column, as 0098 and 0112 left it; 0123
 # appended Steam at the lowest precedence, and 0169 GOG after it.
@@ -323,12 +327,21 @@ def _maria_text(source: str, path: str) -> str:
     return _maria_char(f"JSON_UNQUOTE(JSON_EXTRACT({source}, '{path}'))")
 
 
-def _maria_array_expr(key: str, sources: list[str]) -> str:
-    branches = [
-        f"CASE WHEN JSON_LENGTH(JSON_EXTRACT({src}, '$.{key}')) > 0 "
-        f"THEN JSON_EXTRACT({src}, '$.{key}') ELSE NULL END"
-        for src in sources
-    ]
+def _maria_array_expr(
+    key: str, sources: list[str], preferred_by: str | None = None
+) -> str:
+    def branch(src: str, condition: str = "") -> str:
+        return (
+            f"CASE WHEN {condition}JSON_LENGTH(JSON_EXTRACT({src}, '$.{key}')) > 0 "
+            f"THEN JSON_EXTRACT({src}, '$.{key}') ELSE NULL END"
+        )
+
+    branches = [branch(src) for src in sources]
+    if preferred_by:
+        # These go after `manual_metadata`, which leads every chain.
+        branches[1:1] = [
+            branch(src, f"{preferred_by} = '{src}' AND ") for src in sources[1:]
+        ]
     branches.append("JSON_ARRAY()")
     return "COALESCE(\n    " + ",\n    ".join(branches) + "\n)"
 
@@ -470,8 +483,16 @@ def _maria_age_ratings(with_gog: bool) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _postgres_array_expr(key: str, sources: list[str]) -> str:
+def _postgres_array_expr(
+    key: str, sources: list[str], preferred_by: str | None = None
+) -> str:
     branches = [f"NULLIF({src} -> '{key}', '[]'::jsonb)" for src in sources]
+    if preferred_by:
+        # These go after `manual_metadata`, which leads every chain.
+        branches[1:1] = [
+            f"CASE WHEN {preferred_by} = '{src}' THEN {value} ELSE NULL END"
+            for src, value in zip(sources[1:], branches[1:], strict=True)
+        ]
     branches.append("'[]'::jsonb")
     return "COALESCE(\n    " + ",\n    ".join(branches) + "\n)"
 
@@ -597,6 +618,7 @@ def store_fed_columns(
     with_gog: bool | None = None,
     with_arcadedb: bool = False,
     with_ifdb: bool = False,
+    with_genre_source: bool = False,
 ) -> list[GeneratedColumn]:
     """The columns 0123 redefined, with or without each of `_LATE_SOURCES` in their chains.
 
@@ -607,6 +629,8 @@ def store_fed_columns(
             Arcade Database, as they do from 0171 on.
         with_ifdb: Whether the genre, company, developer, release date and rating
             columns read IFDB, as they do from 0175 on.
+        with_genre_source: Whether the genre chain tries the provider that
+            `genre_source` names before the others, as it does from 0177 on.
     """
     if with_gog is None:
         with_gog = with_steam
@@ -621,8 +645,15 @@ def store_fed_columns(
             for source in late_sources
             if name in _LATE_SOURCE_ARRAYS.get(source, STORE_FED_ARRAY_SOURCES)
         ]
+        preferred_by = (
+            GENRE_SOURCE_COLUMN if with_genre_source and name == GENRES_COLUMN else None
+        )
         columns.append(
-            GeneratedColumn(name, "JSONB" if pg else "JSON", array_expr(key, chain))
+            GeneratedColumn(
+                name,
+                "JSONB" if pg else "JSON",
+                array_expr(key, chain, preferred_by),
+            )
         )
 
     date_expr = _postgres_first_release_date if pg else _maria_first_release_date
@@ -682,11 +713,16 @@ def provider_fed_columns(pg: bool, *, current: bool) -> list[GeneratedColumn]:
     """Every array, date and rating column that a provider in `_LATE_SOURCES` feeds.
 
     Args:
-        current: Whether to read all of those providers, or none of them.
+        current: Whether to read all of those providers and `genre_source`, or
+            none of them.
     """
     return [
         *store_fed_columns(
-            pg, with_steam=current, with_arcadedb=current, with_ifdb=current
+            pg,
+            with_steam=current,
+            with_arcadedb=current,
+            with_ifdb=current,
+            with_genre_source=current,
         ),
         *gog_fed_columns(
             pg, with_gog=current, with_arcadedb=current, with_ifdb=current
@@ -722,6 +758,18 @@ def ifdb_fed_columns(pg: bool, *, with_ifdb: bool) -> list[GeneratedColumn]:
         *(rom_unset_flag_column(name) for name in INDEXED_GENERATED_COLUMNS),
     }
     return [column for column in columns if column.name in names]
+
+
+def genre_columns(pg: bool, *, with_genre_source: bool) -> list[GeneratedColumn]:
+    """The column 0177 redefined, with or without `genre_source` in its chain."""
+    columns = store_fed_columns(
+        pg,
+        with_steam=True,
+        with_arcadedb=True,
+        with_ifdb=True,
+        with_genre_source=with_genre_source,
+    )
+    return [column for column in columns if column.name == GENRES_COLUMN]
 
 
 def generated_columns(pg: bool) -> list[GeneratedColumn]:
@@ -807,6 +855,7 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
     sa.Column("arcadedb_metadata", CustomJSON()),
     sa.Column("ifdb_id", sa.String(length=IFDB_ID_MAX_LENGTH)),
     sa.Column(IFDB_METADATA_COLUMN, CustomJSON()),
+    sa.Column(GENRE_SOURCE_COLUMN, sa.String(length=GENRE_SOURCE_MAX_LENGTH)),
 ]
 
 
@@ -1045,7 +1094,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         column for column in generated_columns(pg) if column.name not in present
     ]
     # The engine reports a generated column's expression, so an outdated chain is
-    # recognisable by the late provider it does not read yet.
+    # recognisable by the late provider or `genre_source` it does not read yet.
     outdated = [
         column
         for column in provider_fed_columns(pg, current=True)
@@ -1053,7 +1102,7 @@ def ensure_roms_columns(conn: sa.Connection) -> None:
         and any(
             source in column.expression
             and not _reads_source(present[column.name], source)
-            for source in _LATE_SOURCES
+            for source in (*_LATE_SOURCES, GENRE_SOURCE_COLUMN)
         )
     ]
     player_count_outdated = PLAYER_COUNT_COLUMN in present and (

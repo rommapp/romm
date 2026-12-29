@@ -16,10 +16,10 @@ from handler.filesystem import assets_handler
 from handler.filesystem.assets_handler import (
     FSAssetsHandler,
     hash_save_content,
-    hash_save_file,
 )
 from models.assets import SaveShape
 from models.user import User
+from utils.zip_bounds import ArchiveTooLarge
 
 
 class TestFSAssetsHandler:
@@ -511,8 +511,13 @@ class TestComputeContentHash:
         ), f"nested-switch-shape zip-hash drifted: got={result} want={pinned}"
 
 
-class TestHashSaveFile:
-    """Sync paths hash device files with hash_save_file, so it must agree with the server."""
+def hash_save_file(path: Path) -> str | None:
+    with path.open("rb") as file:
+        return hash_save_content(file)
+
+
+class TestHashSaveContent:
+    """Sync paths hash device files with hash_save_content, so it must agree with the server."""
 
     @pytest.fixture
     def temp_base(self):
@@ -637,7 +642,7 @@ class TestHashSaveFile:
         assert hash_save_file(path) is not None
 
         monkeypatch.setattr(assets_handler, "MAX_DECOMPRESSED_ARCHIVE_BYTES", 3999)
-        with zipfile.ZipFile(path) as zf, pytest.raises(assets_handler.ArchiveTooLarge):
+        with zipfile.ZipFile(path) as zf, pytest.raises(ArchiveTooLarge):
             assets_handler.hash_zip_contents(zf)
         assert hash_save_file(path) is None
         assert await handler.compute_content_hash("save.zip") is None
@@ -683,6 +688,9 @@ def _zip(members: dict[str, bytes]) -> zipfile.ZipFile:
     return zipfile.ZipFile(io.BytesIO(buffer.getvalue()))
 
 
+_DEFLATE64 = 9
+
+
 class TestCheckZip:
     @pytest.mark.parametrize(
         "name",
@@ -714,6 +722,17 @@ class TestCheckZip:
 
         with pytest.raises(assets_handler.UnsafeArchive):
             assets_handler.check_zip(_zip({"a": b"123", "b": b"456"}))
+
+    def test_a_deflate64_entry_is_refused_and_not_hashed(self, tmp_path: Path):
+        reload_zipfile()
+        path = tmp_path / "save.zip"
+        with zipfile.ZipFile(path, "w", _DEFLATE64) as zf:
+            zf.writestr("save.srm", b"data" * 100)
+
+        with zipfile.ZipFile(path) as zf:
+            with pytest.raises(assets_handler.UnsafeArchive, match="Deflate64"):
+                assets_handler.check_zip(zf)
+        assert hash_save_file(path) is None
 
     def test_a_safe_archive_lists_its_files(self):
         archive = _zip({"SAVE01/": b"", "SAVE01/data.bin": b"d", "icon.png": b"i"})

@@ -19,6 +19,7 @@ from utils.gamelist_exporter import GamelistExporter
 from utils.nginx import content_disposition
 from utils.pegasus_exporter import PegasusExporter
 from utils.router import APIRouter
+from utils.validation import ValueList
 
 router = APIRouter(
     prefix="/export",
@@ -54,7 +55,7 @@ def _assert_platforms_exportable(request: Request, platform_ids: List[int]) -> N
 async def export_gamelist_xml(
     request: Request,
     platform_ids: Annotated[
-        List[int], Query(description="List of platform IDs to export")
+        ValueList[int], Query(description="List of platform IDs to export")
     ],
     local_export: Annotated[
         bool, Query(description="Use local paths instead of URLs")
@@ -115,7 +116,7 @@ async def export_gamelist_xml(
 async def export_pegasus(
     request: Request,
     platform_ids: Annotated[
-        List[int], Query(description="List of platform IDs to export")
+        ValueList[int], Query(description="List of platform IDs to export")
     ],
     local_export: Annotated[
         bool, Query(description="Use local paths instead of URLs")

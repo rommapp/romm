@@ -162,7 +162,14 @@ def test_upload_empty_file_without_chunks(
     assert final_file.read_bytes() == b""
 
 
-@pytest.mark.parametrize(("total_size", "total_chunks"), [(11, 0), (0, 2)])
+@pytest.mark.parametrize(
+    ("total_size", "total_chunks"),
+    [
+        (11, 0),
+        (0, 2),
+        (2, 3),
+    ],
+)
 def test_start_with_chunks_that_do_not_match_the_size_returns_400(
     client: TestClient,
     access_token: str,
@@ -181,6 +188,36 @@ def test_start_with_chunks_that_do_not_match_the_size_returns_400(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert response.json()["detail"] == "Chunk count does not match the file size"
+
+
+def test_the_chunk_count_has_a_maximum(
+    client: TestClient,
+    access_token: str,
+    platform: Platform,
+    upload_fs: dict[str, Any],
+):
+    def start(total_chunks: int):
+        return _start_upload(
+            client,
+            access_token,
+            platform.id,
+            total_size=10**12,
+            total_chunks=total_chunks,
+        )
+
+    allowed = start(upload_endpoint.ROM_UPLOAD_MAX_CHUNKS)
+
+    assert allowed.status_code == status.HTTP_201_CREATED
+    refused = start(upload_endpoint.ROM_UPLOAD_MAX_CHUNKS + 1)
+    assert refused.status_code == status.HTTP_400_BAD_REQUEST
+
+    # The error names a few of the missing chunks, however many there are.
+    complete = client.post(
+        f"/api/roms/upload/{allowed.json()['upload_id']}/complete",
+        headers=bearer(access_token),
+    )
+    assert complete.status_code == status.HTTP_400_BAD_REQUEST
+    assert complete.json()["detail"].endswith("18, 19] and 99980 more")
 
 
 def test_upload_chunk_invalid_upload_id(client: TestClient, access_token: str):

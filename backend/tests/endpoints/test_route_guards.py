@@ -54,7 +54,6 @@ PUBLIC_API_HANDLERS: frozenset[str] = frozenset(
         "endpoints.heartbeat.create_setup_platforms",
         "endpoints.heartbeat.get_setup_library_info",
         "endpoints.user.add_user",
-        "endpoints.user.create_invite_link",
     }
 )
 
@@ -145,11 +144,13 @@ def _request(
         return client.request(
             method, url, headers=headers, data={"patch_file_id": str(file_id)}
         )
+    # Only a note has a required field; the other bodies ignore this one.
+    body = {"title": "x"} if method in {"POST", "PUT"} else None
     return client.request(
         method,
         url,
         headers={**headers, "x-upload-filename": "x.bin"},
-        json={} if method in {"POST", "PUT"} else None,
+        json=body,
     )
 
 

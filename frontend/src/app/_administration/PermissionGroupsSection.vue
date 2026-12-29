@@ -14,6 +14,7 @@ import { useConfirm } from "@/app/composables/useConfirm";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import permissionsApi from "@/app/services/api/permissions";
 import type { Events } from "@/app/types/emitter";
+import { errorMessage } from "@/app/utils/errorMessage";
 import {
   RButton,
   RIcon,
@@ -122,14 +123,9 @@ async function deleteGroup(group: PermissionGroupSchema) {
     });
     groupsStore.remove(group.id);
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.group-delete-failed", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

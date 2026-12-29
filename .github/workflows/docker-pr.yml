@@ -43,16 +43,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
-      mariadb:
-        image: mariadb:13.1.2
+      postgresql:
+        image: postgres:19
         ports:
-          - 3306:3306
+          - 5432:5432
         env:
-          MARIADB_USER: romm
-          MARIADB_PASSWORD: passwd
-          MARIADB_DATABASE: romm
-          MARIADB_ROOT_PASSWORD: passwd
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
+          POSTGRES_USER: romm
+          POSTGRES_PASSWORD: passwd
+          POSTGRES_DB: romm
+        options: --health-cmd="pg_isready -h 127.0.0.1" --health-interval=5s --health-timeout=2s --health-retries=10
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

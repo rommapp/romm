@@ -5,7 +5,7 @@ description: Working on the RomM Python backend (backend/), a FastAPI app with S
 
 # RomM Backend: FastAPI / SQLAlchemy
 
-Python 3.14+, FastAPI, SQLAlchemy 2.1 (MariaDB default; MySQL/PostgreSQL supported), Alembic, Redis + RQ for jobs/cache/sessions, Socket.IO for real-time. Managed with **uv**.
+Python 3.14+, FastAPI, SQLAlchemy 2.1 (PostgreSQL for new installs and local work; MariaDB/MySQL supported), Alembic, Redis + RQ for jobs/cache/sessions, Socket.IO for real-time. Managed with **uv**.
 
 This file covers what every backend change needs. Read the reference for the area you're changing first:
 
@@ -67,6 +67,7 @@ An island is a feature kept apart from the layers on purpose. It lives in `islan
 - **Base URL** `/api`. The OpenAPI schema is the contract: the frontend generates its types from it (`npm run generate:branch`).
 - **Registration.** Every authenticated route is registered through `@protected_route(router.<method>, path, [scopes])` in `decorators/auth.py`, which adds the bearer and Basic security dependencies and checks the scopes. A route that answers callers with no credential (login, token, password reset, invite, pairing, heartbeat, public config, the RetroArch WebDAV router) is registered with the bare router and checks its caller itself.
 - **Trailing slashes.** `utils/router.APIRouter` registers each path with and without a trailing slash instead of redirecting.
+- **Lists in requests.** Type them with `BulkIds`, `ValueList` or `QueryValues` from `utils/validation.py`, which cap the length and drop repeats; `test_request_lists.py` fails on a list with no maximum. Resolve the rows in one query, and run the database work of an `async def` route in `asyncio.to_thread`.
 - **Pagination.** `PageParams` (`limit`, `offset`) through the `PAGE_QUERY` dependency, returning a `LimitOffsetPage` (`items`, `total`, `limit`, `offset`); both live in `endpoints/responses/base.py`. Routes with a smaller page cap subclass `PageParams` (`MusicPageParams`, `AuditPageParams`).
 - **Hidden reads as missing.** A rom, platform or firmware hidden from the caller answers exactly as a missing id would (see [`references/auth.md`](references/auth.md)).
 - **Chunked uploads.** Large ROM uploads go through `/api/roms/upload/start`, chunk `PUT`s, then `complete` or `cancel` (`endpoints/roms/upload.py`).
@@ -132,7 +133,7 @@ uv run pytest <path/file>         # tests - affected files only, NEVER the whole
 uv run pytest -n auto <dir>       # same, in parallel; use for directories, not single files
 ```
 
-- Tests: pytest + pytest-asyncio, isolated per `pytest-xdist` worker (per-worker DBs); `fakeredis`; `pytest-recording` VCR cassettes mock external APIs; Hypothesis for property tests. Mirror the `backend/<area>/` layout under `backend/tests/`. First-time test DB setup: `docker exec -i romm-db-dev mariadb -uroot -p<pw> < backend/romm_test/setup.sql`.
+- Tests: pytest + pytest-asyncio, isolated per `pytest-xdist` worker (per-worker DBs); `fakeredis`; `pytest-recording` VCR cassettes mock external APIs; Hypothesis for property tests. Mirror the `backend/<area>/` layout under `backend/tests/`. First-time test DB setup: `docker exec -i romm-db-dev sh -c 'psql -U "$POSTGRES_USER" -d postgres' < backend/romm_test/setup_postgresql.sql`.
 - **Lint / format run through Trunk** (ruff, black, isort, bandit): `trunk fmt && trunk check`. CI enforces Trunk on every PR. Never bypass with `--no-verify`.
 - **Type-check with mypy**, outside Trunk so it sees the project's packages: `uv run mypy --config-file ../.trunk/configs/mypy.ini .` from `backend/`. CI's `mypy.yml` requires zero errors. The config is `strict = True` minus the flags it lists as not yet clean: every function outside `tests/` needs full annotations, every `# type: ignore` names its error code, and a name is imported from the module that defines it, not one that merely imports it.
 - Persist test rows with the `make_*` factories in `tests/factories.py` (ROMs, saves, states, screenshots, firmware, client tokens), passing only the columns the test cares about. Ruff's `TID251` bans calling the handlers' `add_*` directly in tests.

@@ -68,6 +68,7 @@ from handler.scan.sources import (
     ScanType,
     should_consult,
     stored_match_id,
+    usable_answer,
 )
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
@@ -228,7 +229,7 @@ class RomLookups:
     def resolve_fetch(self, source: MetadataSource, result: Any, fallback: Any) -> Any:
         """Unwrap a gathered lookup, falling back to an empty match when it failed."""
         if not isinstance(result, BaseException):
-            return result
+            return usable_answer(source, result)
         if not isinstance(result, Exception):
             raise result
 

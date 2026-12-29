@@ -15,13 +15,18 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import visible_rom_or_404
 from handler.database import db_rom_handler
 from handler.filesystem import fs_resource_handler, fs_rom_handler
-from handler.filesystem.resources_handler import ALLOWED_MANUAL_EXTENSIONS
+from handler.filesystem.resources_handler import (
+    ALLOWED_MANUAL_EXTENSIONS,
+    LOCAL_FILE_SCHEMES,
+)
 from handler.roms.upload import CATEGORY_UPLOAD_FOLDERS
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import RomFileCategory
 from utils.router import APIRouter, RomIdPath
+from utils.ssrf import validate_url_for_http_request
+from utils.validation import ValidationError
 
 router = APIRouter()
 
@@ -142,7 +147,7 @@ async def add_rom_manuals(
     [Scope.ROMS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The rom has no scraped manual URL."
+            "description": "The rom has no scraped manual URL, or one that can't be fetched."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "No rom the caller can see has this ID."
@@ -165,6 +170,13 @@ async def redownload_rom_manual(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No scraped manual URL available for this ROM",
         )
+    if not rom.url_manual.startswith(LOCAL_FILE_SCHEMES):
+        try:
+            validate_url_for_http_request(rom.url_manual, "manual URL")
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
+            ) from exc
 
     try:
         path_manual = await fs_resource_handler.get_manual(

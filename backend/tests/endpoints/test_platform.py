@@ -2,8 +2,12 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import status
+from tests.auth_helpers import hide, user_headers
+from tests.factories import make_platform, make_rom
 
-from handler.database import db_rom_handler
+from handler.database import db_platform_handler, db_rom_handler
+from handler.filesystem import fs_platform_handler
+from models.permission import PermEntity
 from models.platform import CUSTOM_NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH
 
 
@@ -232,3 +236,68 @@ def test_firmware_count_matches_the_rows_it_ships(
     assert body["firmware_count"] == 2
     assert len(body["firmware"]) == 2
     assert sum(1 for f in body["firmware"] if f["missing_from_fs"]) == 1
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs_platform_handler, "base_path", tmp_path)
+    platforms_dir = tmp_path / fs_platform_handler.get_platforms_directory()
+    (platforms_dir / "gba").mkdir(parents=True)
+    return platforms_dir
+
+
+def _add(client, headers, fs_slug: str):
+    return client.post("/api/platforms", headers=headers, json={"fs_slug": fs_slug})
+
+
+@pytest.mark.parametrize("fs_slug", ["gba", "GBA"])
+def test_adding_a_known_folder_returns_its_platform(
+    client, editor_user, library, fs_slug
+):
+    known = make_platform("gba", missing_from_fs=True)
+    make_rom(known, "Seen")
+    hidden = make_rom(known, "Hidden")
+    hide(PermEntity.ROMS, hidden.id, user_id=editor_user.id)
+
+    response = _add(client, user_headers(editor_user), fs_slug)
+
+    assert response.status_code == status.HTTP_201_CREATED
+    assert response.json()["id"] == known.id
+    assert response.json()["rom_count"] == 1
+    assert response.json()["missing_from_fs"] is False
+    assert db_platform_handler.get_platform_ids() == [known.id]
+    assert [folder.name for folder in library.iterdir()] == ["gba"]
+
+
+@pytest.mark.parametrize("fs_slug", ["gba", "GBA"])
+def test_a_hidden_platform_cannot_be_added_again(client, editor_user, library, fs_slug):
+    hidden = make_platform("gba", name="Hidden Name")
+    hide(PermEntity.PLATFORMS, hidden.id, user_id=editor_user.id)
+
+    response = _add(client, user_headers(editor_user), fs_slug)
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert "Hidden Name" not in response.text
+    assert db_platform_handler.get_platform_ids() == [hidden.id]
+
+
+@pytest.mark.parametrize("fs_slug", ["./gba", "gba/", "gba/.", ".", "..", "", "gba\n"])
+def test_a_platform_is_only_added_for_one_plain_folder(
+    client, editor_user, library, fs_slug
+):
+    response = _add(client, user_headers(editor_user), fs_slug)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert db_platform_handler.get_platform_ids() == []
+
+
+def test_a_new_folder_is_created_once(client, editor_user, library):
+    headers = user_headers(editor_user)
+
+    first = _add(client, headers, "My Consoles (EU)")
+    second = _add(client, headers, "My Consoles (EU)")
+
+    assert first.status_code == status.HTTP_201_CREATED
+    assert first.json()["fs_slug"] == "My Consoles (EU)"
+    assert second.json()["id"] == first.json()["id"]
+    assert (library / "My Consoles (EU)").is_dir()

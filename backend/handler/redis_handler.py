@@ -32,6 +32,8 @@ SCAN_QUEUE_NAME: Final = "scans"
 # Streaming teardowns and exit save pulls get one too: a sick broker can hold
 # either for minutes.
 STREAMING_QUEUE_NAME: Final = "streaming"
+# So do push-pull syncs, whose pace is set by the devices they reach.
+SYNC_QUEUE_NAME: Final = "sync"
 
 # Maintenance notifications are a Redis Enterprise/Cloud feature. Left on
 # "auto", every new connection probes for it and fails on Redis < 8.2 and Valkey.
@@ -55,10 +57,12 @@ default_queue = Queue(name=QueuePrio.DEFAULT.value, connection=redis_client)
 low_prio_queue = Queue(name=QueuePrio.LOW.value, connection=redis_client)
 scan_queue = Queue(name=SCAN_QUEUE_NAME, connection=redis_client)
 streaming_queue = Queue(name=STREAMING_QUEUE_NAME, connection=redis_client)
+sync_queue = Queue(name=SYNC_QUEUE_NAME, connection=redis_client)
 
 ALL_QUEUES: Final = (
     scan_queue,
     streaming_queue,
+    sync_queue,
     high_prio_queue,
     default_queue,
     low_prio_queue,

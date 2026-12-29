@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import json
 import shutil
 from pathlib import Path
@@ -58,6 +59,10 @@ router = APIRouter(
 
 ROM_ASSEMBLY_CHUNK_SIZE = 8192  # 8KB read buffer during assembly
 ROM_UPLOAD_MAX_CHUNK_SIZE = 64 * 1024 * 1024  # 64MB hard cap per chunk
+# About 1 TB in the web UI's 10 MB chunks, while keeping the bookkeeping small.
+ROM_UPLOAD_MAX_CHUNKS = 100_000
+# How many missing chunks an error names.
+MISSING_CHUNKS_LISTED = 20
 
 
 UploadIdPath = Annotated[
@@ -332,7 +337,7 @@ class UploadTargetPayload(BaseModel):
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_400_BAD_REQUEST: {
-            "description": "The chunk count does not match the file size, no platform the caller can see has the ID in `x-upload-platform`, the file name or folder is not allowed, the rom is on another platform, or the platform folder already has a file with this name."
+            "description": "The chunk count does not match the file size or is over 100,000, no platform the caller can see has the ID in `x-upload-platform`, the file name or folder is not allowed, the rom is on another platform, or the platform folder already has a file with this name."
         },
         status.HTTP_404_NOT_FOUND: {
             "description": "No rom the caller can see has the given `rom_id`."
@@ -380,8 +385,9 @@ async def start_chunked_upload(
             ge=0,
             description=(
                 "The number of chunks the file is sent in. A 10 MB file sent in"
-                " 2 MB chunks has 5. Zero only for an empty file, which skips the"
-                " chunk uploads and goes straight to `/complete`."
+                " 2 MB chunks has 5. The maximum is 100,000. Only an empty file has"
+                " zero chunks: it skips the chunk uploads and goes straight to"
+                " `/complete`."
             ),
         ),
     ],
@@ -390,10 +396,16 @@ async def start_chunked_upload(
     """Initiate a chunked ROM upload session."""
 
     # Only an empty file takes no chunks, and it goes straight to /complete.
-    if (total_size == 0) != (total_chunks == 0):
+    # Every other chunk holds at least one byte.
+    if (total_size == 0) != (total_chunks == 0) or total_chunks > total_size:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Chunk count does not match the file size",
+        )
+    if total_chunks > ROM_UPLOAD_MAX_CHUNKS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"A file can be sent in at most {ROM_UPLOAD_MAX_CHUNKS} chunks",
         )
 
     db_platform = _get_upload_platform(request, platform_id)
@@ -651,10 +663,17 @@ async def complete_chunked_upload(
     if received_count != total_chunks:
         received_chunks_bytes = await async_cache.smembers(_chunks_key(upload_id))
         received_chunks = {int(chunk) for chunk in received_chunks_bytes}
-        missing = sorted(set(range(total_chunks)) - received_chunks)
+        missing = list(
+            itertools.islice(
+                (i for i in range(total_chunks) if i not in received_chunks),
+                MISSING_CHUNKS_LISTED,
+            )
+        )
+        others = total_chunks - received_count - len(missing)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Missing chunks: {missing}",
+            detail=f"Missing chunks: {missing}"
+            + (f" and {others} more" if others > 0 else ""),
         )
 
     # Atomically claim this upload session so only one /complete can proceed.

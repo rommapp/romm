@@ -18,6 +18,7 @@ from uuid import uuid4
 from redis.exceptions import WatchError
 
 from endpoints.responses.activity import ActivityClearSchema
+from handler.auth.constants import Scope
 from handler.database import (
     db_device_handler,
     db_permission_handler,
@@ -28,7 +29,7 @@ from handler.database import (
 from handler.redis_handler import async_cache
 from handler.socket_handler import (
     DEVICES_NAMESPACE,
-    device_activity_room,
+    device_scope_room,
     emit_to_rooms,
     socket_handler,
     user_room,
@@ -187,7 +188,7 @@ class ActivityHandler:
                 socket_handler.socket_server,
                 event,
                 payload,
-                [device_activity_room(room) for room in rooms],
+                [device_scope_room(room, Scope.ROMS_USER_READ) for room in rooms],
                 namespace=DEVICES_NAMESPACE,
             )
         except Exception as e:  # noqa: BLE001

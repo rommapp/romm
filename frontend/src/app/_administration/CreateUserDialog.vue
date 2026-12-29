@@ -10,6 +10,7 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import permissionsApi from "@/app/services/api/permissions";
 import userApi from "@/app/services/api/user";
 import storeUsers from "@/app/stores/users";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RIcon, RSelect, RSwitch, RTextField } from "@/lib";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 
@@ -87,16 +88,9 @@ async function createUser() {
         });
         data.permission_group_id = groupId.value;
       } catch (groupErr) {
-        const ge = groupErr as {
-          response?: { data?: { detail?: string }; statusText?: string };
-          message?: string;
-        };
         snackbar.warning(
           t("settings.group-save-failed", {
-            detail:
-              ge?.response?.data?.detail ||
-              ge?.response?.statusText ||
-              ge?.message,
+            detail: errorMessage(groupErr),
           }),
           { icon: "mdi-alert" },
         );
@@ -109,14 +103,9 @@ async function createUser() {
     show.value = false;
     reset();
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.unable-to-create-user", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );

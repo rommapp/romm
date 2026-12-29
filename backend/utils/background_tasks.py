@@ -8,7 +8,7 @@ from logger.logger import log
 _background_tasks: set[asyncio.Task[Any]] = set()
 
 
-def fire_and_forget(coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
+def fire_and_forget[T](coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     """Schedule a coroutine without awaiting it."""
     task = asyncio.create_task(coro)
     _background_tasks.add(task)
@@ -24,3 +24,6 @@ async def wait_for_background_tasks() -> None:
         for outcome in await asyncio.gather(*pending, return_exceptions=True):
             if isinstance(outcome, Exception):
                 log.error("background task failed", exc_info=outcome)
+        # Gathering finished tasks doesn't yield, and only a turn of the loop
+        # runs the callbacks that take them out of the set.
+        await asyncio.sleep(0)

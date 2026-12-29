@@ -31,6 +31,7 @@ import typing
 from urllib.parse import urlparse
 
 import httpcore2
+import httpx2
 import pydash
 from httpcore2 import SOCKET_OPTION
 from httpcore2._backends.auto import AutoBackend
@@ -136,6 +137,44 @@ def _is_allowlisted_origin(
     return (host.lower(), port) in allowlist
 
 
+async def is_internal_origin_url(url: str) -> bool:
+    """Whether the URL is on an origin the admin configured at a private address."""
+    try:
+        parsed = httpx2.URL(url)
+    except httpx2.InvalidURL:
+        return False
+
+    # Read as the HTTP client connects to it, which can differ from `urlparse`.
+    host = parsed.raw_host.decode("ascii")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    if not _is_allowlisted_origin(host, port, INTERNAL_ORIGIN_ALLOWLIST):
+        return False
+
+    literal = parse_ip_literal(host)
+    if literal is not None:
+        return is_forbidden_ip(literal)
+    try:
+        addr_infos = await asyncio.get_running_loop().getaddrinfo(
+            host, port, type=socket.SOCK_STREAM
+        )
+    except socket.gaierror, UnicodeError:
+        return False
+    return any(
+        is_forbidden_ip(ipaddress.ip_address(sockaddr[0]))
+        for *_, sockaddr in addr_infos
+    )
+
+
+def _unreachable_name(host: str, detail: str) -> httpcore2.ConnectError:
+    """The error for a name with no address to connect to, logging why.
+
+    A user can see the message, so it must not tell what a name in the server's
+    network resolves to, nor whether it exists.
+    """
+    log.error(f"SSRF prevention: hostname {host!r} {detail}")
+    return httpcore2.ConnectError(f"{host!r} does not resolve to a public address")
+
+
 def _pick_safe_address(addr_infos: typing.Iterable[typing.Any], host: str) -> str:
     """Validate every resolved address and return the literal IP to connect to.
 
@@ -151,15 +190,11 @@ def _pick_safe_address(addr_infos: typing.Iterable[typing.Any], host: str) -> st
         except ValueError, IndexError:
             continue
         if is_forbidden_ip(ip):
-            msg = (
-                f"SSRF prevention: hostname {host!r} resolves to forbidden " f"IP {ip}"
-            )
-            log.error(msg)
-            raise httpcore2.ConnectError(msg)
+            raise _unreachable_name(host, f"resolves to forbidden IP {ip}")
         if chosen is None:
             chosen = sockaddr[0]
     if chosen is None:
-        raise httpcore2.ConnectError(f"No usable addresses for {host!r}")
+        raise _unreachable_name(host, "has no usable addresses")
     return chosen
 
 
@@ -226,9 +261,7 @@ class SSRFProtectedAsyncBackend(AsyncNetworkBackend):
             async with asyncio.timeout(timeout):
                 addr_infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (socket.gaierror, UnicodeError) as exc:
-            raise httpcore2.ConnectError(
-                f"DNS resolution failed for {host!r}: {exc}"
-            ) from exc
+            raise _unreachable_name(host, f"failed to resolve: {exc}") from exc
         except TimeoutError as exc:
             raise httpcore2.ConnectTimeout(
                 f"DNS resolution timed out for {host!r}"
@@ -284,9 +317,7 @@ class SSRFProtectedSyncBackend(NetworkBackend):
         try:
             addr_infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except (socket.gaierror, UnicodeError) as exc:
-            raise httpcore2.ConnectError(
-                f"DNS resolution failed for {host!r}: {exc}"
-            ) from exc
+            raise _unreachable_name(host, f"failed to resolve: {exc}") from exc
 
         pinned_ip = _pick_safe_address(addr_infos, host)
         return self._inner.connect_tcp(
@@ -325,6 +356,8 @@ def install_sync_ssrf_protection(client: typing.Any) -> None:
         pool._network_backend = SSRFProtectedSyncBackend(inner=pool._network_backend)
 
 
+MAX_PORT: typing.Final = 65_535
+
 RESERVED_HOSTNAMES = [
     "localhost",
     "127.0.0.1",
@@ -332,6 +365,23 @@ RESERVED_HOSTNAMES = [
     "::1",
     "::",
 ]
+
+
+def validate_url_syntax(url: str, field_name: str = "URL") -> None:
+    """Refuse a URL no HTTP client could send a request to, whatever it points at.
+
+    Raises:
+        ValidationError: With a message fit to show the user.
+    """
+    # urlparse strips the control characters that the client refuses.
+    try:
+        port = httpx2.URL(url).port
+    except httpx2.InvalidURL as exc:
+        msg = f"Invalid {field_name}: {exc}"
+        raise ValidationError(msg, field_name) from exc
+    if port is not None and port > MAX_PORT:
+        msg = f"Invalid {field_name}: port {port} is out of range"
+        raise ValidationError(msg, field_name)
 
 
 def validate_url_for_http_request(
@@ -371,6 +421,8 @@ def validate_url_for_http_request(
         msg = f"{field_name} cannot be empty"
         log.error(msg)
         raise ValidationError(msg, field_name)
+
+    validate_url_syntax(url, field_name)
 
     try:
         parsed = urlparse(url)

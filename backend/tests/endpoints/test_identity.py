@@ -14,6 +14,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 from joserfc.errors import InvalidClaimError
 from tests.audit_events import recorded_events
+from tests.auth_helpers import user_headers
 from tests.factories import make_device_token
 from tests.ra_connect_stub import (
     INVALID_CREDENTIALS,
@@ -28,24 +29,31 @@ from tests.ra_connect_stub import (
 from tests.utils.test_images import jxl_image_bytes
 
 from config import OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS
-from endpoints import permissions as permissions_endpoints
 from endpoints import user as user_endpoints
 from endpoints.responses.identity import UserSchema
 from handler.auth import base_handler as auth_handler_module
-from handler.auth.base_handler import auth_handler, oauth_handler
+from handler.auth import permission_events
+from handler.auth.base_handler import (
+    MAX_INVITE_EXPIRY_SECONDS,
+    auth_handler,
+    oauth_handler,
+)
 from handler.auth.constants import SESSION_COOKIE_NAME
 from handler.auth.middleware.redis_session_middleware import RedisSessionMiddleware
 from handler.database import (
     db_device_handler,
     db_notification_handler,
+    db_permission_handler,
     db_user_handler,
 )
 from handler.database.users_handler import DBUsersHandler
 from handler.device_install import device_install_handler
 from handler.redis_handler import async_cache, redis_client
+from handler.socket_handler import ADMIN_ROOM, socket_handler
 from islands.streaming.containers.ra_login import ra_login_for_activate
 from models.device import Device
 from models.notification import NotificationKind
+from models.permission import PermAction, PermEntity
 from models.user import Role, User
 from utils.secret_box import seal
 
@@ -553,7 +561,7 @@ def test_changing_a_users_role_closes_their_device_sockets(
 ):
     token, _ = make_device_token(editor_user, None, scopes="devices.read")
     close = mocker.patch.object(
-        permissions_endpoints, "close_client_token_sockets", mock.AsyncMock()
+        permission_events, "close_client_token_sockets", mock.AsyncMock()
     )
 
     response = client.put(
@@ -1529,3 +1537,139 @@ def test_the_serialized_user_says_only_whether_a_login_is_linked(
         assert sealed not in text
         assert "tok456secret" not in text
         assert "ra_login_sealed" not in text
+
+
+def _register(client, token: str, username: str = "invitee"):
+    return client.post(
+        "/api/users/register",
+        json={
+            "username": username,
+            "email": "",
+            "password": "a-good-password",
+            "token": token,
+        },
+    )
+
+
+@pytest.mark.parametrize("change", ["demoted", "disabled", "deleted"])
+def test_an_admin_invite_stops_working_when_its_inviter_is_no_admin(
+    client, admin_user: User, change: str
+):
+    inviter = db_user_handler.add_user(
+        User(username="other_admin", hashed_password="x", role=Role.ADMIN)
+    )
+    token = auth_handler.generate_invite_link_token(inviter, role="admin")
+
+    if change == "deleted":
+        db_user_handler.delete_user(inviter.id)
+    else:
+        db_user_handler.update_user(
+            inviter.id,
+            {"role": Role.USER} if change == "demoted" else {"enabled": False},
+        )
+
+    assert _register(client, token).status_code == HTTPStatus.BAD_REQUEST
+    assert db_user_handler.get_user_by_username("invitee") is None
+
+
+def test_an_admin_invite_stops_working_when_its_inviter_only_manages_users(
+    client, admin_user: User
+):
+    inviter = db_user_handler.add_user(
+        User(username="other_admin", hashed_password="x", role=Role.ADMIN)
+    )
+    admin_invite, user_invite = (
+        auth_handler.generate_invite_link_token(inviter, role=role)
+        for role in ("admin", "user")
+    )
+
+    db_user_handler.update_user(inviter.id, {"role": Role.USER})
+    db_permission_handler.replace_user_overrides(
+        inviter.id, [(PermEntity.USERS, PermAction.WRITE, True, False)]
+    )
+
+    refused = _register(client, admin_invite, "invitee_1")
+    assert refused.status_code == HTTPStatus.BAD_REQUEST
+    assert db_user_handler.get_user_by_username("invitee_1") is None
+    assert _register(client, user_invite, "invitee_2").status_code == HTTPStatus.CREATED
+
+
+def test_a_user_managers_invite_lasts_as_long_as_their_grant(
+    client, admin_user: User, viewer_user: User
+):
+    write = (PermEntity.USERS, PermAction.WRITE)
+    db_permission_handler.replace_user_overrides(
+        viewer_user.id, [(*write, True, False)]
+    )
+    used, unused = (
+        auth_handler.generate_invite_link_token(viewer_user, role="user")
+        for _ in range(2)
+    )
+    assert _register(client, used, "invitee_1").status_code == HTTPStatus.CREATED
+
+    db_permission_handler.replace_user_overrides(
+        viewer_user.id, [(*write, False, False)]
+    )
+
+    assert _register(client, unused, "invitee_2").status_code == HTTPStatus.BAD_REQUEST
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_nobody_can_invite_before_there_is_an_admin(
+    client, viewer_user: User, signed_in: bool
+):
+    response = client.post(
+        "/api/users/invite-link",
+        params={"role": "admin"},
+        headers=user_headers(viewer_user) if signed_in else {},
+    )
+
+    assert response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+
+
+@pytest.mark.parametrize("expiration", [MAX_INVITE_EXPIRY_SECONDS + 1, 10**18])
+def test_an_invite_cannot_outlast_the_maximum(
+    client, access_token: str, expiration: int
+):
+    def invite(seconds: int):
+        return client.post(
+            "/api/users/invite-link",
+            params={"role": "user", "expiration": seconds},
+            headers={"Authorization": f"Bearer {access_token}"},
+        ).status_code
+
+    assert invite(expiration) == HTTPStatus.BAD_REQUEST
+    assert invite(MAX_INVITE_EXPIRY_SECONDS) == HTTPStatus.CREATED
+
+
+async def test_disabling_a_user_ends_their_sessions(
+    client, access_token: str, editor_user: User
+):
+    credentials = base64.b64encode(
+        f"{editor_user.username}:test_editor_password".encode()
+    ).decode()
+    login = client.post("/api/login", headers={"Authorization": f"Basic {credentials}"})
+    session_key = f"session:{login.cookies[SESSION_COOKIE_NAME]}"
+    client.cookies.clear()
+    assert await async_cache.exists(session_key)
+
+    response = client.put(
+        f"/api/users/{editor_user.id}",
+        data={"enabled": "false"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert not await async_cache.exists(session_key)
+
+
+@pytest.mark.parametrize("role, joined", [(Role.ADMIN, True), (Role.USER, False)])
+async def test_a_role_change_moves_open_sockets_in_or_out_of_the_admin_room(
+    mocker, editor_user: User, role: Role, joined: bool
+):
+    move = mocker.patch.object(socket_handler, "set_user_room", mock.AsyncMock())
+    user = db_user_handler.update_user(editor_user.id, {"role": role})
+
+    await permission_events.apply_role_change(user)
+
+    move.assert_awaited_once_with(user.username, ADMIN_ROOM, joined=joined)

@@ -14,6 +14,7 @@ services:
     environment:
       - REDIS_HOST=romm-valkey-dev
       - DB_HOST=${DB_HOST:-romm-db-dev}
+      - ROMM_DB_DRIVER=${ROMM_DB_DRIVER:-postgresql}
       - ROMM_BASE_PATH=/app/romm
     ports:
       - "3000:3000" # Vite dev server (custom)
@@ -40,19 +41,18 @@ services:
     tty: true
 
   romm-db-dev:
-    image: mariadb:13.1.2
+    image: postgres:19
     container_name: romm-db-dev
     restart: unless-stopped
     env_file: .env
     environment:
-      - MARIADB_ROOT_PASSWORD=${DB_ROOT_PASSWD:-rootpassword}
-      - MARIADB_DATABASE=${DB_NAME:-romm}
-      - MARIADB_USER=${DB_USER:-romm}
-      - MARIADB_PASSWORD=${DB_PASSWD:-romm}
+      - POSTGRES_DB=${DB_NAME:-romm}
+      - POSTGRES_USER=${DB_USER:-romm}
+      - POSTGRES_PASSWORD=${DB_PASSWD:-romm}
     volumes:
-      - romm-db-dev:/var/lib/mysql
+      - romm-pg-dev:/var/lib/postgresql
     ports:
-      - "3306:3306"
+      - "5432:5432"
 
   romm-valkey-dev:
     image: valkey/valkey:9.0.9
@@ -63,4 +63,4 @@ services:
       - "${REDIS_PORT:-6379}:6379"
 
 volumes:
-  romm-db-dev:
+  romm-pg-dev:

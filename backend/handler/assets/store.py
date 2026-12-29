@@ -23,7 +23,7 @@ from handler.database import (
 )
 from handler.database.base_handler import sync_session
 from handler.database.saves_handler import UnhashedVersions
-from handler.filesystem import fs_asset_handler
+from handler.filesystem import fs_app_data_handler, fs_asset_handler
 from handler.redis_handler import async_cache
 from handler.scan_handler import scan_screenshot, scan_state
 from islands.snapshots.db import db_snapshot_handler
@@ -79,6 +79,29 @@ async def reserve_version_name(
         ):
             return name
     raise RuntimeError(f"No free version name for {file_name} in {saves_path}")
+
+
+async def claim_screenshot_name(
+    user_id: int, rom_id: int, screenshots_path: str, file_name: str
+) -> bool:
+    """Whether a new screenshot may take ``file_name``, holding it for the write that follows."""
+    if await fs_asset_handler.file_exists(f"{screenshots_path}/{file_name}"):
+        return False
+    if await asyncio.to_thread(
+        db_screenshot_handler.has_screenshot_named,
+        user_id=user_id,
+        rom_id=rom_id,
+        file_name=file_name,
+    ):
+        return False
+    return bool(
+        await async_cache.set(
+            f"screenshot_name:{screenshots_path}/{file_name}",
+            "1",
+            nx=True,
+            ex=_VERSION_NAME_HOLD_SECONDS,
+        )
+    )
 
 
 async def store_state_file(
@@ -194,14 +217,14 @@ async def remove_asset_file(file_path: str, what: str) -> None:
         log.error(f"{what} {hl(file_path)} not found on disk")
 
 
-async def release_thumbnail(screenshot: Screenshot | None) -> None:
-    """Drop a deleted save's or state's thumbnail, unless something still shows it."""
+def _release_thumbnail_row(screenshot: Screenshot) -> str | None:
+    """Drop an unused thumbnail's row, returning its file's path when the file goes too."""
     # A gallery screenshot sharing the stem is bound by chance, so it stays put.
-    if not screenshot or screenshot.is_gallery:
-        return
+    if screenshot.is_gallery:
+        return None
     # A save and a state of one stem share a thumbnail; the other keeps it.
     if db_screenshot_handler.is_bound(screenshot):
-        return
+        return None
     db_screenshot_handler.delete_screenshot(screenshot.id)
     path = f"{screenshot.file_path}/{screenshot.file_name}"
     # A filesystem that ignores case holds another row's spelling as this file.
@@ -209,8 +232,17 @@ async def release_thumbnail(screenshot: Screenshot | None) -> None:
         fs_asset_handler.is_same_file(path, f"{variant.file_path}/{variant.file_name}")
         for variant in db_screenshot_handler.get_name_variants(screenshot)
     ):
+        return None
+    return path
+
+
+async def release_thumbnail(screenshot: Screenshot | None) -> None:
+    """Drop a deleted save's or state's thumbnail, unless something still shows it."""
+    if not screenshot:
         return
-    await remove_asset_file(path, "Screenshot file")
+    path = await asyncio.to_thread(_release_thumbnail_row, screenshot)
+    if path is not None:
+        await remove_asset_file(path, "Screenshot file")
 
 
 def assert_backup(asset: Save | State) -> None:
@@ -235,12 +267,39 @@ def frozen_conflict(asset: Save | State) -> HTTPException:
 async def remove_save(save: Save) -> None:
     """Drop a save row with its file and screenshot."""
     # Read first: a screenshot linked by `save_id` goes with the row.
-    screenshot = save.screenshot
-    db_save_handler.delete_save(
-        save.id, content_hash=await fs_asset_handler.unrecorded_hash(save)
+    screenshot = await asyncio.to_thread(lambda: save.screenshot)
+    await asyncio.to_thread(
+        db_save_handler.delete_save,
+        save.id,
+        content_hash=await fs_asset_handler.unrecorded_hash(save),
     )
     await remove_asset_file(save.full_path, "Save file")
     await release_thumbnail(screenshot)
+
+
+async def pin_app_data(user: User, content_hash: str) -> None:
+    """Keep a copy of the app data value with this hash for the saves that record it."""
+    # The lock keeps a release that read the saves before this one from deleting its copy.
+    async with fs_app_data_handler.pin_lock(user):
+        if await fs_app_data_handler.is_pinned(user, content_hash):
+            return
+        await _drop_unrecorded_pins(user)
+        await fs_app_data_handler.pin(user, content_hash)
+
+
+async def release_app_data_pins(user: User) -> None:
+    """Delete the pinned app data values that none of the user's saves record."""
+    async with fs_app_data_handler.pin_lock(user):
+        await _drop_unrecorded_pins(user)
+
+
+async def _drop_unrecorded_pins(user: User) -> None:
+    # List the copies before reading the saves, so a copy another worker pins in between is kept.
+    pinned = await fs_app_data_handler.pinned_sizes(user)
+    if not pinned:
+        return
+    recorded = await asyncio.to_thread(db_save_handler.get_appdata_hashes, user.id)
+    await fs_app_data_handler.unpin(user, pinned.keys() - recorded)
 
 
 async def prune_save_slot(

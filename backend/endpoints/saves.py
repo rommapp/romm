@@ -1,3 +1,4 @@
+import asyncio
 import io
 import os
 import zipfile
@@ -41,7 +42,9 @@ from endpoints.roms import refresh_affected_smart_collections
 from handler.assets.store import (
     assert_backup,
     assert_backups,
+    pin_app_data,
     prune_save_slot,
+    release_app_data_pins,
     remove_save,
     rename_asset,
     reserve_version_name,
@@ -51,6 +54,7 @@ from handler.auth.constants import Scope
 from handler.auth.dependencies import (
     get_rom_visibility_filter,
     owned_rom_asset_or_404,
+    owned_rom_assets_or_404,
     readable_rom_asset_or_404,
     visible_rom_or_404,
 )
@@ -107,7 +111,13 @@ from utils.uploads import (
     check_emulator_folder_name,
     sanitize_asset_filename,
 )
-from utils.validation import RomIdScope, narrow_rom_id_scope
+from utils.validation import (
+    BulkIds,
+    QueryValues,
+    RomIdScope,
+    ValueList,
+    narrow_rom_id_scope,
+)
 
 
 def _build_save_schema(
@@ -293,7 +303,10 @@ AppDataHashQuery = Annotated[
         description=(
             "The `content_hash` of the app data value the save was made with, such"
             " as the console identity at `identity/3ds`. If left out, the save"
-            " keeps its current value."
+            " keeps its current value. If one of your app data values has this"
+            " hash, the server keeps a copy of it at"
+            " `/api/users/me/appdata-pinned/{content_hash}` until none of your"
+            " saves record the hash."
         ),
     ),
 ]
@@ -435,7 +448,7 @@ async def add_save(
     """Upload a save file for a ROM."""
     check_asset_upload_size(saveFile, "Save file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(saveFile, "Save file")
+    await check_upload_archive(saveFile, "Save file")
 
     # Keep at least the save just uploaded, and cap what a client can retain
     autocleanup_limit = max(1, min(autocleanup_limit, MAX_AUTOCLEANUP_LIMIT))
@@ -575,6 +588,8 @@ async def add_save(
                 existing_by_hash = db_save_handler.update_save(
                     existing_by_hash.id, {"appdata_hash": appdata_hash}, touch=False
                 )
+            if appdata_hash is not None:
+                await pin_app_data(request.user, appdata_hash)
             # A retry still counts as an upload to the slot, so the cap applies.
             if keep is not None:
                 await prune_save_slot(
@@ -641,6 +656,9 @@ async def add_save(
         scanned_save.appdata_hash = appdata_hash
         scanned_save.origin_device_id = device.id if device else None
         db_save = db_save_handler.add_save(save=scanned_save)
+
+    if appdata_hash is not None:
+        await pin_app_data(request.user, appdata_hash)
 
     if device:
         _record_device_sync(device.id, db_save, request.user.id, content_hash)
@@ -885,7 +903,7 @@ def conversion_params(
         ),
     ] = None,
     option: Annotated[
-        list[str] | None,
+        QueryValues[str],
         Query(
             description="An emulator option that changes the save's shape, as key:value. Repeatable."
         ),
@@ -898,7 +916,7 @@ def conversion_params(
         ),
     ] = None,
     companion: Annotated[
-        list[int] | None,
+        QueryValues[int],
         Query(
             description=(
                 "The ID of a save from a game whose saves this game reads. The"
@@ -1288,7 +1306,7 @@ async def update_save(
 
     check_asset_upload_size(saveFile, "Save file")
     check_asset_upload_size(screenshotFile, "Screenshot file")
-    check_upload_archive(saveFile, "Save file")
+    await check_upload_archive(saveFile, "Save file")
 
     device = resolve_device(request, device_id, Scope.DEVICES_WRITE)
 
@@ -1330,6 +1348,7 @@ async def update_save(
         db_save = db_save_handler.update_save(
             db_save.id, {"appdata_hash": appdata_hash}, touch=False
         )
+        await pin_app_data(request.user, appdata_hash)
 
     if screenshotFile and sanitized_screenshot_filename:
         await store_screenshot(
@@ -1432,7 +1451,7 @@ def update_save_labels(
     request: Request,
     id: SaveIdPath,
     labels: Annotated[
-        list[str],
+        ValueList[str],
         Body(
             embed=True,
             description="The new list of labels. It replaces the existing labels.",
@@ -1510,7 +1529,7 @@ async def rename_save(
 async def delete_saves(
     request: Request,
     saves: Annotated[
-        list[int],
+        BulkIds,
         Body(
             description="List of save ids to delete from database.",
             embed=True,
@@ -1524,16 +1543,12 @@ async def delete_saves(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
 
     affected_rom_ids: set[int] = set()
+    found = await asyncio.to_thread(
+        db_save_handler.get_saves_by_ids, request.user.id, saves
+    )
     # Resolved up front, so a bad id fails the batch before anything is removed.
-    owned = [
-        owned_rom_asset_or_404(
-            request,
-            db_save_handler.get_save_by_id(save_id),
-            f"Save with ID {save_id} not found",
-        )
-        for save_id in saves
-    ]
-    assert_backups(owned)
+    owned = owned_rom_assets_or_404(request, saves, found, "Save")
+    await asyncio.to_thread(assert_backups, owned)
     for save in owned:
         affected_rom_ids.add(save.attached_rom_id)
         log.info(
@@ -1541,7 +1556,12 @@ async def delete_saves(
         )
         await remove_save(save)
 
-    refresh_affected_smart_collections(list(affected_rom_ids), membership_only=True)
+    if any(save.appdata_hash for save in owned):
+        await release_app_data_pins(request.user)
+
+    await asyncio.to_thread(
+        refresh_affected_smart_collections, list(affected_rom_ids), membership_only=True
+    )
 
     return saves
 

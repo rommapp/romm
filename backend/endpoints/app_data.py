@@ -10,6 +10,7 @@ from endpoints.responses.app_data import AppDataEntrySchema, AppDataUsageSchema
 from handler.auth.constants import Scope
 from handler.filesystem import fs_app_data_handler
 from handler.filesystem.app_data_handler import (
+    APP_DATA_HASH_PATTERN,
     APP_DATA_KEY_MAX_LENGTH,
     APP_DATA_MAX_VALUE_BYTES,
     APP_DATA_NAME_PATTERN,
@@ -22,6 +23,11 @@ from utils.router import APIRouter
 
 router = APIRouter(
     prefix="/users/me/appdata",
+    tags=["users"],
+)
+# Has its own prefix because `pinned` under the one above is a valid namespace.
+pinned_router = APIRouter(
+    prefix="/users/me/appdata-pinned",
     tags=["users"],
 )
 
@@ -47,6 +53,10 @@ IfMatchHeader = Annotated[
         description="Act only if the stored value has this ETag. Send `*` to act if any value is stored."
     ),
 ]
+
+OCTET_STREAM = {
+    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+}
 
 NOT_FOUND = {
     status.HTTP_404_NOT_FOUND: {
@@ -97,11 +107,7 @@ async def list_app_data(
     response_class=Response,
     responses={
         status.HTTP_200_OK: {
-            "content": {
-                "application/octet-stream": {
-                    "schema": {"type": "string", "format": "binary"}
-                }
-            },
+            "content": OCTET_STREAM,
             "description": "The stored bytes, with the ETag header set.",
         },
         status.HTTP_304_NOT_MODIFIED: {
@@ -142,11 +148,7 @@ async def get_app_data(
     openapi_extra={
         "requestBody": {
             "required": True,
-            "content": {
-                "application/octet-stream": {
-                    "schema": {"type": "string", "format": "binary"}
-                }
-            },
+            "content": OCTET_STREAM,
         }
     },
     responses={
@@ -228,3 +230,55 @@ async def delete_app_data(
             status.HTTP_404_NOT_FOUND,
             detail="No value is stored under this namespace and key.",
         )
+
+
+@protected_route(
+    pinned_router.get,
+    "/{content_hash}",
+    [Scope.ME_READ],
+    response_class=Response,
+    responses={
+        status.HTTP_200_OK: {
+            "content": OCTET_STREAM,
+            "description": "The pinned bytes, with the ETag header set.",
+        },
+        status.HTTP_304_NOT_MODIFIED: {
+            "description": "The pinned value's ETag matches `If-None-Match`."
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "No pinned value has this content hash."
+        },
+    },
+)
+async def get_pinned_app_data(
+    request: Request,
+    content_hash: Annotated[
+        str,
+        PathVar(
+            description="The `appdata_hash` recorded on one of your saves.",
+            pattern=APP_DATA_HASH_PATTERN,
+        ),
+    ],
+    if_none_match: Annotated[
+        str | None,
+        Header(description="Skip the download if the pinned value has this ETag."),
+    ] = None,
+) -> Response:
+    """Download the app data value a save was made with.
+
+    The server keeps a copy of a value when a save records its hash. The copy stays
+    available after the value is replaced or deleted, until none of your saves
+    record the hash.
+    """
+    data = await fs_app_data_handler.read_pinned(request.user, content_hash)
+    if data is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="No pinned value has this content hash.",
+        )
+    headers = {"ETag": _etag(content_hash)}
+    if if_none_match is not None and etag_matches(if_none_match, content_hash):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(
+        content=data, media_type="application/octet-stream", headers=headers
+    )

@@ -2,11 +2,11 @@
 
 ## Engines
 
-| Database       | Driver                     | Status    |
-| -------------- | -------------------------- | --------- |
-| MariaDB 10.11+ | `mariadb+mariadbconnector` | Default   |
-| MySQL 8.0.17+  | `mysql+pymysql`            | Supported |
-| PostgreSQL     | `postgresql+psycopg`       | Supported |
+| Database       | Driver                     | Status                   |
+| -------------- | -------------------------- | ------------------------ |
+| MariaDB 10.11+ | `mariadb+mariadbconnector` | Fallback                 |
+| MySQL 8.0.17+  | `mysql+pymysql`            | Supported                |
+| PostgreSQL 16+ | `postgresql+psycopg`       | Default, 19+ recommended |
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so 10.11 is the oldest LTS still receiving fixes.
 

@@ -4,7 +4,6 @@
 // picking the viewer by extension. A comic book archive is only offered for
 // download. Mirrors ManualSubtab's chrome, plus an "add from GameFAQs URL"
 // affordance.
-import axios from "axios";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
@@ -18,6 +17,7 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import type { DetailedRom } from "@/app/stores/roms";
 import { toBrowserLocale } from "@/app/utils";
+import { errorMessage } from "@/app/utils/errorMessage";
 import {
   type DocumentViewerKind,
   documentViewerKind,
@@ -27,7 +27,7 @@ import { RButton, RDropzone, RSelect, RTextField } from "@/lib";
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
-  () => import("@/app/_rom/PdfViewer.vue"),
+  () => import("@/app/_rom/PdfViewer/PdfViewer.vue"),
 );
 const MarkdownViewer = defineAsyncComponent(
   () => import("@/app/_rom/MarkdownViewer.vue"),
@@ -35,15 +35,6 @@ const MarkdownViewer = defineAsyncComponent(
 const TextViewer = defineAsyncComponent(
   () => import("@/app/_rom/TextViewer.vue"),
 );
-
-function errorMessage(err: unknown): string {
-  if (axios.isAxiosError(err)) {
-    const detail = err.response?.data?.detail;
-    if (typeof detail === "string" && detail) return detail;
-    return err.message;
-  }
-  return err instanceof Error ? err.message : String(err);
-}
 
 type WalkthroughEntry = {
   id: string;

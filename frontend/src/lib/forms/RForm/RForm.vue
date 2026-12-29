@@ -103,10 +103,13 @@ watch(allValid, (v) => emit("update:modelValue", v), { immediate: true });
 async function onKeyDown(event: KeyboardEvent) {
   if (props.disableEnterSubmit) return;
   if (event.key !== "Enter") return;
-  // Allow textarea newlines, explicit Shift+Enter combos, and Enter on a
-  // button or link inside the form, which activates that control instead.
+  // A field that acted on Enter itself (an editor's find box) keeps it.
+  if (event.defaultPrevented) return;
+  // Allow newlines in textareas and rich-text editors, explicit Shift+Enter
+  // combos, and Enter on a button or link, which activates that control.
   const target = event.target as HTMLElement | null;
   if (target?.tagName === "TEXTAREA" || event.shiftKey) return;
+  if (target?.isContentEditable) return;
   if (target?.closest("button, a[href]")) return;
   event.preventDefault();
   const result = await validate();

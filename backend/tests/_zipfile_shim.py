@@ -1,19 +1,14 @@
-"""Restore the stdlib zipfile module before writing fixture ZIPs.
+"""Make zipfile writable before a test builds a fixture ZIP.
 
-Mirrors the pattern from `backend/utils/zip_cache.py`: a third-party
-package (`zipfile-inflate64`) in the import chain replaces
-`zipfile._get_compressor` with an incompatible signature on
-CPython 3.13.5, breaking `ZipFile.write()` / `ZipFile.writestr()`.
-Reloading restores the original implementation.
-
-Tests that build fixture ZIPs should call `reload_zipfile()` immediately
-before opening the archive.
+`zipfile-inflate64`, somewhere in the import chain, replaces
+`zipfile._get_compressor` with a signature CPython doesn't call it by.
+`utils.zip_bounds` puts a compatible one back, so importing it is enough,
+and fixtures are then read by the same `zipfile` the app runs with.
 """
 
 import importlib
-import zipfile
 
 
 def reload_zipfile() -> None:
-    """Restore stdlib zipfile internals overridden by zipfile-inflate64."""
-    importlib.reload(zipfile)
+    """Have `zipfile` patched as it is in the app."""
+    importlib.import_module("utils.zip_bounds")

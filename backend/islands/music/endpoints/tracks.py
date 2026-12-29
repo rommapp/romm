@@ -19,6 +19,7 @@ from islands.music.responses import (
     MusicTrackSchema,
 )
 from utils.router import APIRouter, OrderDirQuery, as_query_dependency
+from utils.validation import BulkIds, QueryValues
 
 router = APIRouter(prefix="/music", tags=["music"])
 
@@ -38,7 +39,7 @@ class MusicPage[T: PydanticBaseModel](LimitOffsetPage[T]):
 
 
 class MusicTrackIdsPayload(BaseModel):
-    rom_file_ids: list[int]
+    rom_file_ids: BulkIds
 
 
 TRACK_IDS_400 = "Some of the IDs are not music tracks the caller can see."
@@ -83,7 +84,7 @@ class MusicTrackFilters(BaseModel):
     """Only tracks with this genre, matched exactly."""
     game_genre: str | None = None
     """Only tracks from games of this genre, matched exactly."""
-    platform_ids: list[int] | None = None
+    platform_ids: QueryValues[int] = None
     """Only tracks from games on these platforms."""
     year: int | None = None
     """Only tracks from this release year."""
@@ -193,7 +194,7 @@ GameGenreFilterQuery = Annotated[
     Query(description="Only include tracks from games of this genre."),
 ]
 PlatformIdsFilterQuery = Annotated[
-    list[int] | None,
+    QueryValues[int],
     Query(
         description=(
             "Only include tracks from games on this platform. Repeat the"

@@ -20,6 +20,7 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import permissionsApi from "@/app/services/api/permissions";
 import platformApi from "@/app/services/api/platform";
 import type { Platform } from "@/app/stores/platforms";
+import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RIcon, RSwitch, RTextField } from "@/lib";
 import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
 import AgeLimitFields from "./AgeLimitFields.vue";
@@ -202,14 +203,9 @@ async function save() {
     // A dialog reopened mid-save stays open, locked until this save settles.
     if (token === openToken) show.value = false;
   } catch (err) {
-    const e = err as {
-      response?: { data?: { detail?: string }; statusText?: string };
-      message?: string;
-    };
     snackbar.error(
       t("settings.group-save-failed", {
-        detail:
-          e?.response?.data?.detail || e?.response?.statusText || e?.message,
+        detail: errorMessage(err),
       }),
       { icon: "mdi-close-circle" },
     );
