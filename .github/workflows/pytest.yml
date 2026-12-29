@@ -171,7 +171,7 @@ jobs:
           retention-days: 1
 
   # The suite migrates its databases from empty, so this covers the migrations too.
-  pytest-between:
+  pytest-postgres-intermediate:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -185,7 +185,7 @@ jobs:
     steps: *steps
 
   report-failure:
-    needs: [pytest-between]
+    needs: [pytest-postgres-intermediate]
     if: failure() && github.event_name == 'schedule'
     permissions:
       contents: read
@@ -220,7 +220,7 @@ jobs:
   pytest-ok:
     name: Pytest Pass
     if: always()
-    needs: [changes, pytest, pytest-between]
+    needs: [changes, pytest, pytest-postgres-intermediate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
