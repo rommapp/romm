@@ -8,8 +8,8 @@ import {
   type LocalSave,
   type PlayerSaveFile,
   type SaveSyncRom,
-} from "@/app/_rom/saveSync";
-import { createRetryBackoff } from "@/app/_rom/saveSync/retryBackoff";
+} from "@/app/_rom/Player/saveSync";
+import { createRetryBackoff } from "@/app/_rom/Player/saveSync/retryBackoff";
 import { useConfirm } from "@/app/composables/useConfirm";
 import storeAuth from "@/app/stores/auth";
 

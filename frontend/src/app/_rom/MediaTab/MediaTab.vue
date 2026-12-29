@@ -28,19 +28,19 @@ import { RButton, RDropzone, REmptyState } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 
 const ManualSubtab = defineAsyncComponent(
-  () => import("@/app/_rom/ManualSubtab.vue"),
+  () => import("@/app/_rom/MediaTab/ManualSubtab.vue"),
 );
 const WalkthroughSubtab = defineAsyncComponent(
-  () => import("@/app/_rom/WalkthroughSubtab.vue"),
+  () => import("@/app/_rom/MediaTab/WalkthroughSubtab.vue"),
 );
 const SoundtrackPanel = defineAsyncComponent(
   () => import("@/app/islands/music/components/Panel.vue"),
 );
 const ScreenshotsSubtab = defineAsyncComponent(
-  () => import("@/app/_rom/ScreenshotsSubtab.vue"),
+  () => import("@/app/_rom/MediaTab/ScreenshotsSubtab.vue"),
 );
 const ArtworkSubtab = defineAsyncComponent(
-  () => import("@/app/_rom/ArtworkSubtab.vue"),
+  () => import("@/app/_rom/MediaTab/ArtworkSubtab.vue"),
 );
 
 const props = defineProps<{ rom: DetailedRom }>();

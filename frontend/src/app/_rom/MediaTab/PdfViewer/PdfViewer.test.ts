@@ -70,7 +70,7 @@ vi.mock("@/lib/pdf/printPdf", () => ({ printPdf: mocks.printPdf }));
 vi.mock("@/app/composables/useSnackbar", () => ({
   useSnackbar: () => ({ error: mocks.snackbarError }),
 }));
-vi.mock("@/app/_rom/useReadingProgress", () => ({
+vi.mock("@/app/_rom/MediaTab/useReadingProgress", () => ({
   useReadingProgress: () => ({
     progress: ref(0),
     restore: mocks.restore,

@@ -58,7 +58,7 @@ const fakeModule = {
   UTF8ToString: vi.fn(() => ""),
 } satisfies Fake08Module;
 
-vi.mock("../scriptLoader", () => ({
+vi.mock("@/app/_rom/Player/scriptLoader", () => ({
   loadScript: vi.fn(() => {
     window.Fake08Module = vi.fn(() => Promise.resolve(fakeModule));
     return Promise.resolve();

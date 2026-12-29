@@ -26,14 +26,14 @@ import type {
   SimilarRomSchema,
   UserCollectionSchema,
 } from "@/__generated__";
-import AgeRatingBadges from "@/app/_rom/AgeRatingBadges.vue";
-import HLTBStrip from "@/app/_rom/HLTBStrip.vue";
 import type { InfoGridSection } from "@/app/_rom/InfoGrid.vue";
 import InfoGrid from "@/app/_rom/InfoGrid.vue";
-import PlayerCountBadge from "@/app/_rom/PlayerCountBadge.vue";
+import AgeRatingBadges from "@/app/_rom/OverviewTab/AgeRatingBadges.vue";
+import HLTBStrip from "@/app/_rom/OverviewTab/HLTBStrip.vue";
+import PlayerCountBadge from "@/app/_rom/OverviewTab/PlayerCountBadge.vue";
+import RelatedGamesGrid from "@/app/_rom/OverviewTab/RelatedGamesGrid.vue";
+import SimilarGamesGrid from "@/app/_rom/OverviewTab/SimilarGamesGrid.vue";
 import type { RelatedGameSource } from "@/app/_rom/RelatedGameCard.vue";
-import RelatedGamesGrid from "@/app/_rom/RelatedGamesGrid.vue";
-import SimilarGamesGrid from "@/app/_rom/SimilarGamesGrid.vue";
 import { PROVIDERS, providerId } from "@/app/_rom/providers";
 import { usePinnedMedia } from "@/app/_rom/usePinnedMedia";
 import CollectionTile, {

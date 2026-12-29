@@ -11,7 +11,7 @@
 import type { Emitter } from "mitt";
 import { computed, defineAsyncComponent, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useFieldLock } from "@/app/_rom/useFieldLock";
+import { useFieldLock } from "@/app/_rom/MediaTab/useFieldLock";
 import FieldLockButton from "@/app/components/EditRom/FieldLockButton.vue";
 import { useCan } from "@/app/composables/useCan";
 import { useRomSync } from "@/app/composables/useRomSync";
@@ -30,13 +30,13 @@ import { RButton, RDropzone, REmptyState, RSelect } from "@/lib";
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
-  () => import("@/app/_rom/PdfViewer/PdfViewer.vue"),
+  () => import("@/app/_rom/MediaTab/PdfViewer/PdfViewer.vue"),
 );
 const MarkdownViewer = defineAsyncComponent(
-  () => import("@/app/_rom/MarkdownViewer.vue"),
+  () => import("@/app/_rom/MediaTab/MarkdownViewer.vue"),
 );
 const TextViewer = defineAsyncComponent(
-  () => import("@/app/_rom/TextViewer.vue"),
+  () => import("@/app/_rom/MediaTab/TextViewer.vue"),
 );
 
 const props = defineProps<{

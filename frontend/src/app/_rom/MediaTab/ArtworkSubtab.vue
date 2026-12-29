@@ -4,7 +4,7 @@
 // a ROM backed by a file also manage its media folder files here.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import ArtworkMediaFolder from "@/app/_rom/ArtworkMediaFolder.vue";
+import ArtworkMediaFolder from "@/app/_rom/MediaTab/ArtworkMediaFolder.vue";
 import { usePinnedMedia } from "@/app/_rom/usePinnedMedia";
 import MediaShelf, {
   type MediaShelfItem,

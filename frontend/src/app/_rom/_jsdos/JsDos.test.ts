@@ -99,7 +99,10 @@ vi.mock("@/app/stores/galleryRoms", () => ({
 }));
 
 // The sync logic has its own suite.
-vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
+vi.mock(
+  "@/app/_rom/Player/saveSync",
+  () => import("@/app/test-utils/deviceSaveSync"),
+);
 
 // The runtime is a document-level singleton with its own suite; here it only
 // has to say which base the emulator payloads follow.

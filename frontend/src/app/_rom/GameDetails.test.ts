@@ -96,16 +96,16 @@ vi.mock("@/lib", () => ({
 
 vi.mock("@/app/_rom/AchievementsTab.vue", () => panel("achievements"));
 vi.mock("@/app/_rom/ArcadeTab.vue", () => panel("arcade"));
-vi.mock("@/app/_rom/CoverColumn.vue", () => panel("cover"));
+vi.mock("@/app/_rom/CoverColumn/CoverColumn.vue", () => panel("cover"));
 vi.mock("@/app/_rom/FilesTab/FilesTab.vue", () => panel("files"));
-vi.mock("@/app/_rom/GameHeader.vue", () => panel("header"));
-vi.mock("@/app/_rom/MediaTab.vue", () => panel("media"));
-vi.mock("@/app/_rom/MetadataTab.vue", () => panel("metadata"));
+vi.mock("@/app/_rom/GameHeader/GameHeader.vue", () => panel("header"));
+vi.mock("@/app/_rom/MediaTab/MediaTab.vue", () => panel("media"));
+vi.mock("@/app/_rom/MetadataTab/MetadataTab.vue", () => panel("metadata"));
 vi.mock("@/app/_rom/NotesTab.vue", () => panel("notes"));
-vi.mock("@/app/_rom/OverviewTab.vue", () => panel("overview"));
+vi.mock("@/app/_rom/OverviewTab/OverviewTab.vue", () => panel("overview"));
 vi.mock("@/app/_rom/PatcherTab.vue", () => panel("patcher"));
 vi.mock("@/app/_rom/PrevNextNav.vue", () => panel("prev-next"));
-vi.mock("@/app/_rom/SaveDataTab.vue", () => panel("save-data"));
+vi.mock("@/app/_rom/SaveDataTab/SaveDataTab.vue", () => panel("save-data"));
 
 const achievement: RAGameRomAchievement = {
   ra_id: 1,

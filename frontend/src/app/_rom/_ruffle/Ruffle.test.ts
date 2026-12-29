@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { zipRuffleSaves } from "@/app/_rom/ruffleSaves";
+import { zipRuffleSaves } from "@/app/_rom/Player/ruffleSaves";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
 import type { RuffleSourceAPI } from "@/app/types/ruffle";
 import Ruffle from "./Ruffle.vue";
@@ -34,14 +34,17 @@ vi.mock("@/app/composables/useConfirm", () => ({
   useConfirm: () => mocks.confirm,
 }));
 
-vi.mock("@/app/_rom/usePlayerExit", () => ({
+vi.mock("@/app/_rom/Player/usePlayerExit", () => ({
   usePlayerExit: () => ({
     leave: mocks.exitLeave,
     guard: () => Promise.resolve(true),
   }),
 }));
 
-vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
+vi.mock(
+  "@/app/_rom/Player/saveSync",
+  () => import("@/app/test-utils/deviceSaveSync"),
+);
 
 vi.mock("@/app/plugins/router", () => ({
   ROUTES: { ROM: "rom", PLATFORM: "platform" },

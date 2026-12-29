@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AddPhysicalGameDialog from "@/app/_platform/AddPhysicalGameDialog.vue";
-import DeleteManualDialog from "@/app/_rom/DeleteManualDialog.vue";
-import ManualUploadTargetDialog from "@/app/_rom/ManualUploadTargetDialog.vue";
+import DeleteManualDialog from "@/app/_rom/MediaTab/DeleteManualDialog.vue";
+import ManualUploadTargetDialog from "@/app/_rom/MediaTab/ManualUploadTargetDialog.vue";
 import EmulatorJSCacheDialog from "@/app/_rom/_ejs/EmulatorJSCacheDialog.vue";
 import LoadSaveStateDialog from "@/app/_rom/_ejs/LoadSaveStateDialog.vue";
 import CopyDownloadLinkDialog from "@/app/components/Dialogs/CopyDownloadLinkDialog.vue";

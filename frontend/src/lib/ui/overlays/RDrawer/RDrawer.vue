@@ -27,13 +27,13 @@ import {
   watch,
 } from "vue";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
-import RIcon from "@/lib/ui/primitives/RIcon/RIcon.vue";
-import { focusFromInput } from "@/lib/utils/autofocus";
 import {
   type EscapableEntry,
   popEscapable,
   pushEscapable,
-} from "../RDialog/escapeStack.js";
+} from "@/lib/ui/overlays/RDialog/escapeStack.ts";
+import RIcon from "@/lib/ui/primitives/RIcon/RIcon.vue";
+import { focusFromInput } from "@/lib/utils/autofocus";
 import { createBodyScrollLock } from "../bodyScrollLock";
 
 defineOptions({ inheritAttrs: false });

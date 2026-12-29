@@ -6,7 +6,7 @@
 // backend also serves it under a sandboxing CSP, so this is defense in depth).
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useReadingProgress } from "@/app/_rom/useReadingProgress";
+import { useReadingProgress } from "@/app/_rom/MediaTab/useReadingProgress";
 import { useFetchState } from "@/app/composables/useFetchState";
 import { RButton, REmptyState, RProgressLinear, RSpinner } from "@/lib";
 

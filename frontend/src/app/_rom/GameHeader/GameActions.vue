@@ -14,7 +14,7 @@
 // Writes are optimistic via useGameActions.setScore.
 import { computed, ref, toRef } from "vue";
 import { useI18n } from "vue-i18n";
-import MetricMenuButton from "@/app/_rom/MetricMenuButton.vue";
+import MetricMenuButton from "@/app/_rom/GameHeader/MetricMenuButton.vue";
 import GameActionButton from "@/app/components/GameActions/GameActionButton.vue";
 import { METRICS } from "@/app/components/GameActions/metrics";
 import { useGameActions } from "@/app/composables/useGameActions";

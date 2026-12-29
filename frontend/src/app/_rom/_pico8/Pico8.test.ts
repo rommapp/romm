@@ -37,13 +37,16 @@ vi.mock("@/app/stores/auth", () => ({ default: () => ({ user: { id: 7 } }) }));
 vi.mock("@/app/composables/useConfirm", () => ({
   useConfirm: () => mocks.confirm,
 }));
-vi.mock("@/app/_rom/usePlayerExit", () => ({
+vi.mock("@/app/_rom/Player/usePlayerExit", () => ({
   usePlayerExit: () => ({
     leave: mocks.exitLeave,
     guard: () => Promise.resolve(true),
   }),
 }));
-vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
+vi.mock(
+  "@/app/_rom/Player/saveSync",
+  () => import("@/app/test-utils/deviceSaveSync"),
+);
 vi.mock("@/app/services/api/rom", () => ({
   default: { getRom: mocks.getRom },
 }));
@@ -67,7 +70,7 @@ vi.mock("@/app/_rom/_pico8/pico8Runtime", () => ({
 vi.mock("@/app/_rom/_pico8/pico8Audio", () => ({
   createPico8Audio: () => Promise.reject(new Error("no audio")),
 }));
-vi.mock("@/app/_rom/usePlayerHero", async () => {
+vi.mock("@/app/_rom/Player/usePlayerHero", async () => {
   const { computed } = await import("vue");
   return {
     usePlayerHero: () => ({

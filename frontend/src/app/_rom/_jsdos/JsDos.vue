@@ -3,17 +3,17 @@ import { useEventListener } from "@vueuse/core";
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
-import PlayerShell from "@/app/_rom/PlayerShell.vue";
-import { loadJsDosRuntime } from "@/app/_rom/_jsdos/jsDosRuntime";
-import type { PlayerSaveFile } from "@/app/_rom/saveSync";
-import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
+import PlayerShell from "@/app/_rom/Player/PlayerShell.vue";
+import type { PlayerSaveFile } from "@/app/_rom/Player/saveSync";
+import { useDeviceSaveSync } from "@/app/_rom/Player/useDeviceSaveSync";
 import {
   hasSharedArrayBuffer,
   isRelaunchMarker,
   useIsolatedLaunch,
-} from "@/app/_rom/useIsolatedLaunch";
-import { usePlayerExit } from "@/app/_rom/usePlayerExit";
-import { usePlayerHero } from "@/app/_rom/usePlayerHero";
+} from "@/app/_rom/Player/useIsolatedLaunch";
+import { usePlayerExit } from "@/app/_rom/Player/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/Player/usePlayerHero";
+import { loadJsDosRuntime } from "@/app/_rom/_jsdos/jsDosRuntime";
 import { useConfirm } from "@/app/composables/useConfirm";
 import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";

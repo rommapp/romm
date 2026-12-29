@@ -1,7 +1,7 @@
 // The js-dos runtime is a document-level singleton, held as the in-flight
 // promise so a second mount waits for that load rather than injecting another
 // copy of a runtime that declares its own globals.
-import { isJsResource, loadScript } from "@/app/_rom/scriptLoader";
+import { isJsResource, loadScript } from "@/app/_rom/Player/scriptLoader";
 
 export const LOCAL_BASE = "/assets/jsdos";
 // Fallback for slim images and the dev server, pinned to the image's

@@ -95,7 +95,10 @@ vi.mock("@/app/_rom/_easyrpg/easyRpgStorage", () => ({
   writeEasyRpgSaves: mocks.writeSaves,
 }));
 
-vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
+vi.mock(
+  "@/app/_rom/Player/saveSync",
+  () => import("@/app/test-utils/deviceSaveSync"),
+);
 
 const rom = {
   id: 1,

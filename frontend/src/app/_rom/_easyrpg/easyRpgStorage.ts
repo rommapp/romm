@@ -1,4 +1,4 @@
-import type { PlayerSaveFile } from "@/app/_rom/saveSync";
+import type { PlayerSaveFile } from "@/app/_rom/Player/saveSync";
 import { inTransaction, openDb, settle } from "@/app/utils/idb";
 
 // The EasyRPG web player keeps a game's saves in an Emscripten IDBFS

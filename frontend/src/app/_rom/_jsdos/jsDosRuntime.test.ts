@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadScript: vi.fn(),
 }));
 
-vi.mock("@/app/_rom/scriptLoader", () => ({
+vi.mock("@/app/_rom/Player/scriptLoader", () => ({
   isJsResource: mocks.isJsResource,
   loadScript: mocks.loadScript,
 }));

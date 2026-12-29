@@ -29,14 +29,18 @@ function panelStub(name: string) {
     }),
   };
 }
-vi.mock("@/app/_rom/ManualSubtab.vue", () => panelStub("ManualSubtab"));
-vi.mock("@/app/_rom/WalkthroughSubtab.vue", () =>
+vi.mock("@/app/_rom/MediaTab/ManualSubtab.vue", () =>
+  panelStub("ManualSubtab"),
+);
+vi.mock("@/app/_rom/MediaTab/WalkthroughSubtab.vue", () =>
   panelStub("WalkthroughSubtab"),
 );
-vi.mock("@/app/_rom/ScreenshotsSubtab.vue", () =>
+vi.mock("@/app/_rom/MediaTab/ScreenshotsSubtab.vue", () =>
   panelStub("ScreenshotsSubtab"),
 );
-vi.mock("@/app/_rom/ArtworkSubtab.vue", () => panelStub("ArtworkSubtab"));
+vi.mock("@/app/_rom/MediaTab/ArtworkSubtab.vue", () =>
+  panelStub("ArtworkSubtab"),
+);
 vi.mock("@/app/islands/music/components/Panel.vue", () =>
   panelStub("SoundtrackPanel"),
 );

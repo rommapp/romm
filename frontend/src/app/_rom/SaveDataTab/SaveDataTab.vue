@@ -22,16 +22,16 @@ import type {
   UserSaveSchema,
   UserStateSchema,
 } from "@/__generated__";
-import AssetActions from "@/app/_rom/AssetActions.vue";
+import AssetActions from "@/app/_rom/SaveDataTab/AssetActions.vue";
 import AssetEditDialog, {
   type AssetEdit,
-} from "@/app/_rom/AssetEditDialog.vue";
-import AssetLabelsDialog from "@/app/_rom/AssetLabelsDialog.vue";
-import AssetSelectionToolbar from "@/app/_rom/AssetSelectionToolbar.vue";
-import SubtabNav, { type SubtabNavItem } from "@/app/_rom/SubtabNav.vue";
+} from "@/app/_rom/SaveDataTab/AssetEditDialog.vue";
+import AssetLabelsDialog from "@/app/_rom/SaveDataTab/AssetLabelsDialog.vue";
+import AssetSelectionToolbar from "@/app/_rom/SaveDataTab/AssetSelectionToolbar.vue";
 import UploadAssetDialog, {
   type UploadAssetPayload,
-} from "@/app/_rom/UploadAssetDialog.vue";
+} from "@/app/_rom/SaveDataTab/UploadAssetDialog.vue";
+import SubtabNav, { type SubtabNavItem } from "@/app/_rom/SubtabNav.vue";
 import { useSubtabQuery } from "@/app/_rom/useSubtabQuery";
 import AssetList from "@/app/components/shared/AssetList.vue";
 import AssetStrip from "@/app/components/shared/AssetStrip.vue";

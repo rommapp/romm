@@ -1,7 +1,7 @@
 // Drives Parchment, the interactive fiction player, inside a same-origin frame.
 // Parchment keeps its files in localStorage, under keys prefixed with an ID we choose.
+import type { PlayerSaveFile } from "@/app/_rom/Player/saveSync";
 import type { ParchmentStory } from "@/app/_rom/_parchment/parchmentStory";
-import type { PlayerSaveFile } from "@/app/_rom/saveSync";
 import { bytesEqual } from "@/app/utils/saveSync/hash";
 
 const ASSETS = "/assets/parchment/web";

@@ -1,5 +1,5 @@
 import type { EjsShaderPreset } from "@/__generated__";
-import { fromBase64 } from "@/app/_rom/ruffleSaves";
+import { fromBase64 } from "@/app/_rom/Player/ruffleSaves";
 import configApi from "@/app/services/api/config";
 
 type ShaderFs = {

@@ -42,7 +42,7 @@ import { computed, onBeforeUnmount, ref, useSlots } from "vue";
 import {
   isUnderOpenEscapable,
   onEscapableOpen,
-} from "../../overlays/RDialog/escapeStack.js";
+} from "@/lib/ui/overlays/RDialog/escapeStack.ts";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 
 defineOptions({ inheritAttrs: false });

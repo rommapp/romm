@@ -13,18 +13,18 @@ import AchievementsTab, {
   type AchievementSource,
 } from "@/app/_rom/AchievementsTab.vue";
 import ArcadeTab from "@/app/_rom/ArcadeTab.vue";
-import CoverColumn from "@/app/_rom/CoverColumn.vue";
+import CoverColumn from "@/app/_rom/CoverColumn/CoverColumn.vue";
 import FilesTab from "@/app/_rom/FilesTab/FilesTab.vue";
-import GameHeader from "@/app/_rom/GameHeader.vue";
+import GameHeader from "@/app/_rom/GameHeader/GameHeader.vue";
 import type { InfoGridSection } from "@/app/_rom/InfoGrid.vue";
-import MediaTab from "@/app/_rom/MediaTab.vue";
-import MetadataTab from "@/app/_rom/MetadataTab.vue";
+import MediaTab from "@/app/_rom/MediaTab/MediaTab.vue";
+import MetadataTab from "@/app/_rom/MetadataTab/MetadataTab.vue";
 import NotesTab from "@/app/_rom/NotesTab.vue";
-import OverviewTab from "@/app/_rom/OverviewTab.vue";
+import OverviewTab from "@/app/_rom/OverviewTab/OverviewTab.vue";
 import PatcherTab from "@/app/_rom/PatcherTab.vue";
 import PrevNextNav from "@/app/_rom/PrevNextNav.vue";
 import type { RelatedGameSource } from "@/app/_rom/RelatedGameCard.vue";
-import SaveDataTab from "@/app/_rom/SaveDataTab.vue";
+import SaveDataTab from "@/app/_rom/SaveDataTab/SaveDataTab.vue";
 import {
   raAchievementRows,
   steamAchievementRows,

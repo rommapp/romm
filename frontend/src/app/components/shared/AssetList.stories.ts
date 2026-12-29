@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { ref } from "vue";
-import AssetActions from "@/app/_rom/AssetActions.vue";
+import AssetActions from "@/app/_rom/SaveDataTab/AssetActions.vue";
 import type { Asset, AssetType } from "@/app/utils/assets";
 import {
   IDENTICAL_STATE_PREFIX,

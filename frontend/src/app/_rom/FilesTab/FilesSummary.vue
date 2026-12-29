@@ -5,7 +5,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DetailedRomSchema } from "@/__generated__";
-import LocationChip from "@/app/_rom/LocationChip.vue";
+import LocationChip from "@/app/_rom/FilesTab/LocationChip.vue";
 import HashChip from "@/app/components/shared/HashChip.vue";
 import MissingFSBadge from "@/app/components/shared/MissingFSBadge.vue";
 import { formatBytes } from "@/app/utils";

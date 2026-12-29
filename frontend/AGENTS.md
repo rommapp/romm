@@ -25,6 +25,7 @@ Dependencies point one way: pages and components use composables, composables us
 
 - A page goes in a `_` folder named after its URL and nested the same way, with parameters skipped. Pages in `islands/` stay there.
 - Put a new file next to the code that uses it. When a second route needs it, move it up to the lowest folder they share, or to the shared folders in `app/` if they share none.
+- In a big route folder, group files by the part of the page they belong to. In `app/_rom/`, each large tab has a folder (`MediaTab/`, `SaveDataTab/`), and `Player/` holds what the player pages share. The command doesn't check these groups.
 - Nothing outside a `_` folder imports from inside it (`romm/no-private-route-import`).
 - Code goes in `lib/` if it would make sense in an app that isn't RomM. How many places use it doesn't matter.
   - Components go in `lib/ui/` and follow the `R*` rules in the `frontend-components` skill.
@@ -37,12 +38,12 @@ Dependencies point one way: pages and components use composables, composables us
 | ---------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------- |
 | The page for `/rom/:rom/ejs`                         | `app/_rom/_ejs/EmulatorJS.vue`             | Folders follow the URL, and `:rom` is skipped                     |
 | A helper only that page uses                         | `app/_rom/_ejs/launchIntent.ts`            | It sits beside the only page that uses it                         |
-| A helper that page shares with other game page code  | `app/_rom/saveSync/retryBackoff.ts`        | `_rom` is the lowest folder they share                            |
+| A helper several players share                       | `app/_rom/Player/scriptLoader.ts`          | The players share `_rom`, and `Player/` holds what only they use  |
 | A helper only the gallery uses                       | `app/components/Gallery/releaseYears.ts`   | Several routes show the gallery, but nothing else uses the helper |
 | A store the home and activity pages use              | `app/stores/activity.ts`                   | The two routes share no folder                                    |
-| A generic date picker                                | `lib/ui/forms/RDatePicker/`                | Any app could use it, even if only one page does today            |
+| A generic date field                                 | `lib/ui/forms/RDateField/`                 | Any app could use it, even if only one page does today            |
 | Code that opens and prints PDFs                      | `lib/pdf/`                                 | It does one job and knows nothing about RomM                      |
-| The PDF viewer's toolbar, search and password prompt | `app/_rom/PdfViewer/`                      | Most of it is RomM's own text                                     |
+| The PDF viewer's toolbar, search and password prompt | `app/_rom/MediaTab/PdfViewer/`             | Most of it is RomM's own text                                     |
 | A composable for RomM's top bar                      | `app/composables/useNavGlass/`, not `lib/` | It imports nothing from RomM, but it only makes sense in RomM     |
 
 The `frontend-*` skills in `.claude/skills/` hold the detailed rules. **Read the relevant skill before editing v2 code.**

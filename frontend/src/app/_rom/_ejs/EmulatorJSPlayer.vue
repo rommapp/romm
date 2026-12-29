@@ -17,6 +17,7 @@ import type {
   SnapshotSchema,
   StateSchema,
 } from "@/__generated__";
+import { createRetryBackoff } from "@/app/_rom/Player/saveSync/retryBackoff";
 import {
   applyEjsGlobals,
   buildEjsConfig,
@@ -41,7 +42,6 @@ import {
   toArrayBuffer,
 } from "@/app/_rom/_ejs/emulatorJSRuntime";
 import { adaptPpssppSaves, ppssppSavesOf } from "@/app/_rom/_ejs/ppssppSaves";
-import { createRetryBackoff } from "@/app/_rom/saveSync/retryBackoff";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/app/composables/useSnackbar";
 import { fetchOpenRooms } from "@/app/islands/netplay/api";

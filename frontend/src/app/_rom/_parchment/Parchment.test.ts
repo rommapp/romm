@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerSaveFile } from "@/app/_rom/Player/saveSync";
 import type { ParchmentStory } from "@/app/_rom/_parchment/parchmentStory";
-import type { PlayerSaveFile } from "@/app/_rom/saveSync";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
 import { detailedRomFixture, romFileFixture } from "@/app/utils/rom.fixtures";
 import Parchment from "./Parchment.vue";
@@ -107,7 +107,10 @@ vi.mock("@/app/_rom/_parchment/parchmentStory", () => ({
   readStory: mocks.readStory,
 }));
 
-vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
+vi.mock(
+  "@/app/_rom/Player/saveSync",
+  () => import("@/app/test-utils/deviceSaveSync"),
+);
 
 const rom = detailedRomFixture({
   id: 1,

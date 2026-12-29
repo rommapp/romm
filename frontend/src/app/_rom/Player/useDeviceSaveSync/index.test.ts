@@ -15,7 +15,10 @@ vi.mock("@/app/composables/useConfirm", () => ({
   useConfirm: () => mocks.confirm,
 }));
 
-vi.mock("@/app/_rom/saveSync", () => import("@/app/test-utils/deviceSaveSync"));
+vi.mock(
+  "@/app/_rom/Player/saveSync",
+  () => import("@/app/test-utils/deviceSaveSync"),
+);
 
 const ROM = { id: 1, fs_name_no_ext: "Game" };
 const FILE = {

@@ -17,10 +17,10 @@
 import { storeToRefs } from "pinia";
 import { computed, defineAsyncComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import ScreenshotEditDialog from "@/app/_rom/ScreenshotEditDialog.vue";
-import type { ScreenshotItem } from "@/app/_rom/ScreenshotsTab.vue";
-import screenshotApi from "@/app/_rom/api/screenshot";
-import { useFieldLock } from "@/app/_rom/useFieldLock";
+import ScreenshotEditDialog from "@/app/_rom/MediaTab/ScreenshotEditDialog.vue";
+import type { ScreenshotItem } from "@/app/_rom/MediaTab/ScreenshotsTab.vue";
+import screenshotApi from "@/app/_rom/MediaTab/api/screenshot";
+import { useFieldLock } from "@/app/_rom/MediaTab/useFieldLock";
 import { usePinnedMedia } from "@/app/_rom/usePinnedMedia";
 import {
   ROM_UPLOAD_FOLDERS,
@@ -42,7 +42,7 @@ import { versionedRomFileUrl } from "@/app/utils/romFiles";
 import { RButton, RDropzone } from "@/lib";
 
 const ScreenshotsTab = defineAsyncComponent(
-  () => import("@/app/_rom/ScreenshotsTab.vue"),
+  () => import("@/app/_rom/MediaTab/ScreenshotsTab.vue"),
 );
 
 const props = defineProps<{ rom: DetailedRom }>();

@@ -3,7 +3,7 @@
 // Linked providers come first, unlinked ones follow in a muted row so
 // users can see what's missing. Card visuals are owned by ProviderCard.
 import { computed } from "vue";
-import ProviderCard from "@/app/_rom/ProviderCard.vue";
+import ProviderCard from "@/app/_rom/MetadataTab/ProviderCard.vue";
 import { PROVIDERS, providerId, providerRating } from "@/app/_rom/providers";
 import type { DetailedRom } from "@/app/stores/roms";
 

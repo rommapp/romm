@@ -9,7 +9,7 @@
 //   4. Metadata sources: ProviderGrid (linked + unlinked).
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import ProviderGrid from "@/app/_rom/ProviderGrid.vue";
+import ProviderGrid from "@/app/_rom/MetadataTab/ProviderGrid.vue";
 import { VERIFICATION_DATABASES } from "@/app/_rom/romVerification";
 import HashChip from "@/app/components/shared/HashChip.vue";
 import type { DetailedRom } from "@/app/stores/roms";

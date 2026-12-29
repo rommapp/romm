@@ -4,7 +4,10 @@ import { useEventListener } from "@vueuse/core";
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
-import PlayerShell from "@/app/_rom/PlayerShell.vue";
+import PlayerShell from "@/app/_rom/Player/PlayerShell.vue";
+import { useDeviceSaveSync } from "@/app/_rom/Player/useDeviceSaveSync";
+import { usePlayerExit } from "@/app/_rom/Player/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/Player/usePlayerHero";
 import {
   openParchment,
   parchmentDocument,
@@ -17,9 +20,6 @@ import {
   readStory,
   type ParchmentStory,
 } from "@/app/_rom/_parchment/parchmentStory";
-import { useDeviceSaveSync } from "@/app/_rom/useDeviceSaveSync";
-import { usePlayerExit } from "@/app/_rom/usePlayerExit";
-import { usePlayerHero } from "@/app/_rom/usePlayerHero";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
 import { useIsAlive } from "@/app/composables/useIsAlive";

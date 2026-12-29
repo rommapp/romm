@@ -239,7 +239,7 @@ export default withVueTs(
       // view that reaches md-editor only through an async chunk.
       "src/app/plugins/mdeditor*.ts",
       "src/app/components/shared/markdown*.ts",
-      "src/app/_rom/MarkdownViewer.vue",
+      "src/app/_rom/MediaTab/MarkdownViewer.vue",
     ],
     rules: {
       "@typescript-eslint/no-restricted-imports": [

@@ -11,8 +11,8 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
-import PdfPasswordDialog from "@/app/_rom/PdfViewer/PdfPasswordDialog.vue";
-import { useReadingProgress } from "@/app/_rom/useReadingProgress";
+import PdfPasswordDialog from "@/app/_rom/MediaTab/PdfViewer/PdfPasswordDialog.vue";
+import { useReadingProgress } from "@/app/_rom/MediaTab/useReadingProgress";
 import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { ARROW_DIRECTIONS } from "@/app/utils/spatialNav";

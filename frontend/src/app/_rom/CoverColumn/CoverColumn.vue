@@ -13,7 +13,7 @@
 // back to the flat GameCover.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useBoxFaces } from "@/app/_rom/useBoxFaces";
+import { useBoxFaces } from "@/app/_rom/CoverColumn/useBoxFaces";
 import GameCover from "@/app/components/shared/GameCover.vue";
 import { useBoxartStyle } from "@/app/composables/useCoverArt";
 import type { DetailedRom } from "@/app/stores/roms";

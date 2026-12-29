@@ -24,6 +24,13 @@ import type {
   SnapshotSchema,
   StateSchema,
 } from "@/__generated__";
+import { isJsResource, loadScript } from "@/app/_rom/Player/scriptLoader";
+import {
+  hasSharedArrayBuffer,
+  useIsolatedLaunch,
+} from "@/app/_rom/Player/useIsolatedLaunch";
+import { usePlayerExit } from "@/app/_rom/Player/usePlayerExit";
+import { usePlayerHero } from "@/app/_rom/Player/usePlayerHero";
 import {
   rememberCore,
   resolveRememberedCore,
@@ -50,13 +57,6 @@ import {
   type ResumeSelection,
 } from "@/app/_rom/_ejs/resumeSelection";
 import { useSaveStateTabs } from "@/app/_rom/_ejs/useSaveStateTabs";
-import { isJsResource, loadScript } from "@/app/_rom/scriptLoader";
-import {
-  hasSharedArrayBuffer,
-  useIsolatedLaunch,
-} from "@/app/_rom/useIsolatedLaunch";
-import { usePlayerExit } from "@/app/_rom/usePlayerExit";
-import { usePlayerHero } from "@/app/_rom/usePlayerHero";
 import AssetPreview from "@/app/components/Player/AssetPreview.vue";
 import AssetList from "@/app/components/shared/AssetList.vue";
 import AssetStrip from "@/app/components/shared/AssetStrip.vue";

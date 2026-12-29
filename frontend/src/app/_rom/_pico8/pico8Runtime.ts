@@ -1,4 +1,4 @@
-import { loadScript } from "../scriptLoader";
+import { loadScript } from "@/app/_rom/Player/scriptLoader";
 
 export const PICO8_WIDTH = 128;
 export const PICO8_HEIGHT = 128;

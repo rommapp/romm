@@ -2,8 +2,8 @@ import { shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
+import type { MediaShelfItem } from "@/app/components/GameDetails/MediaShelf.vue";
 import { detailedRomFixture, romFixture } from "@/app/utils/rom.fixtures";
-import type { MediaShelfItem } from "../components/GameDetails/MediaShelf.vue";
 import OverviewTab from "./OverviewTab.vue";
 
 vi.mock("vue-i18n");

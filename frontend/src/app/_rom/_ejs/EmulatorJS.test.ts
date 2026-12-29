@@ -42,7 +42,7 @@ vi.mock("@/app/_rom/_ejs/EmulatorJSPlayer.vue", async () => {
   };
 });
 
-vi.mock("@/app/_rom/scriptLoader", () => ({
+vi.mock("@/app/_rom/Player/scriptLoader", () => ({
   isJsResource: () => Promise.resolve(true),
   loadScript: mocks.loadScript,
 }));
@@ -143,7 +143,7 @@ vi.mock("@/app/composables/usePlaySession", () => ({
   usePlaySession: () => ({ start: vi.fn(), flush: vi.fn() }),
 }));
 
-vi.mock("@/app/_rom/usePlayerHero", async () => {
+vi.mock("@/app/_rom/Player/usePlayerHero", async () => {
   const { computed, ref } = await import("vue");
   return {
     usePlayerHero: (rom: { value: DetailedRom | null }) => ({

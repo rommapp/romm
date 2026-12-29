@@ -27,13 +27,13 @@ import { RButton, RDropzone, RSelect, RTextField } from "@/lib";
 import ComicArchivePanel from "./ComicArchivePanel.vue";
 
 const PdfViewer = defineAsyncComponent(
-  () => import("@/app/_rom/PdfViewer/PdfViewer.vue"),
+  () => import("@/app/_rom/MediaTab/PdfViewer/PdfViewer.vue"),
 );
 const MarkdownViewer = defineAsyncComponent(
-  () => import("@/app/_rom/MarkdownViewer.vue"),
+  () => import("@/app/_rom/MediaTab/MarkdownViewer.vue"),
 );
 const TextViewer = defineAsyncComponent(
-  () => import("@/app/_rom/TextViewer.vue"),
+  () => import("@/app/_rom/MediaTab/TextViewer.vue"),
 );
 
 type WalkthroughEntry = {

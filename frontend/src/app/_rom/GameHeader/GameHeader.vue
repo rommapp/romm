@@ -12,10 +12,10 @@
 // Genre/franchise belong in the Overview tab info grid.
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import GameActions from "@/app/_rom/GameActions.vue";
-import MainSiblingToggle from "@/app/_rom/MainSiblingToggle.vue";
+import GameActions from "@/app/_rom/GameHeader/GameActions.vue";
+import MainSiblingToggle from "@/app/_rom/GameHeader/MainSiblingToggle.vue";
+import VersionSwitcher from "@/app/_rom/GameHeader/VersionSwitcher.vue";
 import PrevNextNav from "@/app/_rom/PrevNextNav.vue";
-import VersionSwitcher from "@/app/_rom/VersionSwitcher.vue";
 import { searchLocation } from "@/app/_rom/searchLocation";
 import PlatformIcon from "@/app/components/shared/PlatformIcon.vue";
 import { useGameActions } from "@/app/composables/useGameActions";

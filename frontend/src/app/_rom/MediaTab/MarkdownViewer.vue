@@ -5,7 +5,7 @@
 // (md-editor-v3), the same renderer used by NotesTab.
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useReadingProgress } from "@/app/_rom/useReadingProgress";
+import { useReadingProgress } from "@/app/_rom/MediaTab/useReadingProgress";
 import MdPreview from "@/app/components/shared/markdownPreview";
 import { useFetchState } from "@/app/composables/useFetchState";
 import { useThemeMode } from "@/app/composables/useThemeMode";
