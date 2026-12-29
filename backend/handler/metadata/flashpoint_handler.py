@@ -224,6 +224,11 @@ class FlashpointHandler(MetadataHandler):
         ]
         return games, response.get("pages", 1)
 
+    def _to_search_term(self, name: str) -> str:
+        return self.normalize_search_term(
+            blank_accented_letters(name), remove_punctuation=False
+        )
+
     async def search_games(self, search_term: str) -> list[FlashpointGame]:
         """
         Search for games in Flashpoint database.
@@ -302,11 +307,7 @@ class FlashpointHandler(MetadataHandler):
         )
 
         # Search for games
-        games, pages = await self._search_pages(
-            self.normalize_search_term(
-                blank_accented_letters(fs_name_no_tags), remove_punctuation=False
-            )
-        )
+        games, pages = await self._search_pages(self._to_search_term(fs_name_no_tags))
 
         if not games:
             log.debug(f"Could not find '{search_term}' on Flashpoint")
@@ -367,11 +368,7 @@ class FlashpointHandler(MetadataHandler):
             return []
 
         name = fs_rom_handler.get_file_name_with_no_tags(fs_name)
-        games = await self.search_games(
-            self.normalize_search_term(
-                blank_accented_letters(name), remove_punctuation=False
-            )
-        )
+        games = await self.search_games(self._to_search_term(name))
 
         wanted = self.normalize_search_term(name)
         games.sort(
