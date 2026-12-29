@@ -15,7 +15,7 @@ A client may send its own notification through `POST /api/notifications`, carryi
 
 A task reports its success from `run_task_by_name`. Its failure is reported by `report_task_failure`, an exception handler `RomMWorker` installs, so a timeout, a killed work horse or a dead worker also sends a notification, for cron runs as well as manual ones. The handler can run in the worker parent, so it enqueues `notify_task_failure` on the default queue rather than loading the notification stack there.
 
-## Notification channels (`app/islands/notification_channels/`)
+## Notification channels (`islands/notification_channels/`)
 
 Each user forwards their own notifications to other services. A channel is one of three types:
 

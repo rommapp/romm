@@ -8,7 +8,10 @@ import { join } from "node:path";
 import { basename, dirname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { ROUTE_FOLDER } from "../eslint-plugin-romm/rules/no-private-route-import.js";
+import {
+  isRouteFolder,
+  routeFolderOf,
+} from "../eslint-plugin-romm/rules/no-private-route-import.js";
 
 export interface Link {
   from: string;
@@ -65,10 +68,9 @@ const DIALOG_LOADER = "GlobalDialogs.vue";
 const NOT_CODE =
   /\.(test|spec|stories|fixtures|plays)\.|Fixture|(^|\/)fixtures\.ts$|(^|\/)test-utils\//;
 
-export const isCode = (file: string) =>
+const isCode = (file: string) =>
   /\.(ts|vue|js)$/.test(file) && !NOT_CODE.test(file);
 
-const isRouteFolder = (name: string) => ROUTE_FOLDER.test(name);
 const within = (file: string, folder: string) => file.startsWith(`${folder}/`);
 const inIsland = (path: string) => within(`${path}/`, "app/islands");
 const kebab = (name: string) =>
@@ -83,12 +85,6 @@ function common(folders: string[]): string {
       return end < 0 ? shared : shared.slice(0, end);
     }, first.split("/"))
     .join("/");
-}
-
-export function routeFolderOf(file: string): string | null {
-  const parts = dirname(file).split("/");
-  const last = parts.findLastIndex(isRouteFolder);
-  return last < 0 ? null : parts.slice(0, last + 1).join("/");
 }
 
 const routeNamesOf = (path: string) =>
@@ -144,42 +140,35 @@ export function misplacedPages({ pages }: Code): Misplaced[] {
     }));
 }
 
-interface Usage {
-  roots: Set<string>;
-  users: Map<string, string[]>;
-}
+const rootsOf = ({ pages, layouts }: Code) =>
+  new Set([...pages.map(({ file }) => file), ...layouts]);
 
-function usersOf({ links, opens, files, pages, layouts }: Code): Usage {
-  const roots = new Set([...pages.map(({ file }) => file), ...layouts]);
-  const known = new Set(files);
+// The loader imports every dialog, so whoever opens one counts instead.
+const usesOf = ({ links, opens }: Code) => [
+  ...links.filter(({ from }) => basename(from) !== DIALOG_LOADER),
+  ...opens,
+];
+
+function usersOf(code: Code, roots: Set<string>): Map<string, string[]> {
   const users = new Map<string, string[]>();
-  for (const { from, to } of [
-    ...links.filter((link) => basename(link.from) !== DIALOG_LOADER),
-    ...opens,
-  ]) {
+  for (const { from, to } of usesOf(code)) {
     if (from === to || roots.has(to)) continue;
-    if (!known.has(from) || !known.has(to)) continue;
     users.set(to, [...(users.get(to) ?? []), from]);
   }
-  return { roots, users };
+  return users;
 }
 
-/** Files that keep their folder or that nothing uses, so what they import must be open to them. */
-function fixedFiles({ files }: Code, { roots, users }: Usage): string[] {
-  return files.filter((file) => !canMove(file, roots) || !users.has(file));
+// Files that keep their folder or that nothing uses, so what they import must
+// be open to them.
+function fixedFiles(code: Code, roots: Set<string>): string[] {
+  const users = usersOf(code, roots);
+  return code.files.filter((file) => !canMove(file, roots) || !users.has(file));
 }
 
-function ownersOf(code: Code, usage: Usage): Map<string, Set<string>> {
-  const { roots } = usage;
-  const uses = Map.groupBy(
-    [
-      ...code.links.filter(({ from }) => basename(from) !== DIALOG_LOADER),
-      ...code.opens,
-    ],
-    ({ from }) => from,
-  );
+function ownersOf(code: Code, roots: Set<string>): Map<string, Set<string>> {
+  const uses = Map.groupBy(usesOf(code), ({ from }) => from);
   const owners = new Map<string, Set<string>>();
-  for (const root of fixedFiles(code, usage)) {
+  for (const root of fixedFiles(code, roots)) {
     const folder = inIsland(root)
       ? root.split("/").slice(0, 3).join("/")
       : (routeFolderOf(root) ?? dirname(root));
@@ -204,9 +193,8 @@ const canMove = (file: string, roots: Set<string>) =>
   !roots.has(file);
 
 export function outsideTheirRoute(code: Code): Misplaced[] {
-  const usage = usersOf(code);
-  const { roots } = usage;
-  const owners = ownersOf(code, usage);
+  const roots = rootsOf(code);
+  const owners = ownersOf(code, roots);
   return code.files.flatMap((file) => {
     const folders = [...(owners.get(file) ?? [])].sort();
     if (!folders.length || !canMove(file, roots)) return [];
@@ -222,7 +210,8 @@ export function outsideTheirRoute(code: Code): Misplaced[] {
 }
 
 export function aboveTheirUsers(code: Code): Misplaced[] {
-  const { roots, users } = usersOf(code);
+  const roots = rootsOf(code);
+  const users = usersOf(code, roots);
   return code.files.flatMap((file) => {
     const folders = [...new Set((users.get(file) ?? []).map(dirname))].sort();
     if (!folders.length || !canMove(file, roots)) return [];
@@ -246,7 +235,8 @@ function sharedFolderFor(path: string): string {
 }
 
 export function sharedButPrivate(code: Code): Misplaced[] {
-  const { roots, users } = usersOf(code);
+  const roots = rootsOf(code);
+  const users = usersOf(code, roots);
   return code.files.flatMap((file) => {
     const folder = routeFolderOf(file);
     if (!folder || !canMove(file, roots)) return [];
@@ -266,34 +256,14 @@ export function sharedButPrivate(code: Code): Misplaced[] {
   });
 }
 
-export const RULES: Record<Rule, (code: Code) => Misplaced[]> = {
-  "outside-app": outsideTheSides,
-  "page-folder": misplacedPages,
-  "one-route": outsideTheirRoute,
-  "private-folder": sharedButPrivate,
-  "lowest-folder": aboveTheirUsers,
-};
-
-export const CHECKED: Rule[] = [
-  "outside-app",
-  "page-folder",
-  "one-route",
-  "private-folder",
-  "lowest-folder",
+// In order of precedence: a file is reported once, by the first rule it breaks.
+const RULES = [
+  outsideTheSides,
+  misplacedPages,
+  outsideTheirRoute,
+  sharedButPrivate,
+  aboveTheirUsers,
 ];
-
-export function renamed(code: Code, moves: Map<string, string>): Code {
-  const now = (file: string) => moves.get(file) ?? file;
-  const links = (list: Link[]) =>
-    list.map(({ from, to }) => ({ from: now(from), to: now(to) }));
-  return {
-    files: code.files.map(now).sort(),
-    links: links(code.links),
-    opens: links(code.opens),
-    pages: code.pages.map(({ file, folder }) => ({ file: now(file), folder })),
-    layouts: code.layouts.map(now),
-  };
-}
 
 const fromRoot = (path: string) => join(import.meta.dirname, "..", path);
 
@@ -476,7 +446,7 @@ export function readCode(): Code {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = readCode();
-  const found = CHECKED.flatMap((rule) => RULES[rule](code));
+  const found = RULES.flatMap((rule) => rule(code));
   const misplaced = found.filter(
     ({ file }, i) => found.findIndex((move) => move.file === file) === i,
   );

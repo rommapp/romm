@@ -15,7 +15,7 @@ const heavyImports = [
     group: ["md-editor-v3", "md-editor-v3/**"],
     allowTypeImports: true,
     message:
-      "md-editor-v3 is heavy; render it through @/components/shared/asyncMarkdown.",
+      "md-editor-v3 is heavy; render it through @/app/components/shared/asyncMarkdown.",
   },
   {
     group: [
@@ -67,13 +67,13 @@ const anyOf = (names) => `/^(${names.join("|")})$/`;
 const romCastRule = {
   selector: `TSAsExpression:matches([typeAnnotation.typeName.name=${anyOf(romCastTypes)}], [typeAnnotation.elementType.typeName.name=${anyOf([...romTypes, "RomFileSchema"])}], [typeAnnotation.objectType.typeName.name=${anyOf(romTypes)}])`,
   message:
-    "Build ROM fixtures with romFixture or detailedRomFixture from @/utils/rom.fixtures instead of a cast.",
+    "Build ROM fixtures with romFixture or detailedRomFixture from @/app/utils/rom.fixtures instead of a cast.",
 };
 
 const platformCastRule = {
   selector: `TSAsExpression[typeAnnotation.typeName.name=${anyOf(platformCastTypes)}]`,
   message:
-    "Build platform fixtures with platformFixture from @/utils/platform.fixtures instead of a cast.",
+    "Build platform fixtures with platformFixture from @/app/utils/platform.fixtures instead of a cast.",
 };
 
 // Only object literals: reading a value back as one of these types is fine.
@@ -379,13 +379,13 @@ export default withVueTs(
         {
           selector: "CallExpression[callee.property.name='focus']",
           message:
-            "Focus through focusFromInput from @/utils/autofocus, so keyboard and gamepad moves show the focus ring.",
+            "Focus through focusFromInput from @/lib/utils/autofocus, so keyboard and gamepad moves show the focus ring.",
         },
         {
           selector:
             "CallExpression[callee.object.name='emitter'][callee.property.name='on']",
           message:
-            "Subscribe with useEmitterEvent from @/composables/useEmitterEvent, which unsubscribes when the component unmounts.",
+            "Subscribe with useEmitterEvent from @/app/composables/useEmitterEvent, which unsubscribes when the component unmounts.",
         },
       ],
     },

@@ -1,24 +1,24 @@
 // @ts-check
 import { posix } from "node:path";
 
-export const ROUTE_FOLDER = /^_[a-z]/;
+const ROUTE_FOLDER = /^_[a-z]/;
+
+/** @param {string} name */
+export const isRouteFolder = (name) => ROUTE_FOLDER.test(name);
+
+/**
+ * The innermost route folder around `file`.
+ * @param {string} file
+ */
+export function routeFolderOf(file) {
+  const parts = posix.dirname(file).split("/");
+  const last = parts.findLastIndex(isRouteFolder);
+  return last < 0 ? null : parts.slice(0, last + 1).join("/");
+}
 
 /** @param {string} path */
 const fromSrc = (path) =>
   path.replaceAll("\\", "/").replace(/^(?:.*\/)?src\//, "");
-
-/**
- * The innermost route folder around `target` that `file` is not in.
- * @param {string} file
- * @param {string} target
- */
-function closedFolder(file, target) {
-  const parts = posix.dirname(target).split("/");
-  const last = parts.findLastIndex((part) => ROUTE_FOLDER.test(part));
-  if (last < 0) return null;
-  const folder = parts.slice(0, last + 1).join("/");
-  return file.startsWith(`${folder}/`) ? null : folder;
-}
 
 /** @type {import("eslint").Rule.RuleModule} */
 export default {
@@ -46,8 +46,8 @@ export default {
       const target = path.startsWith("@/")
         ? path.slice(2)
         : posix.join(posix.dirname(file), path);
-      const folder = closedFolder(file, target);
-      if (folder) {
+      const folder = routeFolderOf(target);
+      if (folder && !file.startsWith(`${folder}/`)) {
         context.report({ node: source, messageId: "closed", data: { folder } });
       }
     };
