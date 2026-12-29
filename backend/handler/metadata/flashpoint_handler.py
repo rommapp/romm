@@ -189,10 +189,13 @@ class FlashpointHandler(MetadataHandler):
         """
         Fetch one page of search results.
 
-        :param query: The query, in Flashpoint's search syntax.
-        :param page: The page number, starting at 1.
-        :param limit: The page size, or None for the API's maximum.
-        :return: The games on the page and the total number of pages.
+        Args:
+            query: The query, in Flashpoint's search syntax.
+            page: The page number, starting at 1.
+            limit: The page size, or None for the API's maximum.
+
+        Returns:
+            The games on the page and the total number of pages.
         """
         response = await self._request(
             self.search_url,
