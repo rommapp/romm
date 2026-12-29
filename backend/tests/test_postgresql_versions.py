@@ -23,14 +23,15 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Skips tags a workflow fills in from its matrix, which the matrix tests read.
-IMAGE_PATTERN = re.compile(r"\bpostgres:(\d+)")
+IMAGE_PATTERN = re.compile(r"\bpostgres:(\w+)")
 
 # Not docker-compose.oidc.yml, whose PostgreSQL belongs to Authentik.
 DEV_COMPOSE_FILES = ("docker-compose.yml", "backend/docker-compose.test.yml")
 
 
-def _image_majors(path: Path) -> set[int]:
-    return {int(major) for major in IMAGE_PATTERN.findall(path.read_text())}
+def _image_majors(path: Path) -> set[str]:
+    """The first part of each image tag in `path`, such as `19` or `latest`."""
+    return set(IMAGE_PATTERN.findall(path.read_text()))
 
 
 def _matrix(workflow: str, job: str) -> dict[str, Any]:
@@ -79,7 +80,7 @@ def test_ci_and_dev_images_use_the_newest_tested_version() -> None:
     outdated = {
         path: found
         for path, found in majors.items()
-        if found != {NEWEST_TESTED_POSTGRESQL_MAJOR}
+        if found != {str(NEWEST_TESTED_POSTGRESQL_MAJOR)}
     }
     assert not outdated, (
         f"expected postgres:{NEWEST_TESTED_POSTGRESQL_MAJOR} "
@@ -88,7 +89,7 @@ def test_ci_and_dev_images_use_the_newest_tested_version() -> None:
 
 
 def test_the_example_compose_file_uses_the_default_version() -> None:
-    assert _image_majors(REPO_ROOT / EXAMPLE_COMPOSE) == {DEFAULT_POSTGRESQL_MAJOR}
+    assert _image_majors(REPO_ROOT / EXAMPLE_COMPOSE) == {str(DEFAULT_POSTGRESQL_MAJOR)}
 
 
 @pytest.mark.parametrize(
