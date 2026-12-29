@@ -31,7 +31,7 @@ export default {
     schema: [],
     messages: {
       closed:
-        "`{{folder}}` is private to its route. Move this file to the lowest folder that holds everything using it.",
+        "`{{folder}}` is private to its route. Move the imported file to the lowest folder that holds everything using it.",
     },
   },
   create(context) {

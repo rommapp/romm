@@ -459,7 +459,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const { rule, file, to, because } of misplaced) {
       console.error(`${rule}: move ${file} to ${to}, because ${because}.`);
     }
-    if (!misplaced.length) console.log("Every file is in its folder.");
+    if (!misplaced.length) console.log("Every file is in the right folder.");
   }
   process.exitCode = misplaced.length ? 1 : 0;
 }

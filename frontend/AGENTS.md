@@ -9,7 +9,7 @@ The UI lives under `frontend/src/`. It has its own design system (tokens), primi
 | `lib/ui/`                                                                      | The `R*` components, grouped as in Storybook                                                                                        |
 | `lib/<engine>/`                                                                | Self-contained code that does one job, such as `lib/pdf/`, which opens, prints and shows thumbnails of a PDF                        |
 | `lib/a11y/`, `lib/composables/`, `lib/style/`, `lib/utils/`                    | Generic helpers that components, engines and the app share                                                                          |
-| `app/_<name>/`                                                                 | One route each, named after its URL and private to it                                                                               |
+| `app/_<name>/`                                                                 | One route each, in a folder named after its URL. Only code in the folder imports from it                                            |
 | `app/components/`                                                              | Components several routes use, grouped by feature, plus `shared/` for cross-feature ones                                            |
 | `app/layouts/`                                                                 | The shells pages render in                                                                                                          |
 | `app/composables/`, `app/utils/`, `app/stores/`, `app/services/`, `app/types/` | Shared logic, helpers, Pinia stores, the API, cache and socket clients, and shared types                                            |
@@ -23,7 +23,7 @@ Dependencies point one way: pages and components use composables, composables us
 
 ### Where a file goes
 
-- A page goes in a `_` folder named after its URL, nested the same way. Parameters are skipped. Pages in `islands/` stay there.
+- A page goes in a `_` folder named after its URL and nested the same way, with parameters skipped. Pages in `islands/` stay there.
 - Put a new file next to the code that uses it. When a second route needs it, move it up to the lowest folder they share, or to the shared folders in `app/` if they share none.
 - Nothing outside a `_` folder imports from inside it (`romm/no-private-route-import`).
 - Code goes in `lib/` if it would make sense in an app that isn't RomM. How many places use it doesn't matter.
@@ -31,12 +31,12 @@ Dependencies point one way: pages and components use composables, composables us
   - An engine gets its own folder, `lib/<engine>/`, and takes any text as props.
   - If something has a lot of its own text, it's a screen, so it goes in `app/`.
 - `lib/` imports only from `lib/`.
-- Run `npm run check:folders` after adding or moving files. It names each misplaced file, where it goes and why. It doesn't move files.
+- Run `npm run check:folders` after adding or moving files. It names each misplaced file, where it goes and why, but doesn't move it.
 
 | You are adding                                       | It goes in                                 | Why                                                               |
 | ---------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------- |
 | The page for `/rom/:rom/ejs`                         | `app/_rom/_ejs/EmulatorJS.vue`             | Folders follow the URL, and `:rom` is skipped                     |
-| A helper only that page uses                         | `app/_rom/_ejs/launchIntent.ts`            | It sits beside its only user                                      |
+| A helper only that page uses                         | `app/_rom/_ejs/launchIntent.ts`            | It sits beside the only page that uses it                         |
 | A helper that page shares with other game page code  | `app/_rom/saveSync/retryBackoff.ts`        | `_rom` is the lowest folder they share                            |
 | A helper only the gallery uses                       | `app/components/Gallery/releaseYears.ts`   | Several routes show the gallery, but nothing else uses the helper |
 | A store the home and activity pages use              | `app/stores/activity.ts`                   | The two routes share no folder                                    |
@@ -83,7 +83,7 @@ npm install                         # install (Node 26)
 npm run dev                         # dev server :3000
 npm run typecheck                   # vue-tsc --build: the app, the Node tooling and the e2e suite
 npm run typecheck:scripts           # Node only: scripts/, eslint-plugin-romm/, tool configs, the e2e suite
-npm run check:folders               # every file is in the folder its imports and URL call for
+npm run check:folders               # fails if a file isn't in the folder its imports and URL call for
 npm run test                        # vitest (+ Storybook play() and a11y tests in Chromium)
 npm run test:coverage               # the same, with a v8 coverage report in coverage/ (open index.html)
 npm run test:e2e                    # playwright, see e2e/README.md
