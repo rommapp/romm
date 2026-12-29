@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import mitt from "mitt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Component, defineComponent, ref } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import type { Events } from "@/app/types/emitter";
 import LazyDialog from "./LazyDialog.vue";
@@ -28,12 +29,20 @@ const Dialog = defineComponent({
 
 function setup(load: () => Promise<{ default: Component }>) {
   const emitter = mitt<Events>();
+  const page = { template: "<div />" };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: page },
+      { path: "/rom/1", component: page },
+    ],
+  });
   const wrapper = mount(LazyDialog, {
     props: { load, events: ["showCopyDownloadLinkDialog"] },
-    global: { provide: { emitter } },
+    global: { provide: { emitter }, plugins: [router] },
   });
   const open = (url: string) => emitter.emit("showCopyDownloadLinkDialog", url);
-  return { wrapper, open };
+  return { wrapper, open, router };
 }
 
 describe("LazyDialog", () => {
@@ -84,6 +93,45 @@ describe("LazyDialog", () => {
 
     expect(load).toHaveBeenCalledOnce();
     expect(opened).toHaveBeenCalledExactlyOnceWith("/b");
+  });
+
+  it("drops the request when the user navigates before the dialog arrives", async () => {
+    let arrive = () => {};
+    const load = vi.fn(
+      () =>
+        new Promise<{ default: Component }>((resolve) => {
+          arrive = () => resolve({ default: Dialog });
+        }),
+    );
+    const { wrapper, open, router } = setup(load);
+    await router.push("/rom/1");
+    open("/a");
+    await router.push("/");
+    arrive();
+    await flushPromises();
+    expect(opened).not.toHaveBeenCalled();
+
+    open("/b");
+    await flushPromises();
+    expect(wrapper.text()).toBe("/b");
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the request when only the query changes", async () => {
+    let arrive = () => {};
+    const { open, router } = setup(
+      () =>
+        new Promise<{ default: Component }>((resolve) => {
+          arrive = () => resolve({ default: Dialog });
+        }),
+    );
+    await router.push("/rom/1");
+    open("/a");
+    await router.push("/rom/1?tab=media");
+    arrive();
+    await flushPromises();
+
+    expect(opened).toHaveBeenCalledExactlyOnceWith("/a");
   });
 
   it("reports a failed load and tries again on the next event", async () => {
