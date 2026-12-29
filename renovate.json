@@ -49,6 +49,13 @@
       "groupName": "postgres"
     },
     {
+      "description": "Authentik supports PostgreSQL 14 to 18. Raise this bound when its docs list a newer major: https://docs.goauthentik.io/install-config/configuration/",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchFileNames": ["docker-compose.oidc.yml"],
+      "allowedVersions": "<19"
+    },
+    {
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["action"],
       "groupName": "github actions"
