@@ -18,7 +18,7 @@ from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import HTTPX_REQUEST_ERRORS, MetadataHandler, jarowinkler
 
-# The API caps a page at 100 games, sorted by title.
+# The API sorts by title, 100 games to a page, so an exact match can sit past page 1.
 MAX_SEARCH_PAGES: Final = 5
 
 # The manual search looks up cover art for every result it is given.
@@ -405,7 +405,7 @@ class FlashpointHandler(MetadataHandler):
             return FlashpointRom(flashpoint_id=None)
 
         try:
-            # Flashpoint's IDs are lowercase, and it matches any part of one.
+            # Flashpoint's IDs are lowercase, and an `id:` query also matches part of one.
             flashpoint_id = flashpoint_id.strip().lower()
             games, _ = await self._search_page(f"id:{flashpoint_id}", limit=1)
             if not games or games[0]["id"] != flashpoint_id:
