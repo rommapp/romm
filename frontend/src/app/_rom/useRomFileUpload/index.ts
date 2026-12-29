@@ -10,7 +10,6 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DetailedRomSchema } from "@/__generated__";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
@@ -55,7 +54,6 @@ export function useRomFileUpload() {
   const confirm = useConfirm();
   const uploadStore = storeUpload();
   const { refetchRom } = useRomSync();
-  const alive = useIsAlive();
 
   const inFlight = ref(0);
   const uploading = computed(() => inFlight.value > 0);
@@ -154,7 +152,7 @@ export function useRomFileUpload() {
         snackbar.error(failureMessage(firstFailed.file.name, rejected.reason));
       }
       if (failed === 0) uploadStore.reset();
-      if (alive.value && uploaded > 0) await refetchRom(rom.id);
+      if (uploaded > 0) await refetchRom(rom.id);
       return { uploaded, failed };
     } finally {
       inFlight.value -= 1;
