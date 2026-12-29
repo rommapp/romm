@@ -23,7 +23,7 @@ Dependencies point one way: pages and components use composables, composables us
 
 ### Where a file goes
 
-- A page goes in a `_` folder named after its URL and nested the same way, with parameters skipped. Pages in `islands/` stay there.
+- A page is a `.page.vue` file in a `_` folder named after its URL and nested the same way, with parameters skipped. The router finds it there (`page()` in `app/router/routes.ts`), and each folder has at most one. Pages in `islands/` stay there, and their routes import them.
 - Put a new file next to the code that uses it. When a second route needs it, move it up to the lowest folder they share, or to the shared folders in `app/` if they share none.
 - In a big route folder, group files by the part of the page they belong to. In `app/_rom/`, each large tab has a folder (`MediaTab/`, `SaveDataTab/`), and `Player/` holds what the player pages share. The command doesn't check these groups.
 - Nothing outside a `_` folder imports from inside it (`romm/no-private-route-import`).
@@ -36,7 +36,7 @@ Dependencies point one way: pages and components use composables, composables us
 
 | You are adding                                       | It goes in                                 | Why                                                               |
 | ---------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------- |
-| The page for `/rom/:rom/ejs`                         | `app/_rom/_ejs/EmulatorJS.vue`             | Folders follow the URL, and `:rom` is skipped                     |
+| The page for `/rom/:rom/ejs`                         | `app/_rom/_ejs/EmulatorJS.page.vue`        | Folders follow the URL, and `:rom` is skipped                     |
 | A helper only that page uses                         | `app/_rom/_ejs/launchIntent.ts`            | It sits beside the only page that uses it                         |
 | A helper several players share                       | `app/_rom/Player/scriptLoader.ts`          | The players share `_rom`, and `Player/` holds what only they use  |
 | A helper only the gallery uses                       | `app/components/Gallery/releaseYears.ts`   | Several routes show the gallery, but nothing else uses the helper |
@@ -84,7 +84,7 @@ npm install                         # install (Node 26)
 npm run dev                         # dev server :3000
 npm run typecheck                   # vue-tsc --build: the app, the Node tooling and the e2e suite
 npm run typecheck:scripts           # Node only: scripts/, eslint-plugin-romm/, tool configs, the e2e suite
-npm run check:folders               # fails if a file isn't in the folder its imports and URL call for
+npm run check:folders               # fails if a file isn't in the folder its imports call for
 npm run test                        # vitest (+ Storybook play() and a11y tests in Chromium)
 npm run test:coverage               # the same, with a v8 coverage report in coverage/ (open index.html)
 npm run test:e2e                    # playwright, see e2e/README.md

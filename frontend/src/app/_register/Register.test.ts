@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import Register from "./Register.vue";
+import Register from "./Register.page.vue";
 
 const { registerUser } = vi.hoisted(() => ({ registerUser: vi.fn() }));
 

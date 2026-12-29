@@ -18,7 +18,7 @@ import { collectionFixture } from "@/app/utils/collection.fixtures";
 import { platformFixture } from "@/app/utils/platform.fixtures";
 import { romFixture } from "@/app/utils/rom.fixtures";
 import { SKELETON_DELAY_MS } from "@/lib/composables/useLoadingPhase";
-import Home from "./Home.vue";
+import Home from "./Home.page.vue";
 
 vi.mock("vue-i18n", () => ({
   useI18n: () => ({

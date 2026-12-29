@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { platformFixture } from "@/app/utils/platform.fixtures";
-import Upload from "./Upload.vue";
+import Upload from "./Upload.page.vue";
 
 const {
   getSupportedPlatforms,

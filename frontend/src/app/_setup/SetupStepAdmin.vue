@@ -6,10 +6,10 @@
 // this account can do, plus a heads-up to save the credentials), right
 // side is the form. The avatar picker mirrors the v2 profile-settings
 // pattern (clickable round image, hover overlay with a pencil, hidden
-// file input). The picked File is held on the wizard draft so Setup.vue
+// file input). The picked File is held on the wizard draft so Setup.page.vue
 // can upload it after createUser succeeds.
 //
-// The wizard owns the form draft (Setup.vue keeps the state so navigating
+// The wizard owns the form draft (Setup.page.vue keeps the state so navigating
 // to Step 1 and back preserves what the user typed). This component is
 // pure UI: bind props in, emit input/validity out.
 import { useObjectUrl } from "@vueuse/core";

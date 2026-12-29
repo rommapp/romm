@@ -370,7 +370,7 @@ function closeDialog() {
 }
 
 /* Section vocabulary: small uppercase label above the controls,
-   hairline divider between sections. Same rhythm as Scan.vue. */
+   hairline divider between sections. Same rhythm as Scan.page.vue. */
 .r-refresh__section {
   display: flex;
   flex-direction: column;

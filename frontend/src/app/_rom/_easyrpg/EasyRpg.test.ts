@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
-import EasyRpg from "./EasyRpg.vue";
+import EasyRpg from "./EasyRpg.page.vue";
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),

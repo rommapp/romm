@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientTokenSchema } from "@/app/services/api/client-token";
 import type { Events } from "@/app/types/emitter";
 import { RSwitch } from "@/lib";
-import ClientApiTokens from "./ClientApiTokens.vue";
+import ClientApiTokens from "./ClientApiTokens.page.vue";
 
 const { fetchTokens, updateToken, error } = vi.hoisted(() => ({
   fetchTokens: vi.fn(),

@@ -20,11 +20,11 @@ vi.mock("@/app/services/api/rom", () => ({
 // Navigating resolves the route's lazy views, which import most of the app and
 // outlast the test timeout when the whole suite transforms in parallel.
 vi.mock("@/app/layouts/AppLayout.vue", stubView);
-vi.mock("@/app/_rom/GameDetails.vue", stubView);
-vi.mock("@/app/_home/Home.vue", stubView);
-vi.mock("@/app/_platforms/PlatformsIndex.vue", stubView);
-vi.mock("@/app/_scan/Scan.vue", stubView);
-vi.mock("@/app/_not-found/NotFound.vue", stubView);
+vi.mock("@/app/_rom/GameDetails.page.vue", stubView);
+vi.mock("@/app/_home/Home.page.vue", stubView);
+vi.mock("@/app/_platforms/PlatformsIndex.page.vue", stubView);
+vi.mock("@/app/_scan/Scan.page.vue", stubView);
+vi.mock("@/app/_not-found/NotFound.page.vue", stubView);
 
 describe("route titles", () => {
   beforeAll(async () => {

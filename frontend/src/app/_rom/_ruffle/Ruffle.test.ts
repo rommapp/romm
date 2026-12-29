@@ -4,7 +4,7 @@ import { nextTick } from "vue";
 import { zipRuffleSaves } from "@/app/_rom/Player/ruffleSaves";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
 import type { RuffleSourceAPI } from "@/app/types/ruffle";
-import Ruffle from "./Ruffle.vue";
+import Ruffle from "./Ruffle.page.vue";
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),

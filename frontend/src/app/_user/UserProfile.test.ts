@@ -5,7 +5,7 @@ import userApi from "@/app/services/api/user";
 import storeAuth from "@/app/stores/auth";
 import { userFixture } from "@/app/utils/user.fixtures";
 import { RTextField } from "@/lib";
-import UserProfile from "./UserProfile.vue";
+import UserProfile from "./UserProfile.page.vue";
 
 vi.mock("vue-i18n");
 vi.mock("@/app/services/api/user", () => ({

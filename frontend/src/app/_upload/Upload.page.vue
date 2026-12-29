@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Upload: Library Tools view that posts ROM files to a chosen
 // platform. Replaces the old emitter-driven `UploadRomDialog`; entry
-// points (UserMenu, Platform.vue kebab) now navigate here with the
+// points (UserMenu, Platform.page.vue kebab) now navigate here with the
 // `?platform=<id>` query param when they have a preselection.
 //
 // Flow mirrors the dialog version that came before it:

@@ -57,7 +57,7 @@ export default meta;
 
 type Story = StoryObj<Args>;
 
-// Mirrors the structure inside `EmulatorJS.vue`.
+// Mirrors the structure inside `EmulatorJS.page.vue`.
 function renderPanel(
   saves: SaveSchema[],
   states: StateSchema[],

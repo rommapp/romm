@@ -132,10 +132,10 @@ interface Props {
   /** Skeleton row count painted while the very first window is loading. */
   skeletonRowCount?: number;
   /** Surface the platforms multi-select inside the filter drawer.
-   *  False for single-platform views (Platform.vue) where the platform
+   *  False for single-platform views (Platform.page.vue) where the platform
    *  context is fixed; true for cross-platform views (Collection, Search). */
   showPlatformsInFilter?: boolean;
-  /** Include the `platform` column in list mode. False on Platform.vue
+  /** Include the `platform` column in list mode. False on Platform.page.vue
    * (every row shares the same platform); true on cross-platform views
    * (Search, Collection, Missing games) where the column carries info. */
   showPlatformColumn?: boolean;

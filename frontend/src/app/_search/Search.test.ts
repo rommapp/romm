@@ -6,7 +6,7 @@ import storePlatforms from "@/app/stores/platforms";
 import { createTestRouter } from "@/app/test-utils/router";
 import { platformFixture } from "@/app/utils/platform.fixtures";
 import { RTag } from "@/lib";
-import SearchView from "./Search.vue";
+import SearchView from "./Search.page.vue";
 
 const { getRoms, getPlatforms } = vi.hoisted(() => ({
   getRoms: vi.fn(),

@@ -8,7 +8,7 @@ import PlatformFilterDrawer, {
 import GalleryToolbar from "@/app/components/Gallery/GalleryToolbar.vue";
 import storePlatforms, { type Platform } from "@/app/stores/platforms";
 import { platformFixture } from "@/app/utils/platform.fixtures";
-import PlatformsIndex from "./PlatformsIndex.vue";
+import PlatformsIndex from "./PlatformsIndex.page.vue";
 
 vi.mock("vue-i18n");
 

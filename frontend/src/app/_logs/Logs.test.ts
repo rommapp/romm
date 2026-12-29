@@ -6,7 +6,7 @@ import storeAuth from "@/app/stores/auth";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import storePermissions from "@/app/stores/permissions";
 import { userFixture } from "@/app/utils/user.fixtures";
-import Logs from "./Logs.vue";
+import Logs from "./Logs.page.vue";
 
 const route = reactive<{ query: Record<string, string> }>({ query: {} });
 

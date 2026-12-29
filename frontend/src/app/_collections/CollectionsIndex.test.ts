@@ -8,7 +8,7 @@ import storeCollections, {
   type VirtualCollection,
 } from "@/app/stores/collections";
 import { collectionFixture } from "@/app/utils/collection.fixtures";
-import CollectionsIndex from "./CollectionsIndex.vue";
+import CollectionsIndex from "./CollectionsIndex.page.vue";
 
 vi.mock("vue-i18n");
 

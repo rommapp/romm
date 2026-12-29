@@ -4,7 +4,7 @@ import type { PlayerSaveFile } from "@/app/_rom/Player/saveSync";
 import type { ParchmentStory } from "@/app/_rom/_parchment/parchmentStory";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
 import { detailedRomFixture, romFileFixture } from "@/app/utils/rom.fixtures";
-import Parchment from "./Parchment.vue";
+import Parchment from "./Parchment.page.vue";
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),

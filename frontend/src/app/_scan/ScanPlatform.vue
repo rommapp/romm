@@ -21,7 +21,7 @@ defineOptions({ inheritAttrs: false });
 
 const props = defineProps<{
   platform: ScanningPlatform;
-  /** Controlled open state: v-model:open from Scan.vue. */
+  /** Controlled open state: v-model:open from Scan.page.vue. */
   open?: boolean;
 }>();
 

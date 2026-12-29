@@ -7,7 +7,7 @@ const closed = (folder: string) => [{ messageId: "closed", data: { folder } }];
 ruleTester.run("no-private-route-import", rule, {
   valid: [
     {
-      filename: at("app/_home/Home.vue.ts"),
+      filename: at("app/_home/Home.page.vue.ts"),
       code: 'import { a } from "@/app/_home/widgets/a";',
     },
     {
@@ -42,7 +42,7 @@ ruleTester.run("no-private-route-import", rule, {
     },
     {
       filename: at("app/shell/Nav.ts"),
-      code: 'const a = () => import("@/app/_home/Home.vue");',
+      code: 'const a = () => import("@/app/_home/Home.page.vue");',
       errors: closed("app/_home"),
     },
   ],

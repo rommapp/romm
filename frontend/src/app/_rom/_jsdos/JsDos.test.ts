@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
 import type { JsDosOptions, JsDosProps } from "@/app/types/js-dos";
-import JsDos from "./JsDos.vue";
+import JsDos from "./JsDos.page.vue";
 
 const mocks = vi.hoisted(() => ({
   flushPlaySession: vi.fn(),

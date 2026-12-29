@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // FirmwareTab: platform-scoped firmware manager rendered as the
-// `Firmware` tab inside Platform.vue. Lists every firmware file
+// `Firmware` tab inside Platform.page.vue. Lists every firmware file
 // associated with the platform and lets admins upload, download, or
 // delete files. Same content surface as the previous
 // `FirmwareDrawer`, but now lives inline in the platform view.
