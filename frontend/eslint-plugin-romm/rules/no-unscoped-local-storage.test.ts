@@ -6,7 +6,7 @@ const global = { messageId: "global" };
 
 ruleTester.run("no-unscoped-local-storage", rule, {
   valid: [
-    'import { useUserLocalStorage } from "@/composables/useUserLocalStorage";',
+    'import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";',
     'import { useSessionStorage, useDebounceFn } from "@vueuse/core";',
     'import { useLocalStorage } from "./mine";',
     'userStorage.getItem("key");',

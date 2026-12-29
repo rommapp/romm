@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { languageToEmoji, regionToEmoji } from "@/utils";
+import { languageToEmoji, regionToEmoji } from "@/app/utils";
 
 describe("regionToEmoji", () => {
   it("does not render Public Domain as the Poland flag", () => {

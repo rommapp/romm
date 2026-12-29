@@ -9,7 +9,7 @@ await notify(user.id, NotificationKind.SCAN_COMPLETED, NotificationLevel.SUCCESS
 await notify_admins("custom", NotificationLevel.WARNING, title="Disk almost full")
 ```
 
-A `NotificationKind` is translated by the client from `data`; a new one needs a describer in `frontend/src/utils/notifications.ts` and locale keys. Until then, or for a one-off, pass any other kind with `title`, `body`, `link` and `icon`. Both helpers log and swallow failures, so a job never fails over reporting itself.
+A `NotificationKind` is translated by the client from `data`; a new one needs a describer in `frontend/src/app/utils/notifications.ts` and locale keys. Until then, or for a one-off, pass any other kind with `title`, `body`, `link` and `icon`. Both helpers log and swallow failures, so a job never fails over reporting itself.
 
 A client may send its own notification through `POST /api/notifications`, carrying `title`, `body`, `icon` (`mdi-*`) and `link`, which must be a path inside RomM. RomM's own `kind`s are reserved; any other (`custom`, `argosy.sync_done`) is shown as sent.
 

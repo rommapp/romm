@@ -15,7 +15,7 @@ const heavyImports = [
     group: ["md-editor-v3", "md-editor-v3/**"],
     allowTypeImports: true,
     message:
-      "md-editor-v3 is heavy; render it through @/components/shared/asyncMarkdown.",
+      "md-editor-v3 is heavy; render it through @/app/components/shared/asyncMarkdown.",
   },
   {
     group: [
@@ -29,6 +29,14 @@ const heavyImports = [
       "This module bundles md-editor-v3; import it only from a lazy chunk.",
   },
 ];
+
+const libZone = {
+  target: "./src/lib",
+  from: "./src",
+  except: ["./lib"],
+  message:
+    "lib/ imports only from lib/. Pass in what it needs, or move this file out of lib/.",
+};
 
 const romTypes = [
   "SimpleRom",
@@ -59,13 +67,13 @@ const anyOf = (names) => `/^(${names.join("|")})$/`;
 const romCastRule = {
   selector: `TSAsExpression:matches([typeAnnotation.typeName.name=${anyOf(romCastTypes)}], [typeAnnotation.elementType.typeName.name=${anyOf([...romTypes, "RomFileSchema"])}], [typeAnnotation.objectType.typeName.name=${anyOf(romTypes)}])`,
   message:
-    "Build ROM fixtures with romFixture or detailedRomFixture from @/utils/rom.fixtures instead of a cast.",
+    "Build ROM fixtures with romFixture or detailedRomFixture from @/app/utils/rom.fixtures instead of a cast.",
 };
 
 const platformCastRule = {
   selector: `TSAsExpression[typeAnnotation.typeName.name=${anyOf(platformCastTypes)}]`,
   message:
-    "Build platform fixtures with platformFixture from @/utils/platform.fixtures instead of a cast.",
+    "Build platform fixtures with platformFixture from @/app/utils/platform.fixtures instead of a cast.",
 };
 
 // Only object literals: reading a value back as one of these types is fine.
@@ -138,7 +146,7 @@ export default withVueTs(
       ".DS_Store",
       "*.local",
       "*.config.js",
-      "src/plugins/*.d.ts",
+      "src/app/plugins/*.d.ts",
     ],
     languageOptions: {
       globals: {
@@ -170,8 +178,8 @@ export default withVueTs(
   },
   {
     files: [
-      "src/islands/music/utils/gmeAudioWorklet.js",
-      "src/utils/pico8AudioWorklet.js",
+      "src/app/islands/music/utils/gmeAudioWorklet.js",
+      "src/app/_rom/_pico8/pico8AudioWorklet.js",
     ],
     languageOptions: { globals: globals.audioWorklet },
   },
@@ -204,7 +212,10 @@ export default withVueTs(
   // `md-editor-v3` alias points at; a deep import would skip it.
   {
     files: ["src/**/*.ts", "src/**/*.vue"],
-    ignores: ["src/plugins/mdeditor.ts", "src/plugins/mdeditor-dist.d.ts"],
+    ignores: [
+      "src/app/plugins/mdeditor.ts",
+      "src/app/plugins/mdeditor-dist.d.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -214,7 +225,7 @@ export default withVueTs(
               // Any subpath except a stylesheet.
               regex: "^md-editor-v3/(?!.*\\.css$)",
               message:
-                "Import from md-editor-v3 so the config in src/plugins/mdeditor.ts applies.",
+                "Import from md-editor-v3 so the config in src/app/plugins/mdeditor.ts applies.",
             },
           ],
         },
@@ -226,15 +237,33 @@ export default withVueTs(
     ignores: [
       // The lazy-loaded md-editor modules, the editor's global config, and the
       // view that reaches md-editor only through an async chunk.
-      "src/plugins/mdeditor*.ts",
-      "src/components/shared/markdown*.ts",
-      "src/components/GameDetails/MarkdownViewer.vue",
+      "src/app/plugins/mdeditor*.ts",
+      "src/app/components/shared/markdown*.ts",
+      "src/app/_rom/MediaTab/MarkdownViewer.vue",
     ],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
         { patterns: heavyImports },
       ],
+    },
+  },
+  {
+    files: ["src/**/*.ts", "src/**/*.vue"],
+    ignores: [
+      "**/*.stories.ts",
+      "**/*.test.ts",
+      "src/app/plugins/router.ts",
+      "src/app/router/routes.ts",
+      "**/GlobalDialogs.vue",
+    ],
+    plugins: { romm },
+    rules: { "romm/no-private-route-import": "error" },
+  },
+  {
+    files: ["src/lib/**/*.stories.ts", "src/lib/**/*.test.ts"],
+    rules: {
+      "import-x/no-restricted-paths": ["error", { zones: [libZone] }],
     },
   },
   // v2 primitives: no stores, services, i18n, emitter, or product domain.
@@ -269,7 +298,7 @@ export default withVueTs(
         {
           zones: [
             {
-              from: ["./src/services", "./src/stores"],
+              from: ["./src/app/services", "./src/app/stores"],
               message:
                 "Primitives do not use services or stores; move this to a shared or feature composite.",
             },
@@ -279,7 +308,7 @@ export default withVueTs(
                 "Backend types are product domain; primitives take generic props.",
             },
             {
-              from: "./src/types/emitter.d.ts",
+              from: "./src/app/types/emitter.d.ts",
               message: "Primitives do not use the emitter.",
             },
             {
@@ -288,17 +317,10 @@ export default withVueTs(
                 "Primitives take text via props, slots, or useChromeLabels().",
             },
             {
-              from: "./src/plugins/router.ts",
+              from: "./src/app/plugins/router.ts",
               message: "Primitives accept a RouterLink `to`, not the router.",
             },
-            {
-              from: [
-                "./src/components",
-                "./src/composables/usePlatformIconCache",
-              ],
-              message:
-                "Primitives cannot depend on composites or domain composables.",
-            },
+            libZone,
           ].map((zone) => ({ target: "./src/lib", ...zone })),
         },
       ],
@@ -337,7 +359,7 @@ export default withVueTs(
     ignores: [
       "**/*.stories.ts",
       "**/*.test.ts",
-      "src/composables/useUserLocalStorage.ts",
+      "src/lib/composables/useUserLocalStorage.ts",
     ],
     plugins: { romm },
     rules: { "romm/no-unscoped-local-storage": "error" },
@@ -350,20 +372,20 @@ export default withVueTs(
   },
   {
     files: ["src/**/*.ts", "src/**/*.vue"],
-    ignores: ["**/*.stories.ts", "**/*.test.ts", "src/utils/autofocus.ts"],
+    ignores: ["**/*.stories.ts", "**/*.test.ts", "src/lib/utils/autofocus.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector: "CallExpression[callee.property.name='focus']",
           message:
-            "Focus through focusFromInput from @/utils/autofocus, so keyboard and gamepad moves show the focus ring.",
+            "Focus through focusFromInput from @/lib/utils/autofocus, so keyboard and gamepad moves show the focus ring.",
         },
         {
           selector:
             "CallExpression[callee.object.name='emitter'][callee.property.name='on']",
           message:
-            "Subscribe with useEmitterEvent from @/composables/useEmitterEvent, which unsubscribes when the component unmounts.",
+            "Subscribe with useEmitterEvent from @/app/composables/useEmitterEvent, which unsubscribes when the component unmounts.",
         },
       ],
     },
@@ -409,9 +431,9 @@ export default withVueTs(
   // These files read raw `localStorage` keys that hold users' saved settings.
   {
     files: [
-      "src/components/Player/EmulatorJSPlayer.vue",
-      "src/views/Player/emulatorJSRuntime.ts",
-      "src/views/Player/emulatorJSRuntime.test.ts",
+      "src/app/_rom/_ejs/EmulatorJSPlayer.vue",
+      "src/app/_rom/_ejs/emulatorJSRuntime.ts",
+      "src/app/_rom/_ejs/emulatorJSRuntime.test.ts",
     ],
     rules: {
       "@typescript-eslint/no-base-to-string": "off",

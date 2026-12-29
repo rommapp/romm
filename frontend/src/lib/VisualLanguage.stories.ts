@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/vue3-vite";
 import { defineComponent, h } from "vue";
-import { CONTRAST_TODO_PARAMETERS } from "@/utils/storyA11y";
+import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 
 // Intro / design-token preview story. Exists to verify the Storybook pipeline
 // end-to-end (tokens + theme switcher) before any R-components land.

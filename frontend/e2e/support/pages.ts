@@ -3,7 +3,7 @@ import {
   ROUTE_SCOPES,
   ROUTES,
   type RouteName,
-} from "../../src/plugins/routeNames";
+} from "../../src/app/plugins/routeNames";
 import {
   clickThroughToFirstRom,
   gotoFirstPlatform,

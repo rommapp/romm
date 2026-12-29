@@ -124,7 +124,7 @@ server {
 
     # The pages of players with a content policy. Never cached, since the body and the
     # header must carry the same nonce, nor sent precompressed, as sub_filter needs
-    # the text. frontend/src/utils/playerDocument.ts loads these as new documents.
+    # the text. frontend/src/app/utils/playerDocument.ts loads these as new documents.
     location ~* ^/rom/[^/]+/(jsdos|ruffle)/?$ {
         etag off;
         if_modified_since off;

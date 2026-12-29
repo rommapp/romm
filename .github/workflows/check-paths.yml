@@ -1,0 +1,29 @@
+name: Check Paths
+
+# Runs on every PR, because moving any file can leave a doc or config behind.
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check Paths Pass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the paths named in docs and configs exist
+        run: python3 .github/scripts/check_paths.py
+
+      - name: Test the path check
+        run: python3 -B -m unittest discover -s .github/scripts -p "test_check_paths.py"

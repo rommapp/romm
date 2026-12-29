@@ -55,6 +55,7 @@ They are namespaced: `/review:pr-ready` and `/review:address-bot-reviews` are ru
 **Never commit secrets.** Never commit secrets (API keys, passwords, tokens, etc.) to the repo. Use environment variables or secret management tools instead.
 **Commit Coherence journal files that record something.** Commit a new `.coherence/journal/*.jsonl` file with the code it describes when it holds a real decision, defect or escalation. Leave it out of the commit when it only holds skipped practice steps.
 **Don't explain a change.** Avoid comments that explain why a change was made to the code, or that record what the code used to do. Focus instead on the current behaviour of the code and how it works. Reasons for a change go in the commit message and the PR body.
+**Keep named paths current.** `python3 .github/scripts/check_paths.py` fails when a doc or config names a repo path that doesn't exist, and CI runs it on every PR. Run it after moving or deleting files.
 **Python tools live in `backend/tools/`.** Standalone dev/test utilities and scripts (not part of the app runtime) go in `backend/tools/`, not scattered across `backend/`.
 **Link PRs to issues.** In the PR description, use `Fixes #XXXX` for issue/bug fixes and `Closes #XXXX` for feature implementations.
 **Use the PR template.** Base every PR description on `.github/PULL_REQUEST_TEMPLATE.md`.
