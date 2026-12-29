@@ -22,6 +22,7 @@ from config import (
 )
 from logger.formatter import highlight as hl
 from logger.logger import log
+from utils.database_versions import MIN_MARIADB_VERSION, MIN_MYSQL_VERSION
 
 # These helpers only read `.engine`, which an Engine answers with itself.
 type DatabaseBind = sa.Engine | sa.Connection
@@ -218,18 +219,6 @@ def is_mariadb(conn: DatabaseBind) -> bool:
 def is_mysql_server(dialect: sa.Dialect) -> bool:
     """Whether the server is MySQL itself, not MariaDB reached through the mysql driver."""
     return dialect.name == "mysql" and not getattr(dialect, "is_mariadb", False)
-
-
-# Queries use JSON_OVERLAPS (MariaDB 10.9, MySQL 8.0.17); 10.11 is the oldest
-# MariaDB LTS still receiving fixes.
-MIN_MARIADB_VERSION = (10, 11)
-MIN_MYSQL_VERSION = (8, 0, 17)
-
-# These are integers because the tuple (19, 1) would count as newer than (19,).
-MIN_POSTGRESQL_MAJOR = 16
-NEWEST_TESTED_POSTGRESQL_MAJOR = 19
-# The version the example compose file uses for new installs.
-DEFAULT_POSTGRESQL_MAJOR = 19
 
 
 def _server_engine_name(dialect: sa.Dialect) -> str:

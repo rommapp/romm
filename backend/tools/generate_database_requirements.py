@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""Print the database requirements table (Markdown) for the docs.
+"""Print the database requirements table (Markdown) for the docs."""
 
-Run from the backend directory:
-
-    uv run python -m tools.generate_database_requirements
-"""
-
-from utils.database import (
+from utils.database_versions import (
     DEFAULT_POSTGRESQL_MAJOR,
     MIN_MARIADB_VERSION,
     MIN_MYSQL_VERSION,

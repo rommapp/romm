@@ -20,7 +20,7 @@ Query SQL that differs between engines lives in `utils/sql_dialect.py` (`Dialect
 
 Queries and migrations must work on PostgreSQL 16 and must not branch on the server version. Startup checks and warnings may read the version.
 
-The minimum, newest tested and default versions are the `*_POSTGRESQL_MAJOR` constants in `utils/database.py`. `tests/test_postgresql_versions.py` fails when CI, the compose files or the setup docs name other versions, and `tools/generate_database_requirements.py` prints the database requirements table for the docs from them.
+The minimum, newest tested and default versions are the `*_POSTGRESQL_MAJOR` constants in `utils/database_versions.py`. `tests/test_postgresql_versions.py` fails when CI, the compose files or the setup docs name other versions. To print the database requirements table for the docs, run `uv run python -m tools.generate_database_requirements` from `backend/`.
 
 The minimum can be raised for a feature that is worth it. If a newer feature would do the job clearly better, don't work around it silently:
 

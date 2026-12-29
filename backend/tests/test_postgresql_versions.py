@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import yaml
 
-from utils.database import (
+from utils.database_versions import (
     DEFAULT_POSTGRESQL_MAJOR,
     MIN_POSTGRESQL_MAJOR,
     NEWEST_TESTED_POSTGRESQL_MAJOR,
@@ -112,7 +112,7 @@ def test_ci_and_dev_images_use_the_newest_tested_version() -> None:
     }
     assert not outdated, (
         f"expected postgres:{NEWEST_TESTED_POSTGRESQL_MAJOR} "
-        f"(NEWEST_TESTED_POSTGRESQL_MAJOR in utils/database.py), found {outdated}"
+        f"(NEWEST_TESTED_POSTGRESQL_MAJOR in utils/database_versions.py), found {outdated}"
     )
 
 

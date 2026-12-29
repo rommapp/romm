@@ -27,8 +27,6 @@ from utils.database import (
     BINLOG_TRIGGER_DDL_ERRNO,
     EARLIEST_RELEASE_YEAR,
     LATEST_RELEASE_YEAR,
-    MIN_MARIADB_VERSION,
-    MIN_MYSQL_VERSION,
     MS_PER_DAY,
     alembic_command_runs_revisions,
     day_of_year_ranges,
@@ -45,6 +43,7 @@ from utils.database import (
     unsupported_server_version,
     year_range_ms,
 )
+from utils.database_versions import MIN_MARIADB_VERSION, MIN_MYSQL_VERSION
 
 
 def _ms(year: int, month: int, day: int) -> int:
