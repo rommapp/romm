@@ -227,7 +227,7 @@ MIN_MYSQL_VERSION = (8, 0, 17)
 
 
 def _server_engine_name(dialect: sa.Dialect) -> str:
-    """The engine's display name, MariaDB also when the mysql driver reaches it."""
+    """The display name of the connected server's engine."""
     if dialect.name == "postgresql":
         return "PostgreSQL"
     return "MySQL" if is_mysql_server(dialect) else "MariaDB"
@@ -255,6 +255,7 @@ def unsupported_server_version(dialect: sa.Dialect) -> str | None:
     if version >= minimum:
         return None
 
+    engine = _server_engine_name(dialect)
     return (
         f"RomM needs {_server_engine_name(dialect)} {'.'.join(map(str, minimum))} "
         f"or newer, but the database server runs {'.'.join(map(str, version))}. "

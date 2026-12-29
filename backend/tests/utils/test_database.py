@@ -343,10 +343,7 @@ def test_is_mysql_server(dialect: sa.Dialect, expected: bool) -> None:
 
 
 def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
-    dialect = mysql.dialect()
-    dialect.is_mariadb = True
-
-    assert not is_mysql_server(dialect)
+    assert not is_mysql_server(_mariadb_over_mysql_driver((11, 8, 2)))
 
 
 def test_the_mysql_driver_sends_a_uuid_a_mariadb_server_can_store() -> None:
