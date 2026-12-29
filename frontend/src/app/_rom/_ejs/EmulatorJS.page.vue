@@ -5,11 +5,9 @@
 //      asset, and an <AssetStrip> below to swap between options inline.
 //   3. Setup: disc / core / firmware + fullscreen + clear-cache.
 import { until, useEventListener } from "@vueuse/core";
-import type { Emitter } from "mitt";
 import {
   computed,
   defineAsyncComponent,
-  inject,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -31,6 +29,7 @@ import {
 } from "@/app/_rom/Player/useIsolatedLaunch";
 import { usePlayerExit } from "@/app/_rom/Player/usePlayerExit";
 import { usePlayerHero } from "@/app/_rom/Player/usePlayerHero";
+import EmulatorJSCacheDialog from "@/app/_rom/_ejs/EmulatorJSCacheDialog.vue";
 import {
   rememberCore,
   resolveRememberedCore,
@@ -64,7 +63,6 @@ import DocsLink from "@/app/components/shared/DocsLink.vue";
 import GameCover from "@/app/components/shared/GameCover.vue";
 import { useActivityPresence } from "@/app/composables/useActivityPresence";
 import { useCoverArt } from "@/app/composables/useCoverArt";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useFullscreenFallback } from "@/app/composables/useFullscreenFallback";
 import { useFullscreenPref } from "@/app/composables/useFullscreenPref";
 import { usePlayFocus } from "@/app/composables/usePlayFocus";
@@ -89,7 +87,6 @@ import storeAuth from "@/app/stores/auth";
 import storeConfig from "@/app/stores/config";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import type { DetailedRom } from "@/app/stores/roms";
-import type { Events } from "@/app/types/emitter";
 import {
   areThreadsRequiredForEJSCore,
   formatRelativeDate,
@@ -145,7 +142,6 @@ const Player = defineAsyncComponent(loadPlayer);
 
 const { t } = useI18n();
 const snackbar = useSnackbar();
-const emitter = inject<Emitter<Events>>("emitter");
 const authStore = storeAuth();
 const configStore = storeConfig();
 const heartbeatStore = storeHeartbeat();
@@ -514,9 +510,6 @@ function unselectState() {
   resume.value = { ...resume.value, state: null };
 }
 
-useEmitterEvent("saveSelected", selectSave);
-useEmitterEvent("stateSelected", selectState);
-
 watch(selectedCore, (newSelectedCore) => {
   const armed = resume.value.state;
   if (armed && !isCoreCompatible(armed, newSelectedCore)) unselectState();
@@ -624,9 +617,9 @@ onBeforeUnmount(() => {
   exitEmulatorOnce();
 });
 
-function openCacheDialog() {
-  emitter?.emit("openEmulatorJSCacheDialog", null);
-}
+const cacheDialog = ref<InstanceType<typeof EmulatorJSCacheDialog> | null>(
+  null,
+);
 
 const activeAssetTab = computed<AssetType>(() =>
   isSavesTabSelected.value ? "save" : "state",
@@ -978,7 +971,7 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
             size="small"
             color="error"
             prepend-icon="mdi-database-remove"
-            @click="openCacheDialog"
+            @click="cacheDialog?.open()"
           >
             {{ t("play.clear-cache") }}
           </RButton>
@@ -1009,6 +1002,8 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
         :core="selectedCore"
         :file-ids="bootRomFileIds"
         @reload-with-save="reloadWithSave"
+        @save-selected="selectSave"
+        @state-selected="selectState"
       />
       <!-- Bezel overlay drawn around the game canvas. Purely decorative and
            click-through, so pointer events reach the emulator underneath. In
@@ -1025,6 +1020,8 @@ const saveSlot = computed(() => chosenSlot(slotChoice.value, customSlot.value));
         />
       </Teleport>
     </div>
+
+    <EmulatorJSCacheDialog ref="cacheDialog" />
   </section>
 
   <section v-else class="r-ejs__loading">

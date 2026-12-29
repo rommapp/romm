@@ -26,10 +26,10 @@
 // primitives. Mounted by GalleryShell so it's available everywhere a
 // gallery is rendered. The shell controls `modelValue` and forwards
 // `showPlatformsFilter`.
-import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
-import { computed, inject } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import CreateSmartCollectionDialog from "@/app/components/Gallery/CreateSmartCollectionDialog.vue";
 import {
   decadeEnd,
   decadeOfRange,
@@ -45,7 +45,6 @@ import storeGalleryFilter, {
 } from "@/app/stores/galleryFilter";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import storePlatforms, { type Platform } from "@/app/stores/platforms";
-import type { Events } from "@/app/types/emitter";
 import { romStatusMap, type PlayingStatus } from "@/app/utils";
 import { METADATA_PROVIDER_FILTER_OPTIONS } from "@/app/utils/metadataProviders";
 import { releaseTypeLabel } from "@/app/utils/releaseTypes";
@@ -78,7 +77,6 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const emitter = inject<Emitter<Events>>("emitter");
 const filter = storeGalleryFilter();
 const auth = storeAuth();
 const platformsStore = storePlatforms();
@@ -607,9 +605,12 @@ function resetAll() {
 // Hand off to CreateSmartCollectionDialog: closing the drawer first
 // keeps focus management clean (the drawer's escape stack pops before
 // the dialog pushes its own).
+const smartCollectionDialog = ref<InstanceType<
+  typeof CreateSmartCollectionDialog
+> | null>(null);
 function saveAsSmartCollection() {
   emit("update:modelValue", false);
-  emitter?.emit("showCreateSmartCollectionDialog", null);
+  smartCollectionDialog.value?.open();
 }
 </script>
 
@@ -856,6 +857,8 @@ function saveAsSmartCollection() {
       </RButton>
     </template>
   </RDrawer>
+
+  <CreateSmartCollectionDialog ref="smartCollectionDialog" />
 </template>
 
 <style scoped>

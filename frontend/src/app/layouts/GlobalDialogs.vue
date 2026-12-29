@@ -1,9 +1,4 @@
 <script setup lang="ts">
-import AddPhysicalGameDialog from "@/app/_platform/AddPhysicalGameDialog.vue";
-import DeleteManualDialog from "@/app/_rom/MediaTab/DeleteManualDialog.vue";
-import ManualUploadTargetDialog from "@/app/_rom/MediaTab/ManualUploadTargetDialog.vue";
-import EmulatorJSCacheDialog from "@/app/_rom/_ejs/EmulatorJSCacheDialog.vue";
-import LoadSaveStateDialog from "@/app/_rom/_ejs/LoadSaveStateDialog.vue";
 import CopyDownloadLinkDialog from "@/app/components/Dialogs/CopyDownloadLinkDialog.vue";
 import DeleteRomDialog from "@/app/components/Dialogs/DeleteRomDialog.vue";
 import EditRomDialog from "@/app/components/Dialogs/EditRomDialog.vue";
@@ -14,7 +9,6 @@ import MatchRomDialog from "@/app/components/Dialogs/MatchRomDialog.vue";
 import RefreshMetadataDialog from "@/app/components/Dialogs/RefreshMetadataDialog.vue";
 import SearchCoverDialog from "@/app/components/Dialogs/SearchCoverDialog.vue";
 import ShowQRCodeDialog from "@/app/components/Dialogs/ShowQRCodeDialog.vue";
-import CreateSmartCollectionDialog from "@/app/components/Gallery/CreateSmartCollectionDialog.vue";
 import NewVersionBanner from "@/app/components/Notifications/NewVersionBanner.vue";
 import NotificationHost from "@/app/components/Notifications/NotificationHost.vue";
 import UploadProgressToast from "@/app/components/Notifications/UploadProgressToast.vue";
@@ -30,8 +24,6 @@ defineOptions({ inheritAttrs: false });
   <UploadProgressToast />
   <NewVersionBanner />
   <ConfirmDialog />
-  <ManualUploadTargetDialog />
-  <DeleteManualDialog />
   <EditRomDialog />
   <DeleteRomDialog />
   <MatchRomDialog />
@@ -42,10 +34,6 @@ defineOptions({ inheritAttrs: false });
   <InstallOnDeviceDialog />
   <CopyDownloadLinkDialog />
   <ManageCollectionsDialog />
-  <CreateSmartCollectionDialog />
-  <AddPhysicalGameDialog />
   <AboutDialog />
   <ChangelogDialog />
-  <LoadSaveStateDialog />
-  <EmulatorJSCacheDialog />
 </template>

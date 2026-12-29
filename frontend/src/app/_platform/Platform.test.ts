@@ -42,7 +42,8 @@ const {
 
 vi.mock("vue-i18n");
 
-const { routeState } = vi.hoisted(() => ({
+const { routeState, openPhysical } = vi.hoisted(() => ({
+  openPhysical: vi.fn(),
   routeState: {
     name: "platform",
     path: "/platform/1",
@@ -87,13 +88,22 @@ vi.mock("@/app/components/Gallery/GalleryShell.vue", () => ({
 
 vi.mock("@/app/_platform/PlatformHead.vue", () => ({
   default: defineComponent({
-    emits: ["random"],
-    template: `<header><button class="random" @click="$emit('random')" /></header>`,
+    emits: ["random", "addPhysical"],
+    template: `<header><button class="random" @click="$emit('random')" /><button class="physical" @click="$emit('addPhysical')" /></header>`,
   }),
 }));
 
 vi.mock("@/app/_platform/FirmwareTab.vue", () => ({
   default: defineComponent({ template: "<div />" }),
+}));
+
+vi.mock("@/app/_platform/AddPhysicalGameDialog.vue", () => ({
+  default: defineComponent({
+    setup(_props, { expose }) {
+      expose({ open: openPhysical });
+    },
+    template: "<div />",
+  }),
 }));
 
 vi.mock("@/app/_platform/ScanPlatformDialog.vue", () => ({
@@ -200,6 +210,20 @@ async function mountView() {
   getRoms.mockClear();
   return wrapper;
 }
+
+describe("Platform view add physical game", () => {
+  it("opens the dialog on the current platform", async () => {
+    getPlatform.mockResolvedValue({ data: platform(1) });
+    getRoms.mockResolvedValue({ data: { items: [], total: 0 } });
+
+    const wrapper = await mountView();
+    await wrapper.get("button.physical").trigger("click");
+
+    expect(openPhysical).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 1 }),
+    );
+  });
+});
 
 describe("Platform view random rom", () => {
   beforeEach(() => {

@@ -1,23 +1,25 @@
 <script setup lang="ts">
 // The in-game Load picker with the launch screen's Saves / States tabs: opens
-// on `selectStateDialog`, emits `saveSelected` or `stateSelected`.
-import type { Emitter } from "mitt";
-import { computed, inject, ref } from "vue";
+// on States, emits `saveSelected` or `stateSelected`.
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { SaveSchema, StateSchema } from "@/__generated__";
 import { useSaveStateTabs } from "@/app/_rom/_ejs/useSaveStateTabs";
 import AssetList from "@/app/components/shared/AssetList.vue";
 import AssetStrip from "@/app/components/shared/AssetStrip.vue";
 import { useConfirm } from "@/app/composables/useConfirm";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { ownChannelLabels } from "@/app/islands/snapshots/utils";
 import type { DetailedRom } from "@/app/stores/roms";
-import type { Events } from "@/app/types/emitter";
 import type { Asset, AssetType } from "@/app/utils/assets";
 import { RDialog, RSegmentedControl } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 
 defineOptions({ inheritAttrs: false });
+
+const emit = defineEmits<{
+  saveSelected: [save: SaveSchema];
+  stateSelected: [state: StateSchema];
+}>();
 
 const { t } = useI18n();
 const { mdAndUp } = useBreakpoint();
@@ -35,13 +37,12 @@ const { tabs, stateDisabledReason } = useSaveStateTabs(
   () => window.EJS_core,
 );
 
-const emitter = inject<Emitter<Events>>("emitter");
-const openHandler = (selectedRom: DetailedRom) => {
+function open(selectedRom: DetailedRom) {
   rom.value = selectedRom;
   tab.value = "state";
   show.value = true;
-};
-useEmitterEvent("selectStateDialog", openHandler);
+}
+defineExpose({ open });
 
 // Either one replaces the running game, so unsaved progress is at stake.
 async function onSelect(asset: Asset) {
@@ -60,8 +61,8 @@ async function onSelect(asset: Asset) {
         },
   );
   if (!ok) return;
-  if (isSave) emitter?.emit("saveSelected", asset as SaveSchema);
-  else emitter?.emit("stateSelected", asset as StateSchema);
+  if (isSave) emit("saveSelected", asset as SaveSchema);
+  else emit("stateSelected", asset as StateSchema);
   closeDialog();
 }
 

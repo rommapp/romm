@@ -4,8 +4,7 @@
 // `components/common/Collection/Dialog/CreateSmartCollection.vue`.
 //
 // Flow:
-//   • Emitter fires `showCreateSmartCollectionDialog` (typically from
-//     the FilterDrawer footer CTA).
+//   • The FilterDrawer's "save as smart collection" button calls `open`.
 //   • If no filters are active we refuse to open and surface a snackbar
 //     hint: same guard v1 had, just routed through the v2 channel.
 //   • The dialog snapshots `galleryFilter` once on open (so further
@@ -23,7 +22,6 @@ import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import VisibilitySwitch from "@/app/components/shared/VisibilitySwitch.vue";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { ROUTES } from "@/app/plugins/router";
 import collectionApi from "@/app/services/api/collection";
@@ -70,7 +68,7 @@ const snapshot = ref<SmartFilterCriteria>({});
 
 const nameRules = [required(t("common.required"))];
 
-const openHandler = () => {
+function open() {
   // v1 guarded with a snackbar warning here: keep that behaviour so
   // the user gets a hint instead of an empty preview.
   const next = buildSmartFilterCriteria(
@@ -146,8 +144,8 @@ const openHandler = () => {
   description.value = "";
   isPublic.value = false;
   show.value = true;
-};
-useEmitterEvent("showCreateSmartCollectionDialog", openHandler);
+}
+defineExpose({ open });
 
 // Platform / collection lookups so the summary renders human-readable
 // names ("SNES", "Castlevania") instead of `#1`. Each returns null when

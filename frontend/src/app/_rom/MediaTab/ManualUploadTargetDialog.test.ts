@@ -1,8 +1,6 @@
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import mitt, { type Emitter } from "mitt";
+import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { DetailedRom } from "@/app/stores/roms";
-import type { Events } from "@/app/types/emitter";
 import { detailedRomFixture } from "@/app/utils/rom.fixtures";
 import ManualUploadTargetDialog from "./ManualUploadTargetDialog.vue";
 
@@ -73,10 +71,9 @@ function manualFile(): NonNullable<DetailedRom["files"]>[number] {
   };
 }
 
-function mountDialog(emitter: Emitter<Events>): VueWrapper {
+function mountDialog() {
   return mount(ManualUploadTargetDialog, {
     global: {
-      provide: { emitter },
       stubs: {
         RDialog: {
           props: { modelValue: { type: Boolean, default: false } },
@@ -90,10 +87,9 @@ function mountDialog(emitter: Emitter<Events>): VueWrapper {
   });
 }
 
-async function upload(target: DetailedRom): Promise<VueWrapper> {
-  const emitter = mitt<Events>();
-  const wrapper = mountDialog(emitter);
-  emitter.emit("showManualUploadTargetDialog", {
+async function upload(target: DetailedRom) {
+  const wrapper = mountDialog();
+  wrapper.vm.open({
     rom: target,
     files: [new File(["x"], "manual.pdf")],
   });
@@ -121,22 +117,22 @@ describe("ManualUploadTargetDialog", () => {
     expect(wrapper.find("[data-test-dialog]").exists()).toBe(false);
   });
 
-  it("uploads both manuals when a second is dropped mid-upload", async () => {
+  it("queues a second manual behind a running upload, even after remounting", async () => {
     let release: (() => void) | undefined;
     uploadManuals.mockImplementationOnce(
       () => new Promise<never[]>((resolve) => (release = () => resolve([]))),
     );
 
-    const emitter = mitt<Events>();
-    mountDialog(emitter);
+    const first = mountDialog();
     const payload = (name: string) => ({
       rom: rom({ has_simple_single_file: true }),
       files: [new File(["x"], name)],
     });
 
-    emitter.emit("showManualUploadTargetDialog", payload("first.pdf"));
+    first.vm.open(payload("first.pdf"));
     await flushPromises();
-    emitter.emit("showManualUploadTargetDialog", payload("second.pdf"));
+    first.unmount();
+    mountDialog().vm.open(payload("second.pdf"));
     await flushPromises();
 
     expect(uploadManuals).toHaveBeenCalledOnce();

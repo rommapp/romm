@@ -250,7 +250,7 @@ export default withVueTs(
   },
   {
     files: ["src/**/*.ts", "src/**/*.vue"],
-    ignores: ["**/*.stories.ts", "**/*.test.ts", "**/GlobalDialogs.vue"],
+    ignores: ["**/*.stories.ts", "**/*.test.ts"],
     plugins: { romm },
     rules: { "romm/no-private-route-import": "error" },
   },

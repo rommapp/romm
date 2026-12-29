@@ -1,3 +1,9 @@
+<script lang="ts">
+// Serialized so a drop mid-upload waits rather than replacing the one running,
+// even after leaving the tab and coming back.
+let queue: Promise<void> = Promise.resolve();
+</script>
+
 <script setup lang="ts">
 // ManualUploadTargetDialog: asks whether an uploaded manual should live in the
 // shared resources directory (sticks to the ROM in the database) or the ROM's
@@ -8,13 +14,11 @@ import {
   ROM_UPLOAD_FOLDERS,
   useRomFileUpload,
 } from "@/app/_rom/useRomFileUpload";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import type { DetailedRom } from "@/app/stores/roms";
 import storeUpload from "@/app/stores/upload";
-import type { Events } from "@/app/types/emitter";
 import { RDialog, RIcon } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -34,7 +38,7 @@ const rom = ref<DetailedRom | null>(null);
 const files = ref<File[]>([]);
 
 // Only ask when the destination is still open.
-const handleShow = (payload: Events["showManualUploadTargetDialog"]) => {
+function open(payload: { rom: DetailedRom; files: File[] }) {
   if (payload.rom.has_simple_single_file) {
     enqueue("resources", payload.rom, payload.files);
     return;
@@ -46,8 +50,8 @@ const handleShow = (payload: Events["showManualUploadTargetDialog"]) => {
   rom.value = payload.rom;
   files.value = payload.files;
   show.value = true;
-};
-useEmitterEvent("showManualUploadTargetDialog", handleShow);
+}
+defineExpose({ open });
 
 async function uploadToResources(targetRom: DetailedRom, targetFiles: File[]) {
   const responses = await romApi.uploadManuals({
@@ -84,9 +88,6 @@ async function uploadTo(
   }
   await uploadToResources(targetRom, targetFiles);
 }
-
-// Serialized so a drop mid-upload waits rather than replacing the one running.
-let queue: Promise<void> = Promise.resolve();
 
 function enqueue(
   target: UploadTarget,

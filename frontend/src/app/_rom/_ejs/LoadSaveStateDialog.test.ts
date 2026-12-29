@@ -1,8 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import mitt, { type Emitter } from "mitt";
 import { describe, expect, it, vi } from "vitest";
 import type { SaveSchema, StateSchema } from "@/__generated__";
-import type { Events } from "@/app/types/emitter";
 import { saveFixture, stateFixture } from "@/app/utils/assets.fixtures";
 import { detailedRomFixture } from "@/app/utils/rom.fixtures";
 import LoadSaveStateDialog from "./LoadSaveStateDialog.vue";
@@ -59,14 +57,11 @@ function makeState(overrides: Partial<StateSchema> = {}): StateSchema {
 }
 
 function openDialog() {
-  const emitter: Emitter<Events> = mitt<Events>();
   const saveSelected = vi.fn();
   const stateSelected = vi.fn();
-  emitter.on("saveSelected", saveSelected);
-  emitter.on("stateSelected", stateSelected);
   const wrapper = mount(LoadSaveStateDialog, {
+    props: { onSaveSelected: saveSelected, onStateSelected: stateSelected },
     global: {
-      provide: { emitter },
       stubs: {
         RDialog,
         RSegmentedControl,
@@ -77,8 +72,7 @@ function openDialog() {
     },
   });
   const open = async () => {
-    emitter.emit(
-      "selectStateDialog",
+    wrapper.vm.open(
       detailedRomFixture({
         id: 3,
         user_saves: [makeSave()],

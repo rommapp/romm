@@ -8,9 +8,10 @@
 // Like ArtworkSubtab, it owns its own scroll (flex column filling the Media
 // tab's content height) so the viewer keeps its internal scroll and switching
 // subtabs never forces an outer scrollbar.
-import type { Emitter } from "mitt";
-import { computed, defineAsyncComponent, inject, ref, watch } from "vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import DeleteManualDialog from "@/app/_rom/MediaTab/DeleteManualDialog.vue";
+import ManualUploadTargetDialog from "@/app/_rom/MediaTab/ManualUploadTargetDialog.vue";
 import { useFieldLock } from "@/app/_rom/MediaTab/useFieldLock";
 import FieldLockButton from "@/app/components/EditRom/FieldLockButton.vue";
 import { useCan } from "@/app/composables/useCan";
@@ -18,7 +19,6 @@ import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import type { DetailedRom } from "@/app/stores/roms";
-import type { Events } from "@/app/types/emitter";
 import { errorMessage } from "@/app/utils/errorMessage";
 import {
   type DocumentViewerKind,
@@ -48,7 +48,6 @@ const props = defineProps<{
    *  MediaTab). */
   pdfActive?: boolean;
 }>();
-const emitter = inject<Emitter<Events>>("emitter");
 const snackbar = useSnackbar();
 const { refetchRom } = useRomSync();
 const { t } = useI18n();
@@ -145,10 +144,14 @@ function openUpload() {
 
 defineExpose({ canUpload: canUploadMore, openUpload });
 const redownloadingManual = ref(false);
+const uploadDialog = ref<InstanceType<typeof ManualUploadTargetDialog> | null>(
+  null,
+);
+const deleteDialog = ref<InstanceType<typeof DeleteManualDialog> | null>(null);
 
 function handleManualFiles(files: File[]) {
   if (files.length === 0) return;
-  emitter?.emit("showManualUploadTargetDialog", { rom: props.rom, files });
+  uploadDialog.value?.open({ rom: props.rom, files });
 }
 
 async function redownloadManual() {
@@ -175,7 +178,7 @@ async function redownloadManual() {
 function requestDeleteManual() {
   const entry = selectedManual.value;
   if (!entry) return;
-  emitter?.emit("showDeleteManualDialog", {
+  deleteDialog.value?.open({
     rom: props.rom,
     isPrimary: entry.isPrimary,
     fileId: entry.fileId ?? undefined,
@@ -304,6 +307,9 @@ function requestDeleteManual() {
         />
       </div>
     </RDropzone>
+
+    <ManualUploadTargetDialog ref="uploadDialog" />
+    <DeleteManualDialog ref="deleteDialog" />
   </div>
 </template>
 

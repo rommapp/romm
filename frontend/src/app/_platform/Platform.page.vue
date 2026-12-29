@@ -15,11 +15,11 @@
 //
 // Action ribbon (Upload / Scan) lives inside the head component;
 // Edit (custom_name) and Delete moved inline into the Settings tab.
-import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
-import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
+import AddPhysicalGameDialog from "@/app/_platform/AddPhysicalGameDialog.vue";
 import FirmwareTab from "@/app/_platform/FirmwareTab.vue";
 import PlatformHead from "@/app/_platform/PlatformHead.vue";
 import ScanPlatformDialog from "@/app/_platform/ScanPlatformDialog.vue";
@@ -40,7 +40,6 @@ import platformApi from "@/app/services/api/platform";
 import romApi from "@/app/services/api/rom";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import storePlatforms, { type Platform } from "@/app/stores/platforms";
-import type { Events } from "@/app/types/emitter";
 import { formatBytes } from "@/app/utils";
 import type { RTabNavItem } from "@/lib";
 
@@ -52,7 +51,6 @@ const galleryRoms = storeGalleryRoms();
 const snackbar = useSnackbar();
 const confirm = useConfirm();
 const streamingStore = useStreamingStore();
-const emitter = inject<Emitter<Events>>("emitter");
 const { currentPlatform, total } = storeToRefs(galleryRoms);
 
 const notFound = ref(false);
@@ -346,9 +344,12 @@ function onScan() {
   scanOpen.value = true;
 }
 
+const physicalDialog = ref<InstanceType<typeof AddPhysicalGameDialog> | null>(
+  null,
+);
 function onAddPhysical() {
   if (!currentPlatform.value) return;
-  emitter?.emit("showAddPhysicalGameDialog", currentPlatform.value);
+  physicalDialog.value?.open(currentPlatform.value);
 }
 
 // Leaving for anything that isn't another gallery keeps the store's platform
@@ -527,4 +528,6 @@ async function onDelete() {
     v-model="scanOpen"
     :platform="currentPlatform"
   />
+
+  <AddPhysicalGameDialog ref="physicalDialog" />
 </template>
