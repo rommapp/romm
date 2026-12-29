@@ -226,18 +226,33 @@ MIN_MARIADB_VERSION = (10, 11)
 MIN_MYSQL_VERSION = (8, 0, 17)
 
 
+def _server_engine_name(dialect: sa.Dialect) -> str:
+    """The engine's display name, MariaDB also when the mysql driver reaches it."""
+    if dialect.name == "postgresql":
+        return "PostgreSQL"
+    return "MariaDB" if getattr(dialect, "is_mariadb", False) else "MySQL"
+
+
+def _server_version(dialect: sa.Dialect) -> tuple[int, ...]:
+    """The server's version, empty when unknown."""
+    # A distro suffix such as `8.0.45-0ubuntu0.24.04.1` parses into extra parts.
+    return tuple(p for p in dialect.server_version_info or () if isinstance(p, int))[:3]
+
+
+def describe_server(dialect: sa.Dialect) -> str:
+    """The connected server's engine and version, such as `PostgreSQL 19.1`."""
+    version = ".".join(map(str, _server_version(dialect))) or "(unknown version)"
+    return f"{_server_engine_name(dialect)} {version}"
+
+
 def unsupported_server_version(dialect: sa.Dialect) -> str | None:
     """Why the connected server is too old for RomM, or None when it is supported."""
-    if dialect.name not in ("mysql", "mariadb") or not dialect.server_version_info:
+    version = _server_version(dialect)
+    if dialect.name not in ("mysql", "mariadb") or not version:
         return None
 
-    # A MariaDB server reached through the mysql driver still reports as MariaDB.
-    engine, minimum = (
-        ("MariaDB", MIN_MARIADB_VERSION)
-        if getattr(dialect, "is_mariadb", False)
-        else ("MySQL", MIN_MYSQL_VERSION)
-    )
-    version = tuple(p for p in dialect.server_version_info if isinstance(p, int))
+    engine = _server_engine_name(dialect)
+    minimum = MIN_MARIADB_VERSION if engine == "MariaDB" else MIN_MYSQL_VERSION
     if version >= minimum:
         return None
 

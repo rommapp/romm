@@ -8,6 +8,9 @@ assignees: ""
 **RomM version**
 Version of RomM you are using
 
+**Database and version**
+Look for the line starting with `Database:` near the top of the RomM container logs, e.g. `Database: PostgreSQL 19.1`. If it isn't there, tell us which database you use and its version.
+
 **Describe the bug**
 A clear and concise description of what the bug is.
 
