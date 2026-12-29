@@ -90,7 +90,7 @@ An island is a feature kept apart from the layers on purpose. It lives in `islan
 
 ## Database migrations (Alembic)
 
-Migrations must work on **MariaDB, MySQL, and PostgreSQL** (CI runs `alembic upgrade head` on Postgres and MariaDB; see `.github/workflows/migrations.yml`). Use batch mode / DB-specific SQL where needed; mirror existing migrations in `alembic/versions/`.
+Migrations must work on **MariaDB, MySQL, and PostgreSQL** (CI runs `alembic upgrade head` on MariaDB and on PostgreSQL 16 and 19; see `.github/workflows/migrations.yml`). On PostgreSQL, only use SQL that works on version 16, and never branch on the PostgreSQL version. Use batch mode / DB-specific SQL where needed; mirror existing migrations in `alembic/versions/`.
 
 ```bash
 cd backend

@@ -10,7 +10,9 @@
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so 10.11 is the oldest LTS still receiving fixes.
 
-CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default.
+CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL 16 and 19, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default. A weekly run of `pytest.yml` covers PostgreSQL 17 and 18.
+
+Only use SQL that works on PostgreSQL 16, and never branch on the PostgreSQL version. A feature that needs a newer version waits until the minimum is raised.
 
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
 

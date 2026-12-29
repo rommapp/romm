@@ -64,6 +64,7 @@ If you would like to translate the project into another language, create a new f
 - Make sure your code follows the project's coding standards.
 - Test your changes locally before opening a pull request.
 - Update the documentation if necessary.
+- On PostgreSQL, only use SQL that works on version 16, the oldest supported version, and never branch on the PostgreSQL version. CI tests each pull request on the oldest and newest supported versions.
 - Ensure all existing tests pass, and add new tests for new functionality.
 - Use clear and descriptive titles and descriptions for your pull requests.
 - Write the PR title as a [Conventional Commit](https://www.conventionalcommits.org/), such as `fix(scan): keep partial bytes out of the fallback hash`. Allowed types are `feat`, `fix`, `perf`, `refactor`, `revert`, `docs`, `style`, `test`, `build`, `ci` and `chore`, and CI checks the title.

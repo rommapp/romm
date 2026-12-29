@@ -89,7 +89,7 @@ Pick the targets from the diff: the test file mirroring each changed module
 (`backend/<area>/x.py` → `backend/tests/<area>/test_x.py`), plus the tests of the
 callers of anything whose signature or behavior you changed (`grep` for the symbol).
 
-CI runs the whole suite on the PR (`pytest.yml`, MariaDB + PostgreSQL). That is the
+CI runs the whole suite on the PR (`pytest.yml`, MariaDB, MySQL, and PostgreSQL 16 and 19). That is the
 place for full-suite coverage; local runs stay scoped.
 
 **In a git worktree, run tests against a temporary database.** Every checkout shares

@@ -37,9 +37,17 @@ jobs:
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported version. Unmarked so updates cannot raise it off that floor.
+          - postgres: "16"
+          # renovate: datasource=docker depName=postgres
+          - postgres: "19"
     services:
       postgres:
-        image: postgres:19
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_USER: user
           POSTGRES_PASSWORD: password
