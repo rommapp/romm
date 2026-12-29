@@ -144,7 +144,12 @@ export function misplacedPages({ pages }: Code): Misplaced[] {
     }));
 }
 
-function usersOf({ links, opens, files, pages, layouts }: Code) {
+interface Usage {
+  roots: Set<string>;
+  users: Map<string, string[]>;
+}
+
+function usersOf({ links, opens, files, pages, layouts }: Code): Usage {
   const roots = new Set([...pages.map(({ file }) => file), ...layouts]);
   const known = new Set(files);
   const users = new Map<string, string[]>();
@@ -159,7 +164,13 @@ function usersOf({ links, opens, files, pages, layouts }: Code) {
   return { roots, users };
 }
 
-function ownersOf(code: Code, roots: Set<string>): Map<string, Set<string>> {
+/** Files that keep their folder or that nothing uses, so what they import must be open to them. */
+function fixedFiles({ files }: Code, { roots, users }: Usage): string[] {
+  return files.filter((file) => !canMove(file, roots) || !users.has(file));
+}
+
+function ownersOf(code: Code, usage: Usage): Map<string, Set<string>> {
+  const { roots } = usage;
   const uses = Map.groupBy(
     [
       ...code.links.filter(({ from }) => basename(from) !== DIALOG_LOADER),
@@ -168,7 +179,7 @@ function ownersOf(code: Code, roots: Set<string>): Map<string, Set<string>> {
     ({ from }) => from,
   );
   const owners = new Map<string, Set<string>>();
-  for (const root of [...roots, "main.ts"]) {
+  for (const root of fixedFiles(code, usage)) {
     const folder = inIsland(root)
       ? root.split("/").slice(0, 3).join("/")
       : (routeFolderOf(root) ?? dirname(root));
@@ -193,8 +204,9 @@ const canMove = (file: string, roots: Set<string>) =>
   !roots.has(file);
 
 export function outsideTheirRoute(code: Code): Misplaced[] {
-  const { roots } = usersOf(code);
-  const owners = ownersOf(code, roots);
+  const usage = usersOf(code);
+  const { roots } = usage;
+  const owners = ownersOf(code, usage);
   return code.files.flatMap((file) => {
     const folders = [...(owners.get(file) ?? [])].sort();
     if (!folders.length || !canMove(file, roots)) return [];

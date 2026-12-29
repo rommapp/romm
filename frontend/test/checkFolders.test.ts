@@ -128,6 +128,19 @@ describe("outsideTheirRoute", () => {
     expect(outsideTheirRoute(code)).toEqual([]);
   });
 
+  it.each([
+    ["an island", "app/islands/snapshots/store.ts", [HOME]],
+    ["an always-mounted component", "app/components/Banner.vue", []],
+  ])("leaves a file that a route shares with %s", (_, other, openers) => {
+    const code = codeWith([
+      ["app/layouts/GlobalDialogs.vue", "app/components/Banner.vue"],
+      ...openers.map((from): [string, string] => [from, other]),
+      [other, "app/utils/version.ts"],
+      [HOME, "app/utils/version.ts"],
+    ]);
+    expect(outsideTheirRoute(code)).toEqual([]);
+  });
+
   it("leaves files in lib and in islands", () => {
     const code = codeWith([
       [HOME, "lib/utils/time.ts"],
