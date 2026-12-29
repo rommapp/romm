@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 
 import alembic.config
 import pytest
@@ -31,6 +32,7 @@ from config.config_manager import config_manager as cm
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
+from logger.logger import log
 from models.base import BaseModel
 from models.collection import Collection, SmartCollection
 from models.platform import Platform
@@ -46,6 +48,7 @@ from utils.database import (
     SEARCH_TITLES_COLUMN,
     SORTABLE_NULLABLE_ROM_COLUMNS,
     column_collation,
+    describe_server,
     exact_collation,
     full_path_digest_sql,
     get_db_url,
@@ -2572,3 +2575,17 @@ def test_a_file_name_used_in_two_folders_is_no_duplicate(
     migrate("0126_unique_rom_full_path")
 
     assert _rows(duplicates, "SELECT id FROM roms ORDER BY id") == [(1,), (3,)]
+
+
+def test_the_database_is_logged_before_a_check_stops_startup() -> None:
+    with sync_engine.connect() as connection:
+        server = describe_server(connection.dialect)
+
+    with (
+        patch("utils.database.unsupported_server_version", return_value="too old"),
+        patch.object(log, "info") as info,
+        pytest.raises(SystemExit),
+    ):
+        alembic.config.main(argv=["current"])
+
+    info.assert_called_once_with(f"Database: {server}")

@@ -32,6 +32,7 @@ from utils.database import (
     MS_PER_DAY,
     alembic_command_runs_revisions,
     day_of_year_ranges,
+    describe_server,
     get_db_url,
     is_binlog_trigger_privilege_error,
     is_mariadb,
@@ -237,6 +238,29 @@ def _dialect(dialect: sa.Dialect, version: tuple[int, ...]) -> sa.Dialect:
     return dialect
 
 
+def _mariadb_over_mysql_driver(version: tuple[int, ...]) -> sa.Dialect:
+    dialect = mysql.dialect()
+    dialect.is_mariadb = True
+    return _dialect(dialect, version)
+
+
+class TestDescribeServer:
+    @pytest.mark.parametrize(
+        "dialect, expected",
+        [
+            (_dialect(postgresql.dialect(), (19, 1)), "PostgreSQL 19.1"),
+            (_dialect(MariaDBDialect(), (11, 8, 2)), "MariaDB 11.8.2"),
+            (_mariadb_over_mysql_driver((11, 8, 2)), "MariaDB 11.8.2"),
+            (_dialect(mysql.dialect(), (8, 4, 3)), "MySQL 8.4.3"),
+            # SQLAlchemy parses `8.0.45-0ubuntu0.24.04.1` into these parts.
+            (_dialect(mysql.dialect(), (8, 0, 45, 24, 4, 1)), "MySQL 8.0.45"),
+            (_dialect(postgresql.dialect(), ()), "PostgreSQL (unknown version)"),
+        ],
+    )
+    def test_names_the_engine_and_version(self, dialect: sa.Dialect, expected: str):
+        assert describe_server(dialect) == expected
+
+
 class TestUnsupportedServerVersion:
     @pytest.mark.parametrize(
         "dialect",
@@ -258,10 +282,7 @@ class TestUnsupportedServerVersion:
         assert "runs 10.6.21" in message
 
     def test_mariadb_behind_the_mysql_driver_gets_the_mariadb_minimum(self):
-        dialect = mysql.dialect()
-        dialect.is_mariadb = True
-
-        message = unsupported_server_version(_dialect(dialect, (10, 6, 21)))
+        message = unsupported_server_version(_mariadb_over_mysql_driver((10, 6, 21)))
 
         assert message is not None
         assert "MariaDB 10.11" in message
@@ -322,10 +343,7 @@ def test_is_mysql_server(dialect: sa.Dialect, expected: bool) -> None:
 
 
 def test_is_mysql_server_rejects_mariadb_behind_the_mysql_driver() -> None:
-    dialect = mysql.dialect()
-    dialect.is_mariadb = True
-
-    assert not is_mysql_server(dialect)
+    assert not is_mysql_server(_mariadb_over_mysql_driver((11, 8, 2)))
 
 
 def test_the_mysql_driver_sends_a_uuid_a_mariadb_server_can_store() -> None:

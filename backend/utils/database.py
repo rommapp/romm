@@ -226,21 +226,36 @@ MIN_MARIADB_VERSION = (10, 11)
 MIN_MYSQL_VERSION = (8, 0, 17)
 
 
+def _server_engine_name(dialect: sa.Dialect) -> str:
+    """The display name of the connected server's engine."""
+    if dialect.name == "postgresql":
+        return "PostgreSQL"
+    return "MySQL" if is_mysql_server(dialect) else "MariaDB"
+
+
+def _server_version(dialect: sa.Dialect) -> tuple[int, ...]:
+    """The server's version, or an empty tuple when it is unknown."""
+    # SQLAlchemy reads the suffix in `8.0.45-0ubuntu0.24.04.1` as extra parts.
+    return tuple(p for p in dialect.server_version_info or () if isinstance(p, int))[:3]
+
+
+def describe_server(dialect: sa.Dialect) -> str:
+    """The connected server's engine and version, such as `PostgreSQL 19.1`."""
+    version = ".".join(map(str, _server_version(dialect))) or "(unknown version)"
+    return f"{_server_engine_name(dialect)} {version}"
+
+
 def unsupported_server_version(dialect: sa.Dialect) -> str | None:
     """Why the connected server is too old for RomM, or None when it is supported."""
-    if dialect.name not in ("mysql", "mariadb") or not dialect.server_version_info:
+    version = _server_version(dialect)
+    if dialect.name not in ("mysql", "mariadb") or not version:
         return None
 
-    # A MariaDB server reached through the mysql driver still reports as MariaDB.
-    engine, minimum = (
-        ("MariaDB", MIN_MARIADB_VERSION)
-        if getattr(dialect, "is_mariadb", False)
-        else ("MySQL", MIN_MYSQL_VERSION)
-    )
-    version = tuple(p for p in dialect.server_version_info if isinstance(p, int))
+    minimum = MIN_MYSQL_VERSION if is_mysql_server(dialect) else MIN_MARIADB_VERSION
     if version >= minimum:
         return None
 
+    engine = _server_engine_name(dialect)
     return (
         f"RomM needs {engine} {'.'.join(map(str, minimum))} or newer, but the "
         f"database server runs {'.'.join(map(str, version))}. Upgrade the server, "
