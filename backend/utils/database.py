@@ -230,7 +230,7 @@ def _server_engine_name(dialect: sa.Dialect) -> str:
     """The engine's display name, MariaDB also when the mysql driver reaches it."""
     if dialect.name == "postgresql":
         return "PostgreSQL"
-    return "MariaDB" if getattr(dialect, "is_mariadb", False) else "MySQL"
+    return "MySQL" if is_mysql_server(dialect) else "MariaDB"
 
 
 def _server_version(dialect: sa.Dialect) -> tuple[int, ...]:
@@ -251,15 +251,14 @@ def unsupported_server_version(dialect: sa.Dialect) -> str | None:
     if dialect.name not in ("mysql", "mariadb") or not version:
         return None
 
-    engine = _server_engine_name(dialect)
-    minimum = MIN_MARIADB_VERSION if engine == "MariaDB" else MIN_MYSQL_VERSION
+    minimum = MIN_MYSQL_VERSION if is_mysql_server(dialect) else MIN_MARIADB_VERSION
     if version >= minimum:
         return None
 
     return (
-        f"RomM needs {engine} {'.'.join(map(str, minimum))} or newer, but the "
-        f"database server runs {'.'.join(map(str, version))}. Upgrade the server, "
-        "then start RomM again. See https://docs.romm.app/latest/install/databases/"
+        f"RomM needs {_server_engine_name(dialect)} {'.'.join(map(str, minimum))} "
+        f"or newer, but the database server runs {'.'.join(map(str, version))}. "
+        "Upgrade the server, then start RomM again. See https://docs.romm.app/latest/install/databases/"
     )
 
 
