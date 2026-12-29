@@ -123,7 +123,7 @@ def run_migrations_online() -> None:
     engine = create_engine(get_db_url(), hide_parameters=True)
 
     with engine.connect() as connection:
-        # Ahead of the checks below, so it is in the log when one stops startup.
+        # Log this before the checks below, which can stop startup.
         log.info(f"Database: {describe_server(connection.dialect)}")
 
         context.configure(

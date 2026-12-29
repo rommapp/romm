@@ -234,8 +234,8 @@ def _server_engine_name(dialect: sa.Dialect) -> str:
 
 
 def _server_version(dialect: sa.Dialect) -> tuple[int, ...]:
-    """The server's version, empty when unknown."""
-    # A distro suffix such as `8.0.45-0ubuntu0.24.04.1` parses into extra parts.
+    """The server's version, or an empty tuple when it is unknown."""
+    # SQLAlchemy reads the suffix in `8.0.45-0ubuntu0.24.04.1` as extra parts.
     return tuple(p for p in dialect.server_version_info or () if isinstance(p, int))[:3]
 
 
@@ -257,9 +257,9 @@ def unsupported_server_version(dialect: sa.Dialect) -> str | None:
 
     engine = _server_engine_name(dialect)
     return (
-        f"RomM needs {_server_engine_name(dialect)} {'.'.join(map(str, minimum))} "
-        f"or newer, but the database server runs {'.'.join(map(str, version))}. "
-        "Upgrade the server, then start RomM again. See https://docs.romm.app/latest/install/databases/"
+        f"RomM needs {engine} {'.'.join(map(str, minimum))} or newer, but the "
+        f"database server runs {'.'.join(map(str, version))}. Upgrade the server, "
+        "then start RomM again. See https://docs.romm.app/latest/install/databases/"
     )
 
 

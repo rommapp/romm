@@ -252,7 +252,7 @@ class TestDescribeServer:
             (_dialect(MariaDBDialect(), (11, 8, 2)), "MariaDB 11.8.2"),
             (_mariadb_over_mysql_driver((11, 8, 2)), "MariaDB 11.8.2"),
             (_dialect(mysql.dialect(), (8, 4, 3)), "MySQL 8.4.3"),
-            # How SQLAlchemy parses `8.0.45-0ubuntu0.24.04.1`.
+            # SQLAlchemy parses `8.0.45-0ubuntu0.24.04.1` into these parts.
             (_dialect(mysql.dialect(), (8, 0, 45, 24, 4, 1)), "MySQL 8.0.45"),
             (_dialect(postgresql.dialect(), ()), "PostgreSQL (unknown version)"),
         ],
