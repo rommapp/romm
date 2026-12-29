@@ -42,7 +42,7 @@ services:
       AUTHENTIK_WEB__BASE_URL: http://localhost:9001
     volumes:
       - authentik-data:/data
-      # /data/media is a symlink to /media in the image.
+      # The image links /data/media to /media, so both are mounted.
       - authentik-media:/media
       - authentik-templates:/templates
     ports:
@@ -70,7 +70,7 @@ services:
       AUTHENTIK_WEB__BASE_URL: http://localhost:9001
     volumes:
       - authentik-data:/data
-      # /data/media is a symlink to /media in the image.
+      # The image links /data/media to /media, so both are mounted.
       - authentik-media:/media
       - authentik-templates:/templates
     depends_on:
