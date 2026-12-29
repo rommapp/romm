@@ -17,15 +17,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 EXAMPLE_COMPOSE = "examples/docker-compose.example.yml"
 
-# The dev container only mounts backend/, so none of these files are there.
+# The dev container only mounts backend/, so the workflows are missing there.
 pytestmark = pytest.mark.skipif(
     not WORKFLOWS.exists(), reason="the workflows are not in this checkout"
 )
 
-# Skips tags a workflow fills in from its matrix, which the matrix tests read.
+# Tags filled in from a workflow's matrix don't match. The matrix tests check those.
 IMAGE_PATTERN = re.compile(r"\bpostgres:(\w+)")
 
-# Not docker-compose.oidc.yml, whose PostgreSQL belongs to Authentik.
+# docker-compose.oidc.yml is left out because its PostgreSQL belongs to Authentik.
 DEV_COMPOSE_FILES = ("docker-compose.yml", "backend/docker-compose.test.yml")
 
 

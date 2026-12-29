@@ -50,7 +50,7 @@ jobs:
               - ".python-version"
               - "Dockerfile"
               - "docker/Dockerfile"
-              # test_postgresql_versions.py checks the PostgreSQL versions in these.
+              # test_postgresql_versions.py checks the PostgreSQL versions in these files.
               - "DEVELOPER_SETUP.md"
               - "docker-compose.yml"
               - "env.template"
