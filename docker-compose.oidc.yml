@@ -3,15 +3,14 @@
 #   docker compose -f docker-compose.oidc.yml up -d
 #
 # Its own compose project, so a `down --remove-orphans` here can never reach the
-# dev stack. Joins romm_default, so bring the dev stack up first: Authentik
-# reaches the dev Valkey and the backend reaches the issuer by name, while the
-# browser uses the published port.
+# dev stack. Joins romm_default, so bring the dev stack up first: the backend
+# reaches the issuer by name, while the browser uses the published port.
 # Point RomM at it with the OIDC_* variables in .env.
 name: romm-oidc
 
 services:
   romm-postgres-dev:
-    image: postgres:19-alpine
+    image: postgres:18-alpine
     container_name: romm-postgresql-dev
     restart: unless-stopped
     env_file: .env
@@ -20,27 +19,30 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-romm}
       POSTGRES_DB: ${POSTGRES_DB:-authentik}
     volumes:
-      - postgres-db:/var/lib/postgresql/data
+      - postgres-db:/var/lib/postgresql
     ports:
       - "5433:5432" # 5432 is the RomM database
     networks:
       - romm_default
 
   romm-authentik-server:
-    image: ghcr.io/goauthentik/server:2024.12.5
+    image: ghcr.io/goauthentik/server:2026.11.1
     container_name: romm-authentik-server
     restart: unless-stopped
     command: server
     env_file: .env
     environment:
-      AUTHENTIK_REDIS__HOST: romm-valkey-dev
       AUTHENTIK_POSTGRESQL__HOST: romm-postgres-dev
       AUTHENTIK_POSTGRESQL__USER: ${POSTGRES_USER:-romm}
       AUTHENTIK_POSTGRESQL__NAME: ${POSTGRES_DB:-authentik}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-authentik}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-secret-key-default}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-password}
+      # Required: Authentik refuses to start without it.
+      AUTHENTIK_WEB__BASE_URL: http://localhost:9001
     volumes:
+      - authentik-data:/data
+      # /data/media is a symlink to /media in the image.
       - authentik-media:/media
       - authentik-templates:/templates
     ports:
@@ -52,20 +54,23 @@ services:
       - romm_default
 
   romm-authentik-worker:
-    image: ghcr.io/goauthentik/server:2024.12.5
+    image: ghcr.io/goauthentik/server:2026.11.1
     container_name: romm-authentik-worker
     restart: unless-stopped
     command: worker
     env_file: .env
     environment:
-      AUTHENTIK_REDIS__HOST: romm-valkey-dev
       AUTHENTIK_POSTGRESQL__HOST: romm-postgres-dev
       AUTHENTIK_POSTGRESQL__USER: ${POSTGRES_USER:-romm}
       AUTHENTIK_POSTGRESQL__NAME: ${POSTGRES_DB:-authentik}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-authentik}
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-secret-key-default}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:-password}
+      # Required: Authentik refuses to start without it.
+      AUTHENTIK_WEB__BASE_URL: http://localhost:9001
     volumes:
+      - authentik-data:/data
+      # /data/media is a symlink to /media in the image.
       - authentik-media:/media
       - authentik-templates:/templates
     depends_on:
@@ -75,6 +80,7 @@ services:
 
 volumes:
   postgres-db:
+  authentik-data:
   authentik-media:
   authentik-templates:
 

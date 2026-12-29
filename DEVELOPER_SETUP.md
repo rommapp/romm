@@ -57,7 +57,9 @@ docker compose -f docker-compose.oidc.yml up -d       # Authentik, for OIDC work
 docker compose -f docker-compose.streaming.yml up -d  # webstation, for streaming work
 ```
 
-Authentik listens on `http://localhost:9001`; point RomM at it with the `OIDC_*` variables in `.env`. The webstation image is amd64-only and several GB; it reads `romm_mock/webstation` for emulator configs and BIOS, and its `BROKER_SECRET` follows `STREAMING_BROKER_SECRET` from `.env`.
+Authentik listens on `http://localhost:9001`; point RomM at it with the `OIDC_*` variables in `.env`. Follow the [Authentik guide](https://docs.romm.app/latest/administration/oidc/authentik/) to set up the provider, including its email property mapping: without it, RomM refuses every login because the email is not verified. Authentik can't skip major releases when it upgrades, so if it fails to start after a version bump, reset it with `docker compose -f docker-compose.oidc.yml down -v`. This deletes your local Authentik configuration.
+
+The webstation image is amd64-only and several GB; it reads `romm_mock/webstation` for emulator configs and BIOS, and its `BROKER_SECRET` follows `STREAMING_BROKER_SECRET` from `.env`.
 
 ## Option 2: Manual setup
 
