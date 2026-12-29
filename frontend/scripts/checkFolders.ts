@@ -7,10 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { basename, dirname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
-import {
-  isRouteFolder,
-  routeFolderOf,
-} from "../eslint-plugin-romm/rules/no-private-route-import.js";
+import { routeFolderOf } from "../eslint-plugin-romm/rules/no-private-route-import.js";
 
 export interface Link {
   from: string;
@@ -26,12 +23,12 @@ export interface Code {
   layouts: string[];
 }
 
-export type Rule =
-  "outside-app" | "one-route" | "private-folder" | "lowest-folder";
+export type Rule = "outside-app" | "one-route" | "lowest-folder";
 
 export interface Misplaced {
   rule: Rule;
   file: string;
+  /** The folder it goes in. */
   to: string;
   because: string;
 }
@@ -78,22 +75,6 @@ function common(folders: string[]): string {
     .join("/");
 }
 
-function insideItsFolder(file: string, home: string, feature = false): string {
-  const parts = file.split("/").slice(1);
-  const drawer = DRAWERS.has(parts[0] ?? "") ? parts.shift() : undefined;
-  const [group = ""] = parts;
-  if (
-    (drawer === "components" || drawer === "views") &&
-    parts.length > 1 &&
-    (!feature || KINDS_OF_COMPONENT.has(group))
-  ) {
-    parts.shift();
-  }
-  const rest = parts.filter((part) => !isRouteFolder(part));
-  if (rest.length > 1 && rest[0] === basename(home)) rest.shift();
-  return rest.join("/");
-}
-
 function isShared(folder: string): boolean {
   const [side, first, ...rest] = folder.split("/");
   if (side !== "app" || !first) return true;
@@ -108,7 +89,7 @@ export function outsideTheSides({ files }: Code): Misplaced[] {
     .map((file) => ({
       rule: "outside-app" as const,
       file,
-      to: `app/${file}`,
+      to: "app",
       because: "code in src goes in app or lib",
     }));
 }
@@ -174,7 +155,7 @@ export function outsideTheirRoute(code: Code): Misplaced[] {
     return {
       rule: "one-route" as const,
       file,
-      to: `${home}/${insideItsFolder(file, home)}`,
+      to: home,
       because: `only ${folders.join(" and ")} can reach it`,
     };
   });
@@ -193,47 +174,14 @@ export function aboveTheirUsers(code: Code): Misplaced[] {
     return {
       rule: "lowest-folder" as const,
       file,
-      to: `${home}/${insideItsFolder(file, home, true)}`,
+      to: home,
       because: `everything that uses it is in ${home}`,
     };
   });
 }
 
-function sharedFolderFor(path: string): string {
-  if (path.endsWith(".vue")) return "app/components/shared";
-  if (/^use[A-Z]/.test(path)) return "app/composables";
-  return path.startsWith("api/") ? "app/services" : "app/utils";
-}
-
-export function sharedButPrivate(code: Code): Misplaced[] {
-  const roots = rootsOf(code);
-  const users = usersOf(code, roots);
-  return code.files.flatMap((file) => {
-    const folder = routeFolderOf(file);
-    if (!folder || !canMove(file, roots)) return [];
-    const usedBy = users.get(file) ?? [];
-    const outside = usedBy.filter((user) => !within(user, folder)).sort();
-    if (!outside.length) return [];
-    const shared = common([...new Set(usedBy.map(dirname))].sort());
-    const inside = insideItsFolder(file, shared);
-    const home =
-      isShared(shared) || inIsland(shared) ? sharedFolderFor(inside) : shared;
-    return {
-      rule: "private-folder" as const,
-      file,
-      to: `${home}/${inside}`,
-      because: `${outside.join(" and ")} can't import from ${folder}`,
-    };
-  });
-}
-
 // In order of precedence: a file is reported once, by the first rule it breaks.
-const RULES = [
-  outsideTheSides,
-  outsideTheirRoute,
-  sharedButPrivate,
-  aboveTheirUsers,
-];
+const RULES = [outsideTheSides, outsideTheirRoute, aboveTheirUsers];
 
 const fromRoot = (path: string) => join(import.meta.dirname, "..", path);
 
@@ -310,7 +258,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(JSON.stringify(misplaced, null, 2));
   } else {
     for (const { rule, file, to, because } of misplaced) {
-      console.error(`${rule}: move ${file} to ${to}, because ${because}.`);
+      console.error(`${rule}: move ${file} into ${to}/, because ${because}.`);
     }
     if (!misplaced.length) console.log("Every file is in the right folder.");
   }
