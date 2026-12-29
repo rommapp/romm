@@ -49,6 +49,7 @@
   "decades-n": "{n} Jahrzehnt | {n} Jahrzehnte",
   "delete": "Löschen",
   "details": "Details",
+  "dialog-load-failed": "Der Dialog konnte nicht geöffnet werden. Prüfe deine Verbindung und versuche es erneut.",
   "discard": "Verwerfen",
   "dismiss": "Verwerfen",
   "download": "Herunterladen",

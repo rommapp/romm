@@ -49,6 +49,7 @@
   "decades-n": "{n} dekada | {n} dekady | {n} dekad",
   "delete": "Usuń",
   "details": "Szczegóły",
+  "dialog-load-failed": "Nie udało się otworzyć okna dialogowego. Sprawdź połączenie i spróbuj ponownie.",
   "discard": "Odrzuć",
   "dismiss": "Odrzuć",
   "download": "Pobierz",

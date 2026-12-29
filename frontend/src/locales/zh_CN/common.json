@@ -49,6 +49,7 @@
   "decades-n": "{n} 个年代",
   "delete": "删除",
   "details": "详情",
+  "dialog-load-failed": "无法打开对话框。请检查网络连接后重试。",
   "discard": "丢弃",
   "dismiss": "忽略",
   "download": "下载",

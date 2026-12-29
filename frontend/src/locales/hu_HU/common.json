@@ -49,6 +49,7 @@
   "decades-n": "{n} évtized | {n} évtized",
   "delete": "Törlés",
   "details": "Részletek",
+  "dialog-load-failed": "Nem sikerült megnyitni a párbeszédablakot. Ellenőrizd a kapcsolatot, és próbáld újra.",
   "discard": "Elvetés",
   "dismiss": "Elvetés",
   "download": "Letöltés",

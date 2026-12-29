@@ -49,6 +49,7 @@
   "decades-n": "{n} décennie | {n} décennies",
   "delete": "Supprimer",
   "details": "Détails",
+  "dialog-load-failed": "Impossible d'ouvrir la boîte de dialogue. Vérifiez votre connexion et réessayez.",
   "discard": "Abandonner",
   "dismiss": "Ignorer",
   "download": "Télécharger",

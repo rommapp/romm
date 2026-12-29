@@ -100,7 +100,7 @@ Name a helper for what it touches: `syncCachedRom`, not `syncRom`, when it updat
 ## H. Opening dialogs
 
 - **Opened from one place** → render the dialog in that component. Control it with `v-model` and props, or call the `open()` it exposes when it takes a payload or may decide not to show.
-- **Opened from several places, or from a composable** → mount it once in `GlobalDialogs.vue` and open it with an event declared in `app/types/emitter.d.ts`.
+- **Opened from several places, or from a composable** → add it to `LAZY_DIALOGS` in `GlobalDialogs.vue` and open it with an event declared in `app/types/emitter.d.ts`. It is downloaded the first time that event fires.
 
 ## I. Destructive confirmations
 

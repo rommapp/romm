@@ -49,6 +49,7 @@
   "decades-n": "{n}年代",
   "delete": "削除",
   "details": "詳細",
+  "dialog-load-failed": "ダイアログを開けませんでした。接続を確認して、もう一度お試しください。",
   "discard": "破棄",
   "dismiss": "閉じる",
   "download": "ダウンロード",

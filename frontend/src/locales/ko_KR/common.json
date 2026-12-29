@@ -49,6 +49,7 @@
   "decades-n": "{n}개 연대",
   "delete": "삭제",
   "details": "자세히",
+  "dialog-load-failed": "대화 상자를 열 수 없습니다. 연결을 확인하고 다시 시도하세요.",
   "discard": "취소",
   "dismiss": "닫기",
   "download": "다운로드",

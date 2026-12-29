@@ -49,6 +49,7 @@
   "decades-n": "{n} desetiletí | {n} desetiletí",
   "delete": "Smazat",
   "details": "Detaily",
+  "dialog-load-failed": "Dialog se nepodařilo otevřít. Zkontrolujte připojení a zkuste to znovu.",
   "discard": "Zahodit",
   "dismiss": "Zavřít",
   "download": "Stáhnout",

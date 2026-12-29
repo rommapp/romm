@@ -49,6 +49,7 @@
   "decades-n": "{n} årtionde | {n} årtionden",
   "delete": "Ta bort",
   "details": "Detaljer",
+  "dialog-load-failed": "Det gick inte att öppna dialogrutan. Kontrollera anslutningen och försök igen.",
   "discard": "Kassera",
   "dismiss": "Avfärda",
   "download": "Hämta",

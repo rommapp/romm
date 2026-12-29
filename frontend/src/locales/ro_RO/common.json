@@ -49,6 +49,7 @@
   "decades-n": "{n} deceniu | {n} decenii",
   "delete": "Șterge",
   "details": "Detalii",
+  "dialog-load-failed": "Dialogul nu a putut fi deschis. Verifică conexiunea și încearcă din nou.",
   "discard": "Renunță",
   "dismiss": "Închide",
   "download": "Descarcă",

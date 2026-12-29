@@ -49,6 +49,7 @@
   "decades-n": "{n} on yıl",
   "delete": "Sil",
   "details": "Ayrıntılar",
+  "dialog-load-failed": "İletişim kutusu açılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
   "discard": "Vazgeç",
   "dismiss": "Kapat",
   "download": "İndir",
