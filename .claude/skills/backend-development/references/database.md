@@ -10,11 +10,22 @@
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so 10.11 is the oldest LTS still receiving fixes.
 
-CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default.
+On each PR, `pytest.yml` runs the test suite on MariaDB, MySQL 8.4, and the oldest and newest supported PostgreSQL. `migrations.yml` runs the migrations on MariaDB and the same PostgreSQL versions, and also on MariaDB 10.11, which predates the 11.6 `uca1400` collation default. A weekly run of `pytest.yml` covers the PostgreSQL versions in between.
 
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
 
 Query SQL that differs between engines lives in `utils/sql_dialect.py` (`DialectCase` and the helpers built on it), which picks each engine's spelling when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
+
+### The PostgreSQL minimum
+
+Queries and migrations must work on PostgreSQL 16 and must not branch on the server version. Startup checks and warnings may read the version.
+
+The minimum can be raised for a feature that is worth it. If a newer feature would do the job clearly better, don't work around it silently:
+
+1. If version 16 can do the job reasonably well, write the query or migration for it. Name the newer feature and its benefit in the PR description, and tell the user.
+2. If version 16 can't do it well, stop and tell the user. Make the case in an issue that covers the feature, its measured benefit over the best version 16 approach, and which users would have to upgrade.
+3. If the team agrees, the new minimum is announced at least one release ahead, with an upgrade guide.
+4. The minimum is raised in its own PR (CI, docs and any startup check), and the feature follows in a later one.
 
 ## Gallery search
 

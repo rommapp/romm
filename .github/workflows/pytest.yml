@@ -13,6 +13,10 @@ on:
       - .python-version
       - Dockerfile
       - docker/Dockerfile
+  workflow_dispatch:
+  schedule:
+    # PRs test the oldest and newest PostgreSQL; the versions in between run here.
+    - cron: "0 10 * * 1"
 
 # A new push cancels a PR's superseded run; each master commit keeps its own.
 concurrency:
@@ -30,7 +34,7 @@ jobs:
       pull-requests: read
     outputs:
       # The push trigger's own `paths:` already scoped a push.
-      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+      run: ${{ github.event_name == 'push' || steps.filter.outputs.run == 'true' }}
     steps:
       - name: Detect relevant changes
         id: filter
@@ -55,8 +59,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db: [mariadb, mysql, postgresql]
-    services:
+        include:
+          - db: mariadb
+          - db: mysql
+          # The oldest supported version. It has no marker comment, so Renovate leaves it alone.
+          - db: postgresql
+            postgres: "16"
+          - db: postgresql
+            # renovate: datasource=docker depName=postgres
+            postgres: "19"
+    services: &services
       mariadb:
         image: mariadb:13.1.2
         ports:
@@ -67,7 +79,7 @@ jobs:
           MYSQL_DATABASE: romm_test
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3 --health-start-period=30s
-      # An empty image skips the service, so only the mysql leg starts it.
+      # An empty image skips the service, so it starts only in the legs that need it.
       mysql:
         image: ${{ matrix.db == 'mysql' && 'mysql:8.4.13' || '' }}
         ports:
@@ -79,7 +91,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: passwd
         options: --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppasswd" --health-interval=5s --health-timeout=2s --health-retries=10 --health-start-period=30s
       postgresql:
-        image: postgres:19
+        image: ${{ matrix.postgres && format('postgres:{0}', matrix.postgres) || '' }} # zizmor: ignore[unpinned-images]
         ports:
           - 5432
         env:
@@ -93,7 +105,7 @@ jobs:
           - 6379
         options: >-
           --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=2s --health-retries=3
-    steps:
+    steps: &steps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,6 +170,29 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The suite migrates its databases from empty, so this covers the migrations too.
+  pytest-postgres-intermediate:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [postgresql]
+        # Add the outgoing version here when the newest one above is raised.
+        postgres: ["17", "18"]
+    services: *services
+    steps: *steps
+
+  report-failure:
+    needs: [pytest-postgres-intermediate]
+    # A job that hits its time limit ends as cancelled, which failure() doesn't match.
+    if: always() && github.event_name == 'schedule' && contains(fromJSON('["failure", "cancelled"]'), needs.pytest-postgres-intermediate.result)
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/report-scheduled-failure.yml
+
   # A separate job keeps code-quality: write away from the job that runs the PR's code.
   upload-coverage:
     needs: pytest
@@ -184,9 +219,10 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   pytest-ok:
-    name: Pytest Pass
+    # The weekly job alone must not satisfy the required check on a branch it is started for.
+    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Pytest Intermediate Pass' || 'Pytest Pass' }}
     if: always()
-    needs: [changes, pytest]
+    needs: [changes, pytest, pytest-postgres-intermediate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

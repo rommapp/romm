@@ -37,9 +37,17 @@ jobs:
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported version. It has no marker comment, so Renovate leaves it alone.
+          - postgres: "16"
+          # renovate: datasource=docker depName=postgres
+          - postgres: "19"
     services:
       postgres:
-        image: postgres:19
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_USER: user
           POSTGRES_PASSWORD: password
