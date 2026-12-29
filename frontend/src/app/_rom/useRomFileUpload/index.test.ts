@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { effectScope } from "vue";
 import storeUpload from "@/app/stores/upload";
 import { runInScope } from "@/app/test-utils/effectScope";
 import { ROM_UPLOAD_FOLDERS, useRomFileUpload } from "./index";
@@ -141,6 +142,17 @@ describe("useRomFileUpload", () => {
     );
     expect(refetchRom).not.toHaveBeenCalled();
     expect(uploadStore.files).toHaveLength(1);
+  });
+
+  it("refetches the rom when the tab closes mid-upload", async () => {
+    const scope = effectScope();
+    const { uploadFiles } = scope.run(() => useRomFileUpload())!;
+
+    const pending = uploadFiles(folderRom, "manual", files);
+    scope.stop();
+    await pending;
+
+    expect(refetchRom).toHaveBeenCalledWith(1);
   });
 
   it("tracks in-flight uploads", async () => {
