@@ -2,12 +2,12 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
+import RDialog from "@/lib/ui/overlays/RDialog/RDialog.vue";
 import {
   type EscapableEntry,
   popEscapable,
   pushEscapable,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 import { installOverlayRouteDismiss } from "./index";
 
 const Blank = { template: "<div />" };

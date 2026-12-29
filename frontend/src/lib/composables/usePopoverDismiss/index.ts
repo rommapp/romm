@@ -1,7 +1,7 @@
 import { useEventListener } from "@vueuse/core";
 import type { Ref } from "vue";
 import { useEscapable } from "@/lib/composables/useEscapable";
-import { isInsideEscapableAbove } from "@/lib/overlays/RDialog/escapeStack";
+import { isInsideEscapableAbove } from "@/lib/ui/overlays/RDialog/escapeStack";
 
 export interface PopoverDismissOptions {
   /** The element that opens the popover; presses on it are not outside. */

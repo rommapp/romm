@@ -10,7 +10,7 @@ import { useReducedMotion } from "@/lib/composables/useReducedMotion";
 import {
   hasOpenEscapable,
   onEscapableOpen,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 
 /** Marks an element as one result card, valued by its ROM id. */
 export const RESULT_ID_ATTR = "data-result-id";

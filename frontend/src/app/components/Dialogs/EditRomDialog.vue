@@ -37,7 +37,7 @@ import type { Events } from "@/app/types/emitter";
 import { getMissingCoverImage } from "@/app/utils/covers";
 import { RButton, RDialog, RIcon, RTabNav, RTextField } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import type { RTabNavItem } from "@/lib/primitives/RTabNav/types";
+import type { RTabNavItem } from "@/lib/ui/primitives/RTabNav/types";
 
 defineOptions({ inheritAttrs: false });
 

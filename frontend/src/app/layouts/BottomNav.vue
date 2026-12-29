@@ -16,7 +16,7 @@ import type {
 import { skipTransitionTo } from "@/app/plugins/transition";
 import { RIcon, RSegmentedControl } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import { isUnderOpenEscapable } from "@/lib/overlays/RDialog/escapeStack";
+import { isUnderOpenEscapable } from "@/lib/ui/overlays/RDialog/escapeStack";
 
 const { t } = useI18n();
 const { smAndDown } = useBreakpoint();

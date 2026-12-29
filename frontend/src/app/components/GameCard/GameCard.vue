@@ -57,9 +57,9 @@ import {
 import { useViewTransition } from "@/app/composables/useViewTransition";
 import storeGallerySelection from "@/app/stores/gallerySelection";
 import type { SimpleRom } from "@/app/stores/roms";
-import RCheckbox from "@/lib/forms/RCheckbox/RCheckbox.vue";
-import RButton from "@/lib/primitives/RButton/RButton.vue";
-import RTooltip from "@/lib/structural/RTooltip/RTooltip.vue";
+import RCheckbox from "@/lib/ui/forms/RCheckbox/RCheckbox.vue";
+import RButton from "@/lib/ui/primitives/RButton/RButton.vue";
+import RTooltip from "@/lib/ui/structural/RTooltip/RTooltip.vue";
 
 defineOptions({ inheritAttrs: false });
 

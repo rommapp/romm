@@ -11,7 +11,7 @@ import userApi from "@/app/services/api/user";
 import { getRoleIcon } from "@/app/utils";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RIcon, RSelect } from "@/lib";
-import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
+import RDialog from "@/lib/ui/overlays/RDialog/RDialog.vue";
 
 defineOptions({ inheritAttrs: false });
 

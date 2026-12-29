@@ -16,8 +16,8 @@ import {
   useViewTransition,
 } from "@/app/composables/useViewTransition";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import RTooltip from "@/lib/structural/RTooltip/RTooltip.vue";
+import RIcon from "@/lib/ui/primitives/RIcon/RIcon.vue";
+import RTooltip from "@/lib/ui/structural/RTooltip/RTooltip.vue";
 import PlayModeBadge from "../components/Platforms/PlayModeBadge.vue";
 import { prettifyPlatformCategory } from "../components/Platforms/platformListColumns";
 

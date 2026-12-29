@@ -2,11 +2,13 @@
 
 ## Layout
 
-The UI lives under `frontend/src/`. It has its own design system (tokens), primitive library (`R*` components in `src/lib/`), universal input (mouse/touch/keyboard/gamepad), and responsive system. Everything under `frontend/src/` is imported through the `@/` alias.
+The UI lives under `frontend/src/`. It has its own design system (tokens), primitive library (`R*` components in `src/lib/ui/`), universal input (mouse/touch/keyboard/gamepad), and responsive system. Everything under `frontend/src/` is imported through the `@/` alias.
 
 | Directory                                                                      | What it holds                                                                                                                       |
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/`                                                                         | `R*` primitives and generic helpers. No stores, no API calls                                                                        |
+| `lib/ui/`                                                                      | The `R*` components, grouped as in Storybook                                                                                        |
+| `lib/<engine>/`                                                                | Self-contained code that does one job, such as `lib/pdf/`, which opens, prints and shows thumbnails of a PDF                        |
+| `lib/a11y/`, `lib/composables/`, `lib/style/`, `lib/utils/`                    | Generic helpers that components, engines and the app share                                                                          |
 | `app/_<name>/`                                                                 | One route each, named after its URL and private to it                                                                               |
 | `app/components/`                                                              | Components several routes use, grouped by feature, plus `shared/` for cross-feature ones                                            |
 | `app/layouts/`                                                                 | The shells pages render in                                                                                                          |
@@ -24,17 +26,24 @@ Dependencies point one way: pages and components use composables, composables us
 - A page goes in a `_` folder named after its URL, nested the same way. Parameters are skipped. Pages in `islands/` stay there.
 - Put a new file next to the code that uses it. When a second route needs it, move it up to the lowest folder they share, or to the shared folders in `app/` if they share none.
 - Nothing outside a `_` folder imports from inside it (`romm/no-private-route-import`).
-- `lib/` imports only from `lib/`. What else belongs there is an open question, so ask before moving a file in.
+- Code goes in `lib/` if it would make sense in an app that isn't RomM. How many places use it doesn't matter.
+  - Components go in `lib/ui/` and follow the `R*` rules in the `frontend-components` skill.
+  - An engine gets its own folder, `lib/<engine>/`, and takes any text as props.
+  - If something has a lot of its own text, it's a screen, so it goes in `app/`.
+- `lib/` imports only from `lib/`.
 - Run `npm run check:folders` after adding or moving files. It names each misplaced file, where it goes and why. It doesn't move files.
 
-| You are adding                                      | It goes in                                 | Why                                                               |
-| --------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------- |
-| The page for `/rom/:rom/ejs`                        | `app/_rom/_ejs/EmulatorJS.vue`             | Folders follow the URL, and `:rom` is skipped                     |
-| A helper only that page uses                        | `app/_rom/_ejs/launchIntent.ts`            | It sits beside its only user                                      |
-| A helper that page shares with other game page code | `app/_rom/saveSync/retryBackoff.ts`        | `_rom` is the lowest folder they share                            |
-| A helper only the gallery uses                      | `app/components/Gallery/releaseYears.ts`   | Several routes show the gallery, but nothing else uses the helper |
-| A store the home and activity pages use             | `app/stores/activity.ts`                   | The two routes share no folder                                    |
-| A composable for RomM's top bar                     | `app/composables/useNavGlass/`, not `lib/` | It imports nothing from RomM, but it only makes sense in RomM     |
+| You are adding                                       | It goes in                                 | Why                                                               |
+| ---------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------- |
+| The page for `/rom/:rom/ejs`                         | `app/_rom/_ejs/EmulatorJS.vue`             | Folders follow the URL, and `:rom` is skipped                     |
+| A helper only that page uses                         | `app/_rom/_ejs/launchIntent.ts`            | It sits beside its only user                                      |
+| A helper that page shares with other game page code  | `app/_rom/saveSync/retryBackoff.ts`        | `_rom` is the lowest folder they share                            |
+| A helper only the gallery uses                       | `app/components/Gallery/releaseYears.ts`   | Several routes show the gallery, but nothing else uses the helper |
+| A store the home and activity pages use              | `app/stores/activity.ts`                   | The two routes share no folder                                    |
+| A generic date picker                                | `lib/ui/forms/RDatePicker/`                | Any app could use it, even if only one page does today            |
+| Code that opens and prints PDFs                      | `lib/pdf/`                                 | It does one job and knows nothing about RomM                      |
+| The PDF viewer's toolbar, search and password prompt | `app/_rom/PdfViewer/`                      | Most of it is RomM's own text                                     |
+| A composable for RomM's top bar                      | `app/composables/useNavGlass/`, not `lib/` | It imports nothing from RomM, but it only makes sense in RomM     |
 
 The `frontend-*` skills in `.claude/skills/` hold the detailed rules. **Read the relevant skill before editing v2 code.**
 

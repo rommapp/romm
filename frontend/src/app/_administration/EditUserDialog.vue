@@ -25,7 +25,7 @@ import { needsCurrentPassword } from "@/app/utils/currentPassword";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { userAvatarUrl } from "@/app/utils/userAvatar";
 import { RButton, RIcon, RSelect, RSpinner, RSwitch, RTextField } from "@/lib";
-import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
+import RDialog from "@/lib/ui/overlays/RDialog/RDialog.vue";
 import AgeLimitFields from "./AgeLimitFields.vue";
 import HiddenGamesPicker from "./HiddenGamesPicker.vue";
 import HiddenPlatformsPicker from "./HiddenPlatformsPicker.vue";

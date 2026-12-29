@@ -11,7 +11,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { SimpleRom } from "@/app/stores/roms";
 import { RIcon } from "@/lib";
-import RSwitch from "@/lib/forms/RSwitch/RSwitch.vue";
+import RSwitch from "@/lib/ui/forms/RSwitch/RSwitch.vue";
 
 defineOptions({ inheritAttrs: false });
 

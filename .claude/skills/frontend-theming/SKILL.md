@@ -49,7 +49,7 @@ There is no Vuetify. A themed token is one declaration, `light-dark(<light>, <da
    - focus (modality-gated; visible only on `key`/`pad`, see `frontend-input`)
    - busy/pending · disabled
 4. **Implementation gotchas:**
-   - Every dialog goes through `RDialog`; every menu through `RMenu`; every tooltip through `RTooltip`. Each owns its teleport and positioning, so don't hand-roll a parallel surface. The scrim and the reference-counted body scroll lock (`lib/overlays/bodyScrollLock.ts`) belong to `RDialog` and `RDrawer` only; menus and tooltips have neither.
+   - Every dialog goes through `RDialog`; every menu through `RMenu`; every tooltip through `RTooltip`. Each owns its teleport and positioning, so don't hand-roll a parallel surface. The scrim and the reference-counted body scroll lock (`lib/ui/overlays/bodyScrollLock.ts`) belong to `RDialog` and `RDrawer` only; menus and tooltips have neither.
 
 ---
 

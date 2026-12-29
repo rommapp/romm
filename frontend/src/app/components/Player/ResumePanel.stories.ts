@@ -5,7 +5,7 @@ import { computed, ref } from "vue";
 import type { SaveSchema, StateSchema } from "@/__generated__";
 import { makeSave, manyStates } from "@/app/utils/saveStates.fixtures";
 import { RCard, RSegmentedControl } from "@/lib";
-import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
+import type { SegmentedControlItem } from "@/lib/ui/primitives/RSegmentedControl/types";
 import { CONTRAST_TODO_PARAMETERS } from "@/lib/utils/storyA11y";
 import AssetList from "../shared/AssetList.vue";
 import AssetStrip from "../shared/AssetStrip.vue";

@@ -1,6 +1,6 @@
 ---
 name: frontend-components
-description: Building or modifying components in the RomM v2 frontend (frontend/src/). Use when creating/editing v2 primitives (R* components in src/lib/), shared composites, or feature composites. Covers the three-tier model, file/folder conventions, SFC structure, import order, barrels, Storybook requirements, (?) links to the docs site, and v2 anti-patterns. Trigger on any work under frontend/src/.
+description: Building or modifying components in the RomM v2 frontend (frontend/src/). Use when creating/editing v2 primitives (R* components in src/lib/ui/), shared composites, or feature composites. Covers the three-tier model, file/folder conventions, SFC structure, import order, barrels, Storybook requirements, (?) links to the docs site, and v2 anti-patterns. Trigger on any work under frontend/src/.
 ---
 
 # RomM Frontend v2: Component Constitution
@@ -29,11 +29,11 @@ Related skills: `frontend-theming` (tokens/colors), `frontend-input` (focus/game
 
 | Tier                  | Path                                                                                     | Prefix         | Stores/services/router/emitter/i18n | Story     | Domain knowledge                  |
 | --------------------- | ---------------------------------------------------------------------------------------- | -------------- | ----------------------------------- | --------- | --------------------------------- |
-| **Primitive**         | `src/lib/`                                                                               | `R*` mandatory | **No**                              | Mandatory | None                              |
+| **Primitive**         | `src/lib/ui/`                                                                            | `R*` mandatory | **No**                              | Mandatory | None                              |
 | **Shared composite**  | `src/app/components/shared/`                                                             | no prefix      | Yes                                 | Optional  | Cross-feature, no specific domain |
 | **Feature composite** | In the route's `_` folder, or `src/app/components/<feature>/` when several routes use it | no prefix      | Yes                                 | Optional  | Feature-specific                  |
 
-"Where a file goes" in `frontend/AGENTS.md` has the placement rules, and `npm run check:folders` checks them.
+"Where a file goes" in `frontend/AGENTS.md` has the placement rules, and `npm run check:folders` checks them. `src/lib/` also holds engines (`src/lib/<engine>/`, such as `src/lib/pdf/`): self-contained code that does one job. They keep the primitive boundaries below but need no `R` prefix, story or barrel export.
 
 ### A component is a primitive only if all three hold
 
@@ -63,7 +63,7 @@ If any fails: **shared composite** if generic across features, **feature composi
 
 ## File & folder conventions
 
-- **Primitive**: one per folder: `RFoo/RFoo.vue`, `RFoo/RFoo.stories.ts`, `RFoo/index.ts`, optional `RFoo/types.ts`.
+- **Primitive**: one per folder in its `src/lib/ui/` group: `RFoo/RFoo.vue`, `RFoo/RFoo.stories.ts`, `RFoo/index.ts`, optional `RFoo/types.ts`.
 - **Composite**: flat `.vue` if one file suffices; a folder with the same internal structure (no story required) if it has sub-pieces.
 - **Barrel**: `src/lib/index.ts` re-exports every primitive; update it when a new primitive ships. Composites are imported directly by path; no barrel. No single-file `index.ts` that just re-exports to shorten a path.
 

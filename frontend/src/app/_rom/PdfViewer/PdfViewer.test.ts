@@ -1,7 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
-import { hasOpenEscapable } from "@/lib/overlays/RDialog/escapeStack";
+import { hasOpenEscapable } from "@/lib/ui/overlays/RDialog/escapeStack";
 import PdfViewer from "./PdfViewer.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("vue-i18n");
-vi.mock("@/lib/media/pdf/pdfjs", () => ({
+vi.mock("@/lib/pdf/pdfjs", () => ({
   AnnotationMode: { ENABLE: 1 },
   imagesUrl: () => "/images/",
   FindState: { NOT_FOUND: 1 },
@@ -66,7 +66,7 @@ vi.mock("@/lib/media/pdf/pdfjs", () => ({
   },
   openPdf: mocks.openPdf,
 }));
-vi.mock("@/lib/media/pdf/printPdf", () => ({ printPdf: mocks.printPdf }));
+vi.mock("@/lib/pdf/printPdf", () => ({ printPdf: mocks.printPdf }));
 vi.mock("@/app/composables/useSnackbar", () => ({
   useSnackbar: () => ({ error: mocks.snackbarError }),
 }));

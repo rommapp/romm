@@ -26,7 +26,7 @@ import {
   type RTableSortPayload,
 } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
-import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
+import RDialog from "@/lib/ui/overlays/RDialog/RDialog.vue";
 
 defineOptions({ inheritAttrs: false });
 

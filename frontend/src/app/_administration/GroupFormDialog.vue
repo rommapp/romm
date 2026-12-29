@@ -22,7 +22,7 @@ import platformApi from "@/app/services/api/platform";
 import type { Platform } from "@/app/stores/platforms";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RIcon, RSwitch, RTextField } from "@/lib";
-import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
+import RDialog from "@/lib/ui/overlays/RDialog/RDialog.vue";
 import AgeLimitFields from "./AgeLimitFields.vue";
 import HiddenGamesPicker from "./HiddenGamesPicker.vue";
 import HiddenPlatformsPicker from "./HiddenPlatformsPicker.vue";

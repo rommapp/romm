@@ -9,8 +9,8 @@ import {
   type PlatformPlayMode,
   playTooltip,
 } from "@/app/composables/usePlatformPlayable";
-import RIcon from "@/lib/primitives/RIcon/RIcon.vue";
-import RTooltip from "@/lib/structural/RTooltip/RTooltip.vue";
+import RIcon from "@/lib/ui/primitives/RIcon/RIcon.vue";
+import RTooltip from "@/lib/ui/structural/RTooltip/RTooltip.vue";
 
 defineOptions({ inheritAttrs: false });
 

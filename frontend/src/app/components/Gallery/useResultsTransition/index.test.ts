@@ -4,7 +4,7 @@ import {
   popEscapable,
   pushEscapable,
   type EscapableEntry,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 import { RESULT_ID_ATTR, useResultsTransition } from "./index";
 
 const reduced = ref(false);

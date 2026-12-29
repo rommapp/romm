@@ -12,7 +12,7 @@ import {
 import {
   popEscapable,
   pushEscapable,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 import BottomNav from "./BottomNav.vue";
 
 type Target = { fullPath: string };

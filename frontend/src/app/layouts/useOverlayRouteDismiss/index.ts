@@ -17,7 +17,7 @@ import type { Router } from "vue-router";
 import {
   closeAllEscapables,
   hasOpenEscapable,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 
 /** Register the guard on the app router. Returns the remove function. */
 export function installOverlayRouteDismiss(router: Router): () => void {

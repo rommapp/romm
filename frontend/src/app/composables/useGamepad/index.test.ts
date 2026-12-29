@@ -6,7 +6,7 @@ import { useInputModality } from "@/lib/composables/useInputModality";
 import {
   popEscapable,
   pushEscapable,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 import { buttonsHolding, gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import {
   AXIS_THRESHOLD,

@@ -3,7 +3,7 @@ import { useI18n } from "vue-i18n";
 import type { SaveSchema, StateSchema } from "@/__generated__";
 import { useStreamingStore } from "@/app/islands/streaming/store";
 import { coreOf, isCoreCompatible, type AssetType } from "@/app/utils/assets";
-import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
+import type { SegmentedControlItem } from "@/lib/ui/primitives/RSegmentedControl/types";
 
 /**
  * The Saves / States tabs of an EmulatorJS picker, with states counted and

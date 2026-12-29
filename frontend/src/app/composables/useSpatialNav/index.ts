@@ -14,7 +14,7 @@ import {
 import {
   hasOpenEscapable,
   topEscapablePanel,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 import { focusFromInput } from "@/lib/utils/autofocus";
 
 // Input types whose arrow keys don't belong to the field.

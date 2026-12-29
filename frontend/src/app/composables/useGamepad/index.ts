@@ -41,7 +41,7 @@ import {
 import { usePadRafFn } from "@/app/composables/usePadRafFn";
 import storePlaying from "@/app/stores/playing";
 import { useInputModality } from "@/lib/composables/useInputModality";
-import { hasOpenEscapable } from "@/lib/overlays/RDialog/escapeStack.js";
+import { hasOpenEscapable } from "@/lib/ui/overlays/RDialog/escapeStack.js";
 import {
   hasUsablePad,
   isUsablePad,

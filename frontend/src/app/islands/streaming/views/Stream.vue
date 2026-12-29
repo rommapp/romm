@@ -118,7 +118,7 @@ import {
 } from "@/lib";
 import { useInputModality } from "@/lib/composables/useInputModality";
 import { useUserLocalStorage } from "@/lib/composables/useUserLocalStorage";
-import type { SegmentedControlItem } from "@/lib/primitives/RSegmentedControl/types";
+import type { SegmentedControlItem } from "@/lib/ui/primitives/RSegmentedControl/types";
 
 type PlayerState = "idle" | "loading" | "playing" | "error" | "exited";
 type ErrorType =

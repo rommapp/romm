@@ -17,7 +17,7 @@ import {
   type EscapableEntry,
   popEscapable,
   pushEscapable,
-} from "@/lib/overlays/RDialog/escapeStack";
+} from "@/lib/ui/overlays/RDialog/escapeStack";
 import { useSpatialNav } from "./index";
 
 vi.mock("vue-router", () => ({

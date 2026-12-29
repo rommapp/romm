@@ -12,7 +12,7 @@ import userApi from "@/app/services/api/user";
 import storeAuth from "@/app/stores/auth";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RIcon } from "@/lib";
-import RDialog from "@/lib/overlays/RDialog/RDialog.vue";
+import RDialog from "@/lib/ui/overlays/RDialog/RDialog.vue";
 
 defineOptions({ inheritAttrs: false });
 

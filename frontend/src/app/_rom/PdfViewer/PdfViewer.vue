@@ -17,7 +17,7 @@ import { useIsAlive } from "@/app/composables/useIsAlive";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import { ARROW_DIRECTIONS } from "@/app/utils/spatialNav";
 import { RButton, REmptyState, RProgressLinear, RSpinner } from "@/lib";
-import PdfPageStrip from "@/lib/media/pdf/PdfPageStrip.vue";
+import PdfPageStrip from "@/lib/pdf/PdfPageStrip.vue";
 import {
   AnnotationMode,
   EventBus,
@@ -31,9 +31,9 @@ import {
   type OpenPdf,
   type PDFDocumentProxy,
   type PDFPageView,
-} from "@/lib/media/pdf/pdfjs";
-import "@/lib/media/pdf/pdfjs.css";
-import { printPdf } from "@/lib/media/pdf/printPdf";
+} from "@/lib/pdf/pdfjs";
+import "@/lib/pdf/pdfjs.css";
+import { printPdf } from "@/lib/pdf/printPdf";
 import { focusFromInput } from "@/lib/utils/autofocus";
 
 const props = defineProps<{
