@@ -14,9 +14,9 @@ export default {
     schema: [],
     messages: {
       composable:
-        "`{{name}}` is shared by every user on this browser: use `useUserLocalStorage` from @/composables/useUserLocalStorage.",
+        "`{{name}}` is shared by every user on this browser: use `useUserLocalStorage` from @/lib/composables/useUserLocalStorage.",
       global:
-        "Raw `localStorage` is shared by every user on this browser: use `userStorage` from @/composables/useUserLocalStorage.",
+        "Raw `localStorage` is shared by every user on this browser: use `userStorage` from @/lib/composables/useUserLocalStorage.",
     },
   },
   create(context) {

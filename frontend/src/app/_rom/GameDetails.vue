@@ -4,7 +4,7 @@
 // Two-column body: fixed cover column on the left, everything else (header,
 // tabs, tab panel) stacked in a flex-1 column on the right. Thin
 // orchestrator: data + tab state live here, every visual piece is a
-// sub-component under components/GameDetails/.
+// sub-component beside this file or under app/components/GameDetails/.
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";

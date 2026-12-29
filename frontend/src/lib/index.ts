@@ -70,5 +70,5 @@ export * from "./ui/data/RTable";
 // Media
 export * from "./ui/media/RBox3D";
 
-// (GameCard lives under components/GameCard/: it's a feature
+// (GameCard lives under app/components/GameCard/: it's a feature
 // composite that depends on stores + useGameActions, not a lib primitive.)

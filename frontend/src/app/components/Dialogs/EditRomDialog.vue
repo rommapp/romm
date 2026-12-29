@@ -4,7 +4,7 @@
 // Scope: identity (name / filename / summary), cover artwork, and the
 // metadata override / raw provider tabs. Manual + soundtrack +
 // screenshots are intentionally absent: those flows now live in the
-// GameDetails Media tab (`components/GameDetails/MediaTab.vue`).
+// GameDetails Media tab (`app/_rom/MediaTab.vue`).
 // Pulling them out of the edit dialog kept it focused on "data that
 // describes this ROM" and freed the form column from the icon-button
 // row that fought visually with the field stack.

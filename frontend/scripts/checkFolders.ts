@@ -20,12 +20,14 @@ export interface Link {
 
 export interface Page {
   file: string;
+  /** The folder its URL calls for. */
   folder: string;
 }
 
 export interface Code {
   files: string[];
   links: Link[];
+  /** Dialogs, linked from the files that emit the event opening them. */
   opens: Link[];
   pages: Page[];
   layouts: string[];
@@ -64,6 +66,7 @@ const DRAWERS = new Set([
   "views",
 ]);
 const KINDS_OF_COMPONENT = new Set(["shared", "Dialogs"]);
+// It imports every dialog, so its links don't show who uses one.
 const DIALOG_LOADER = "GlobalDialogs.vue";
 const NOT_CODE =
   /\.(test|spec|stories|fixtures|plays)\.|Fixture|(^|\/)fixtures\.ts$|(^|\/)test-utils\//;
