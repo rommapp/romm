@@ -12,7 +12,16 @@ MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, s
 
 CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL 16 and 19, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default. A weekly run of `pytest.yml` covers PostgreSQL 17 and 18.
 
-Only use SQL that works on PostgreSQL 16, and never branch on the PostgreSQL version. A feature that needs a newer version waits until the minimum is raised.
+### The PostgreSQL minimum
+
+Queries and migrations must work on PostgreSQL 16 and must not branch on the server version. Startup checks and warnings may read the version.
+
+The minimum can be raised when a newer feature is worth it. If one would do the job clearly better, don't work around it silently:
+
+1. Write it for version 16 if that is reasonable, and name the newer feature and its benefit in the PR description and to the user.
+2. If version 16 can't do it well, stop and tell the user. The case goes in an issue: the feature, its measured benefit over the best version 16 approach, and which users would have to upgrade.
+3. If the team agrees, the new minimum is announced at least one release ahead, with an upgrade guide.
+4. The minimum is raised in its own PR (CI, docs and any startup check), and the feature follows.
 
 Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
 
