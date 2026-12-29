@@ -10,7 +10,11 @@
 
 MariaDB 10.5 and 10.6 reached upstream end of life in June 2025 and July 2026, so 10.11 is the oldest LTS still receiving fixes.
 
-CI runs the test suite against MariaDB, MySQL 8.4 and PostgreSQL 16 and 19, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default. A weekly run of `pytest.yml` covers PostgreSQL 17 and 18.
+CI runs the test suite against MariaDB, MySQL 8.4 and the oldest and newest supported PostgreSQL, and the migration suite additionally against MariaDB 10.11, which predates the 11.6 `uca1400` collation default. A weekly run of `pytest.yml` covers the PostgreSQL versions in between.
+
+Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
+
+Query SQL that differs between engines lives in `utils/sql_dialect.py` (`DialectCase` and the helpers built on it), which picks each engine's spelling when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 
 ### The PostgreSQL minimum
 
@@ -22,10 +26,6 @@ The minimum can be raised when a newer feature is worth it. If one would do the 
 2. If version 16 can't do it well, stop and tell the user. The case goes in an issue: the feature, its measured benefit over the best version 16 approach, and which users would have to upgrade.
 3. If the team agrees, the new minimum is announced at least one release ahead, with an upgrade guide.
 4. The minimum is raised in its own PR (CI, docs and any startup check), and the feature follows.
-
-Migrations are written for MariaDB, including its `IF [NOT] EXISTS` guards on indexes and columns. MySQL Server rejects that syntax, so `utils/alembic_mysql.py` replaces Alembic's MySQL implementation with one that checks the catalog instead.
-
-Query SQL that differs between engines lives in `utils/sql_dialect.py` (`DialectCase` and the helpers built on it), which picks each engine's spelling when the statement compiles. Handlers don't branch on `ROMM_DB_DRIVER`.
 
 ## Gallery search
 
