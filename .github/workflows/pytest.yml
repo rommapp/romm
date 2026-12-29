@@ -179,6 +179,7 @@ jobs:
       fail-fast: false
       matrix:
         db: [postgresql]
+        # Add the outgoing version here when the newest one above is raised.
         postgres: ["17", "18"]
     services: *services
     steps: *steps
@@ -219,7 +220,7 @@ jobs:
   pytest-ok:
     name: Pytest Pass
     if: always()
-    needs: [changes, pytest]
+    needs: [changes, pytest, pytest-between]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
