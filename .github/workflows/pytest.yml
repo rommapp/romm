@@ -186,7 +186,8 @@ jobs:
 
   report-failure:
     needs: [pytest-postgres-intermediate]
-    if: failure() && github.event_name == 'schedule'
+    # A job that hits its time limit ends as cancelled, which failure() doesn't match.
+    if: always() && github.event_name == 'schedule' && contains(fromJSON('["failure", "cancelled"]'), needs.pytest-postgres-intermediate.result)
     permissions:
       contents: read
       issues: write
@@ -218,7 +219,8 @@ jobs:
 
   # The required check. A job skipped by `if:` passes, so this reports on every PR.
   pytest-ok:
-    name: Pytest Pass
+    # The weekly job alone must not satisfy the required check on a branch it is started for.
+    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Pytest Intermediate Pass' || 'Pytest Pass' }}
     if: always()
     needs: [changes, pytest, pytest-postgres-intermediate]
     runs-on: ubuntu-24.04
