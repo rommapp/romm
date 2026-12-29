@@ -3,7 +3,7 @@ import { type DOMWrapper, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import storeHeartbeat from "@/app/stores/heartbeat";
-import MetadataSources from "./MetadataSources.vue";
+import MetadataSources from "./MetadataSources.page.vue";
 
 vi.mock("vue-i18n");
 

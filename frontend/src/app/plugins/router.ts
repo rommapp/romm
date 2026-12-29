@@ -21,8 +21,9 @@ import {
 } from "@/app/plugins/transition";
 import {
   notFoundComponent,
+  page,
+  pageAt,
   routeLayouts,
-  routeComponents,
 } from "@/app/router/routes";
 import romApi from "@/app/services/api/rom";
 import storeAuth from "@/app/stores/auth";
@@ -33,16 +34,6 @@ import { changePlayerDocument } from "@/app/utils/playerDocument";
 import i18n, { loadLocale } from "@/locales";
 
 export { isAuthExemptRoute, ROUTES };
-
-// Resolve the component for a given route name, falling back to the 404 view
-// so every route renders something.
-function routeComponent(routeName: RouteName) {
-  const component = routeComponents[routeName];
-  if (!component && import.meta.env.DEV) {
-    console.warn(`[v2] route "${routeName}" has no v2 component; showing 404`);
-  }
-  return component ?? notFoundComponent;
-}
 
 const routes = [
   {
@@ -55,7 +46,7 @@ const routes = [
         meta: {
           title: "login.setup-wizard",
         },
-        component: routeComponent(ROUTES.SETUP),
+        component: pageAt("/setup"),
       },
     ],
   },
@@ -69,7 +60,7 @@ const routes = [
         meta: {
           title: "login.login",
         },
-        component: routeComponent(ROUTES.LOGIN),
+        component: pageAt("/login"),
       },
     ],
   },
@@ -83,7 +74,7 @@ const routes = [
         meta: {
           title: "login.reset-password",
         },
-        component: routeComponent(ROUTES.RESET_PASSWORD),
+        component: pageAt("/reset-password"),
       },
     ],
   },
@@ -97,7 +88,7 @@ const routes = [
         meta: {
           title: "login.register",
         },
-        component: routeComponent(ROUTES.REGISTER),
+        component: pageAt("/register"),
       },
     ],
   },
@@ -112,46 +103,42 @@ const routes = [
         meta: {
           title: "settings.home",
         },
-        component: routeComponent(ROUTES.HOME),
+        component: pageAt("home"),
       },
       {
-        path: "search",
+        ...page("search"),
         name: ROUTES.SEARCH,
         meta: {
           title: "common.search",
         },
-        component: routeComponent(ROUTES.SEARCH),
       },
       {
         path: "music/:mode?",
         name: ROUTES.MUSIC,
         meta: { title: "common.jukebox" },
-        component: routeComponent(ROUTES.MUSIC),
+        component: () => import("@/app/islands/music/views/Jukebox/index.vue"),
       },
       {
-        path: "platform/:platform",
+        ...page("platform/:platform"),
         name: ROUTES.PLATFORM,
-        component: routeComponent(ROUTES.PLATFORM),
       },
       {
-        path: "collection/:collection",
+        ...page("collection/:collection"),
         name: ROUTES.COLLECTION,
-        component: routeComponent(ROUTES.COLLECTION),
       },
       {
         path: "collection/virtual/:collection",
         name: ROUTES.VIRTUAL_COLLECTION,
-        component: routeComponent(ROUTES.VIRTUAL_COLLECTION),
+        component: pageAt("collection"),
       },
       {
         path: "collection/smart/:collection",
         name: ROUTES.SMART_COLLECTION,
-        component: routeComponent(ROUTES.SMART_COLLECTION),
+        component: pageAt("collection"),
       },
       {
-        path: "rom/:rom",
+        ...page("rom/:rom"),
         name: ROUTES.ROM,
-        component: routeComponent(ROUTES.ROM),
         beforeEnter: (async (to, _from, next) => {
           const romsStore = storeRoms();
 
@@ -169,46 +156,39 @@ const routes = [
         }) as NavigationGuardWithThis<undefined>,
       },
       {
-        path: "rom/:rom/ejs",
+        ...page("rom/:rom/ejs"),
         name: ROUTES.EMULATORJS,
-        component: routeComponent(ROUTES.EMULATORJS),
       },
       {
-        path: "rom/:rom/jsdos",
+        ...page("rom/:rom/jsdos"),
         name: ROUTES.JSDOS,
-        component: routeComponent(ROUTES.JSDOS),
       },
       {
-        path: "rom/:rom/pico8",
+        ...page("rom/:rom/pico8"),
         name: ROUTES.PICO8,
-        component: routeComponent(ROUTES.PICO8),
       },
       {
-        path: "rom/:rom/easyrpg",
+        ...page("rom/:rom/easyrpg"),
         name: ROUTES.EASYRPG,
-        component: routeComponent(ROUTES.EASYRPG),
       },
       {
-        path: "rom/:rom/parchment",
+        ...page("rom/:rom/parchment"),
         name: ROUTES.PARCHMENT,
-        component: routeComponent(ROUTES.PARCHMENT),
       },
       {
-        path: "rom/:rom/ruffle",
+        ...page("rom/:rom/ruffle"),
         name: ROUTES.RUFFLE,
-        component: routeComponent(ROUTES.RUFFLE),
       },
       {
         path: "rom/:rom/stream",
         name: ROUTES.STREAM,
-        component: routeComponent(ROUTES.STREAM),
+        component: () => import("@/app/islands/streaming/views/Stream.vue"),
       },
       {
         // No :rom, unlike the player route: a desktop session runs no game.
         // The container is a query param because its key is a URL.
-        path: "stream/desktop",
+        ...page("stream/desktop"),
         name: ROUTES.STREAM_DESKTOP,
-        component: routeComponent(ROUTES.STREAM_DESKTOP),
       },
       // Settings group: every settings route shares the same sub-layout
       // (sidebar + content panel). Library Tools (Scan / Upload / Patcher)
@@ -218,73 +198,65 @@ const routes = [
         component: routeLayouts.settings,
         children: [
           {
-            path: "scan",
+            ...page("scan"),
             name: ROUTES.SCAN,
             meta: {
               title: "scan.scan",
               bare: true,
             },
-            component: routeComponent(ROUTES.SCAN),
           },
           {
-            path: "upload",
+            ...page("upload"),
             name: ROUTES.UPLOAD,
             meta: {
               title: "common.upload-roms",
               fill: "desktop",
             },
-            component: routeComponent(ROUTES.UPLOAD),
           },
           {
-            path: "activity",
+            ...page("activity"),
             name: ROUTES.ACTIVITY,
             meta: {
               title: "activity.active-sessions",
               bare: true,
             },
-            component: routeComponent(ROUTES.ACTIVITY),
           },
           {
-            path: "notifications",
+            ...page("notifications"),
             name: ROUTES.NOTIFICATIONS,
             meta: {
               title: "notifications.notifications",
               bare: true,
             },
-            component: routeComponent(ROUTES.NOTIFICATIONS),
           },
           {
-            path: "user/:user",
+            ...page("user/:user"),
             name: ROUTES.USER_PROFILE,
             meta: { bare: true },
-            component: routeComponent(ROUTES.USER_PROFILE),
           },
           {
-            path: "user-interface",
+            ...page("user-interface"),
             name: ROUTES.USER_INTERFACE,
             meta: {
               title: "common.user-interface",
               bare: true,
             },
-            component: routeComponent(ROUTES.USER_INTERFACE),
           },
           {
-            path: "library-management",
+            ...page("library-management"),
             name: ROUTES.LIBRARY_MANAGEMENT,
             meta: {
               title: "common.library-management",
               bare: true,
             },
-            component: routeComponent(ROUTES.LIBRARY_MANAGEMENT),
           },
           {
-            path: "scan-settings",
+            ...page("scan-settings"),
             name: ROUTES.SCAN_SETTINGS,
             meta: {
               title: "settings.scan-settings",
               bare: true,
             },
-            component: routeComponent(ROUTES.SCAN_SETTINGS),
           },
           {
             path: "conversion-settings",
@@ -293,55 +265,51 @@ const routes = [
               title: "settings.conversion-settings",
               bare: true,
             },
-            component: routeComponent(ROUTES.CONVERSION_SETTINGS),
+            component: () =>
+              import("@/app/islands/conversion/views/ConversionSettings.vue"),
           },
           {
-            path: "metadata-sources",
+            ...page("metadata-sources"),
             name: ROUTES.METADATA_SOURCES,
             meta: {
               title: "scan.metadata-sources",
               bare: true,
             },
-            component: routeComponent(ROUTES.METADATA_SOURCES),
           },
           {
-            path: "client-api-tokens",
+            ...page("client-api-tokens"),
             name: ROUTES.CLIENT_API_TOKENS,
             meta: {
               title: "settings.client-api-tokens",
               bare: true,
             },
-            component: routeComponent(ROUTES.CLIENT_API_TOKENS),
           },
           {
-            path: "devices",
+            ...page("devices"),
             name: ROUTES.DEVICES,
             meta: {
               title: "settings.devices",
               bare: true,
             },
-            component: routeComponent(ROUTES.DEVICES),
           },
           {
-            path: "administration",
+            ...page("administration"),
             name: ROUTES.ADMINISTRATION,
             meta: {
               title: "common.administration",
               bare: true,
             },
-            component: routeComponent(ROUTES.ADMINISTRATION),
           },
           {
-            path: "server-stats",
+            ...page("server-stats"),
             name: ROUTES.SERVER_STATS,
             meta: {
               title: "common.server-stats",
               bare: true,
             },
-            component: routeComponent(ROUTES.SERVER_STATS),
           },
           {
-            path: "logs",
+            ...page("logs"),
             name: ROUTES.LOGS,
             meta: {
               title: "common.logs",
@@ -350,31 +318,27 @@ const routes = [
               // instead of growing the document: see SettingsLayout `fill`.
               fill: true,
             },
-            component: routeComponent(ROUTES.LOGS),
           },
           {
             // Controller-debug lives outside the Settings sidebar
             // but reuses the same chrome (sidebar layout + bare
             // body) so the input system inspector reads as another
             // settings-adjacent tool rather than a standalone view.
-            path: "controller-debug",
+            ...page("controller-debug"),
             name: ROUTES.CONTROLLER_DEBUG,
             meta: { title: "settings.controller-debug", bare: true },
-            component: routeComponent(ROUTES.CONTROLLER_DEBUG),
           },
         ],
       },
       {
-        path: "platforms",
+        ...page("platforms"),
         name: ROUTES.PLATFORMS_INDEX,
         meta: { title: "common.platforms" },
-        component: routeComponent(ROUTES.PLATFORMS_INDEX),
       },
       {
-        path: "collections",
+        ...page("collections"),
         name: ROUTES.COLLECTIONS_INDEX,
         meta: { title: "common.collections" },
-        component: routeComponent(ROUTES.COLLECTIONS_INDEX),
       },
       {
         path: ":pathMatch(.*)*",
@@ -384,14 +348,12 @@ const routes = [
     ],
   },
   {
-    path: "/pair/device",
+    ...page("/pair/device"),
     name: ROUTES.PAIR_DEVICE,
-    component: () => import("@/app/_pair/_device/DevicePairShell.vue"),
   },
   {
-    path: "/pair",
+    ...page("/pair"),
     name: ROUTES.PAIR,
-    component: routeComponent(ROUTES.PAIR),
   },
 ];
 

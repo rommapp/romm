@@ -186,7 +186,7 @@ export function useGameActions(
     return rom ? Boolean(isFavorite(rom)) : false;
   });
 
-  // Mirrors the priority used in GameDetails.vue's statusDisplay so the
+  // Mirrors the priority used in GameDetails.page.vue's statusDisplay so the
   // GameCard badge and the detail header always agree on which slot is
   // "current".
   const currentStatusKey = computed<PlayingStatus | null>(() => {

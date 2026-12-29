@@ -3,7 +3,7 @@
 // gallery / settings tab body. Mirrors `PlatformHead` in shape: an
 // InfoPanel (4-cover mosaic + eyebrow + name + description +
 // stats) plus the RTabNav underneath. Re-used in two render branches
-// inside Collection.vue:
+// inside Collection.page.vue:
 //
 //   1. Library tab: passed to `GalleryShell`'s `#header` slot so the
 //      head scrolls naturally with the cards (and the toolbar pins

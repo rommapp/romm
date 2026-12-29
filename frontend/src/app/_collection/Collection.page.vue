@@ -6,7 +6,7 @@
 //     smart criteria + danger zone). Hidden for virtual collections
 //     since they have no editable fields.
 //
-// Layout choice mirrors `Platform.vue`: `CollectionHead` (InfoPanel +
+// Layout choice mirrors `Platform.page.vue`: `CollectionHead` (InfoPanel +
 // RTabNav) lives INSIDE the scrolling container of whichever branch
 // is active. On Library, it rides in `GalleryShell`'s `#header` slot
 // so it scrolls away with the cards (toolbar pins below it). On
@@ -335,7 +335,7 @@ async function onRandomGame() {
 }
 
 // ── Delete ──────────────────────────────────────────────────────
-// Mirrors the Platform.vue admin flow: confirm dialog with
+// Mirrors the Platform.page.vue admin flow: confirm dialog with
 // `requireTyped` on the collection name, then API call → store remove
 // → snackbar → navigate back to the index. Triggered from
 // `CollectionSettingsTab`'s danger zone.

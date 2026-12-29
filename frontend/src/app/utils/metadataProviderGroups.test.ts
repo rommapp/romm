@@ -4,7 +4,7 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick } from "vue";
-import MetadataSources from "@/app/_metadata-sources/MetadataSources.vue";
+import MetadataSources from "@/app/_metadata-sources/MetadataSources.page.vue";
 import ScanInfoDialog from "@/app/_scan/ScanInfoDialog.vue";
 import SetupStepMetadata from "@/app/_setup/SetupStepMetadata.vue";
 import { useScanProviders } from "@/app/composables/useScanProviders";

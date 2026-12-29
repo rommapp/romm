@@ -3212,7 +3212,7 @@ def test_an_unnamed_heartbeat_skips_the_callers_desktop(
 
 
 def test_an_unnamed_release_leaves_the_callers_desktop_alone(client, access_token):
-    """Desktop.vue names its container and a game tab never does, so an unnamed
+    """Desktop.page.vue names its container and a game tab never does, so an unnamed
     release must not end the desktop the admin has open."""
     with _streaming(_webstation()):
         key = _key_of(_webstation())

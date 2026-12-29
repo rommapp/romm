@@ -5,7 +5,7 @@ import deviceApi from "@/app/services/api/device";
 import syncApi from "@/app/services/api/sync";
 import storeAuth from "@/app/stores/auth";
 import { userFixture } from "@/app/utils/user.fixtures";
-import Devices from "./Devices.vue";
+import Devices from "./Devices.page.vue";
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),

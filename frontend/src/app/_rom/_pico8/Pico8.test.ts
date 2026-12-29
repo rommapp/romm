@@ -1,7 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { saveSyncMocks } from "@/app/test-utils/deviceSaveSync";
-import Pico8 from "./Pico8.vue";
+import Pico8 from "./Pico8.page.vue";
 
 const mocks = vi.hoisted(() => ({
   getRom: vi.fn(),

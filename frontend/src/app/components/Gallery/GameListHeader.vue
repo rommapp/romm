@@ -32,7 +32,7 @@ interface Props {
   /** Sort direction for the active key. */
   sortDir: RSortDir;
   /** Include the `platform` column. True on cross-platform surfaces
-   * (Search / Collection / Missing games); false on Platform.vue where
+   * (Search / Collection / Missing games); false on Platform.page.vue where
    * every row shares the same platform. Mirrors the prop of the same
    * name on `GameListRow` + `GameListSkeletonRow` so all three stay in
    * lockstep. */

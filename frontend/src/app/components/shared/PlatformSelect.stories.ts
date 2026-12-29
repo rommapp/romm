@@ -312,7 +312,7 @@ export const ScanPagePicker: Story = {
       const items = ref<Platform[]>([...MIXED_PLATFORM_CATALOG]);
       return { value, items };
     },
-    // The same props Scan.vue passes.
+    // The same props Scan.page.vue passes.
     template: `<PlatformSelect v-model="value" :items="items" item-key="fs_slug" label="Platforms" multiple clearable hide-details chips show-meta mark-unscanned show-all-option promote-filled />`,
   }),
   play: async ({ canvasElement, step }) => {

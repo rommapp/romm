@@ -2,7 +2,7 @@
 // PlatformHead: the platform-context strip that sits above the
 // gallery / firmware / settings tab body. Composes the InfoPanel
 // (icon + name + stats + provider chips + action ribbon) with the
-// RTabNav. Re-used in two render branches inside Platform.vue:
+// RTabNav. Re-used in two render branches inside Platform.page.vue:
 //
 //   1. Library tab: passed to `GalleryShell`'s `#header` slot so the
 //      head scrolls naturally with the cards (and the toolbar pins

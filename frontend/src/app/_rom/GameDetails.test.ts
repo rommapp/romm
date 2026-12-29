@@ -14,7 +14,7 @@ import type { DetailedRom } from "@/app/stores/roms";
 import { saveFixture, stateFixture } from "@/app/utils/assets.fixtures";
 import { detailedRomFixture } from "@/app/utils/rom.fixtures";
 import { userFixture } from "@/app/utils/user.fixtures";
-import GameDetails from "./GameDetails.vue";
+import GameDetails from "./GameDetails.page.vue";
 
 const { route, routeRom, panel } = vi.hoisted(() => ({
   route: { query: {} as Record<string, string>, params: { rom: "1" } },

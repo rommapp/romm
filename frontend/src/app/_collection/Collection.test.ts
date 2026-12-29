@@ -14,7 +14,7 @@ import type { SimpleRom } from "@/app/stores/roms";
 import { collectionFixture } from "@/app/utils/collection.fixtures";
 import { romFixture } from "@/app/utils/rom.fixtures";
 import { userFixture } from "@/app/utils/user.fixtures";
-import CollectionView from "./Collection.vue";
+import CollectionView from "./Collection.page.vue";
 
 const {
   getCollection,

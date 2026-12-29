@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buttonsHolding, gamepadFixture } from "@/lib/utils/gamepad.fixtures";
-import ControllerDebug from "./ControllerDebug.vue";
+import ControllerDebug from "./ControllerDebug.page.vue";
 
 const back = vi.fn();
 const push = vi.fn();

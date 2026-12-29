@@ -2,7 +2,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import { serverError } from "@/app/test-utils/serverError";
-import Desktop from "./Desktop.vue";
+import Desktop from "./Desktop.page.vue";
 
 const mocks = vi.hoisted(() => ({
   claimDesktop: vi.fn(),

@@ -7,7 +7,7 @@ import storePlatforms, { type Platform } from "@/app/stores/platforms";
 import type { SimpleRom } from "@/app/stores/roms";
 import { platformFixture } from "@/app/utils/platform.fixtures";
 import { romFixture } from "@/app/utils/rom.fixtures";
-import PlatformView from "./Platform.vue";
+import PlatformView from "./Platform.page.vue";
 
 const {
   getRandomRom,

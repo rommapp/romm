@@ -1,5 +1,5 @@
 /**
- * Fails when a file in src is not in the folder its imports and routes call for.
+ * Fails when a file in src is not in the folder its imports call for.
  * Usage: tsx scripts/checkFolders.ts [--json]
  */
 import { execFileSync } from "node:child_process";
@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { basename, dirname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import {
   isRouteFolder,
   routeFolderOf,
@@ -18,27 +17,17 @@ export interface Link {
   to: string;
 }
 
-export interface Page {
-  file: string;
-  /** The folder its URL calls for. */
-  folder: string;
-}
-
 export interface Code {
   files: string[];
   links: Link[];
   /** Dialogs, linked from the files that emit the event opening them. */
   opens: Link[];
-  pages: Page[];
+  pages: string[];
   layouts: string[];
 }
 
 export type Rule =
-  | "outside-app"
-  | "page-folder"
-  | "one-route"
-  | "private-folder"
-  | "lowest-folder";
+  "outside-app" | "one-route" | "private-folder" | "lowest-folder";
 
 export interface Misplaced {
   rule: Rule;
@@ -68,6 +57,7 @@ const DRAWERS = new Set([
 const KINDS_OF_COMPONENT = new Set(["shared", "Dialogs"]);
 // It imports every dialog, so its links don't show who uses one.
 const DIALOG_LOADER = "GlobalDialogs.vue";
+const LAYOUT = /^app\/layouts\/\w+Layout\.vue$/;
 const NOT_CODE =
   /\.(test|spec|stories|fixtures|plays)\.|Fixture|(^|\/)fixtures\.ts$|(^|\/)test-utils\//;
 
@@ -76,8 +66,6 @@ const isCode = (file: string) =>
 
 const within = (file: string, folder: string) => file.startsWith(`${folder}/`);
 const inIsland = (path: string) => within(`${path}/`, "app/islands");
-const kebab = (name: string) =>
-  name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 
 function common(folders: string[]): string {
   const [first = "", ...rest] = folders;
@@ -89,9 +77,6 @@ function common(folders: string[]): string {
     }, first.split("/"))
     .join("/");
 }
-
-const routeNamesOf = (path: string) =>
-  path.split("/").filter(isRouteFolder).join("/");
 
 function insideItsFolder(file: string, home: string, feature = false): string {
   const parts = file.split("/").slice(1);
@@ -128,23 +113,7 @@ export function outsideTheSides({ files }: Code): Misplaced[] {
     }));
 }
 
-export function misplacedPages({ pages }: Code): Misplaced[] {
-  return pages
-    .filter(({ file }) => !inIsland(file))
-    .filter(
-      ({ file, folder }) =>
-        routeNamesOf(dirname(file)) !== routeNamesOf(folder),
-    )
-    .map(({ file, folder }) => ({
-      rule: "page-folder" as const,
-      file,
-      to: `${folder}/${basename(file)}`,
-      because: `it is the page for ${folder}`,
-    }));
-}
-
-const rootsOf = ({ pages, layouts }: Code) =>
-  new Set([...pages.map(({ file }) => file), ...layouts]);
+const rootsOf = ({ pages, layouts }: Code) => new Set([...pages, ...layouts]);
 
 const usesOf = ({ links, opens }: Code) => [
   ...links.filter(({ from }) => basename(from) !== DIALOG_LOADER),
@@ -261,123 +230,12 @@ export function sharedButPrivate(code: Code): Misplaced[] {
 // In order of precedence: a file is reported once, by the first rule it breaks.
 const RULES = [
   outsideTheSides,
-  misplacedPages,
   outsideTheirRoute,
   sharedButPrivate,
   aboveTheirUsers,
 ];
 
 const fromRoot = (path: string) => join(import.meta.dirname, "..", path);
-
-function parse(path: string): ts.SourceFile {
-  const text = readFileSync(fromRoot(`src/${path}`), "utf8");
-  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-}
-
-function importedBy(node: ts.Node): string | null {
-  let found: string | null = null;
-  const visit = (child: ts.Node) => {
-    const [target] = ts.isCallExpression(child) ? child.arguments : [];
-    if (
-      ts.isCallExpression(child) &&
-      child.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      target &&
-      ts.isStringLiteral(target)
-    ) {
-      found = target.text.replace(/^@\//, "");
-    }
-    ts.forEachChild(child, visit);
-  };
-  visit(node);
-  return found;
-}
-
-function lazyViews(file: ts.SourceFile, variable: string): Map<string, string> {
-  const views = new Map<string, string>();
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      node.name.getText() === variable &&
-      node.initializer
-    ) {
-      if (ts.isObjectLiteralExpression(node.initializer)) {
-        for (const entry of node.initializer.properties) {
-          const view = importedBy(entry);
-          if (view && entry.name) {
-            views.set(entry.name.getText().replace(/[[\]]/g, ""), view);
-          }
-        }
-      } else {
-        const view = importedBy(node.initializer);
-        if (view) views.set(variable, view);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return views;
-}
-
-function pagesOf(routerFile: string, routesFile: string) {
-  const router = parse(routerFile);
-  const routes = parse(routesFile);
-  const views = lazyViews(routes, "routeComponents");
-  const missing = lazyViews(routes, "notFoundComponent");
-  const folders = new Map<string, string[]>();
-  const visitRoutes = (list: ts.ArrayLiteralExpression, above: string[]) => {
-    for (const route of list.elements) {
-      if (!ts.isObjectLiteralExpression(route)) continue;
-      const props = new Map(
-        route.properties
-          .filter(ts.isPropertyAssignment)
-          .map((prop) => [prop.name.getText(), prop.initializer]),
-      );
-      const path = props.get("path");
-      const segments = [
-        ...above,
-        ...(path && ts.isStringLiteral(path) ? path.text.split("/") : []),
-      ].filter((part) => part && !part.startsWith(":"));
-      const component = props.get("component");
-      const name = component
-        ? /routeComponent\((ROUTES\.\w+)\)/.exec(component.getText())?.[1]
-        : undefined;
-      const view =
-        (name && views.get(name)) ??
-        (component?.getText() === "notFoundComponent"
-          ? missing.get("notFoundComponent")
-          : component && importedBy(component));
-      const children = props.get("children");
-      if (view) {
-        const own = segments.length
-          ? segments
-          : [kebab(basename(view, ".vue"))];
-        const folder = ["app", ...own.map((part) => `_${part}`)].join("/");
-        folders.set(view, [...(folders.get(view) ?? []), folder]);
-      }
-      if (children && ts.isArrayLiteralExpression(children)) {
-        visitRoutes(children, segments);
-      }
-    }
-  };
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      node.name.getText() === "routes" &&
-      node.initializer &&
-      ts.isArrayLiteralExpression(node.initializer)
-    ) {
-      visitRoutes(node.initializer, []);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(router);
-  return {
-    pages: [...folders]
-      .map(([file, list]) => ({ file, folder: common(list) }))
-      .sort((a, b) => (a.file < b.file ? -1 : 1)),
-    layouts: [...lazyViews(routes, "routeLayouts").values()].sort(),
-  };
-}
 
 function dialogOpeners(files: string[], links: Link[]): Link[] {
   const text = new Map(
@@ -433,16 +291,12 @@ export function readCode(): Code {
     )
     .filter(({ from, to }) => from !== to && known.has(from) && known.has(to))
     .sort((a, b) => (a.from + a.to < b.from + b.to ? -1 : 1));
-  const find = (end: string) => {
-    const file = files.find((path) => path.endsWith(end));
-    if (!file) throw new Error(`No ${end} in src`);
-    return file;
-  };
   return {
     files,
     links,
     opens: dialogOpeners(files, links),
-    ...pagesOf(find("plugins/router.ts"), find("router/routes.ts")),
+    pages: files.filter((file) => file.endsWith(".page.vue")),
+    layouts: files.filter((file) => LAYOUT.test(file)),
   };
 }
 

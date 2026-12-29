@@ -16,7 +16,7 @@ import type { Events } from "@/app/types/emitter";
 import { saveFixture, stateFixture } from "@/app/utils/assets.fixtures";
 import { detailedRomFixture } from "@/app/utils/rom.fixtures";
 import { RAlert, RSelect, RSegmentedControl } from "@/lib";
-import EmulatorJS from "./EmulatorJS.vue";
+import EmulatorJS from "./EmulatorJS.page.vue";
 
 const mocks = vi.hoisted(() => ({
   getRom: vi.fn(),

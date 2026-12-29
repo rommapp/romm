@@ -7,7 +7,7 @@
 // the tab in Administration owns the page chrome now.
 //
 // Create / edit / invite dialogs are emitter-driven; their components
-// are mounted alongside in Administration.vue. Delete uses useConfirm
+// are mounted alongside in Administration.page.vue. Delete uses useConfirm
 // directly (no dedicated dialog).
 import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";

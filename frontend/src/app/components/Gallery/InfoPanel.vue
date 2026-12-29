@@ -6,7 +6,7 @@
 // Slots: cover, eyebrow, title (defaults to `title` prop), tags, description,
 // stats, providers, actions.
 //
-// `providers` sits below stats: used by Platform.vue to surface the
+// `providers` sits below stats: used by Platform.page.vue to surface the
 // external-metadata chip cluster (IGDB / SS / MobyGames / RA / …)
 // inline rather than buried in a drawer.
 //

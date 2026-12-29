@@ -3,7 +3,7 @@ import { mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, nextTick, reactive } from "vue";
 import storePermissions from "@/app/stores/permissions";
-import Notifications from "./Notifications.vue";
+import Notifications from "./Notifications.page.vue";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 const route = reactive<{ path: string; query: Record<string, string> }>({

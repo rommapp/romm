@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // SettingsTab: platform-scoped settings rendered as the `Settings`
-// tab inside Platform.vue. Details (editable name + read-only platform
+// tab inside Platform.page.vue. Details (editable name + read-only platform
 // fields) with a danger zone underneath holding the destructive
 // "Delete platform" action.
 //
@@ -274,7 +274,7 @@ const details = computed<DetailRow[]>(() => {
     </section>
 
     <!-- Delete routes through the parent (confirm dialog + navigation
-         lives in Platform.vue). -->
+         lives in Platform.page.vue). -->
     <DangerZone
       v-if="canDelete"
       :title="t('platform.delete-platform', 'Delete platform')"

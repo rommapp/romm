@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // CollectionSettingsTab: collection-scoped settings rendered as the
-// `Settings` tab inside Collection.vue. Same content surface as the
+// `Settings` tab inside Collection.page.vue. Same content surface as the
 // previous `CollectionSettingsDrawer`, now lives inline in the
 // collection view. One component, two branches (drawer-era split):
 //
@@ -14,7 +14,7 @@
 // Delete moved into this tab's danger zone (was a kebab menu item in
 // the pre-tabs design). The destructive flow is still owned by the
 // parent view: `@delete` emit triggers the confirm + router
-// navigation in `Collection.vue`.
+// navigation in `Collection.page.vue`.
 //
 // Cover artwork flow:
 //   • Search → emits `showSearchCoverDialog` (global SearchCoverDialog
@@ -515,7 +515,7 @@ async function setVisibility(next: boolean) {
     </section>
 
     <!-- Delete routes through the parent (confirm dialog + navigation
-         lives in Collection.vue). -->
+         lives in Collection.page.vue). -->
     <DangerZone
       v-if="canDelete"
       :title="t('collection.delete-collection', 'Delete collection')"
