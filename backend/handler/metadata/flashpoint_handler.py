@@ -21,7 +21,7 @@ from .base_handler import HTTPX_REQUEST_ERRORS, MetadataHandler, jarowinkler
 # The API sorts by title, 100 games to a page, so an exact match can sit past page 1.
 MAX_SEARCH_PAGES: Final = 5
 
-# The manual search looks up cover art for every result it is given.
+# The manual search looks up cover art for every result returned here.
 FLASHPOINT_SEARCH_RESULT_LIMIT: Final[int] = 50
 
 QUERY_SYNTAX_PATTERN: Final = re.compile(r'[":=<>]|(?<![^\s":=<>])[-#!@]+')
@@ -88,7 +88,7 @@ def to_plain_query(search_term: str) -> str:
 
 
 def blank_accented_letters(name: str) -> str:
-    """Leave only the parts of each word that match with or without its accents."""
+    """Blank out accented letters, which Flashpoint only matches with their accent."""
     return ACCENTED_LETTER_PATTERN.sub(" ", unicodedata.normalize("NFD", name))
 
 
@@ -313,8 +313,8 @@ class FlashpointHandler(MetadataHandler):
             log.debug(f"Could not find '{search_term}' on Flashpoint")
             return FlashpointRom(flashpoint_id=None)
 
-        # Find the best match. A closer title may sit on an unread page, so only an
-        # exact one is trusted then.
+        # When pages are left unread, a closer title may be on one of them, so only
+        # an exact match is accepted.
         game_names = [game["title"] for game in games]
         best_match, best_score = self.find_best_match(
             search_term,
