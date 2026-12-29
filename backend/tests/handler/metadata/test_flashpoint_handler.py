@@ -12,9 +12,11 @@ from tests.timezones import local_timezone
 
 from handler.metadata import flashpoint_handler
 from handler.metadata.flashpoint_handler import (
+    FLASHPOINT_SEARCH_RESULT_LIMIT,
     MAX_SEARCH_PAGES,
     FlashpointGame,
     FlashpointHandler,
+    blank_accented_letters,
     extract_flashpoint_metadata,
     to_plain_query,
 )
@@ -318,6 +320,34 @@ class TestGetRom:
         }
         assert api.requests == []
 
+    async def test_a_loose_match_is_refused_when_pages_are_left_unread(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.page_size = 1
+        api.search_results = [_api_game(title="DRUNK")] * MAX_SEARCH_PAGES
+        assert (await handler.get_rom("Run.swf", "browser"))["flashpoint_id"] == GAME_ID
+
+        api.search_results.append(_api_game(title="Run"))
+        assert await handler.get_rom("Run.swf", "browser") == {"flashpoint_id": None}
+
+    async def test_an_exact_match_is_kept_when_pages_are_left_unread(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.page_size = 1
+        api.search_results = [_api_game(title="Run")] * (MAX_SEARCH_PAGES + 1)
+
+        assert (await handler.get_rom("Run.swf", "browser"))["flashpoint_id"] == GAME_ID
+
+    async def test_an_accented_name_is_searched_without_its_accented_letters(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.search_results = [_api_game(title="Pokémon Tower Defense")]
+
+        rom = await handler.get_rom("Pokémon Tower Defense.swf", "browser")
+
+        assert api.queries[0]["query"] == "pok mon tower defense"
+        assert rom["flashpoint_id"] == GAME_ID
+
 
 class TestSearchGames:
     async def test_reads_past_the_first_page(
@@ -355,14 +385,29 @@ class TestSearchGames:
         ("pac-man", "pac-man"),
         ("what's inside the box?", "what's inside the box?"),
         ("tetris!", "tetris!"),
+        ('"#1 dad" fan:!club', "1 dad fan club"),
+        ("\u1112\u1161\u11ab", "\ud55c"),
     ],
 )
 def test_to_plain_query(search_term: str, query: str):
     assert to_plain_query(search_term) == query
 
 
+@pytest.mark.parametrize(
+    ("name", "blanked"),
+    [
+        ("Pokémon", "Pok mon"),
+        ("Poke\u0301mon", "Pok mon"),
+        ("Pokemon", "Pokemon"),
+        ("ドラえもん", " ラえもん"),
+    ],
+)
+def test_blank_accented_letters(name: str, blanked: str):
+    assert blank_accented_letters(name) == blanked
+
+
 class TestGetMatchedRomsByName:
-    async def test_returns_every_result(
+    async def test_returns_the_closest_titles_first(
         self, handler: FlashpointHandler, api: FakeFlashpoint
     ):
         other_id = "aaaaaaaa-0000-4000-8000-000000000000"
@@ -370,8 +415,22 @@ class TestGetMatchedRomsByName:
 
         roms = await handler.get_matched_roms_by_name("buddy.swf", "browser")
 
-        assert [rom["flashpoint_id"] for rom in roms] == [GAME_ID, other_id]
-        assert roms[0].get("url_cover") == _art("Logos")
+        assert [rom["flashpoint_id"] for rom in roms] == [other_id, GAME_ID]
+        assert roms[1].get("url_cover") == _art("Logos")
+
+    async def test_a_common_word_keeps_only_the_closest_titles(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.search_results = [
+            _api_game(title=f"Drunk {number}")
+            for number in range(FLASHPOINT_SEARCH_RESULT_LIMIT)
+        ]
+        api.search_results.append(_api_game(title="Run"))
+
+        roms = await handler.get_matched_roms_by_name("run", "browser")
+
+        assert len(roms) == FLASHPOINT_SEARCH_RESULT_LIMIT
+        assert roms[0].get("name") == "Run"
 
     async def test_other_platforms_are_not_searched(
         self, handler: FlashpointHandler, api: FakeFlashpoint

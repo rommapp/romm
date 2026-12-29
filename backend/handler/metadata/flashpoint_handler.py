@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from typing import Any, Final, NotRequired, TypedDict
 
 import pydash
@@ -15,12 +16,18 @@ from utils.html_text import html_to_text
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 
-from .base_handler import HTTPX_REQUEST_ERRORS, MetadataHandler
+from .base_handler import HTTPX_REQUEST_ERRORS, MetadataHandler, jarowinkler
 
 # The API caps a page at 100 games, sorted by title.
 MAX_SEARCH_PAGES: Final = 5
 
-QUERY_SYNTAX_PATTERN: Final = re.compile(r'[":=<>]|(?<!\S)[-#!@]+')
+# The manual search looks up cover art for every result it is given.
+FLASHPOINT_SEARCH_RESULT_LIMIT: Final[int] = 50
+
+QUERY_SYNTAX_PATTERN: Final = re.compile(r'[":=<>]|(?<![^\s":=<>])[-#!@]+')
+
+# Latin accents and Japanese voicing marks, after NFD decomposition.
+ACCENTED_LETTER_PATTERN: Final = re.compile(r".[\u0300-\u036f\u3099\u309a]+")
 
 
 class FlashpointPlatform(TypedDict):
@@ -76,7 +83,13 @@ class FlashpointRom(TypedDict):
 
 def to_plain_query(search_term: str) -> str:
     """Drop the characters Flashpoint reads as search operators."""
-    return " ".join(QUERY_SYNTAX_PATTERN.sub(" ", search_term).split())
+    composed = unicodedata.normalize("NFC", search_term)
+    return " ".join(QUERY_SYNTAX_PATTERN.sub(" ", composed).split())
+
+
+def blank_accented_letters(name: str) -> str:
+    """Leave only the parts of each word that match with or without its accents."""
+    return ACCENTED_LETTER_PATTERN.sub(" ", unicodedata.normalize("NFD", name))
 
 
 def parse_flashpoint_game(game_data: dict[str, Any]) -> FlashpointGame:
@@ -218,17 +231,30 @@ class FlashpointHandler(MetadataHandler):
         :param search_term: The search term to look for.
         :return: A list of FlashpointGame objects.
         """
+        games, _ = await self._search_pages(search_term)
+        return games
+
+    async def _search_pages(self, search_term: str) -> tuple[list[FlashpointGame], int]:
+        """
+        Search for games, reading up to `MAX_SEARCH_PAGES` pages.
+
+        Args:
+            search_term: The search term to look for.
+
+        Returns:
+            The games read and the total number of pages, read or not.
+        """
         query = to_plain_query(search_term)
         # An empty query matches the whole catalogue.
         if not query:
-            return []
+            return [], 0
 
         try:
             games, pages = await self._search_page(query)
             for page in range(2, min(pages, MAX_SEARCH_PAGES) + 1):
                 page_games, _ = await self._search_page(query, page=page)
                 games.extend(page_games)
-            return games
+            return games, pages
 
         except Exception as exc:
             log.error("Error searching Flashpoint API: %s", exc)
@@ -276,18 +302,25 @@ class FlashpointHandler(MetadataHandler):
         )
 
         # Search for games
-        games = await self.search_games(search_term)
+        games, pages = await self._search_pages(
+            self.normalize_search_term(
+                blank_accented_letters(fs_name_no_tags), remove_punctuation=False
+            )
+        )
 
         if not games:
             log.debug(f"Could not find '{search_term}' on Flashpoint")
             return FlashpointRom(flashpoint_id=None)
 
-        # Find the best match
+        # Find the best match. A closer title may sit on an unread page, so only an
+        # exact one is trusted then.
         game_names = [game["title"] for game in games]
         best_match, best_score = self.find_best_match(
             search_term,
             game_names,
-            min_similarity_score=self.min_similarity_score,
+            min_similarity_score=(
+                1.0 if pages > MAX_SEARCH_PAGES else self.min_similarity_score
+            ),
         )
 
         if best_match:
@@ -319,7 +352,7 @@ class FlashpointHandler(MetadataHandler):
         self, fs_name: str, platform_slug: str
     ) -> list[FlashpointRom]:
         """
-        Get ROM information by name from Flashpoint.
+        Get the closest titles to a name from Flashpoint, best first.
 
         Args:
             fs_name (str): The filesystem name of the ROM.
@@ -333,10 +366,20 @@ class FlashpointHandler(MetadataHandler):
         if platform_slug not in FLASHPOINT_PLATFORM_LIST:
             return []
 
-        search_term = fs_rom_handler.get_file_name_with_no_tags(fs_name)
-        search_term = self.normalize_search_term(search_term, remove_punctuation=False)
+        name = fs_rom_handler.get_file_name_with_no_tags(fs_name)
+        games = await self.search_games(
+            self.normalize_search_term(
+                blank_accented_letters(name), remove_punctuation=False
+            )
+        )
 
-        games = await self.search_games(search_term)
+        wanted = self.normalize_search_term(name)
+        games.sort(
+            key=lambda game: jarowinkler.similarity(
+                wanted, self.normalize_search_term(game["title"])
+            ),
+            reverse=True,
+        )
         return [
             FlashpointRom(
                 flashpoint_id=game["id"],
@@ -348,7 +391,7 @@ class FlashpointHandler(MetadataHandler):
                 ],
                 flashpoint_metadata=extract_flashpoint_metadata(game),
             )
-            for game in games
+            for game in games[:FLASHPOINT_SEARCH_RESULT_LIMIT]
         ]
 
     async def get_rom_by_id(self, flashpoint_id: str) -> FlashpointRom:
