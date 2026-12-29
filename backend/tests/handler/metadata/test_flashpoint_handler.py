@@ -1,5 +1,6 @@
 """Tests for the Flashpoint metadata handler."""
 
+import math
 from collections.abc import AsyncIterator
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
@@ -11,9 +12,11 @@ from tests.timezones import local_timezone
 
 from handler.metadata import flashpoint_handler
 from handler.metadata.flashpoint_handler import (
+    MAX_SEARCH_PAGES,
     FlashpointGame,
     FlashpointHandler,
     extract_flashpoint_metadata,
+    to_plain_query,
 )
 from utils.context import ctx_httpx_client
 
@@ -61,7 +64,7 @@ def _api_game(**overrides: Any) -> dict[str, Any]:
         "id": GAME_ID,
         "title": "Interactive Buddy",
         "originalDescription": "Poke the buddy.",
-        "platform": "Flash",
+        "primaryPlatform": "Flash",
         "library": "arcade",
         "series": "Buddy",
         "developer": "Shock Value",
@@ -86,6 +89,7 @@ class FakeFlashpoint:
     def __init__(self) -> None:
         self.requests: list[httpx2.Request] = []
         self.search_results: list[dict[str, Any]] = [_api_game()]
+        self.page_size = 100
         self.status = 200
         self.body: bytes | None = None
         self.error: Exception | None = None
@@ -96,9 +100,17 @@ class FakeFlashpoint:
             raise self.error
         if self.body is not None:
             return httpx2.Response(self.status, content=self.body)
-        if request.url.path == "/platforms":
-            return httpx2.Response(self.status, json=[{"id": 1, "name": "Flash"}])
-        return httpx2.Response(self.status, json=self.search_results)
+        page = int(request.url.params.get("page", 1))
+        start = (page - 1) * self.page_size
+        return httpx2.Response(
+            self.status,
+            json={
+                "total": len(self.search_results),
+                "pages": max(1, math.ceil(len(self.search_results) / self.page_size)),
+                "page": page,
+                "games": self.search_results[start : start + self.page_size],
+            },
+        )
 
     @property
     def queries(self) -> list[dict[str, str]]:
@@ -132,11 +144,11 @@ class TestRequest:
         self, handler: FlashpointHandler, api: FakeFlashpoint
     ):
         await handler._request(
-            handler.search_url, {"smartSearch": "buddy", "id": None, "filter": ""}
+            handler.search_url, {"query": "buddy", "limit": None, "nsfw": ""}
         )
 
         [request] = api.requests
-        assert dict(request.url.params) == {"smartSearch": "buddy"}
+        assert dict(request.url.params) == {"query": "buddy"}
 
     async def test_a_server_error_means_unavailable(
         self, handler: FlashpointHandler, api: FakeFlashpoint
@@ -188,7 +200,14 @@ class TestHeartbeat:
     async def test_an_empty_answer_is_down(
         self, handler: FlashpointHandler, api: FakeFlashpoint
     ):
-        api.body = b"[]"
+        api.search_results = []
+
+        assert not await handler.heartbeat()
+
+    async def test_a_body_that_is_not_json_is_down(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.body = b"<html>maintenance</html>"
 
         assert not await handler.heartbeat()
 
@@ -227,7 +246,9 @@ class TestGetRom:
 
         rom = await handler.get_rom("Interactive Buddy (2005).swf", "browser")
 
-        assert api.queries == [{"smartSearch": "interactive buddy", "filter": "false"}]
+        assert api.queries == [
+            {"query": "interactive buddy", "nsfw": "true", "page": "1"}
+        ]
         assert rom == {
             "flashpoint_id": GAME_ID,
             "name": "Interactive Buddy",
@@ -255,7 +276,9 @@ class TestGetRom:
     ):
         rom = await handler.get_rom(f"{GAME_ID}.swf", "browser")
 
-        assert api.queries == [{"id": GAME_ID, "filter": "false"}]
+        assert api.queries == [
+            {"query": f"id:{GAME_ID}", "nsfw": "true", "page": "1", "limit": "1"}
+        ]
         assert rom["flashpoint_id"] == GAME_ID
 
     async def test_a_weak_match_is_no_match(
@@ -294,6 +317,48 @@ class TestGetRom:
             "flashpoint_id": None
         }
         assert api.requests == []
+
+
+class TestSearchGames:
+    async def test_reads_past_the_first_page(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.page_size = 1
+        api.search_results = [_api_game(title="3D Tetris"), _api_game(title="Tetris")]
+
+        games = await handler.search_games("tetris")
+
+        assert [game["title"] for game in games] == ["3D Tetris", "Tetris"]
+
+    async def test_stops_at_the_page_limit(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        api.page_size = 1
+        api.search_results = [_api_game()] * (MAX_SEARCH_PAGES + 1)
+
+        assert len(await handler.search_games("run")) == MAX_SEARCH_PAGES
+        assert len(api.requests) == MAX_SEARCH_PAGES
+
+    async def test_a_term_of_only_operators_sends_nothing(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        assert await handler.search_games(" - ") == []
+        assert api.requests == []
+
+
+@pytest.mark.parametrize(
+    ("search_term", "query"),
+    [
+        ("duck life - treasure hunt", "duck life treasure hunt"),
+        ("fancy pants: world 2", "fancy pants world 2"),
+        ('"quoted" -demo #1 !go @home', "quoted demo 1 go home"),
+        ("pac-man", "pac-man"),
+        ("what's inside the box?", "what's inside the box?"),
+        ("tetris!", "tetris!"),
+    ],
+)
+def test_to_plain_query(search_term: str, query: str):
+    assert to_plain_query(search_term) == query
 
 
 class TestGetMatchedRomsByName:
@@ -336,6 +401,19 @@ class TestGetRomById:
         api.search_results = results
 
         assert await handler.get_rom_by_id(GAME_ID) == {"flashpoint_id": None}
+
+    async def test_an_uppercase_id_is_found(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        rom = await handler.get_rom_by_id(GAME_ID.upper())
+
+        assert rom["flashpoint_id"] == GAME_ID
+        assert api.queries[0]["query"] == f"id:{GAME_ID}"
+
+    async def test_part_of_an_id_is_no_match(
+        self, handler: FlashpointHandler, api: FakeFlashpoint
+    ):
+        assert await handler.get_rom_by_id(GAME_ID[:8]) == {"flashpoint_id": None}
 
     async def test_no_id_sends_nothing(
         self, handler: FlashpointHandler, api: FakeFlashpoint

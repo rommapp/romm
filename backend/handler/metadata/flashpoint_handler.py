@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Final, NotRequired, TypedDict
 
 import pydash
@@ -15,6 +16,11 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import HTTPX_REQUEST_ERRORS, MetadataHandler
+
+# The API caps a page at 100 games, sorted by title.
+MAX_SEARCH_PAGES: Final = 5
+
+QUERY_SYNTAX_PATTERN: Final = re.compile(r'[":=<>]|(?<!\S)[-#!@]+')
 
 
 class FlashpointPlatform(TypedDict):
@@ -68,6 +74,34 @@ class FlashpointRom(TypedDict):
     flashpoint_metadata: NotRequired[FlashpointMetadata]
 
 
+def to_plain_query(search_term: str) -> str:
+    """Drop the characters Flashpoint reads as search operators."""
+    return " ".join(QUERY_SYNTAX_PATTERN.sub(" ", search_term).split())
+
+
+def parse_flashpoint_game(game_data: dict[str, Any]) -> FlashpointGame:
+    return FlashpointGame(
+        id=game_data["id"],
+        title=game_data["title"],
+        original_description=game_data.get("originalDescription", ""),
+        platform=game_data.get("primaryPlatform", ""),
+        library=game_data.get("library", ""),
+        series=game_data.get("series", ""),
+        developer=game_data.get("developer", ""),
+        publisher=game_data.get("publisher", ""),
+        source=game_data.get("source", ""),
+        tags=game_data.get("tags", []),
+        date_added=game_data.get("dateAdded", ""),
+        date_modified=game_data.get("dateModified", ""),
+        play_mode=game_data.get("playMode", ""),
+        status=game_data.get("status", ""),
+        version=game_data.get("version", ""),
+        release_date=game_data.get("releaseDate", ""),
+        language=game_data.get("language", ""),
+        notes=game_data.get("notes", ""),
+    )
+
+
 def extract_flashpoint_metadata(game: FlashpointGame) -> FlashpointMetadata:
     released = parse_utc_timestamp(game.get("release_date"), ("%Y-%m-%d",))
     first_release_date = str(released) if released is not None else ""
@@ -98,8 +132,7 @@ class FlashpointHandler(MetadataHandler):
     """
 
     def __init__(self) -> None:
-        self.base_url = "https://db-api.unstable.life"
-        self.platforms_url = f"{self.base_url}/platforms"
+        self.base_url = "https://flashpointarchive.org/api"
         self.search_url = f"{self.base_url}/search"
         self.min_similarity_score: Final = 0.75
 
@@ -145,9 +178,35 @@ class FlashpointHandler(MetadataHandler):
 
     async def heartbeat(self) -> bool:
         async def probe() -> bool:
-            return bool(await self._request(self.platforms_url, {}))
+            games, _ = await self._search_page("", limit=1)
+            return bool(games)
 
         return await self._heartbeat("Flashpoint API", probe)
+
+    async def _search_page(
+        self, query: str, *, page: int = 1, limit: int | None = None
+    ) -> tuple[list[FlashpointGame], int]:
+        """
+        Fetch one page of search results.
+
+        :param query: The query, in Flashpoint's search syntax.
+        :param page: The page number, starting at 1.
+        :param limit: The page size, or None for the API's maximum.
+        :return: The games on the page and the total number of pages.
+        """
+        response = await self._request(
+            self.search_url,
+            {"query": query, "nsfw": "true", "page": page, "limit": limit},
+        )
+        if not isinstance(response, dict):
+            return [], 0
+
+        games = [
+            parse_flashpoint_game(game_data)
+            for game_data in response.get("games", [])
+            if isinstance(game_data, dict) and game_data.get("id")
+        ]
+        return games, response.get("pages", 1)
 
     async def search_games(self, search_term: str) -> list[FlashpointGame]:
         """
@@ -156,47 +215,17 @@ class FlashpointHandler(MetadataHandler):
         :param search_term: The search term to look for.
         :return: A list of FlashpointGame objects.
         """
+        query = to_plain_query(search_term)
+        # An empty query matches the whole catalogue.
+        if not query:
+            return []
+
         try:
-            response = await self._request(
-                self.search_url,
-                {
-                    "smartSearch": search_term,
-                    "filter": "false",
-                },
-            )
-
-            if not response:
-                return []
-
-            games_data = json.loads(response) if isinstance(response, str) else response
-
-            return [
-                FlashpointGame(
-                    {
-                        "id": game_data["id"],
-                        "title": game_data["title"],
-                        "original_description": game_data.get(
-                            "originalDescription", ""
-                        ),
-                        "platform": game_data.get("platform", ""),
-                        "library": game_data.get("library", ""),
-                        "series": game_data.get("series", []),
-                        "developer": game_data.get("developer", ""),
-                        "publisher": game_data.get("publisher", ""),
-                        "source": game_data.get("source", ""),
-                        "tags": game_data.get("tags", []),
-                        "date_added": game_data.get("dateAdded", ""),
-                        "date_modified": game_data.get("dateModified", ""),
-                        "play_mode": game_data.get("playMode", ""),
-                        "status": game_data.get("status", ""),
-                        "version": game_data.get("version", ""),
-                        "release_date": game_data.get("releaseDate", ""),
-                        "language": game_data.get("language", ""),
-                        "notes": game_data.get("notes", ""),
-                    }
-                )
-                for game_data in games_data
-            ]
+            games, pages = await self._search_page(query)
+            for page in range(2, min(pages, MAX_SEARCH_PAGES) + 1):
+                page_games, _ = await self._search_page(query, page=page)
+                games.extend(page_games)
+            return games
 
         except Exception as exc:
             log.error("Error searching Flashpoint API: %s", exc)
@@ -333,55 +362,13 @@ class FlashpointHandler(MetadataHandler):
             return FlashpointRom(flashpoint_id=None)
 
         try:
-            response = await self._request(
-                self.search_url,
-                {
-                    "id": flashpoint_id,
-                    "filter": "false",
-                },
-            )
-
-            if not response:
+            # Flashpoint's IDs are lowercase, and it matches any part of one.
+            flashpoint_id = flashpoint_id.strip().lower()
+            games, _ = await self._search_page(f"id:{flashpoint_id}", limit=1)
+            if not games or games[0]["id"] != flashpoint_id:
                 return FlashpointRom(flashpoint_id=None)
 
-            games_data = json.loads(response) if isinstance(response, str) else response
-            if (
-                not games_data
-                or not isinstance(games_data, list)
-                or len(games_data) == 0
-            ):
-                return FlashpointRom(flashpoint_id=None)
-
-            game_data = games_data[0]
-            if not isinstance(game_data, dict):
-                return FlashpointRom(flashpoint_id=None)
-
-            if not game_data["id"]:
-                return FlashpointRom(flashpoint_id=None)
-
-            game = FlashpointGame(
-                {
-                    "id": game_data["id"],
-                    "title": game_data["title"],
-                    "original_description": game_data["originalDescription"],
-                    "platform": game_data["platform"],
-                    "library": game_data["library"],
-                    "series": game_data["series"],
-                    "developer": game_data["developer"],
-                    "publisher": game_data["publisher"],
-                    "source": game_data["source"],
-                    "tags": game_data["tags"],
-                    "date_added": game_data["dateAdded"],
-                    "date_modified": game_data["dateModified"],
-                    "play_mode": game_data["playMode"],
-                    "status": game_data["status"],
-                    "version": game_data["version"],
-                    "release_date": game_data["releaseDate"],
-                    "language": game_data["language"],
-                    "notes": game_data["notes"],
-                }
-            )
-
+            game = games[0]
             return FlashpointRom(
                 flashpoint_id=game["id"],
                 name=game["title"],
