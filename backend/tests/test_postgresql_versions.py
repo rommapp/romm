@@ -23,21 +23,49 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Tags filled in from a workflow's matrix don't match. The matrix tests check those.
-IMAGE_PATTERN = re.compile(r"\bpostgres:(\w+)")
+# The second branch finds images with no tag, which mean `latest`.
+IMAGE_PATTERN = re.compile(
+    r"""\bpostgres:(\w+)|\bimage:[ ]*["']?(?:[\w.]+/)*postgres["']?[ ]*(?:[@#]|$)""",
+    re.MULTILINE,
+)
 
 # docker-compose.oidc.yml is left out because its PostgreSQL belongs to Authentik.
 DEV_COMPOSE_FILES = ("docker-compose.yml", "backend/docker-compose.test.yml")
 
 
 def _image_majors(path: Path) -> set[str]:
-    """The first part of each image tag in `path`, such as `19` or `latest`."""
-    return set(IMAGE_PATTERN.findall(path.read_text()))
+    """The first part of each image tag in `path`, such as `19` or `trixie`."""
+    return {tag or "latest" for tag in IMAGE_PATTERN.findall(path.read_text())}
 
 
 def _matrix(workflow: str, job: str) -> dict[str, Any]:
     config = yaml.safe_load((WORKFLOWS / workflow).read_text())
     matrix: dict[str, Any] = config["jobs"][job]["strategy"]["matrix"]
     return matrix
+
+
+@pytest.mark.parametrize(
+    "image, expected",
+    [
+        ("postgres:19", {"19"}),
+        ("postgres:19.0-alpine3.25", {"19"}),
+        ("postgres:19-trixie@sha256:0123", {"19"}),
+        ("docker.io/library/postgres:18-bookworm", {"18"}),
+        ("postgres:trixie", {"trixie"}),
+        ("postgres:latest", {"latest"}),
+        ("postgres", {"latest"}),
+        ('"postgres" # comment', {"latest"}),
+        ("postgres@sha256:0123", {"latest"}),
+        ("postgres:${{ matrix.postgres }}", set()),
+        ("postgres-exporter", set()),
+    ],
+)
+def test_image_majors_reads_every_tag_style(
+    tmp_path: Path, image: str, expected: set[str]
+) -> None:
+    compose = tmp_path / "compose.yml"
+    compose.write_text(f"services:\n  db:\n    image: {image}\n    ports: []\n")
+    assert _image_majors(compose) == expected
 
 
 def test_the_versions_are_in_order() -> None:
