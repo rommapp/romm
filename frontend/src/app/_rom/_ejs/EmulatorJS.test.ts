@@ -1,5 +1,4 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import mitt from "mitt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import type { SnapshotSchema } from "@/__generated__";
@@ -12,7 +11,6 @@ import {
 import type { DetailedRom } from "@/app/stores/roms";
 import { propOf } from "@/app/test-utils/propOf";
 import { createTestRouter } from "@/app/test-utils/router";
-import type { Events } from "@/app/types/emitter";
 import { saveFixture, stateFixture } from "@/app/utils/assets.fixtures";
 import { detailedRomFixture } from "@/app/utils/rom.fixtures";
 import { RAlert, RSelect, RSegmentedControl } from "@/lib";
@@ -361,33 +359,6 @@ describe("EmulatorJS window listeners", () => {
     } finally {
       Reflect.deleteProperty(navigator, "keyboard");
     }
-  });
-});
-
-describe("EmulatorJS emitter listeners", () => {
-  it("leaves no save or state listener behind when closed mid-load", async () => {
-    const emitter = mitt<Events>();
-    let resolveRom: (value: { data: DetailedRom }) => void = () => {};
-    mocks.getRom.mockReturnValue(
-      new Promise((resolve) => {
-        resolveRom = resolve;
-      }),
-    );
-    const wrapper = mount(EmulatorJS, {
-      shallow: true,
-      global: {
-        plugins: [createTestRouter()],
-        provide: { emitter },
-        stubs: { GameCover: GameCoverStub },
-      },
-    });
-
-    wrapper.unmount();
-    resolveRom({ data: ROM });
-    await flushPromises();
-
-    expect(emitter.all.get("saveSelected") ?? []).toHaveLength(0);
-    expect(emitter.all.get("stateSelected") ?? []).toHaveLength(0);
   });
 });
 

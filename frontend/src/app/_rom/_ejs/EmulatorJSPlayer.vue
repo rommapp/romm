@@ -1,14 +1,6 @@
 <script setup lang="ts">
-import type { Emitter } from "mitt";
 import { storeToRefs } from "pinia";
-import {
-  inject,
-  onBeforeUnmount,
-  onMounted,
-  onUnmounted,
-  ref,
-  watch,
-} from "vue";
+import { onBeforeUnmount, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import type {
@@ -18,6 +10,7 @@ import type {
   StateSchema,
 } from "@/__generated__";
 import { createRetryBackoff } from "@/app/_rom/Player/saveSync/retryBackoff";
+import LoadSaveStateDialog from "@/app/_rom/_ejs/LoadSaveStateDialog.vue";
 import {
   applyEjsGlobals,
   buildEjsConfig,
@@ -42,7 +35,6 @@ import {
   toArrayBuffer,
 } from "@/app/_rom/_ejs/emulatorJSRuntime";
 import { adaptPpssppSaves, ppssppSavesOf } from "@/app/_rom/_ejs/ppssppSaves";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar, type SnackbarTone } from "@/app/composables/useSnackbar";
 import { fetchOpenRooms } from "@/app/islands/netplay/api";
 import {
@@ -81,7 +73,6 @@ import storeHeartbeat from "@/app/stores/heartbeat";
 import storeLanguage from "@/app/stores/language";
 import storePlaying from "@/app/stores/playing";
 import storeRoms, { type DetailedRom } from "@/app/stores/roms";
-import type { Events } from "@/app/types/emitter";
 import { leaveFullscreen } from "@/app/utils/playerFullscreen";
 import { browserDeviceId } from "@/app/utils/saveSync/browserDevice";
 import { bytesEqual, saveContentHash } from "@/app/utils/saveSync/hash";
@@ -115,6 +106,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** A save picked mid-game that the core cannot restart into. */
   reloadWithSave: [save: SaveSchema];
+  /** Picked in the in-game Load dialog. */
+  saveSelected: [save: SaveSchema];
+  stateSelected: [state: StateSchema];
 }>();
 const romRef = ref<DetailedRom>(props.rom);
 let loadedSave: SaveSchema | null = props.save;
@@ -478,7 +472,6 @@ function stateApplied() {
   restoreVolume?.();
   restoreVolume = null;
 }
-const emitter = inject<Emitter<Events>>("emitter");
 const { playing, fullScreen } = storeToRefs(playingStore);
 const { selectedLanguage } = storeToRefs(languageStore);
 
@@ -545,8 +538,15 @@ onMounted(() => {
     userStorage.removeItem(`player:${romRef.value.id}:disc`);
   }
 });
-useEmitterEvent("saveSelected", (save) => void switchSave(save));
-useEmitterEvent("stateSelected", (state) => void loadState(state));
+const loadDialog = ref<InstanceType<typeof LoadSaveStateDialog> | null>(null);
+function onSavePicked(save: SaveSchema) {
+  emit("saveSelected", save);
+  void switchSave(save);
+}
+function onStatePicked(state: StateSchema) {
+  emit("stateSelected", state);
+  void loadState(state);
+}
 
 onBeforeUnmount(() => {
   disposed = true;
@@ -908,7 +908,7 @@ window.EJS_onLoadState = function () {
   window.EJS_emulator.pause();
   window.EJS_emulator.toggleFullscreen(false);
   refreshStaleRomAssets();
-  emitter?.emit("selectStateDialog", romRef.value);
+  loadDialog.value?.open(romRef.value);
 };
 
 async function saveStateFromMenu({
@@ -1088,6 +1088,11 @@ onUnmounted(() => {
 <template>
   <div id="game" />
   <div v-if="applyingState" class="ejs-state-cover" aria-hidden="true" />
+  <LoadSaveStateDialog
+    ref="loadDialog"
+    @save-selected="onSavePicked"
+    @state-selected="onStatePicked"
+  />
 </template>
 
 <style>

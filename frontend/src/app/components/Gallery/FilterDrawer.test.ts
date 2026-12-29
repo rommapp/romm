@@ -1,11 +1,23 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { defineComponent, nextTick } from "vue";
 import storeGalleryFilter from "@/app/stores/galleryFilter";
 import { NO_STATUS_FILTER } from "@/app/utils/romStatus";
 import FilterDrawer from "./FilterDrawer.vue";
 
 vi.mock("vue-i18n");
+
+const { openSmartCollection } = vi.hoisted(() => ({
+  openSmartCollection: vi.fn(),
+}));
+vi.mock("@/app/components/Gallery/CreateSmartCollectionDialog.vue", () => ({
+  default: defineComponent({
+    setup(_props, { expose }) {
+      expose({ open: openSmartCollection });
+    },
+    template: "<div />",
+  }),
+}));
 
 type SelectItem = { title: string; value: string };
 
@@ -15,7 +27,10 @@ function mountDrawer() {
     global: {
       stubs: {
         PlatformSelect: true,
-        RDrawer: { template: "<div><slot /><slot name='footer' /></div>" },
+        RDrawer: {
+          template:
+            "<div><slot name='header' /><slot /><slot name='footer' /></div>",
+        },
         RIcon: true,
         RSegmentedControl: true,
         RSelect: true,
@@ -120,5 +135,20 @@ describe("FilterDrawer rating filter", () => {
       .find((button) => button.text().includes("platform.reset-filters"))!
       .trigger("click");
     expect(filter.selectedRatingMin).toBeNull();
+  });
+});
+
+describe("FilterDrawer save as smart collection", () => {
+  it("closes the drawer and opens the dialog", async () => {
+    storeGalleryFilter().setSelectedFilterReleaseYears(1990, 1999);
+    const wrapper = mountDrawer();
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "collection.save-as-smart")!
+      .trigger("click");
+
+    expect(wrapper.emitted("update:modelValue")).toEqual([[false]]);
+    expect(openSmartCollection).toHaveBeenCalledOnce();
   });
 });

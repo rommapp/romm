@@ -8,7 +8,6 @@ import { computed, defineAsyncComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import DocsLink from "@/app/components/shared/DocsLink.vue";
 import PlatformSelect from "@/app/components/shared/PlatformSelect.vue";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
@@ -17,7 +16,7 @@ import storePlatforms from "@/app/stores/platforms";
 import { RButton, RDialog, RForm, RTextField } from "@/lib";
 import { useBreakpoint } from "@/lib/composables/useBreakpoint";
 
-// Pulls in ZXing (~700 KB); GlobalDialogs is mounted on every page.
+// Pulls in ZXing (~700 KB), so it loads when the scanner opens.
 const BarcodeScannerDialog = defineAsyncComponent(
   () => import("@/app/_platform/BarcodeScannerDialog.vue"),
 );
@@ -53,13 +52,13 @@ const canSubmit = computed(
   () => platformId.value != null && (name.value.trim() || upc.value.trim()),
 );
 
-const openHandler = (platform: Platform | null) => {
-  platformId.value = platform?.id ?? null;
+function open(platform: Platform) {
+  platformId.value = platform.id;
   name.value = "";
   upc.value = "";
   show.value = true;
-};
-useEmitterEvent("showAddPhysicalGameDialog", openHandler);
+}
+defineExpose({ open });
 
 function close() {
   show.value = false;

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 // v2 EmulatorJSCacheDialog: confirmation for clearing the EJS IndexedDB
-// caches (saves, states, and the 4.2.3 and nightly download caches). Emitter-driven.
+// caches (saves, states, and the 4.2.3 and nightly download caches).
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { RButton, RDialog, RIcon } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -11,10 +10,10 @@ defineOptions({ inheritAttrs: false });
 const { t } = useI18n();
 const show = ref(false);
 
-const openHandler = () => {
+function open() {
   show.value = true;
-};
-useEmitterEvent("openEmulatorJSCacheDialog", openHandler);
+}
+defineExpose({ open });
 
 function clearIndexDB() {
   window.indexedDB.deleteDatabase("/data/saves");

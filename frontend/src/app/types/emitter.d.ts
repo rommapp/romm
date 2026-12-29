@@ -1,12 +1,6 @@
-import type {
-  PermissionGroupSchema,
-  SaveSchema,
-  StateSchema,
-} from "@/__generated__";
+import type { PermissionGroupSchema } from "@/__generated__";
 import type { ClientTokenSchema } from "@/app/services/api/client-token";
-import type { Collection, SmartCollection } from "@/app/stores/collections";
-import type { Platform } from "@/app/stores/platforms";
-import type { DetailedRom, SimpleRom } from "@/app/stores/roms";
+import type { SimpleRom } from "@/app/stores/roms";
 import type { User } from "@/app/stores/users";
 
 export type SnackbarStatus = {
@@ -23,17 +17,11 @@ export type SnackbarStatus = {
 };
 
 export type Events = {
-  showDeletePlatformDialog: Platform;
-  showCreateCollectionDialog: null;
-  showCreateSmartCollectionDialog: null;
   /** Opens ManageCollectionsDialog with the given selection. */
   showManageCollectionsDialog: SimpleRom[];
   /** v2: fired by ManageCollectionsDialog when it closes, so the
    *  GameActionButton that opened it can drop its pinned-hover state. */
   closeManageCollectionsDialog: null;
-  showRemoveFromCollectionDialog: SimpleRom[];
-  showDeleteCollectionDialog: Collection;
-  showDeleteSmartCollectionDialog: SmartCollection;
   showMatchRomDialog: SimpleRom;
   /** v2: `rom` is optional; when provided, the dialog also fetches
    *  per-provider covers via `/search/roms` so the user can pick the
@@ -54,77 +42,27 @@ export type Events = {
   showLockFieldsDialog: { romIds: number[] } | { platformId: number };
   showCopyDownloadLinkDialog: string;
   showDeleteRomDialog: SimpleRom[];
-  showUploadRomDialog: Platform | null;
-  showAddPhysicalGameDialog: Platform | null;
-  showDeleteFirmwareDialog: FirmwareSchema[];
-  addFirmwareDialog: null;
-  showAddPlatformDialog: null;
-  showCreateFolderMappingDialog: null | {
-    fsSlug: string;
-    slug: string;
-    type: "alias" | "variant";
-  };
-  showDeleteFolderMappingDialog: {
-    fsSlug: string;
-    slug: string;
-    type: "alias" | "variant";
-  };
-  showCreateExclusionDialog: null;
   showCreateUserDialog: null;
   showCreateInviteLinkDialog: void;
   showEditUserDialog: User;
-  showDeleteUserDialog: User;
   // v2 permission administration. `null` opens the group form in create mode.
   showGroupFormDialog: PermissionGroupSchema | null;
-  showDeleteSavesDialog: {
-    rom: DetailedRom;
-    saves: SaveSchema[];
-  };
-  showDeleteStatesDialog: {
-    rom: DetailedRom;
-    states: StateSchema[];
-  };
-  addStatesDialog: DetailedRom;
-  addSavesDialog: DetailedRom;
-  toggleDrawer: null;
-  toggleDrawerRail: null;
   snackbarShow: SnackbarStatus;
   refreshDrawer: null;
   showLoadingDialog: {
     loading: boolean;
     scrim: boolean;
   };
-  openFabMenu: boolean;
-  filterRoms: null;
-  firmwareDrawerShow: null;
-  sortBarShow: null;
   // The QR dialog only reads SimpleRom fields (name, fs_name, extension)
   // and the NDS/download helpers all accept SimpleRom, so gallery surfaces
   // (which only ever hold SimpleRom) can trigger it too.
   showQRCodeDialog: SimpleRom;
   showInstallOnDeviceDialog: SimpleRom;
-  selectSaveDialog: DetailedRom;
-  selectStateDialog: DetailedRom;
-  saveSelected: SaveSchema;
-  openEmulatorJSCacheDialog: null;
-  stateSelected: StateSchema;
   showCreateClientTokenDialog: null;
   showEditClientTokenDialog: ClientTokenSchema;
   showRegenerateClientTokenDialog: ClientTokenSchema;
-  showDeleteClientTokenDialog: ClientTokenSchema;
   showAboutDialog: null;
   showChangelogDialog: null;
-  showNoteDialog: SimpleRom;
-  showDeleteManualDialog: {
-    rom: DetailedRom;
-    isPrimary: boolean;
-    fileId?: number | undefined;
-  };
-  showManualUploadTargetDialog: {
-    rom: DetailedRom;
-    files: File[];
-  };
-  playGame: number;
   // v2 only: generic confirmation dialog. Consumers go through
   // `useConfirm()`; the payload carries an id used to route the result
   // back via the matching `confirmResolved` event.

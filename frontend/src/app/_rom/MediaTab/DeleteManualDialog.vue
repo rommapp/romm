@@ -1,15 +1,12 @@
 <script setup lang="ts">
 // DeleteManualDialog: confirms removing the primary manual from a ROM or
-// a single manual file (multi-manual ROMs). The emitter payload picks the
-// scope.
+// a single manual file (multi-manual ROMs).
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useRomSync } from "@/app/composables/useRomSync";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import romApi from "@/app/services/api/rom";
 import type { DetailedRom } from "@/app/stores/roms";
-import type { Events } from "@/app/types/emitter";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RDialog, RIcon } from "@/lib";
 
@@ -25,13 +22,17 @@ const isPrimary = ref(false);
 const fileId = ref<number | undefined>(undefined);
 const deleting = ref(false);
 
-const handleShow = (payload: Events["showDeleteManualDialog"]) => {
+function open(payload: {
+  rom: DetailedRom;
+  isPrimary: boolean;
+  fileId?: number | undefined;
+}) {
   rom.value = payload.rom;
   isPrimary.value = payload.isPrimary;
   fileId.value = payload.fileId;
   show.value = true;
-};
-useEmitterEvent("showDeleteManualDialog", handleShow);
+}
+defineExpose({ open });
 
 async function deleteManual() {
   if (!rom.value || deleting.value) return;
