@@ -89,10 +89,10 @@ RUN cmake -B ./build-python -S . -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF &
 # Keep the version and both sums in sync with docker/Dockerfile.
 FROM alpine:${ALPINE_VERSION}@${ALPINE_DIGEST} AS rom-converto-fetch
 ARG TARGETARCH
-ARG ROM_CONVERTO_VERSION=v0.28.0
+ARG ROM_CONVERTO_VERSION=v0.29.0
 RUN case "${TARGETARCH}" in \
-        amd64) rc="linux-x64-musl"; sum="9b05100f65f2a7a6af63553575b25bfc0d43dd680aa0130aba581c216e3b2016" ;; \
-        arm64) rc="linux-arm64-musl"; sum="032d1ab95066469b57ea9b8aacb9becc737b8442223b05720db9dc504823177a" ;; \
+        amd64) rc="linux-x64-musl"; sum="62da740f11a09c609d0fa61d30847acf51ca8bc56332e991e8a1e70904b04711" ;; \
+        arm64) rc="linux-arm64-musl"; sum="89ba229e00df8d9b54fa38392f33c40e628dd035c90347a26b6d2750b001e7d3" ;; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     wget -qO /rom-converto \
