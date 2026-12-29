@@ -3,16 +3,13 @@ import { posix } from "node:path";
 
 const ROUTE_FOLDER = /^_[a-z]/;
 
-/** @param {string} name */
-export const isRouteFolder = (name) => ROUTE_FOLDER.test(name);
-
 /**
  * The innermost route folder around `file`.
  * @param {string} file
  */
 export function routeFolderOf(file) {
   const parts = posix.dirname(file).split("/");
-  const last = parts.findLastIndex(isRouteFolder);
+  const last = parts.findLastIndex((part) => ROUTE_FOLDER.test(part));
   return last < 0 ? null : parts.slice(0, last + 1).join("/");
 }
 
