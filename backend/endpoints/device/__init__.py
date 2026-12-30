@@ -18,6 +18,7 @@ from endpoints.responses.device import (
     DeviceSchema,
 )
 from handler.auth.constants import Scope
+from handler.auth.dependencies import assert_can_delete_own
 from handler.database import (
     db_client_token_handler,
     db_device_handler,
@@ -46,6 +47,7 @@ from models.device import (
     Device,
     SyncMode,
 )
+from models.permission import PermEntity
 from utils.auth import require_device, token_reaches_device
 from utils.client_tokens import record_token_event
 from utils.router import APIRouter
@@ -381,14 +383,18 @@ def update_device(
     [Scope.DEVICES_WRITE],
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller's permissions don't include deleting devices."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no device with this ID that it can see."
-        }
+        },
     },
 )
 async def delete_device(request: Request, device_id: str) -> None:
     """Delete a device and the client tokens bound to it."""
     require_device(request, device_id)
+    assert_can_delete_own(request, PermEntity.DEVICES)
 
     tokens = db_client_token_handler.get_tokens_by_device(device_id)
     db_device_handler.delete_device(device_id=device_id, user_id=request.user.id)

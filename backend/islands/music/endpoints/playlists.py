@@ -14,7 +14,7 @@ from exceptions.endpoint_exceptions import (
     MusicPlaylistPermissionError,
 )
 from handler.auth.constants import Scope
-from handler.auth.dependencies import get_permissions
+from handler.auth.dependencies import assert_can_delete_own, get_permissions
 from islands.music.db import db_music_handler
 from islands.music.endpoints.tracks import (
     MUSIC_PAGE_QUERY,
@@ -30,12 +30,16 @@ from models.music import (
     PLAYLIST_NAME_MAX_LENGTH,
     MusicPlaylist,
 )
+from models.permission import PermEntity
 from utils.router import APIRouter
 
 router = APIRouter(prefix="/music/playlists", tags=["music"])
 
 PLAYLIST_404 = {"description": "No playlist the caller can see has this ID."}
 NOT_OWNER_403 = {"description": "The playlist is public, but another user owns it."}
+DELETE_403 = {
+    "description": "The playlist is public, but another user owns it, or the caller's permissions don't include deleting playlists."
+}
 
 
 class MusicPlaylistCreateRequest(BaseModel):
@@ -181,7 +185,7 @@ def update_playlist(
     "/{id}",
     [Scope.PLAYLISTS_WRITE],
     responses={
-        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_403_FORBIDDEN: DELETE_403,
         status.HTTP_404_NOT_FOUND: PLAYLIST_404,
     },
 )
@@ -191,6 +195,7 @@ def delete_playlist(
 ) -> Response:
     """Delete one of your playlists."""
     _get_owned_playlist(request, id)
+    assert_can_delete_own(request, PermEntity.PLAYLISTS)
     db_music_handler.delete_playlist(id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

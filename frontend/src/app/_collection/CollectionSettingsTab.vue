@@ -36,6 +36,7 @@ import CollectionMosaic from "@/app/components/Collections/CollectionMosaic.vue"
 import type { Kind as CollectionKind } from "@/app/components/Collections/CollectionTile.vue";
 import DangerZone from "@/app/components/shared/DangerZone.vue";
 import VisibilitySwitch from "@/app/components/shared/VisibilitySwitch.vue";
+import { useCan } from "@/app/composables/useCan";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { useSnackbar } from "@/app/composables/useSnackbar";
 import collectionApi, {
@@ -110,7 +111,8 @@ const isOwner = computed(() => {
 const canEdit = computed(
   () => isOwner.value && auth.scopes.includes("collections.write"),
 );
-const canDelete = canEdit;
+const hasDeleteGrant = useCan("collection.delete");
+const canDelete = computed(() => canEdit.value && hasDeleteGrant.value);
 
 const dirty = computed(() => {
   const c = props.collection;

@@ -7,6 +7,7 @@ from pydantic import Field
 from decorators.auth import protected_route
 from endpoints.responses.base import BaseModel
 from handler.auth.constants import Scope
+from handler.auth.dependencies import assert_can_delete_own
 from islands.snapshots import retention
 from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.endpoints.snapshots import (
@@ -25,6 +26,7 @@ from islands.snapshots.responses import (
     build_channel_schemas,
 )
 from models.channel import CHANNEL_LABEL_MAX_LENGTH, Channel
+from models.permission import PermEntity
 from utils.router import APIRouter
 from utils.validation import QueryValues
 
@@ -290,9 +292,12 @@ def clear_held(
     [Scope.ASSETS_WRITE],
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller's permissions don't include deleting saves and states."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "No channel the caller owns and can see has this ID."
-        }
+        },
     },
 )
 async def delete_channel(
@@ -302,5 +307,6 @@ async def delete_channel(
     """Delete a channel. Its current and pinned snapshots stay as archival backups,
     except on a detached channel, whose ROM is gone, which keeps nothing."""
     channel = readable_channel_or_404(request, id, owner_only=True)
+    assert_can_delete_own(request, PermEntity.ASSETS)
     released = db_snapshot_handler.delete_channel(channel.id)
     await retention.discard_content(released)

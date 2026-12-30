@@ -15,7 +15,10 @@ from endpoints.responses.memory_cards import (
     UserMemoryCardSchema,
 )
 from handler.auth.constants import Scope
-from handler.auth.dependencies import get_rom_visibility_filter
+from handler.auth.dependencies import (
+    assert_can_delete_own,
+    get_rom_visibility_filter,
+)
 from handler.database import db_memory_card_handler, db_platform_handler
 from handler.filesystem import fs_asset_handler
 from handler.filesystem.assets_handler import build_asset_file_response
@@ -27,6 +30,7 @@ from models.assets import (
     MemoryCard,
     MemoryCardVersion,
 )
+from models.permission import PermEntity
 from utils.memory_cards import (
     MEMORY_CARD_MAX_BYTES,
     UnsafeCardArchive,
@@ -483,6 +487,9 @@ def update_memory_card_visibility(
         status.HTTP_400_BAD_REQUEST: {
             "description": "The request lists no memory cards."
         },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller's permissions don't include deleting memory cards."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "One of the IDs is not a memory card the caller owns, and no card is deleted."
         },
@@ -516,6 +523,7 @@ async def delete_memory_cards(
         (card_id, _visible_card_or_404(request, found.get(card_id), card_id))
         for card_id in cards
     ]
+    assert_can_delete_own(request, PermEntity.ASSETS)
 
     for card_id, card in owned:
         # The delete reports the archives that went with it, so the removal list

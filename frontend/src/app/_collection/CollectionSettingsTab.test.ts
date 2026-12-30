@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import collectionApi from "@/app/services/api/collection";
 import storeAuth from "@/app/stores/auth";
+import storePermissions from "@/app/stores/permissions";
 import { collectionFixture } from "@/app/utils/collection.fixtures";
 import { userFixture } from "@/app/utils/user.fixtures";
 import CollectionSettingsTab from "./CollectionSettingsTab.vue";
@@ -148,5 +149,28 @@ describe("CollectionSettingsTab cover preview", () => {
     wrapper.unmount();
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:1");
+  });
+});
+
+describe("CollectionSettingsTab delete", () => {
+  beforeEach(() => {
+    storeAuth().setCurrentUser(
+      userFixture({ id: 1, oauth_scopes: ["collections.write"] }),
+    );
+  });
+
+  it("is offered only with the delete grant", async () => {
+    const permissions = storePermissions();
+    permissions.grants = [
+      { action: "collection.edit", scope: { kind: "global" } },
+    ];
+    const wrapper = mountTab();
+    expect(wrapper.find("danger-zone-stub").exists()).toBe(false);
+
+    permissions.grants = [
+      { action: "collection.delete", scope: { kind: "global" } },
+    ];
+    await flushPromises();
+    expect(wrapper.find("danger-zone-stub").exists()).toBe(true);
   });
 });

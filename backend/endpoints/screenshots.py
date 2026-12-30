@@ -9,6 +9,7 @@ from decorators.auth import protected_route
 from endpoints.responses.assets import ScreenshotSchema
 from handler.auth.constants import Scope
 from handler.auth.dependencies import (
+    assert_can_delete_own,
     assert_rom_visible,
     owned_rom_asset_or_404,
     visible_rom_or_404,
@@ -20,6 +21,7 @@ from handler.scan_handler import scan_screenshot
 from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
+from models.permission import PermEntity
 from utils.media_types import (
     SCREENSHOT_UPLOAD_EXTENSIONS,
     is_allowed_screenshot_upload,
@@ -215,9 +217,12 @@ async def update_screenshot(
     "/{id}",
     [Scope.ASSETS_WRITE],
     responses={
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller's permissions don't include deleting screenshots."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no screenshot with this ID that it can see."
-        }
+        },
     },
 )
 async def delete_screenshot(
@@ -228,6 +233,7 @@ async def delete_screenshot(
     screenshot = owned_rom_asset_or_404(
         request, db_screenshot_handler.get_screenshot_by_id(id), "Screenshot not found"
     )
+    assert_can_delete_own(request, PermEntity.ASSETS)
 
     try:
         await fs_asset_handler.remove_file(file_path=screenshot.full_path)

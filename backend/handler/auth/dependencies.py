@@ -11,6 +11,7 @@ Typical use inside a handler::
     assert_can(perms, PermEntity.ROMS, PermAction.DELETE)          # library-wide
     assert_can(perms, PermEntity.COLLECTIONS, PermAction.WRITE,
                owner_id=collection.user_id)                        # own-data ok
+    assert_can_delete_own(request, PermEntity.COLLECTIONS)         # own-data delete
 """
 
 from __future__ import annotations
@@ -83,6 +84,20 @@ def assert_can(
 ) -> None:
     """Raise 403 unless ``perms`` may perform ``action`` on ``entity``."""
     if not can_access(perms, entity, action, owner_id=owner_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions",
+        )
+
+
+def can_delete_own(perms: ResolvedPermissions, entity: PermEntity) -> bool:
+    """Whether ``perms`` holds the grant to delete ``entity`` rows its user owns."""
+    return perms.allows(entity, PermAction.DELETE, owned=True)
+
+
+def assert_can_delete_own(request: Request, entity: PermEntity) -> None:
+    """Raise 403 unless the user may delete an ``entity`` row already checked as theirs."""
+    if not can_delete_own(get_permissions(request), entity):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient permissions",

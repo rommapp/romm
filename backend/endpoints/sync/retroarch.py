@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from handler.assets.store import remove_save
 from handler.auth.constants import Scope
-from handler.auth.dependencies import get_permissions
+from handler.auth.dependencies import can_delete_own, get_permissions
 from handler.auth.permissions import ResolvedPermissions
 from handler.database import (
     db_screenshot_handler,
@@ -36,6 +36,7 @@ from logger.formatter import BLUE
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.assets import Save, Screenshot, State
+from models.permission import PermEntity
 from models.rom import Rom
 from models.user import User
 from utils.filesystem import check_filename_length, sanitize_filename
@@ -810,6 +811,9 @@ async def retroarch_sync_delete(request: Request, file_path: str) -> Response:
     denied = _authorize(request, Scope.ASSETS_WRITE)
     if denied:
         return denied
+    perms = await asyncio.to_thread(get_permissions, request)
+    if not can_delete_own(perms, PermEntity.ASSETS):
+        return _empty(status.HTTP_403_FORBIDDEN)
 
     # RetroArch's non-destructive mode MOVEs a file under `deleted/`: it is backed
     # up there, then dropped, as keeping the row would push it back on next sync.

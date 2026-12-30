@@ -22,6 +22,7 @@ from handler.assets.store import (
 )
 from handler.auth.constants import Scope
 from handler.auth.dependencies import (
+    assert_can_delete_own,
     get_rom_visibility_filter,
     owned_rom_asset_or_404,
     owned_rom_assets_or_404,
@@ -43,6 +44,7 @@ from logger.formatter import highlight as hl
 from logger.logger import log
 from models.assets import EMULATOR_MAX_LENGTH, EMULATOR_VERSION_MAX_LENGTH, State
 from models.base import FILE_NAME_MAX_LENGTH
+from models.permission import PermEntity
 from utils.assets import normalize_asset_labels
 from utils.auth import DEVICE_WRITE_FORBIDDEN, resolve_device
 from utils.router import APIRouter, RomIdQuery
@@ -536,6 +538,9 @@ async def rename_state(
     [Scope.ASSETS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {"description": "The list of states is empty."},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller's permissions don't include deleting states."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no state that it can see with one of the given IDs."
         },
@@ -566,6 +571,7 @@ async def delete_states(
     )
     # Resolved up front, so a bad id fails the batch before anything is removed.
     owned = owned_rom_assets_or_404(request, states, found, "State")
+    assert_can_delete_own(request, PermEntity.ASSETS)
     await asyncio.to_thread(assert_backups, owned)
     for state in owned:
         affected_rom_ids.add(state.attached_rom_id)
