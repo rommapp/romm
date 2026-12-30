@@ -50,8 +50,9 @@ export function keepDosArchiveWhole(emulator: DosArchiveEmulator): void {
     if (!onFile || !isMountable(zipEntryNames(data))) {
       return checkCompression(data, message, onFile);
     }
-    // The core recognises an archive by its extension, which a folder's URL lacks.
-    const name = emulator.getBaseFileName(true);
+    // The core shows this name and keeps the game's progress under it. It also
+    // recognises an archive by its extension, which a folder's URL lacks.
+    const name = decodeURIComponent(emulator.getBaseFileName(true));
     onFile(/\.zip$/i.test(name) ? name : `${name}.zip`, data);
     return {};
   };

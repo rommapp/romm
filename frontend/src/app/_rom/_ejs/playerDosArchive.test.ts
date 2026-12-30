@@ -45,6 +45,13 @@ describe("keepDosArchiveWhole", () => {
     expect(await filesFor(data)).toEqual([["Game.zip", data]]);
   });
 
+  it("decodes the name, which comes from the URL", async () => {
+    const data = zip("GAME.EXE");
+    expect(await filesFor(data, { name: "100%25%20Game.zip" })).toEqual([
+      ["100% Game.zip", data],
+    ]);
+  });
+
   it("names a folder's download so the core reads it as a ZIP", async () => {
     const data = zip("GAME.EXE");
     expect(await filesFor(data, { name: "Game" })).toEqual([

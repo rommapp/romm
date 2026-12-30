@@ -1,5 +1,6 @@
 // @ts-check
 import noColorLiteral from "./rules/no-color-literal.js";
+import noDoubleCast from "./rules/no-double-cast.js";
 import noDynamicMdiName from "./rules/no-dynamic-mdi-name.js";
 import noLayoutMediaQuery from "./rules/no-layout-media-query.js";
 import noPrivateRouteImport from "./rules/no-private-route-import.js";
@@ -12,6 +13,7 @@ export default {
   meta: { name: "eslint-plugin-romm" },
   rules: {
     "no-color-literal": noColorLiteral,
+    "no-double-cast": noDoubleCast,
     "no-dynamic-mdi-name": noDynamicMdiName,
     "no-layout-media-query": noLayoutMediaQuery,
     "no-private-route-import": noPrivateRouteImport,
