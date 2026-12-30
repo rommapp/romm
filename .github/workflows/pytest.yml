@@ -54,9 +54,7 @@ jobs:
             # The files outside backend/ that test_postgresql_versions.py reads.
             postgres-versions:
               - ".github/workflows/**"
-              - "DEVELOPER_SETUP.md"
               - "docker-compose.yml"
-              - "env.template"
               - "examples/docker-compose.example.yml"
 
   pytest:

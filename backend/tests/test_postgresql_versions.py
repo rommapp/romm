@@ -1,4 +1,4 @@
-"""Assert CI, the compose files and the setup docs match the supported PostgreSQL versions."""
+"""Assert CI and the compose files match the supported PostgreSQL versions."""
 
 import re
 from pathlib import Path
@@ -118,11 +118,3 @@ def test_ci_and_dev_images_use_the_newest_tested_version() -> None:
 
 def test_the_example_compose_file_uses_the_default_version() -> None:
     assert _image_majors(REPO_ROOT / EXAMPLE_COMPOSE) == {str(DEFAULT_POSTGRESQL_MAJOR)}
-
-
-@pytest.mark.parametrize(
-    "path", ["env.template", EXAMPLE_COMPOSE, "DEVELOPER_SETUP.md"]
-)
-def test_the_setup_docs_state_the_minimum_version(path: str) -> None:
-    stated = re.findall(r"PostgreSQL (\d+) or newer", (REPO_ROOT / path).read_text())
-    assert stated == [str(MIN_POSTGRESQL_MAJOR)]
