@@ -61,7 +61,7 @@ GOG_INFO_FILE_MAX_SIZE: Final[int] = 64 * 1024
 GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNORECASE)
 GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_(.+)\.sh$", re.IGNORECASE)
 # Newer Linux and macOS installers: <slug>_<version>.sh and <slug>_<lang>_<version>.pkg.
-# Other publishers use such names too, so the folder's title can't confirm these.
+# Other publishers use such names too, so a folder title alone can't confirm a match.
 GOG_UNMARKED_INSTALLER_REGEX: Final = re.compile(
     r"^(?!dlc_)(.+_v?\d.*)\.(?:sh|pkg)$", re.IGNORECASE
 )
@@ -143,7 +143,7 @@ GOG_INSTALLER_LANGUAGES: Final = frozenset(
     }
 )
 _GOG_INSTALLER_MARK: Final[str] = "gog"
-# Installer names keep a trademark sign as letters (dungeon_keepertm_2).
+# Installer names spell a trademark sign as "tm" (dungeon_keepertm_2).
 _TRADEMARK_LETTERS: Final = re.compile(r"(?<=\w{3})tm\b")
 # After a language, a version may be written with underscores (1_7_, v2_01).
 _UNDERSCORED_VERSION_TOKEN: Final = re.compile(r"^v?\d")
@@ -301,7 +301,7 @@ def _can_follow_slug(tokens: list[str]) -> bool:
         token.isdigit() or token.startswith("(") for token in tokens[1:]
     ):
         return True
-    # Newer Linux builds write 1.6.12 build 35269 as 1_6_12_35269.
+    # Newer Linux builds write version 1.6.12, build 35269, as 1_6_12_35269.
     if _BUILD_NUMBER_TOKEN.match(tokens[-1]) and all(
         map(_UNDERSCORED_VERSION_TOKEN.match, tokens)
     ):
@@ -335,7 +335,7 @@ def _split_installer_stem(stem: str) -> tuple[str, bool]:
 
 
 def _cut_off_sequel(stem: str, sequels: set[int]) -> int | None:
-    """The one of `sequels` that `_split_installer_stem` took for a version's start."""
+    """The number in `sequels` that `_split_installer_stem` read as a version's start."""
     title, _ = _split_installer_stem(stem)
     version = _slug_tokens(stem)[len(title.split()) :]
     if version and version[0].isdecimal() and int(version[0]) in sequels:
@@ -459,7 +459,7 @@ class GogHandler(MetadataHandler):
         return await self._heartbeat("GOG API", probe)
 
     async def get_rom(self, rom: Rom, fs_name: str, files: Sequence[RomFile]) -> GogRom:
-        """Match a ROM to a GOG product by its tag, installed files, title or installer.
+        """Match a ROM to a GOG product by tag, installed files, title or installer name.
 
         Args:
             rom: The ROM the match is for, whose media folder the logo goes in.
@@ -506,7 +506,7 @@ class GogHandler(MetadataHandler):
         )
         for slug_title in list(slug_titles)[:GOG_INSTALLER_TITLE_LIMIT]:
             titles.setdefault(slug_title)
-            # The catalog can miss a game searched with its edition's name.
+            # The catalog search can miss a game when the term includes its edition.
             edition_key = self._edition_key(slug_title)
             if edition_key != self._title_key(slug_title):
                 titles.setdefault(edition_key)
@@ -769,7 +769,7 @@ class GogHandler(MetadataHandler):
     def _slug_match(
         installer_stem: str, products: list[GogCatalogProduct]
     ) -> GogCatalogProduct | None:
-        """The product with the longest slug the installer is named after."""
+        """The product with the longest slug that the installer is named after."""
         return max(
             (
                 product

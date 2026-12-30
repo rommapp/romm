@@ -1,4 +1,4 @@
-"""Compare GOG matching in this checkout with another revision's, on a file list."""
+"""Compare the GOG matches of this checkout and another revision for a file list."""
 
 # Usage (from backend/): PYTHONPATH=. uv run python tools/compare_gog_matching.py \
 #     <file list> [baseline revision, default origin/master]
@@ -32,7 +32,7 @@ MAX_CONCURRENT_SEARCHES = 4
 
 
 class CachedSearch(GogService):
-    """The store search, asked once per term and shared by both revisions."""
+    """A store search that runs once per term and shares its results between revisions."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -89,7 +89,7 @@ def matcher(module: ModuleType, service: CachedSearch) -> gog_handler.GogHandler
     async def matched_id(_rom: Rom | None, gog_id: int) -> gog_handler.GogRom:
         return gog_handler.GogRom(gog_id=gog_id)
 
-    # The ID is all that is compared, so the product is not fetched.
+    # Only the IDs are compared, so the product is not fetched.
     handler.get_rom_by_id = matched_id  # type: ignore[assignment, method-assign]
     return handler
 
