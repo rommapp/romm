@@ -23,7 +23,7 @@ async function loadChain(props: Props): Promise<string[]> {
 }
 
 describe("PlatformIcon source", () => {
-  it("prefers the shipped svg for the canonical slug", async () => {
+  it("uses the canonical slug when no icon ships for the folder", async () => {
     await expect(
       loadChain({ slug: "dc", fsSlug: "dreamcast" }),
     ).resolves.toEqual([
@@ -35,6 +35,15 @@ describe("PlatformIcon source", () => {
   it("uses the shipped ico when no svg ships", async () => {
     await expect(loadChain({ slug: "saturn" })).resolves.toEqual([
       "/assets/platforms/saturn.ico",
+      "/assets/platforms/default.svg",
+    ]);
+  });
+
+  it("prefers the icon shipped for a mapped folder", async () => {
+    await expect(
+      loadChain({ slug: "n64", fsSlug: "n64-underground" }),
+    ).resolves.toEqual([
+      "/assets/platforms/n64-underground.svg",
       "/assets/platforms/default.svg",
     ]);
   });

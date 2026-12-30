@@ -8,6 +8,7 @@
 export type MusicPlatformFacetSchema = {
     id: number;
     slug: string;
+    fs_slug: string;
     name: string;
     count: number;
 };

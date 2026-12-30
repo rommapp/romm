@@ -248,6 +248,7 @@ useIntervalFn(() => {
         <div class="r-widget-anniv__platform">
           <CachedPlatformIcon
             :slug="current.platform_slug"
+            :fs-slug="current.platform_fs_slug"
             :name="current.platform_display_name"
             :size="14"
           />

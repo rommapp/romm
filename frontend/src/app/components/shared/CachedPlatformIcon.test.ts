@@ -16,6 +16,16 @@ describe("CachedPlatformIcon", () => {
     );
   });
 
+  it("prefers the icon shipped for a mapped folder", () => {
+    const wrapper = mount(CachedPlatformIcon, {
+      props: { slug: "n64", fsSlug: "n64-underground" },
+    });
+
+    expect(wrapper.find("img").attributes("src")).toBe(
+      "/assets/platforms/n64-underground.svg",
+    );
+  });
+
   it("goes straight to the default when nothing ships", () => {
     const wrapper = mount(CachedPlatformIcon, {
       props: { slug: "not-a-platform" },

@@ -47,6 +47,7 @@ class ActivityEntry(TypedDict):
     rom_cover_path: str  # small cover path, may be empty
     screenshot_path: str  # "where they are" image (save/title/screenshot), may be empty
     platform_slug: str
+    platform_fs_slug: str
     platform_name: str
     device_id: str
     device_type: str  # "web", "grout", "argosy-launcher", "streaming", etc.
@@ -130,6 +131,7 @@ class ActivityHandler:
             rom_cover_path=rom.path_cover_s or "",
             screenshot_path=continue_playing_screenshot(rom, latest_save) or "",
             platform_slug=platform.slug if platform else "",
+            platform_fs_slug=platform.fs_slug if platform else "",
             platform_name=((platform.custom_name or platform.name) if platform else ""),
             device_id=device_id,
             device_type=device_type or "web",

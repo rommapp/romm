@@ -11,6 +11,7 @@ export type ActivityEntrySchema = {
     rom_cover_path?: string;
     screenshot_path?: string;
     platform_slug: string;
+    platform_fs_slug?: string;
     platform_name: string;
     device_id: string;
     device_type: string;

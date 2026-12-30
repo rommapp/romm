@@ -592,6 +592,7 @@ function onRowPointerDown(e: PointerEvent) {
           <PlatformIcon
             v-if="platformMeta?.slug"
             :slug="platformMeta.slug"
+            :fs-slug="platformMeta.fs_slug"
             :size="24"
           />
           <span class="game-list-row__platform-name">

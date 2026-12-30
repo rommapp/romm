@@ -228,6 +228,7 @@ async function cleanupAll() {
             <span v-if="platform" class="r-missing-fw__row-platform">
               <CachedPlatformIcon
                 :slug="platform.slug"
+                :fs-slug="platform.fs_slug"
                 :name="platform.display_name"
                 :size="16"
               />

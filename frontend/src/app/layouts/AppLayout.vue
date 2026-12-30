@@ -37,6 +37,7 @@ import socket from "@/app/services/socket";
 import storeCollections from "@/app/stores/collections";
 import storePlatforms from "@/app/stores/platforms";
 import storePlaying from "@/app/stores/playing";
+import { platformIconSlug } from "@/app/utils/platformIcons";
 import { installQueryNavigationGuard } from "@/app/utils/routeQuery";
 import { installBreakpointAttribute } from "@/lib/composables/useBreakpoint";
 import { useInputModality } from "@/lib/composables/useInputModality";
@@ -143,10 +144,18 @@ onMounted(() => {
   // blob cache is ready by the time any picker / table renders.
   if (platformsStore.allPlatforms.length === 0) {
     void platformsStore.fetchPlatforms().then(() => {
-      prefetchPlatformIcons(platformsStore.allPlatforms.map((p) => p.slug));
+      prefetchPlatformIcons(
+        platformsStore.allPlatforms.map((p) =>
+          platformIconSlug(p.slug, p.fs_slug),
+        ),
+      );
     });
   } else {
-    prefetchPlatformIcons(platformsStore.allPlatforms.map((p) => p.slug));
+    prefetchPlatformIcons(
+      platformsStore.allPlatforms.map((p) =>
+        platformIconSlug(p.slug, p.fs_slug),
+      ),
+    );
   }
 
   // Hydrate the streaming config so `containerForPlatform` resolves and
