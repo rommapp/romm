@@ -534,6 +534,21 @@ class TestHeroes:
             "url_cover": "https://g/cover.png",
         }
 
+    async def test_a_failed_hero_request_keeps_the_match_and_cover(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        handler, fake = matched
+        monkeypatch.setattr(
+            fake, "get_heroes_for_game", AsyncMock(side_effect=TimeoutError)
+        )
+        expected = {"sgdb_id": 7, "url_cover": "https://g/cover.png"}
+
+        assert await handler.get_rom_by_id(7) == expected
+        assert await handler.get_details_by_names(["Half-Life"]) == expected
+
 
 async def test_heroes_are_requested_with_the_content_filters(
     monkeypatch: pytest.MonkeyPatch,

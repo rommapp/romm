@@ -169,20 +169,25 @@ class SGDBBaseHandler(MetadataHandler):
         return SGDBRom(sgdb_id=None)
 
     async def _get_hero_url(self, game_id: int) -> str | None:
-        """The game's best hero, or None when heroes aren't among the media to download."""
+        """The game's best hero, or None when it has none, the request fails or heroes are off."""
         from handler.metadata.ss_handler import get_preferred_media_types
 
         if MetadataMediaType.HERO not in get_preferred_media_types():
             return None
 
-        heroes = await self.sgdb_service.get_heroes_for_game(
-            game_id,
-            dimensions=tuple(SGDBHeroDimension),
-            types=(SGDBType.STATIC,),
-            is_nsfw=False,
-            is_humor=False,
-            is_epilepsy=False,
-        )
+        # A failed hero request must not cost the match and cover already found.
+        try:
+            heroes = await self.sgdb_service.get_heroes_for_game(
+                game_id,
+                dimensions=tuple(SGDBHeroDimension),
+                types=(SGDBType.STATIC,),
+                is_nsfw=False,
+                is_humor=False,
+                is_epilepsy=False,
+            )
+        except Exception as e:
+            log.warning(f"Failed to fetch SteamGridDB heroes for game {game_id}: {e}")
+            return None
         # Locked heroes serve a DMCA takedown placeholder, as locked grids do.
         return next(
             (hero["url"] for hero in heroes if hero["url"] and not hero.get("lock")),
