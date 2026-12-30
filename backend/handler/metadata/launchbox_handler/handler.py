@@ -61,6 +61,49 @@ class LaunchboxHandler(MetadataHandler):
     def get_platform(self, slug: str) -> LaunchboxPlatform:
         return get_platform(slug)
 
+    async def _get_remote_for_local(
+        self, local: dict[str, str], platform_slug: str
+    ) -> dict[str, Any] | None:
+        """Find the cloud entry for a local one by its database id, or else by its title."""
+        remote: dict[str, Any] | None = None
+        if database_id := safe_int(local.get("DatabaseID")):
+            remote = await self._remote.get_by_id(database_id)
+
+        if remote is None:
+            local_title = (local.get("Title") or "").strip()
+            if local_title:
+                remote = await self._remote.get_rom(local_title, platform_slug)
+
+        return remote
+
+    async def _build_local_rom(
+        self,
+        local: dict[str, str],
+        remote: dict[str, Any] | None,
+        fs_name: str,
+        platform_slug: str,
+        *,
+        remote_enabled: bool,
+    ) -> LaunchboxRom:
+        remote_images = await self._remote.fetch_images(
+            remote=remote, remote_enabled=remote_enabled
+        )
+        media_req = local_media_req(
+            platform_name=get_platform(platform_slug).get("name"),
+            fs_name=fs_name,
+            local=local,
+            remote=remote,
+            remote_images=remote_images,
+            remote_enabled=remote_enabled,
+        )
+        return build_rom(
+            local=local,
+            remote=remote,
+            launchbox_id=safe_int(local.get("DatabaseID"))
+            or (remote.get("DatabaseID") if remote else None),
+            media_req=media_req,
+        )
+
     async def get_rom(
         self,
         fs_name: str,
@@ -74,39 +117,18 @@ class LaunchboxHandler(MetadataHandler):
         if not self.is_enabled():
             return fallback_rom
 
-        local = await self._local.get_rom(fs_name, platform_slug)
+        local = await self._local.get_rom(fs_name, platform_slug, loose=False)
 
         remote_available = remote_enabled and await self.is_remote_store_populated()
 
         if local is not None:
-            launchbox_id_local = safe_int(local.get("DatabaseID"))
-            remote: dict[str, Any] | None = None
-            if remote_available:
-                if launchbox_id_local:
-                    remote = await self._remote.get_by_id(launchbox_id_local)
-
-                if remote is None:
-                    local_title = (local.get("Title") or "").strip()
-                    if local_title:
-                        remote = await self._remote.get_rom(local_title, platform_slug)
-            platform_name = get_platform(platform_slug).get("name")
-            remote_images = await self._remote.fetch_images(
-                remote=remote, remote_enabled=remote_available
+            remote = (
+                await self._get_remote_for_local(local, platform_slug)
+                if remote_available
+                else None
             )
-            media_req = local_media_req(
-                platform_name=platform_name,
-                fs_name=fs_name,
-                local=local,
-                remote=remote,
-                remote_images=remote_images,
-                remote_enabled=remote_available,
-            )
-            return build_rom(
-                local=local,
-                remote=remote,
-                launchbox_id=launchbox_id_local
-                or (remote.get("DatabaseID") if remote else None),
-                media_req=media_req,
+            return await self._build_local_rom(
+                local, remote, fs_name, platform_slug, remote_enabled=remote_available
             )
 
         launchbox_id_from_tag = tag_id_from_filename(LAUNCHBOX_TAG_REGEX, fs_name)
@@ -126,8 +148,14 @@ class LaunchboxHandler(MetadataHandler):
                     f"LaunchBox ID {launchbox_id_from_tag} from filename tag not found in LaunchBox"
                 )
 
+        loose_local = await self._local.get_rom(fs_name, platform_slug)
+
         if not remote_available:
-            return fallback_rom
+            if loose_local is None:
+                return fallback_rom
+            return await self._build_local_rom(
+                loose_local, None, fs_name, platform_slug, remote_enabled=False
+            )
 
         # LaunchBox indexes the filenames its own dumps use, so try that before
         # rewriting the name into something the title index might accept.
@@ -165,6 +193,17 @@ class LaunchboxHandler(MetadataHandler):
                 fallback_rom = LaunchboxRom(launchbox_id=None, name=search_term)
 
             index_entry = await self._remote.get_rom(search_term, platform_slug)
+
+        # A loose local match can be a similarly named game ("Sorcery+" for
+        # "Sorcery"), so a cloud match on a different game wins.
+        if loose_local is not None:
+            remote = await self._get_remote_for_local(loose_local, platform_slug)
+            if index_entry is None or (
+                remote and remote["DatabaseID"] == index_entry["DatabaseID"]
+            ):
+                return await self._build_local_rom(
+                    loose_local, remote, fs_name, platform_slug, remote_enabled=True
+                )
 
         if not index_entry:
             return fallback_rom

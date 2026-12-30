@@ -12,6 +12,8 @@ LAUNCHBOX_METADATA_TABLE: Final[str] = "metadata"
 LAUNCHBOX_NAME_TABLE: Final[str] = "names"
 LAUNCHBOX_ALTERNATE_NAME_TABLE: Final[str] = "alternate_names"
 LAUNCHBOX_FOLDED_NAME_TABLE: Final[str] = "folded_names"
+LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE: Final[str] = "folded_alternate_names"
+LAUNCHBOX_LONG_VOWEL_NAME_TABLE: Final[str] = "long_vowel_names"
 LAUNCHBOX_IMAGE_TABLE: Final[str] = "images"
 LAUNCHBOX_MAME_TABLE: Final[str] = "mame"
 LAUNCHBOX_FILES_TABLE: Final[str] = "files"
@@ -19,12 +21,14 @@ LAUNCHBOX_FILES_TABLE: Final[str] = "files"
 LAUNCHBOX_METADATA_STORE: Final[DumpStore] = DumpStore(
     Path(METADATA_DUMPS_PATH),
     "launchbox",
-    "v1",
+    "v2",
     (
         LAUNCHBOX_METADATA_TABLE,
         LAUNCHBOX_NAME_TABLE,
         LAUNCHBOX_ALTERNATE_NAME_TABLE,
         LAUNCHBOX_FOLDED_NAME_TABLE,
+        LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE,
+        LAUNCHBOX_LONG_VOWEL_NAME_TABLE,
         LAUNCHBOX_IMAGE_TABLE,
         LAUNCHBOX_MAME_TABLE,
         LAUNCHBOX_FILES_TABLE,
