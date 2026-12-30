@@ -313,7 +313,7 @@ def _job(name="cleanup_missing_roms", run_by_user_id=None, **overrides):
         "id": "job-1",
         "func_name": "tasks.tasks.run_task_by_name",
         "kwargs": {"name": name, "task_kwargs": {}, "run_by_user_id": run_by_user_id},
-        "should_retry": False,
+        "retries_left": None,
     }
     return MagicMock(**{**fields, **overrides})
 
@@ -387,13 +387,12 @@ class TestReportTaskFailure:
 
         assert notify.await_args.args[3]["error"] == reason
 
-    @pytest.mark.parametrize(
-        "exc_type", [RuntimeError, JobTimeoutException, AbandonedJobError]
-    )
-    def test_a_job_rq_will_retry_is_not_reported(self, mocker, queue, exc_type):
+    def test_an_orphaned_job_rq_will_retry_is_not_reported(self, mocker, queue):
         _task(mocker)
 
-        report_task_failure(_job(should_retry=True), exc_type, exc_type(), None)
+        report_task_failure(
+            _job(retries_left=1), AbandonedJobError, AbandonedJobError(), None
+        )
 
         queue.enqueue.assert_not_called()
 

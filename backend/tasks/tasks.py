@@ -61,10 +61,6 @@ def report_task_failure(
     The worker calls it for a timeout parked in the event loop and for a job a
     dead worker orphaned too, neither of which unwinds through the task.
     """
-    # The handlers run before RQ queues the job again, so it has not failed yet.
-    if job.should_retry:
-        return
-
     try:
         if job.func_name != f"{__name__}.{run_task_by_name.__name__}":
             return
@@ -80,6 +76,9 @@ def report_task_failure(
         return
 
     if issubclass(exc_type, AbandonedJobError):
+        # RQ queues it again, so it has not failed yet.
+        if job.retries_left:
+            return
         reason = "The worker running it stopped unexpectedly"
     elif issubclass(exc_type, JobTimeoutException):
         reason = f"It ran past its {spec.timeout}s timeout"
