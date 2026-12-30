@@ -13,10 +13,7 @@ export function shippedPlatformIconUrl(slug: string): string | null {
   return file ? `${PLATFORM_ICON_DIR}/${file}` : null;
 }
 
-/**
- * The slug whose icon represents a platform. A mapped folder shares its `slug`
- * with the main platform, so an icon shipped for the folder name wins.
- */
+/** Prefers `fsSlug` when it ships an icon, since mapped folders share a `slug`. */
 export function platformIconSlug(
   slug?: string | null,
   fsSlug?: string | null,
