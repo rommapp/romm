@@ -92,9 +92,9 @@ def fold_long_vowels(title: str) -> str:
     return re.sub(r"uu+", "u", re.sub(r"o[ou]+", "o", fold_title(title)))
 
 
-def put_unambiguous(index: dict[str, str | None], key: str, value: str) -> None:
-    """Index a value, leaving None under a key that two different values claim."""
-    index[key] = value if index.get(key, value) == value else None
+def put_unambiguous(index: dict[str, str], key: str, value: str) -> None:
+    """Index a value, leaving "" under a key that two different values claim."""
+    index[key] = value if index.get(key, value) == value else ""
 
 
 def file_name_forms(file_name: str) -> list[str]:

@@ -75,8 +75,9 @@ def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
     current_game_images: list[dict[str, Any]] = []
     # Alternate names carry no platform, and the dump lists them after every game.
     platform_by_id: dict[str, str] = {}
-    folded_alternates: dict[str, str | None] = {}
-    long_vowels: dict[str, str | None] = {}
+    alternates: dict[str, str] = {}
+    folded_alternates: dict[str, str] = {}
+    long_vowels: dict[str, str] = {}
 
     for elem in _iter_elements(source):
         if elem.tag == "Game":
@@ -118,8 +119,8 @@ def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
             alternate_id = (elem.findtext("DatabaseID") or "").strip()
             alternate_platform = platform_by_id.get(alternate_id)
             if alternate_name and alternate_platform:
-                writer.put(
-                    LAUNCHBOX_ALTERNATE_NAME_TABLE,
+                put_unambiguous(
+                    alternates,
                     f"{alternate_name.lower()}:{alternate_platform}",
                     alternate_id,
                 )
@@ -161,13 +162,18 @@ def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
     if current_game_image_db_id is not None:
         writer.put(LAUNCHBOX_IMAGE_TABLE, current_game_image_db_id, current_game_images)
 
+    # A shared exact name is left out, so a primary name that folds to it can still
+    # match. The folded index marks it as ambiguous after that.
+    for key, indexed_id in alternates.items():
+        if indexed_id:
+            writer.put(LAUNCHBOX_ALTERNATE_NAME_TABLE, key, indexed_id)
+
     for table, index in (
         (LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE, folded_alternates),
         (LAUNCHBOX_LONG_VOWEL_NAME_TABLE, long_vowels),
     ):
         for key, indexed_id in index.items():
-            if indexed_id is not None:
-                writer.put(table, key, indexed_id)
+            writer.put(table, key, indexed_id)
 
 
 def _import_mame(source: IO[bytes], writer: DumpWriter) -> None:

@@ -23,14 +23,6 @@ class RemoteSource:
             LAUNCHBOX_METADATA_STORE.get(LAUNCHBOX_METADATA_TABLE, str(database_id)),
         )
 
-    async def _lookup_title_index(self, table: str, key: str) -> dict[str, Any] | None:
-        """Read a title index hit and resolve the database id it holds."""
-        database_id = LAUNCHBOX_METADATA_STORE.get(table, key)
-        if not database_id:
-            return None
-
-        return await self.get_by_id(database_id)
-
     async def get_rom(
         self, file_name: str, platform_slug: str
     ) -> dict[str, Any] | None:
@@ -70,10 +62,13 @@ class RemoteSource:
             for title in dict.fromkeys(titles):
                 if not title:
                     continue
-                entry = await self._lookup_title_index(
+                database_id = LAUNCHBOX_METADATA_STORE.get(
                     table, f"{title}:{platform_name}"
                 )
-                if entry:
+                # Several games share this title, so a looser step would only guess.
+                if database_id == "":
+                    return None
+                if database_id and (entry := await self.get_by_id(database_id)):
                     return entry
 
         return None

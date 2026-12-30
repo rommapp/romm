@@ -483,6 +483,9 @@ class TestLocalSource:
             ("Akumajou Dracula (Japan).zip", "2"),
             ("Akumajo Dracula (Japan).zip", "2"),
             ("Kyuukyokuu (Japan).zip", None),
+            # Two games claim the looser form, so neither is picked.
+            ("Sorcery (Japan).zip", None),
+            ("Shobu One (Japan).zip", None),
         ],
     )
     async def test_loose_title_match(
@@ -499,6 +502,10 @@ class TestLocalSource:
               <Game><Title>Akumajō Dracula</Title><DatabaseID>2</DatabaseID></Game>
               <Game><Title>Kyūkyoku</Title><DatabaseID>3</DatabaseID></Game>
               <Game><Title>Kyūkyokuu</Title><DatabaseID>4</DatabaseID></Game>
+              <Game><Title>Sorcery+</Title><DatabaseID>5</DatabaseID></Game>
+              <Game><Title>Sorcery!</Title><DatabaseID>6</DatabaseID></Game>
+              <Game><Title>Shōbu: One</Title><DatabaseID>7</DatabaseID></Game>
+              <Game><Title>Shobu - One</Title><DatabaseID>8</DatabaseID></Game>
             </LaunchBox>""",
             encoding="utf-8",
         )
@@ -508,7 +515,10 @@ class TestLocalSource:
         ):
             result = await source.get_rom(file_name, "nes")
 
+            exact = await source.get_rom(file_name, "nes", loose=False)
+
         assert (result and result["DatabaseID"]) == expected_id
+        assert exact is None
 
     async def test_empty_fs_name_returns_none(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
@@ -669,13 +679,21 @@ class TestRemoteSourceGetRom:
           <GameAlternateName><DatabaseID>2</DatabaseID>
             <AlternateName>Akumajō Dracula</AlternateName></GameAlternateName>
           <GameAlternateName><DatabaseID>6</DatabaseID>
-            <AlternateName>Shôbu: One</AlternateName></GameAlternateName>
+            <AlternateName>Shōbu: One</AlternateName></GameAlternateName>
           <GameAlternateName><DatabaseID>7</DatabaseID>
             <AlternateName>Shobu - One</AlternateName></GameAlternateName>
           <GameAlternateName><DatabaseID>6</DatabaseID>
             <AlternateName>Kyūkyoku</AlternateName></GameAlternateName>
           <GameAlternateName><DatabaseID>7</DatabaseID>
             <AlternateName>Kyūkyokū</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>6</DatabaseID>
+            <AlternateName>Soccer</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>7</DatabaseID>
+            <AlternateName>Soccer</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>6</DatabaseID>
+            <AlternateName>Bo-ost</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>7</DatabaseID>
+            <AlternateName>Bo-ost</AlternateName></GameAlternateName>
         </LaunchBox>"""
         with LAUNCHBOX_METADATA_STORE.build() as writer:
             _import_metadata(BytesIO(dump.encode()), writer)
@@ -697,9 +715,12 @@ class TestRemoteSourceGetRom:
             ("moun", "nes", "3"),
             # Only a title with a macron is matched by its shortened vowels.
             ("bost", "nes", None),
-            # Two games claim the looser form, so neither is picked.
+            # Two games claim the name or its looser form, so neither is picked.
+            ("soccer", "nes", None),
             ("shobu one", "nes", None),
             ("kyuukyokuu", "nes", None),
+            # A primary name still matches past a shared alternate name.
+            ("bo-ost", "nes", "5"),
         ],
     )
     async def test_loose_title_match(
@@ -1796,6 +1817,51 @@ class TestLaunchboxHandlerGetRom:
         monkeypatch.setattr(LAUNCHBOX_METADATA_STORE, "exists", lambda: False)
         result = await handler.get_rom("game.nes", "nes")
         assert result["launchbox_id"] is None
+
+    @pytest.mark.parametrize(
+        ("cloud_id", "expected_name"),
+        [("1234", "Super Mario Bros."), ("28407", "Sorcery+"), (None, "Sorcery+")],
+    )
+    async def test_loose_local_match_gives_way_to_another_cloud_game(
+        self,
+        handler: LaunchboxHandler,
+        cloud_id: str | None,
+        expected_name: str,
+    ):
+        local = {"Title": "Sorcery+", "DatabaseID": "28407"}
+        cloud = {**REMOTE_ENTRY, "DatabaseID": cloud_id} if cloud_id else None
+
+        async def get_local(_fs_name, _slug, *, loose=True):
+            return local if loose else None
+
+        with (
+            patch.object(handler._local, "get_rom", new=get_local),
+            patch.object(handler._remote, "get_rom", new=AsyncMock(return_value=cloud)),
+            patch.object(
+                handler._remote,
+                "get_by_id",
+                new=AsyncMock(return_value={**REMOTE_ENTRY, "DatabaseID": "28407"}),
+            ),
+        ):
+            result = await handler.get_rom("Sorcery.dsk", "acpc")
+
+        assert result.get("name") == expected_name
+
+    async def test_tag_in_filename_wins_over_loose_local_match(
+        self, handler: LaunchboxHandler
+    ):
+        async def get_local(_fs_name, _slug, *, loose=True):
+            return {"Title": "Sorcery+", "DatabaseID": "28407"} if loose else None
+
+        with (
+            patch.object(handler._local, "get_rom", new=get_local),
+            patch.object(
+                handler._remote, "get_by_id", new=AsyncMock(return_value=REMOTE_ENTRY)
+            ),
+        ):
+            result = await handler.get_rom("Sorcery (launchbox-1234).dsk", "acpc")
+
+        assert result.get("launchbox_id") == 1234
 
     async def test_tag_in_filename_matches_by_id(self, handler: LaunchboxHandler):
         with patch.object(

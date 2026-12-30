@@ -20,7 +20,14 @@ class LocalSource:
         self._cache: dict[str, dict[str, dict[str, str]]] = {}
         self._mtime: dict[str, int] = {}
 
-    async def get_rom(self, fs_name: str, platform_slug: str) -> dict[str, str] | None:
+    async def get_rom(
+        self, fs_name: str, platform_slug: str, *, loose: bool = True
+    ) -> dict[str, str] | None:
+        """Find a ROM's entry in the local LaunchBox XML.
+
+        Args:
+            loose: Also match titles that differ in punctuation or long vowels.
+        """
         if not LAUNCHBOX_PLATFORMS_DIR.exists():
             return None
 
@@ -38,7 +45,8 @@ class LocalSource:
         ):
             try:
                 indexed_val: dict[str, dict[str, str]] = {}
-                long_vowels: dict[str, str | None] = {}
+                games: dict[str, dict[str, str]] = {}
+                loose_titles: dict[str, str] = {}
                 root = ET.parse(str(xml_path.resolve())).getroot()
                 if root is not None:
                     for game_elem in root.findall(".//Game"):
@@ -58,22 +66,26 @@ class LocalSource:
                                     indexed_val.setdefault(f"stem:{stem}", entry)
 
                         title = (entry.get("Title") or "").strip().lower()
-                        if title:
-                            indexed_val.setdefault(f"title:{title}", entry)
+                        if not title:
+                            continue
 
+                        first = indexed_val.setdefault(f"title:{title}", entry)
                         folded = fold_title(title)
                         if folded:
-                            indexed_val.setdefault(f"folded:{folded}", entry)
+                            database_id = (first.get("DatabaseID") or "").strip()
+                            game = database_id or f"title:{title}"
+                            games.setdefault(game, first)
+                            put_unambiguous(loose_titles, f"folded:{folded}", game)
                             if has_long_vowel(title):
                                 put_unambiguous(
-                                    long_vowels, fold_long_vowels(title), folded
+                                    loose_titles,
+                                    f"long_vowel:{fold_long_vowels(title)}",
+                                    game,
                                 )
 
-                    for key, folded_title in long_vowels.items():
-                        if folded_title is not None:
-                            indexed_val[f"long_vowel:{key}"] = indexed_val[
-                                f"folded:{folded_title}"
-                            ]
+                    # A title that several games share gets an empty entry.
+                    for key, game in loose_titles.items():
+                        indexed_val[key] = games.get(game, {})
             except (ET.ParseError, FileNotFoundError, PermissionError) as e:
                 log.warning(f"Failed to parse local LaunchBox XML {xml_path}: {e}")
                 self._cache[platform_slug] = {}
@@ -98,13 +110,14 @@ class LocalSource:
             *(f"stem:{stem}" for stem in stems),
             *(f"title:{stem}" for stem in stems),
             f"title:{fs_key}",
-            *(f"folded:{fold_title(stem)}" for stem in stems),
-            *(f"long_vowel:{fold_long_vowels(stem)}" for stem in stems),
         ]
+        if loose:
+            probes += [f"folded:{fold_title(stem)}" for stem in stems]
+            probes += [f"long_vowel:{fold_long_vowels(stem)}" for stem in stems]
 
         for probe in dict.fromkeys(probes):
             hit = indexed_val.get(probe)
             if hit is not None:
-                return hit
+                return hit or None
 
         return None
