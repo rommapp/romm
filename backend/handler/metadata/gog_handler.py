@@ -26,6 +26,7 @@ from .base_handler import (
     MetadataHandler,
     RelatedGame,
     provider_tag_regex,
+    sequel_numbers,
     store_cover_resource,
     tag_id_from_filename,
 )
@@ -35,6 +36,9 @@ GOG_HEARTBEAT_PRODUCT_ID: Final[int] = 1207664663
 
 # How many catalog products the manual match and cover pickers offer.
 GOG_SEARCH_RESULT_LIMIT: Final[int] = 15
+
+# How many titles taken from installer names are searched for one ROM.
+GOG_INSTALLER_TITLE_LIMIT: Final[int] = 10
 
 # How many of a product's DLCs are fetched, one request each.
 GOG_DLC_LIMIT: Final[int] = 20
@@ -330,6 +334,15 @@ def _split_installer_stem(stem: str) -> tuple[str, bool]:
     return title, end < len(tokens)
 
 
+def _cut_off_sequel(stem: str, sequels: set[int]) -> int | None:
+    """The one of `sequels` that `_split_installer_stem` took for a version's start."""
+    title, _ = _split_installer_stem(stem)
+    version = _slug_tokens(stem)[len(title.split()) :]
+    if version and version[0].isdecimal() and int(version[0]) in sequels:
+        return int(version[0])
+    return None
+
+
 def extract_gog_metadata(
     game: GogGame, release: GogGamesdbRelease | None = None
 ) -> GogMetadata:
@@ -483,27 +496,52 @@ class GogHandler(MetadataHandler):
             _clean_title(fs_rom_handler.get_file_name_with_no_tags(name))
             for name in (fs_name, *fs_rom_handler.get_title_file_names(fs_name))
         )
+        folder_titles = set(titles)
+        sequels = {
+            number for title in folder_titles for number in sequel_numbers(title)
+        }
         # The folder's titles come first, since a slug drops punctuation.
-        for installer in installers:
-            slug_title, _ = _split_installer_stem(installer["stem"])
+        slug_titles = dict.fromkeys(
+            _split_installer_stem(installer["stem"])[0] for installer in installers
+        )
+        for slug_title in list(slug_titles)[:GOG_INSTALLER_TITLE_LIMIT]:
             titles.setdefault(slug_title)
             # The catalog can miss a game searched with its edition's name.
-            titles.setdefault(self._edition_key(slug_title))
+            edition_key = self._edition_key(slug_title)
+            if edition_key != self._title_key(slug_title):
+                titles.setdefault(edition_key)
         searched: set[str] = set()
         for title in titles:
-            key = self._title_key(title)
-            if not title or key in searched:
+            # Only case is ignored: the catalog finds "hollow knight" but not
+            # "hollow_knight".
+            term = title.lower()
+            if not term or term in searched:
                 continue
-            searched.add(key)
+            searched.add(term)
             products = await self.gog_service.search_products(title)
             # Every installer is checked, since a DLC installer can sit beside the
             # base game's.
             for installer in installers:
-                product = (
-                    self._pick_product(title, installer["stem"], products)
-                    if installer["marked"]
-                    else self._pick_named_product(installer["stem"], products)
-                )
+                stem = installer["stem"]
+                candidates = products
+                # A lone file's title holds its version, so it confirms no sequel.
+                if (
+                    installer["file"].file_name != fs_name
+                    and (sequel := _cut_off_sequel(stem, sequels)) is not None
+                ):
+                    candidates = [
+                        product
+                        for product in products
+                        if sequel
+                        in sequel_numbers(f"{product['title']} {product['slug']}")
+                    ]
+                product = None
+                # A title cut from the slug can lack its sequel number, so the
+                # whole slug is compared before it.
+                if not installer["marked"] or title not in folder_titles:
+                    product = self._pick_named_product(stem, candidates)
+                if not product and installer["marked"]:
+                    product = self._pick_product(title, stem, candidates)
                 if product:
                     log.debug(
                         "Found GOG match for '%s' -> '%s'", title, product["title"]

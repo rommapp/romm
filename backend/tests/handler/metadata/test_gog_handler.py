@@ -16,6 +16,7 @@ from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.metadata.gog_handler import (
     GOG_HEARTBEAT_PRODUCT_ID,
     GOG_HORIZONTAL_COVER_SIZE,
+    GOG_INSTALLER_TITLE_LIMIT,
     GOG_SEARCH_RESULT_LIMIT,
     GOG_VERTICAL_COVER_SIZE,
     GogHandler,
@@ -576,6 +577,21 @@ async def test_get_rom_searches_the_slug_when_the_folder_name_finds_nothing(
     assert rom["gog_id"] == 1207658934
 
 
+@pytest.mark.parametrize("folder", ["dungeon_keeper_2", "Dungeon-Keeper-2"])
+async def test_get_rom_searches_the_slug_of_a_folder_named_with_separators(
+    library: Path, folder: str
+):
+    """The catalog finds "dungeon keeper 2" but not "dungeon_keeper_2"."""
+    handler, service = _handler()
+    _search_only(service, "dungeon keeper 2", DK2_PRODUCT)
+
+    rom = await handler.get_rom(
+        ROM, folder, [_rom_file("setup_dungeon_keeper_2_1.7_(77775).exe")]
+    )
+
+    assert rom["gog_id"] == 1207658934
+
+
 async def test_get_rom_searches_the_slug_without_its_edition(library: Path):
     witcher = _product(
         "1495134320",
@@ -615,6 +631,69 @@ async def test_get_rom_ignores_the_folder_title_for_an_unmarked_installer(
 
     assert rom == {"gog_id": None}
     service.get_game.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    ["gog_dungeon_keeper_2_15710.sh", "setup_dungeon_keeper_2_15710.exe"],
+    ids=["Linux", "Windows"],
+)
+async def test_get_rom_prefers_the_slug_to_a_title_cut_before_its_sequel_number(
+    library: Path, file_name: str
+):
+    original = _product("1", "Dungeon Keeper", "dungeon_keeper")
+    handler, service = _handler()
+
+    async def search(term: str) -> list[GogCatalogProduct]:
+        return [original, DK2_PRODUCT] if term == "dungeon keeper" else []
+
+    service.search_products.side_effect = search
+
+    await handler.get_rom(ROM, "Keeper", [_rom_file(file_name)])
+
+    service.get_game.assert_awaited_once_with(1207658934)
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    ["darkest_dungeon_2_1_0_12345.sh", "gog_darkest_dungeon_2_12345.sh"],
+    ids=["unmarked", "marked"],
+)
+@pytest.mark.parametrize("folder", ["Darkest Dungeon II (2023)", "DD2"])
+async def test_get_rom_rejects_the_original_for_a_sequels_folder(
+    library: Path, folder: str, file_name: str
+):
+    original = _product("1", "Darkest Dungeon®", "darkest_dungeon")
+    handler, service = _handler([original])
+
+    rom = await handler.get_rom(ROM, folder, [_rom_file(file_name)])
+
+    assert rom == {"gog_id": None}
+    service.get_game.assert_not_awaited()
+
+
+@pytest.mark.parametrize("name", ["Stellaris", "stellaris_3_12_5_78675.sh"])
+async def test_get_rom_matches_a_version_that_starts_like_a_sequel(
+    library: Path, name: str
+):
+    handler, service = _handler([_product("9", "Stellaris", "stellaris")])
+
+    await handler.get_rom(ROM, name, [_rom_file("stellaris_3_12_5_78675.sh")])
+
+    service.get_game.assert_awaited_once_with(9)
+
+
+async def test_get_rom_caps_the_installer_titles_it_searches(library: Path):
+    handler, service = _handler()
+    installers = [
+        _rom_file(f"setup_{chr(97 + index)}_tool_1.2.exe")
+        for index in range(GOG_INSTALLER_TITLE_LIMIT + 5)
+    ]
+
+    await handler.get_rom(ROM, "Tools", installers)
+
+    # The folder's own title is searched as well.
+    assert service.search_products.await_count == GOG_INSTALLER_TITLE_LIMIT + 1
 
 
 async def test_get_rom_prefers_an_installer_marked_as_gogs(library: Path):
