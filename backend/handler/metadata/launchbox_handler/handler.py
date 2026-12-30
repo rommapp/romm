@@ -148,13 +148,13 @@ class LaunchboxHandler(MetadataHandler):
                     f"LaunchBox ID {launchbox_id_from_tag} from filename tag not found in LaunchBox"
                 )
 
-        local = await self._local.get_rom(fs_name, platform_slug)
+        loose_local = await self._local.get_rom(fs_name, platform_slug)
 
         if not remote_available:
-            if local is None:
+            if loose_local is None:
                 return fallback_rom
             return await self._build_local_rom(
-                local, None, fs_name, platform_slug, remote_enabled=False
+                loose_local, None, fs_name, platform_slug, remote_enabled=False
             )
 
         # LaunchBox indexes the filenames its own dumps use, so try that before
@@ -196,13 +196,13 @@ class LaunchboxHandler(MetadataHandler):
 
         # A loose local match can name a sibling ("Sorcery+" for "Sorcery"), so it
         # gives way to a cloud match on another game.
-        if local is not None:
-            remote = await self._get_remote_for_local(local, platform_slug)
+        if loose_local is not None:
+            remote = await self._get_remote_for_local(loose_local, platform_slug)
             if index_entry is None or (
                 remote and remote["DatabaseID"] == index_entry["DatabaseID"]
             ):
                 return await self._build_local_rom(
-                    local, remote, fs_name, platform_slug, remote_enabled=True
+                    loose_local, remote, fs_name, platform_slug, remote_enabled=True
                 )
 
         if not index_entry:
