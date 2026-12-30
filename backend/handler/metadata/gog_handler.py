@@ -56,6 +56,11 @@ GOG_INFO_FILE_MAX_SIZE: Final[int] = 64 * 1024
 # gog_<slug>_<version>.sh for older Linux builds. Split parts and patch_ files don't.
 GOG_WINDOWS_INSTALLER_REGEX: Final = re.compile(r"^setup_(.+)\.exe$", re.IGNORECASE)
 GOG_LINUX_INSTALLER_REGEX: Final = re.compile(r"^gog_(.+)\.sh$", re.IGNORECASE)
+# Newer Linux and macOS installers: <slug>_<version>.sh and <slug>_<lang>_<version>.pkg.
+# Other publishers use such names too, so the folder's title can't confirm these.
+GOG_UNMARKED_INSTALLER_REGEX: Final = re.compile(
+    r"^(?!dlc_)(.+_v?\d.*)\.(?:sh|pkg)$", re.IGNORECASE
+)
 # Older macOS builds are disk images named <slug>_<four-part version>.dmg, with no
 # title or GOG marker outside their compressed filesystem, so the name is trusted.
 GOG_MACOS_DISK_IMAGE_REGEX: Final = re.compile(
@@ -134,6 +139,8 @@ GOG_INSTALLER_LANGUAGES: Final = frozenset(
     }
 )
 _GOG_INSTALLER_MARK: Final[str] = "gog"
+# Installer names keep a trademark sign as letters (dungeon_keepertm_2).
+_TRADEMARK_LETTERS: Final = re.compile(r"(?<=\w{3})tm\b")
 # After a language, a version may be written with underscores (1_7_, v2_01).
 _UNDERSCORED_VERSION_TOKEN: Final = re.compile(r"^v?\d")
 
@@ -218,6 +225,8 @@ class _Installer(TypedDict):
     # The name without its setup_ or gog_ prefix, which starts with the
     # product's slug.
     stem: str
+    # Whether the name alone marks the installer as GOG's.
+    marked: bool
 
 
 def _clean_title(title: str) -> str:
@@ -278,27 +287,47 @@ def _slug_tokens(value: str) -> list[str]:
     return [token for token in _SLUG_SEPARATORS.split(value.lower()) if token]
 
 
+def _is_version(tokens: list[str]) -> bool:
+    """Whether the tokens after a slug are a version, a language or nothing."""
+    if not tokens or _VERSION_TOKEN.match(tokens[0]):
+        return True
+    # A year in the title (anno_1404_gold_edition) reads like a build number or a
+    # date, so one counts only when nothing but numbers and a "(build)" follow it.
+    if _BUILD_NUMBER_TOKEN.match(tokens[0]) and all(
+        token.isdigit() or token.startswith("(") for token in tokens[1:]
+    ):
+        return True
+    # Newer Linux builds write 1.6.12 build 35269 as 1_6_12_35269.
+    if _BUILD_NUMBER_TOKEN.match(tokens[-1]) and all(
+        map(_UNDERSCORED_VERSION_TOKEN.match, tokens)
+    ):
+        return True
+    if tokens[0] not in GOG_INSTALLER_LANGUAGES:
+        return False
+    rest = tokens[1:]
+    if rest[:1] == [_GOG_INSTALLER_MARK]:
+        rest = rest[1:]
+    return not rest or bool(_UNDERSCORED_VERSION_TOKEN.match(rest[0]))
+
+
 def _slug_starts_installer(slug: str, installer_stem: str) -> bool:
     """Whether an installer is named after `slug`, with its version right after."""
     slug_tokens = _slug_tokens(slug)
     stem_tokens = _slug_tokens(installer_stem)
     if not slug_tokens or stem_tokens[: len(slug_tokens)] != slug_tokens:
         return False
-    rest = stem_tokens[len(slug_tokens) :]
-    if not rest or _VERSION_TOKEN.match(rest[0]):
-        return True
-    # A year in the title (anno_1404_gold_edition) reads like a build number or a
-    # date, so one counts only when nothing but numbers and a "(build)" follow it.
-    if _BUILD_NUMBER_TOKEN.match(rest[0]) and all(
-        token.isdigit() or token.startswith("(") for token in rest[1:]
-    ):
-        return True
-    if rest[0] not in GOG_INSTALLER_LANGUAGES:
-        return False
-    rest = rest[1:]
-    if rest[:1] == [_GOG_INSTALLER_MARK]:
-        rest = rest[1:]
-    return not rest or bool(_UNDERSCORED_VERSION_TOKEN.match(rest[0]))
+    return _is_version(stem_tokens[len(slug_tokens) :])
+
+
+def _split_installer_stem(stem: str) -> tuple[str, bool]:
+    """The title in an installer's slug, and whether a version follows it."""
+    tokens = _slug_tokens(stem)
+    end = next(
+        (end for end in range(1, len(tokens)) if _is_version(tokens[end:])),
+        len(tokens),
+    )
+    title = _TRADEMARK_LETTERS.sub("", " ".join(tokens[:end]))
+    return title, end < len(tokens)
 
 
 def extract_gog_metadata(
@@ -417,7 +446,7 @@ class GogHandler(MetadataHandler):
         return await self._heartbeat("GOG API", probe)
 
     async def get_rom(self, rom: Rom, fs_name: str, files: Sequence[RomFile]) -> GogRom:
-        """Match a ROM to a GOG product by its tag, installed files or title.
+        """Match a ROM to a GOG product by its tag, installed files, title or installer.
 
         Args:
             rom: The ROM the match is for, whose media folder the logo goes in.
@@ -454,14 +483,27 @@ class GogHandler(MetadataHandler):
             _clean_title(fs_rom_handler.get_file_name_with_no_tags(name))
             for name in (fs_name, *fs_rom_handler.get_title_file_names(fs_name))
         )
+        # The folder's titles come first, since a slug drops punctuation.
+        for installer in installers:
+            slug_title, _ = _split_installer_stem(installer["stem"])
+            titles.setdefault(slug_title)
+            # The catalog can miss a game searched with its edition's name.
+            titles.setdefault(self._edition_key(slug_title))
+        searched: set[str] = set()
         for title in titles:
-            if not title:
+            key = self._title_key(title)
+            if not title or key in searched:
                 continue
+            searched.add(key)
             products = await self.gog_service.search_products(title)
             # Every installer is checked, since a DLC installer can sit beside the
             # base game's.
             for installer in installers:
-                product = self._pick_product(title, installer["stem"], products)
+                product = (
+                    self._pick_product(title, installer["stem"], products)
+                    if installer["marked"]
+                    else self._pick_named_product(installer["stem"], products)
+                )
                 if product:
                     log.debug(
                         "Found GOG match for '%s' -> '%s'", title, product["title"]
@@ -629,8 +671,10 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     def _find_installers(files: Sequence[RomFile]) -> list[_Installer]:
-        """Files named like a GOG installer, shallowest first."""
-        installers: list[tuple[int, str, RomFile, str]] = []
+        """Files named like a GOG installer, shallowest first. Names other publishers
+        use too count only when no file has a name that is GOG's own."""
+        marked: list[_Installer] = []
+        unmarked: list[_Installer] = []
         for rom_file in files:
             name = rom_file.file_name
             if _LANGUAGE_PATCH.search(name):
@@ -640,12 +684,18 @@ class GogHandler(MetadataHandler):
                 or GOG_LINUX_INSTALLER_REGEX.match(name)
                 or GOG_MACOS_DISK_IMAGE_REGEX.match(name)
             ):
-                installers.append((_depth(rom_file), name, rom_file, match[1]))
-        # RomFile has no ordering, so a tie on depth and name keeps file order.
-        installers.sort(key=lambda installer: installer[:2])
-        return [
-            _Installer(file=rom_file, stem=stem) for *_, rom_file, stem in installers
-        ]
+                marked.append(_Installer(file=rom_file, stem=match[1], marked=True))
+            elif (match := GOG_UNMARKED_INSTALLER_REGEX.match(name)) and (
+                _split_installer_stem(match[1])[1]
+            ):
+                unmarked.append(_Installer(file=rom_file, stem=match[1], marked=False))
+        return sorted(
+            marked or unmarked,
+            key=lambda installer: (
+                _depth(installer["file"]),
+                installer["file"].file_name,
+            ),
+        )
 
     def _title_key(self, title: str) -> str:
         """A title normalized for comparison against store titles."""
@@ -667,6 +717,34 @@ class GogHandler(MetadataHandler):
             title = stripped
         return title
 
+    @staticmethod
+    def _slug_match(
+        installer_stem: str, products: list[GogCatalogProduct]
+    ) -> GogCatalogProduct | None:
+        """The product with the longest slug the installer is named after."""
+        return max(
+            (
+                product
+                for product in products
+                if _slug_starts_installer(product["slug"], installer_stem)
+            ),
+            key=lambda product: len(product["slug"]),
+            default=None,
+        )
+
+    def _pick_named_product(
+        self, installer_stem: str, products: list[GogCatalogProduct]
+    ) -> GogCatalogProduct | None:
+        """The product whose slug or exact title the installer is named after."""
+        if slug_match := self._slug_match(installer_stem, products):
+            return slug_match
+        # A store slug can differ from the installer's (FTL's is faster_than_light).
+        title_key = self._title_key(_split_installer_stem(installer_stem)[0])
+        for product in products:
+            if self._title_key(product["title"]) == title_key:
+                return product
+        return None
+
     def _pick_product(
         self,
         title: str,
@@ -682,13 +760,8 @@ class GogHandler(MetadataHandler):
             if self._title_key(product["title"]) == title_key:
                 return product
 
-        slug_matches = [
-            product
-            for product in products
-            if _slug_starts_installer(product["slug"], installer_stem)
-        ]
-        if slug_matches:
-            return max(slug_matches, key=lambda product: len(product["slug"]))
+        if slug_match := self._slug_match(installer_stem, products):
+            return slug_match
 
         loose_key = self._loose_key(title)
         for product in products:
