@@ -43,7 +43,10 @@ fetch_verified() {
 		exit 1
 	fi
 	curl -fsSL "${url}" -o "${dest}"
-	have="$(sha256_of "${dest}")"
+	have="$(
+		set -e
+		sha256_of "${dest}"
+	)"
 	if [[ ${have} != "${want}" ]]; then
 		echo "Checksum mismatch for ${url}: expected '${want}', got '${have}'" >&2
 		exit 1
@@ -55,10 +58,10 @@ as_root() {
 }
 
 apt_install() {
-	local missing=() pkg
+	local missing=() pkg status
 	for pkg in "$@"; do
-		dpkg-query -W -f='${Status}' "${pkg}" 2>/dev/null | grep -q "ok installed" ||
-			missing+=("${pkg}")
+		status="$(dpkg-query -W -f='${Status}' "${pkg}" 2>/dev/null || true)"
+		[[ ${status} == *"ok installed"* ]] || missing+=("${pkg}")
 	done
 	[[ ${#missing[@]} -eq 0 ]] && return 0
 	if ! command -v apt-get >/dev/null; then

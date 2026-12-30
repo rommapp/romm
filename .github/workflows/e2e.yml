@@ -125,9 +125,11 @@ jobs:
           # The fixture library is laid out platform-folder-first, which its
           # config.yml declares.
           cp -R backend/romm_test/config "$RUNNER_TEMP/romm/config"
-          echo "ROMM_BASE_PATH=$RUNNER_TEMP/romm" >> "$GITHUB_ENV"
-          echo "DB_PORT=$POSTGRES_PORT" >> "$GITHUB_ENV"
-          echo "REDIS_PORT=$VALKEY_PORT" >> "$GITHUB_ENV"
+          {
+            echo "ROMM_BASE_PATH=$RUNNER_TEMP/romm"
+            echo "DB_PORT=$POSTGRES_PORT"
+            echo "REDIS_PORT=$VALKEY_PORT"
+          } >> "$GITHUB_ENV"
 
       # A migration failure is its own red step rather than a confusing server-start failure.
       - name: Apply migrations
