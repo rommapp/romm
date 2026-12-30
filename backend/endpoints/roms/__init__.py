@@ -190,6 +190,7 @@ from models.rom import (
     LockableField,
     Rom,
     RomFile,
+    RomFileCategory,
     RomIdentity,
     RomUserStatus,
     SaveTargetLayout,
@@ -1661,10 +1662,10 @@ CONTENT_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
         "description": "The requested format is converting; retry after Retry-After."
     },
     status.HTTP_400_BAD_REQUEST: {
-        "description": "`file_ids` is not a comma-separated list of integers."
+        "description": "`file_ids` is not a comma-separated list of integers, or a category filter names an unknown category."
     },
     status.HTTP_404_NOT_FOUND: {
-        "description": "No rom the caller can see has this ID, or the rom has no file to serve."
+        "description": "No rom the caller can see has this ID, or the rom has no file to serve that matches the filters."
     },
     status.HTTP_406_NOT_ACCEPTABLE: {
         "description": "No requested format can be served, or a format is requested for more than one file."
@@ -1679,6 +1680,27 @@ FormatQuery = Annotated[
         "`zso,iso`. The stored file is served when its format is listed. "
         "Otherwise, a converted copy is served: 202 with Retry-After while it converts, 406 when no "
         "listed format can be produced. Single-file downloads only.",
+    ),
+]
+
+_CATEGORY_NAMES: Final = ", ".join(f"`{category}`" for category in RomFileCategory)
+
+IncludeCategoriesQuery = Annotated[
+    str | None,
+    Query(
+        description="Comma-separated list of file categories to download, such as "
+        "`game,update`. Files outside a category folder count as `game`. "
+        "When combined with `file_ids`, a file must match both. "
+        f"The categories are {_CATEGORY_NAMES}.",
+    ),
+]
+
+ExcludeCategoriesQuery = Annotated[
+    str | None,
+    Query(
+        description="Comma-separated list of file categories to leave out, such as "
+        "`manual,soundtrack`. It takes the same categories as `include_categories`, "
+        "and wins when a category is in both.",
     ),
 ]
 
@@ -1749,6 +1771,46 @@ def _files_with_ids(files: list[RomFile], file_ids: str) -> list[RomFile]:
     return [file for file in files if file.id in wanted]
 
 
+def _parse_categories(value: str) -> set[RomFileCategory]:
+    """The categories in a comma-separated list, or a 400 if one is unknown."""
+    names = {name.strip() for name in value.split(",") if name.strip()}
+    if unknown := names - set(RomFileCategory):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown file category: {', '.join(sorted(unknown))}. "
+            f"Must be one of: {', '.join(RomFileCategory)}.",
+        )
+    return {RomFileCategory(name) for name in names}
+
+
+def _select_content_files(
+    rom: Rom,
+    file_ids: str | None,
+    include_categories: str | None,
+    exclude_categories: str | None,
+) -> list[RomFile]:
+    """The rom's files that match every given filter, by name, or a 404 if none do."""
+    files = rom.files
+    if file_ids:
+        files = _files_with_ids(files, file_ids)
+    # A file outside any category folder has no category, and is the game's own.
+    if include_categories:
+        included = _parse_categories(include_categories)
+        files = [f for f in files if (f.category or RomFileCategory.GAME) in included]
+    if exclude_categories:
+        excluded = _parse_categories(exclude_categories)
+        files = [
+            f for f in files if (f.category or RomFileCategory.GAME) not in excluded
+        ]
+
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No files found for ROM {rom.id}",
+        )
+    return sorted(files, key=lambda f: f.file_name)
+
+
 @protected_route(
     router.head,
     "/{id}/content/{file_name}",
@@ -1765,22 +1827,15 @@ async def head_rom_content(
             description="Comma-separated list of file ids to download for multi-part roms."
         ),
     ] = None,
+    include_categories: IncludeCategoriesQuery = None,
+    exclude_categories: ExcludeCategoriesQuery = None,
     formats: FormatQuery = None,
 ) -> Response:
     """Retrieve head information for a rom file download."""
 
     rom = visible_rom_or_404(request, db_rom_handler.get_rom(id), id)
 
-    files = rom.files
-    if file_ids:
-        files = _files_with_ids(files, file_ids)
-    files.sort(key=lambda x: x.file_name)
-
-    if not files:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No files found for ROM {id}",
-        )
+    files = _select_content_files(rom, file_ids, include_categories, exclude_categories)
 
     # Report what a GET would serve, but never start a conversion.
     if negotiated := await _negotiate_format(request, rom, files, formats, start=False):
@@ -1858,6 +1913,8 @@ async def get_rom_content(
             description="Comma-separated list of file ids to download for multi-part roms."
         ),
     ] = None,
+    include_categories: IncludeCategoriesQuery = None,
+    exclude_categories: ExcludeCategoriesQuery = None,
     purpose: Annotated[
         Literal["download", "play"],
         Query(
@@ -1888,20 +1945,13 @@ async def get_rom_content(
     # https://muos.dev/help/addcontent#what-about-multi-disc-content
     hidden_folder = safe_str_to_bool(request.query_params.get("hidden_folder", ""))
 
-    files = rom.files
-    if file_ids:
-        files = _files_with_ids(files, file_ids)
-    files.sort(key=lambda x: x.file_name)
-
-    if not files:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No files found for ROM {id}",
-        )
+    files = _select_content_files(rom, file_ids, include_categories, exclude_categories)
 
     log.info(
         f"User {hl(current_username, color=BLUE)} is downloading {hl(rom.fs_name)}"
     )
+
+    filters = (file_ids, include_categories, exclude_categories)
 
     def served(response: Response) -> Response:
         # Recorded once there's a response, so a fetch that failed isn't logged.
@@ -1909,12 +1959,12 @@ async def get_rom_content(
         record_download(
             request,
             AuditTarget.of_rom(rom),
-            f"rom:{purpose}:{rom.id}:{file_ids or ''}",
+            f"rom:{purpose}:{rom.id}:{':'.join(value or '' for value in filters)}",
             {
                 "file_name": (
                     files[0].file_name if len(files) == 1 else f"{file_name}.zip"
                 ),
-                "file_ids": [f.id for f in files] if file_ids else None,
+                "file_ids": [f.id for f in files] if any(filters) else None,
                 "size_bytes": sum(f.file_size_bytes for f in files),
             },
             action=(
