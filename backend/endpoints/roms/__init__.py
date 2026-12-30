@@ -1760,8 +1760,10 @@ async def _negotiate_format(
     )
 
 
-def _parse_file_ids(value: str) -> set[int]:
+def _parse_file_ids(value: str | None) -> set[int] | None:
     """The ids in a comma-separated list, or a 400 if it isn't one."""
+    if not value:
+        return None
     try:
         return set(parse_comma_separated_ids(value, "file ID"))
     except ValidationError as exc:
@@ -1770,8 +1772,10 @@ def _parse_file_ids(value: str) -> set[int]:
         ) from exc
 
 
-def _parse_categories(value: str) -> set[RomFileCategory]:
-    """The categories in a comma-separated list, or a 400 if one is unknown."""
+def _parse_categories(value: str | None) -> list[RomFileCategory] | None:
+    """The sorted categories in a comma-separated list, or a 400 if one is unknown."""
+    if not value:
+        return None
     names = {name.strip() for name in value.split(",") if name.strip()}
     if unknown := names - set(RomFileCategory):
         raise HTTPException(
@@ -1779,7 +1783,7 @@ def _parse_categories(value: str) -> set[RomFileCategory]:
             detail=f"Unknown file category: {', '.join(sorted(unknown))}. "
             f"Must be one of: {', '.join(RomFileCategory)}.",
         )
-    return {RomFileCategory(name) for name in names}
+    return [RomFileCategory(name) for name in sorted(names)]
 
 
 def _select_content_files(
@@ -1791,9 +1795,9 @@ def _select_content_files(
     """The rom's files that match every given filter, or a 404 if none do."""
     files = select_files(
         rom.files,
-        ids=_parse_file_ids(file_ids) if file_ids else None,
-        include=_parse_categories(include_categories) if include_categories else None,
-        exclude=_parse_categories(exclude_categories) if exclude_categories else None,
+        ids=_parse_file_ids(file_ids),
+        include=_parse_categories(include_categories),
+        exclude=_parse_categories(exclude_categories),
     )
     if not files:
         raise HTTPException(
@@ -1957,16 +1961,8 @@ async def get_rom_content(
                     files[0].file_name if len(files) == 1 else f"{file_name}.zip"
                 ),
                 "file_ids": [f.id for f in files] if any(filters) else None,
-                "include_categories": (
-                    sorted(_parse_categories(include_categories))
-                    if include_categories
-                    else None
-                ),
-                "exclude_categories": (
-                    sorted(_parse_categories(exclude_categories))
-                    if exclude_categories
-                    else None
-                ),
+                "include_categories": _parse_categories(include_categories),
+                "exclude_categories": _parse_categories(exclude_categories),
                 "size_bytes": sum(f.file_size_bytes for f in files),
             },
             action=(
