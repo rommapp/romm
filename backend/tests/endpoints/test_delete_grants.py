@@ -188,7 +188,7 @@ def test_deleting_your_own_row_takes_the_delete_grant(
     viewer_user: User,
     rom: Rom,
     make_row: Callable[[User, Rom], DeleteCall],
-):
+) -> None:
     method, path, body = make_row(viewer_user, rom)
 
     user = _set_delete_grants(viewer_user, granted=False)

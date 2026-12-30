@@ -91,14 +91,12 @@ def assert_can(
 
 
 def can_delete_own(perms: ResolvedPermissions, entity: PermEntity) -> bool:
-    """Whether ``perms`` may delete their own ``entity`` rows. Unlike ``can_access``,
-    ownership alone is not enough: an admin can withhold the delete grant."""
+    """Whether ``perms`` holds the grant to delete ``entity`` rows its user owns."""
     return perms.allows(entity, PermAction.DELETE, owned=True)
 
 
 def assert_can_delete_own(request: Request, entity: PermEntity) -> None:
-    """Raise 403 unless the caller may delete their own ``entity`` rows.
-    The caller checks ownership first."""
+    """Raise 403 unless the user may delete an ``entity`` row already checked as theirs."""
     if not can_delete_own(get_permissions(request), entity):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
