@@ -16,10 +16,12 @@ from handler.filesystem import fs_resource_handler, fs_rom_handler
 from handler.metadata.gog_handler import (
     GOG_HEARTBEAT_PRODUCT_ID,
     GOG_HORIZONTAL_COVER_SIZE,
+    GOG_INSTALLER_TITLE_LIMIT,
     GOG_SEARCH_RESULT_LIMIT,
     GOG_VERTICAL_COVER_SIZE,
     GogHandler,
     _slug_starts_installer,
+    _split_installer_stem,
     extract_gog_metadata,
 )
 from models.rom import Rom, RomFile
@@ -142,6 +144,18 @@ class TestSlugStartsInstaller:
                 "the_witcher__enhanced_edition_english_2_3a",
             ),
             ("crosscode", "crosscode_enUS"),
+            ("ftl_advanced_edition", "ftl_advanced_edition_1_6_12_2_35269"),
+            ("terraria", "terraria_v1_4_6_2_95705"),
+            ("devils_kiss", "devil_s_kiss_1_0_12345"),
+            ("bastion", "bastion_1_0_1747_initial_test_33876"),
+            (
+                "baldurs_gate_enhanced_edition",
+                "baldur_s_gate_enhanced_edition_2_7_3_0_s_91867",
+            ),
+            (
+                "jill_of_the_jungle_the_complete_trilogy",
+                "jill_of_the_jungle_the_complete_trilogy_gog_1_24778",
+            ),
         ],
     )
     def test_matches_a_slug_followed_by_a_version(self, slug: str, stem: str):
@@ -166,6 +180,41 @@ class TestSlugStartsInstaller:
     )
     def test_rejects_a_slug_that_names_another_game(self, slug: str, stem: str):
         assert not _slug_starts_installer(slug, stem)
+
+
+class TestSplitInstallerStem:
+    @pytest.mark.parametrize(
+        ("stem", "title"),
+        [
+            ("la-mulana_2.1.0.12", "la mulana"),
+            ("anno_1404_gold_edition_2.01.5010_(1234)", "anno 1404 gold edition"),
+            ("cyberpunk_2077_2.1_(70000)", "cyberpunk 2077"),
+            ("syberia_2_en_1_0_0_gog_15710", "syberia 2"),
+            ("dungeon_keepertm_2_1.7_(77775)", "dungeon keeper 2"),
+            ("ftl_advanced_edition_1_6_12_2_35269", "ftl advanced edition"),
+            ("terraria_v1.4.5.6_(89298)", "terraria"),
+            ("crysis_remastered_rc2_(82938)", "crysis remastered"),
+            (
+                "warhammer_40000_rogue_trader_windows_1.4.1.231_release_(84253)",
+                "warhammer 40000 rogue trader",
+            ),
+            ("parkitect_version_1.12b3_(64bit)_(86529)", "parkitect"),
+            (
+                "baldurs_gate_3_release_-_v4.1.1.6995620_-_patch_patch8_hotfix6_(64bit)_(86423)",
+                "baldurs gate 3",
+            ),
+            (
+                "wonder_boy_the_dragon_s_trap_1_03f_12345",
+                "wonder boy the dragons trap",
+            ),
+        ],
+    )
+    def test_cuts_the_slug_at_its_version(self, stem: str, title: str):
+        assert _split_installer_stem(stem) == (title, True)
+
+    @pytest.mark.parametrize("stem", ["hollow_knight", "dungeon_keeper_2_1_7"])
+    def test_keeps_a_stem_without_a_clear_version(self, stem: str):
+        assert _split_installer_stem(stem) == (stem.replace("_", " "), False)
 
 
 class TestPickProduct:
@@ -438,8 +487,12 @@ async def test_get_rom_searches_a_linux_installer_by_folder_name(library: Path):
 
 @pytest.mark.parametrize(
     "file_name",
-    ["dungeon_keeper_2_1_7.sh", "dungeon_keeper_2_enUS_1_7_.pkg"],
-    ids=["shell script", "macOS package"],
+    [
+        "dungeon_keeper_2_1_7.sh",
+        "dungeon_keeper_2.pkg",
+        "dlc_dungeon_keeper_2_enUS_1_7_.pkg",
+    ],
+    ids=["script without a build", "package without a version", "macOS DLC"],
 )
 async def test_get_rom_skips_installers_not_named_like_gogs(
     library: Path, file_name: str
@@ -517,6 +570,192 @@ async def test_get_rom_searches_each_title_once(library: Path):
         "Dungeon Keeper 2",
     ]
     assert rom == {"gog_id": None}
+
+
+def _search_only(service: MagicMock, term: str, product: GogCatalogProduct) -> None:
+    """Have the catalog return `product` for `term` and nothing for other searches."""
+
+    async def search(searched: str) -> list[GogCatalogProduct]:
+        return [product] if searched == term else []
+
+    service.search_products.side_effect = search
+
+
+@pytest.mark.parametrize(
+    ("file_name", "term"),
+    [
+        ("setup_dungeon_keeper_2_1.7_(77775).exe", "dungeon keeper 2"),
+        ("dungeon_keeper_2_enUS_1_7_.pkg", "dungeon keeper 2"),
+        # The 2 reads as part of the version, so the search drops it.
+        ("dungeon_keeper_2_1_7_77777.sh", "dungeon keeper"),
+    ],
+    ids=["Windows", "macOS package", "newer Linux"],
+)
+async def test_get_rom_searches_the_slug_when_the_folder_name_finds_nothing(
+    library: Path, file_name: str, term: str
+):
+    handler, service = _handler()
+    _search_only(service, term, DK2_PRODUCT)
+
+    rom = await handler.get_rom(ROM, "DK2", [_rom_file(file_name)])
+
+    assert rom["gog_id"] == 1207658934
+
+
+@pytest.mark.parametrize("folder", ["dungeon_keeper_2", "Dungeon-Keeper-2"])
+async def test_get_rom_searches_the_slug_of_a_folder_named_with_separators(
+    library: Path, folder: str
+):
+    """The catalog finds "dungeon keeper 2" but not "dungeon_keeper_2"."""
+    handler, service = _handler()
+    _search_only(service, "dungeon keeper 2", DK2_PRODUCT)
+
+    rom = await handler.get_rom(
+        ROM, folder, [_rom_file("setup_dungeon_keeper_2_1.7_(77775).exe")]
+    )
+
+    assert rom["gog_id"] == 1207658934
+
+
+async def test_get_rom_searches_the_slug_without_its_edition(library: Path):
+    witcher = _product(
+        "1495134320",
+        "The Witcher 3: Wild Hunt - Remastered",
+        "the_witcher_3_wild_hunt_game_of_the_year_edition",
+    )
+    handler, service = _handler()
+    _search_only(service, "witcher 3 wild hunt", witcher)
+    installer = _rom_file(
+        "setup_the_witcher_3_wild_hunt_-_game_of_the_year_edition_4.04.exe"
+    )
+
+    await handler.get_rom(ROM, "TW3", [installer])
+
+    service.get_game.assert_awaited_once_with(1495134320)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "product"),
+    [
+        (
+            "icewind_dale_1.0.0.11.dmg",
+            _product(
+                "1", "Icewind Dale: Enhanced Edition", "icewind_dale_enhanced_edition"
+            ),
+        ),
+        (
+            "setup_pharaoh_gold_2.1.0.15.exe",
+            _product("2", "Pharaoh™: A New Era", "pharaoh_a_new_era"),
+        ),
+    ],
+    ids=["enhanced edition", "remake with a subtitle"],
+)
+async def test_get_rom_rejects_a_remake_of_the_installers_game(
+    library: Path, file_name: str, product: GogCatalogProduct
+):
+    handler, service = _handler([product])
+
+    rom = await handler.get_rom(ROM, "game001", [_rom_file(file_name)])
+
+    assert rom == {"gog_id": None}
+    service.get_game.assert_not_awaited()
+
+
+async def test_get_rom_matches_an_unmarked_installer_by_its_title(library: Path):
+    ftl = _product("1207659102", "FTL: Advanced Edition", "faster_than_light")
+    handler, service = _handler([ftl])
+
+    await handler.get_rom(
+        ROM, "FTL", [_rom_file("ftl_advanced_edition_1_6_12_2_35269.sh")]
+    )
+
+    service.get_game.assert_awaited_once_with(1207659102)
+
+
+async def test_get_rom_ignores_the_folder_title_for_an_unmarked_installer(
+    library: Path,
+):
+    handler, service = _handler([DK2_PRODUCT])
+
+    rom = await handler.get_rom(
+        ROM, "Dungeon Keeper 2 (1999)", [_rom_file("widescreen_fix_1.2.sh")]
+    )
+
+    assert rom == {"gog_id": None}
+    service.get_game.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    ["gog_dungeon_keeper_2_15710.sh", "setup_dungeon_keeper_2_15710.exe"],
+    ids=["Linux", "Windows"],
+)
+async def test_get_rom_prefers_the_slug_to_a_title_cut_before_its_sequel_number(
+    library: Path, file_name: str
+):
+    original = _product("1", "Dungeon Keeper", "dungeon_keeper")
+    handler, service = _handler()
+
+    async def search(term: str) -> list[GogCatalogProduct]:
+        return [original, DK2_PRODUCT] if term == "dungeon keeper" else []
+
+    service.search_products.side_effect = search
+
+    await handler.get_rom(ROM, "Keeper", [_rom_file(file_name)])
+
+    service.get_game.assert_awaited_once_with(1207658934)
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    ["darkest_dungeon_2_1_0_12345.sh", "gog_darkest_dungeon_2_12345.sh"],
+    ids=["unmarked", "marked"],
+)
+@pytest.mark.parametrize("folder", ["Darkest Dungeon II (2023)", "DD2"])
+async def test_get_rom_rejects_the_original_for_a_sequels_folder(
+    library: Path, folder: str, file_name: str
+):
+    original = _product("1", "Darkest Dungeon®", "darkest_dungeon")
+    handler, service = _handler([original])
+
+    rom = await handler.get_rom(ROM, folder, [_rom_file(file_name)])
+
+    assert rom == {"gog_id": None}
+    service.get_game.assert_not_awaited()
+
+
+@pytest.mark.parametrize("name", ["Stellaris", "stellaris_3_12_5_78675.sh"])
+async def test_get_rom_matches_a_version_that_starts_like_a_sequel(
+    library: Path, name: str
+):
+    handler, service = _handler([_product("9", "Stellaris", "stellaris")])
+
+    await handler.get_rom(ROM, name, [_rom_file("stellaris_3_12_5_78675.sh")])
+
+    service.get_game.assert_awaited_once_with(9)
+
+
+async def test_get_rom_caps_the_installer_titles_it_searches(library: Path):
+    handler, service = _handler()
+    installers = [
+        _rom_file(f"setup_{chr(97 + index)}_tool_1.2.exe")
+        for index in range(GOG_INSTALLER_TITLE_LIMIT + 5)
+    ]
+
+    await handler.get_rom(ROM, "Tools", installers)
+
+    # The folder's own title is searched as well.
+    assert service.search_products.await_count == GOG_INSTALLER_TITLE_LIMIT + 1
+
+
+async def test_get_rom_prefers_an_installer_marked_as_gogs(library: Path):
+    handler, service = _handler([DK2_PRODUCT])
+    script = _rom_file("widescreen_fix_1.2.sh")
+    installer = _rom_file(INSTALLER, f"{ROM_DIR}/installers")
+
+    rom = await handler.get_rom(ROM, "Dungeon Keeper 2 (1999)", [script, installer])
+
+    assert rom["gog_id"] == 1207658934
 
 
 async def test_get_rom_raises_when_gog_is_down(library: Path):
