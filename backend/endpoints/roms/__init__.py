@@ -1665,7 +1665,7 @@ CONTENT_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
         "description": "`file_ids` is not a comma-separated list of integers, or a category filter names an unknown category."
     },
     status.HTTP_404_NOT_FOUND: {
-        "description": "No rom the caller can see has this ID, or the rom has no file to serve that matches the filters."
+        "description": "No rom the caller can see has this ID, or none of the rom's files match the filters."
     },
     status.HTTP_406_NOT_ACCEPTABLE: {
         "description": "No requested format can be served, or a format is requested for more than one file."
@@ -1689,7 +1689,7 @@ IncludeCategoriesQuery = Annotated[
     str | None,
     Query(
         description="Comma-separated list of file categories to download, such as "
-        "`game,update`. Files outside a category folder count as `game`. "
+        "`game,update`. Files without a category count as `game`. "
         "When combined with `file_ids`, a file must match both. "
         f"The categories are {_CATEGORY_NAMES}.",
     ),
@@ -1700,7 +1700,7 @@ ExcludeCategoriesQuery = Annotated[
     Query(
         description="Comma-separated list of file categories to leave out, such as "
         "`manual,soundtrack`. It takes the same categories as `include_categories`, "
-        "and wins when a category is in both.",
+        "and a category in both lists is left out.",
     ),
 ]
 

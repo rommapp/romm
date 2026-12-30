@@ -5335,7 +5335,7 @@ def test_a_changed_rating_checks_who_is_playing(
 class TestContentCategoryFilters:
     @pytest.fixture
     def categorized_rom(self, multi_file_rom: Rom) -> Rom:
-        """Two discs outside any category folder, and a file in four of them."""
+        """Two discs outside any category folder, and one file in each of four folders."""
         for file_name, folder, category in (
             ("bonus.bin", "game", RomFileCategory.GAME),
             ("update.pkg", "update", RomFileCategory.UPDATE),

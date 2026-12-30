@@ -34,13 +34,13 @@ def select_files(
     include: Collection[RomFileCategory] | None = None,
     exclude: Collection[RomFileCategory] | None = None,
 ) -> list[RomFile]:
-    """The files that match every filter given, by name.
+    """The files that match every filter given, sorted by file name.
 
     Args:
         files: The rom's files.
         ids: The file ids to keep, or None for any.
         include: The categories to keep, or None for any.
-        exclude: The categories to leave out, which wins over `include`.
+        exclude: The categories to leave out, even if they are also in `include`.
     """
 
     def matches(file: RomFile) -> bool:

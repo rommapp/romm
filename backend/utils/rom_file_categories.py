@@ -9,5 +9,5 @@ def effective_category(
     # Rows scanned before patch formats were classified still carry their folder's.
     if is_patch_file_name(file_name):
         return RomFileCategory.PATCH
-    # A file outside any category folder has no category, and is the game's own.
+    # A file without a category is one of the game's own.
     return category or RomFileCategory.GAME
