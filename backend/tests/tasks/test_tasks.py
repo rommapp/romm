@@ -313,6 +313,7 @@ def _job(name="cleanup_missing_roms", run_by_user_id=None, **overrides):
         "id": "job-1",
         "func_name": "tasks.tasks.run_task_by_name",
         "kwargs": {"name": name, "task_kwargs": {}, "run_by_user_id": run_by_user_id},
+        "retries_left": None,
     }
     return MagicMock(**{**fields, **overrides})
 
@@ -385,6 +386,15 @@ class TestReportTaskFailure:
         report_task_failure(_job(run_by_user_id=4), exc_type, exc_type(), None)
 
         assert notify.await_args.args[3]["error"] == reason
+
+    def test_an_orphaned_job_rq_will_retry_is_not_reported(self, mocker, queue):
+        _task(mocker)
+
+        report_task_failure(
+            _job(retries_left=1), AbandonedJobError, AbandonedJobError(), None
+        )
+
+        queue.enqueue.assert_not_called()
 
     def test_a_scan_is_left_to_report_itself(self, mocker, notify, notify_admins):
         _task(mocker, task_type=TaskType.SCAN)

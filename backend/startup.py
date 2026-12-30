@@ -5,7 +5,7 @@ from typing import Final, NamedTuple, cast
 
 from opentelemetry import trace
 from rq.exceptions import DuplicateJobError, NoSuchJobError
-from rq.job import Job, JobStatus
+from rq.job import Job, JobStatus, Retry
 from rq.utils import as_text
 
 from config import (
@@ -48,6 +48,10 @@ CONVERT_IMAGES_TO_WEBP_JOB_ID = "convert_images_to_webp_bootstrap"
 UPDATE_LAUNCHBOX_METADATA_JOB_ID = "update_launchbox_metadata_bootstrap"
 UPDATE_SWITCH_TITLEDB_JOB_ID = "update_switch_titledb_bootstrap"
 
+# RQ queues a job whose worker died again only while it has retries left. This is
+# capped so that a backfill that kills its worker does not run forever.
+BACKFILL_RETRY: Final = Retry(max=3)
+
 
 def _enqueue_backfill(
     task_name: str, job_id: str, *, free_finished: bool = False
@@ -66,7 +70,7 @@ def _enqueue_backfill(
         except Exception:
             log.exception(f"Failed to check {job_id}; enqueueing anyway")
     try:
-        enqueue_task(task_name, job_id=job_id, unique=True)
+        enqueue_task(task_name, job_id=job_id, unique=True, retry=BACKFILL_RETRY)
         log.info(f"Enqueued {task_name} on the low-priority worker")
     except DuplicateJobError:
         log.info(
