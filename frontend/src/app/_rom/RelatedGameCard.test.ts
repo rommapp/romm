@@ -94,3 +94,45 @@ describe("RelatedGameCard with GOG games", () => {
     expect(window.open).not.toHaveBeenCalled();
   });
 });
+
+describe("RelatedGameCard external tag", () => {
+  it.each([
+    { source: "igdb", provider: "IGDB" },
+    { source: "gog", provider: "GOG" },
+  ] as const)(
+    "describes a card that opens $provider",
+    async ({ source, provider }) => {
+      lookup.mockRejectedValue(new Error("not found"));
+      const wrapper = await mountCard(DLC, source);
+
+      const tag = wrapper.get('[role="img"]');
+      expect(tag.text()).toBe(provider);
+      expect(tag.attributes("aria-label")).toBe(
+        `common.open-item:{"name":"${provider}"}`,
+      );
+      expect(
+        wrapper.get('[data-test="card"]').attributes("aria-describedby"),
+      ).toBe(tag.attributes("id"));
+    },
+  );
+
+  it("never shows on a game that resolves to the library", async () => {
+    let resolveLookup!: (response: AxiosResponse<DetailedRom>) => void;
+    lookup.mockReturnValue(
+      new Promise((resolve) => {
+        resolveLookup = resolve;
+      }),
+    );
+    const wrapper = await mountCard(DLC, "gog");
+    expect(wrapper.find('[role="img"]').exists()).toBe(false);
+
+    resolveLookup(romResponse(detailedRomFixture({ id: 42 })));
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("common.owned");
+    expect(wrapper.find('[role="img"]').exists()).toBe(false);
+    expect(
+      wrapper.get('[data-test="card"]').attributes("aria-describedby"),
+    ).toBeUndefined();
+  });
+});
