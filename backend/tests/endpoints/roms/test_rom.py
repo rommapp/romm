@@ -5471,7 +5471,10 @@ class TestContentCategoryFilters:
                 status.HTTP_404_NOT_FOUND,
             ),
             # One file can be converted, several can't.
-            ({"exclude_categories": "manual", "format": "iso"}, 406),
+            (
+                {"exclude_categories": "manual", "format": "iso"},
+                status.HTTP_406_NOT_ACCEPTABLE,
+            ),
             ({"include_categories": "manual", "format": "pdf"}, status.HTTP_200_OK),
         ],
     )
@@ -5499,7 +5502,7 @@ class TestContentCategoryFilters:
 
         assert response.json()["detail"].startswith("Unknown file category: nope.")
 
-    def test_a_resumable_zip_is_cached_per_selection(
+    def test_a_resumable_zip_holds_only_the_selected_files(
         self,
         client: TestClient,
         access_token: str,
