@@ -76,6 +76,9 @@ def report_task_failure(
         return
 
     if issubclass(exc_type, AbandonedJobError):
+        # RQ queues it again, so it has not failed yet.
+        if job.retries_left:
+            return
         reason = "The worker running it stopped unexpectedly"
     elif issubclass(exc_type, JobTimeoutException):
         reason = f"It ran past its {spec.timeout}s timeout"

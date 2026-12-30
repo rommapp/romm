@@ -4,11 +4,15 @@ from pathlib import Path
 
 import pytest
 import startup
+from fakeredis import FakeRedis
+from rq import Queue
 from rq.exceptions import DuplicateJobError, NoSuchJobError
 from rq.job import JOB_ID_PATTERN, Job, JobStatus
+from rq.registry import StartedJobRegistry
 
 from config.config_manager import config_manager
 from handler.database import db_save_handler
+from handler.jobs.worker import RomMWorker
 from handler.lookup.dump_store import DumpStore
 from handler.metadata.launchbox_handler.types import LAUNCHBOX_METADATA_STORE
 from handler.redis_handler import (
@@ -18,6 +22,7 @@ from handler.redis_handler import (
     low_prio_queue,
 )
 from tasks.manual.recompute_name_sort_keys import articles_digest
+from tasks.registry import enqueue_task as enqueue_registered_task
 from tasks.registry import get_task
 from tasks.scheduled.update_switch_titledb import SWITCH_TITLEDB_STORE
 
@@ -51,6 +56,7 @@ def test_enqueue_recompute_fires_when_missing_hashes_present(mocker, enqueue_tas
         job_id=startup.RECOMPUTE_SAVE_HASHES_JOB_ID,
         # RQ settles the duplicate check and the enqueue in one round trip
         unique=True,
+        retry=startup.BACKFILL_RETRY,
     )
 
 
@@ -76,6 +82,7 @@ def test_enqueue_recompute_name_sort_keys_when_the_articles_change(
                 f"{articles_digest(('the', 'a', 'an'))}"
             ),
             unique=True,
+            retry=startup.BACKFILL_RETRY,
         )
     else:
         enqueue_task.assert_not_called()
@@ -116,7 +123,27 @@ def test_enqueue_convert_webp_fires_when_not_queued(mocker, enqueue_task):
         "convert_images_to_webp",
         job_id=startup.CONVERT_IMAGES_TO_WEBP_JOB_ID,
         unique=True,
+        retry=startup.BACKFILL_RETRY,
     )
+
+
+def test_a_backfill_its_worker_died_on_is_queued_again():
+    """A restart leaves the job started, and RQ's sweep must requeue it, not fail it."""
+    connection = FakeRedis(version=7)
+    queue = Queue(low_prio_queue.name, connection=connection)
+    job = enqueue_registered_task(
+        "convert_images_to_webp", queue=queue, retry=startup.BACKFILL_RETRY
+    )
+    queue.remove(job)
+    worker = RomMWorker([queue], connection=connection)
+    worker.prepare_execution(job)
+    worker.prepare_job_execution(job)
+    assert job.get_status() == JobStatus.STARTED
+
+    StartedJobRegistry(queue=queue).cleanup(timestamp=2**40)
+
+    assert job.get_status() == JobStatus.QUEUED
+    assert queue.get_job_ids() == [job.id]
 
 
 @pytest.mark.parametrize(
@@ -223,6 +250,7 @@ class TestRebuildOutdatedMetadataStores:
             "update_launchbox_metadata",
             job_id=startup.UPDATE_LAUNCHBOX_METADATA_JOB_ID,
             unique=True,
+            retry=startup.BACKFILL_RETRY,
         )
 
     async def test_launchbox_rebuild_waits_on_the_provider_being_enabled(
@@ -260,6 +288,7 @@ class TestRebuildOutdatedMetadataStores:
             "update_switch_titledb",
             job_id=startup.UPDATE_SWITCH_TITLEDB_JOB_ID,
             unique=True,
+            retry=startup.BACKFILL_RETRY,
         )
 
     async def test_file_of_an_older_revision_is_deleted_and_rebuilt(self, enqueue_task):
@@ -272,6 +301,7 @@ class TestRebuildOutdatedMetadataStores:
             "update_switch_titledb",
             job_id=startup.UPDATE_SWITCH_TITLEDB_JOB_ID,
             unique=True,
+            retry=startup.BACKFILL_RETRY,
         )
 
     async def test_a_current_file_is_kept_and_not_rebuilt(self, enqueue_task):
