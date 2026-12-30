@@ -296,7 +296,7 @@ class RomUserSchema(BaseModel):
     def for_user(
         cls, user_id: int, db_rom: Rom, play_time_ms: int | None = None
     ) -> RomUserSchema:
-        """The user's own row. Lists pass the playtime they batched, or it is read here."""
+        """The user's own row, with the playtime a list batched or else read here."""
         from handler.database import db_play_session_handler
 
         for n in db_rom.rom_users:
