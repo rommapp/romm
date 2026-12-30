@@ -195,6 +195,15 @@ class TestSplitInstallerStem:
             ("terraria_v1.4.5.6_(89298)", "terraria"),
             ("crysis_remastered_rc2_(82938)", "crysis remastered"),
             (
+                "warhammer_40000_rogue_trader_windows_1.4.1.231_release_(84253)",
+                "warhammer 40000 rogue trader",
+            ),
+            ("parkitect_version_1.12b3_(64bit)_(86529)", "parkitect"),
+            (
+                "baldurs_gate_3_release_-_v4.1.1.6995620_-_patch_patch8_hotfix6_(64bit)_(86423)",
+                "baldurs gate 3",
+            ),
+            (
                 "wonder_boy_the_dragon_s_trap_1_03f_12345",
                 "wonder boy the dragons trap",
             ),

@@ -79,6 +79,10 @@ _LANGUAGE_PATCH: Final = re.compile(r"_language_patch_", re.IGNORECASE)
 _VERSION_TOKEN: Final = re.compile(r"^(?:v?\d+[.\-]\d|rc\d+$)")
 _BUILD_NUMBER_TOKEN: Final = re.compile(r"^\d{4,}$")
 _VERSION_PART_TOKEN: Final = re.compile(r"^\d{1,3}$")
+# Words that can come before the version (parkitect_version_1.12b3, win.1.0).
+_VERSION_WORD_TOKEN: Final = re.compile(
+    r"^(?:windows|win(?:\d+)?(?:\..*)?|version|release|update|hotfix|milestone|trunk)$"
+)
 _SLUG_SEPARATORS: Final = re.compile(r"[_\-]+")
 # Newer Linux and macOS names turn an apostrophe into a separator (baldur_s_gate).
 _SPLIT_POSSESSIVE: Final = re.compile(r"(?<=[a-z])[_\-]+s(?=[_\-]|$)")
@@ -301,6 +305,8 @@ def _slug_tokens(value: str) -> list[str]:
 def _can_follow_slug(tokens: list[str]) -> bool:
     """Whether `tokens` can follow a slug: a version, a language or nothing."""
     if not tokens or _VERSION_TOKEN.match(tokens[0]):
+        return True
+    if _VERSION_WORD_TOKEN.match(tokens[0]):
         return True
     # A year in the title (anno_1404_gold_edition) reads like a build number or a
     # date, so one counts only when nothing but numbers and a "(build)" follow it.
