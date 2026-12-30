@@ -64,7 +64,7 @@ class LaunchboxHandler(MetadataHandler):
     async def _get_remote_for_local(
         self, local: dict[str, str], platform_slug: str
     ) -> dict[str, Any] | None:
-        """Find the cloud entry of a local one, by its database id and then its title."""
+        """Find the cloud entry for a local one by its database id, or else by its title."""
         remote: dict[str, Any] | None = None
         if database_id := safe_int(local.get("DatabaseID")):
             remote = await self._remote.get_by_id(database_id)
@@ -194,8 +194,8 @@ class LaunchboxHandler(MetadataHandler):
 
             index_entry = await self._remote.get_rom(search_term, platform_slug)
 
-        # A loose local match can name a sibling ("Sorcery+" for "Sorcery"), so it
-        # gives way to a cloud match on another game.
+        # A loose local match can be a similarly named game ("Sorcery+" for
+        # "Sorcery"), so a cloud match on a different game wins.
         if loose_local is not None:
             remote = await self._get_remote_for_local(loose_local, platform_slug)
             if index_entry is None or (

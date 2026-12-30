@@ -26,7 +26,7 @@ class LocalSource:
         """Find a ROM's entry in the local LaunchBox XML.
 
         Args:
-            loose: Also match titles that differ in punctuation or long vowels.
+            loose: Whether to also match titles that differ in punctuation or long vowels.
         """
         if not LAUNCHBOX_PLATFORMS_DIR.exists():
             return None
