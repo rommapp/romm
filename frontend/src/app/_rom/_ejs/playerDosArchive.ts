@@ -2,7 +2,7 @@ import { unzipSync } from "fflate";
 
 type OnFile = (name: string, data: Uint8Array) => void;
 
-interface DosArchiveEmulator {
+export interface DosArchiveEmulator {
   getCore(generic?: boolean): string;
   getBaseFileName(force?: boolean): string;
   checkCompression?(

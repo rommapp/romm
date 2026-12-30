@@ -1,22 +1,26 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
-import { keepDosArchiveWhole } from "./playerDosArchive";
+import {
+  type DosArchiveEmulator,
+  keepDosArchiveWhole,
+} from "./playerDosArchive";
+
+type CheckCompression = NonNullable<DosArchiveEmulator["checkCompression"]>;
 
 function zip(...names: string[]): Uint8Array {
   return zipSync(Object.fromEntries(names.map((name) => [name, strToU8("x")])));
 }
 
 function emulator({ core = "dos", name = "Game.zip", nightly = false } = {}) {
-  const checkCompression = vi.fn(() => Promise.resolve({}));
-  return {
-    checkCompression,
-    instance: {
+  const checkCompression = vi.fn<CheckCompression>(() => Promise.resolve({}));
+  const instance: DosArchiveEmulator & { checkCompression: CheckCompression } =
+    {
       getCore: () => core,
       getBaseFileName: () => name,
       checkCompression,
       downloadGameFile: nightly ? undefined : () => undefined,
-    },
-  };
+    };
+  return { checkCompression, instance };
 }
 
 /** The files the core is given for `data`, or null when EmulatorJS unpacks it. */
@@ -27,9 +31,7 @@ async function filesFor(
   const { instance, checkCompression } = emulator(options);
   keepDosArchiveWhole(instance);
   const onFile = vi.fn();
-  await instance.checkCompression(
-    ...([data, "Decompress Game Data", onFile] as unknown as []),
-  );
+  await instance.checkCompression(data, "Decompress Game Data", onFile);
   return checkCompression.mock.calls.length ? null : onFile.mock.calls;
 }
 
@@ -67,7 +69,7 @@ describe("keepDosArchiveWhole", () => {
   it("leaves the core's own download, which passes no callback, alone", async () => {
     const { instance, checkCompression } = emulator();
     keepDosArchiveWhole(instance);
-    await instance.checkCompression(...([zip("GAME.EXE")] as unknown as []));
+    await instance.checkCompression(zip("GAME.EXE"));
     expect(checkCompression).toHaveBeenCalledOnce();
   });
 });
