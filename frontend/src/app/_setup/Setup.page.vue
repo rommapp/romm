@@ -436,6 +436,14 @@ onMounted(loadLibraryInfo);
   transform: translateX(40px);
 }
 
+/* Large screens: scale the whole card, keeping its 1080p proportions. */
+html[data-bp~="qhd"] .r-setup {
+  zoom: 1.333;
+}
+html[data-bp~="uhd"] .r-setup {
+  zoom: 2;
+}
+
 /* Small tablets (sm): the fixed-height card keeps header + footer pinned and
    the BODY scrolls, instead of the desktop fixed-pane model where each list
    scrolled in its own box. (xs overrides this below: the whole card flows

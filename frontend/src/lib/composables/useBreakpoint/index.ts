@@ -31,6 +31,9 @@ const mdAndDown = useMediaQuery("(max-width: 1279.98px)");
 const lgAndUp = useMediaQuery("(min-width: 1280px)");
 const lgAndDown = useMediaQuery("(max-width: 1919.98px)");
 const xlAndUp = useMediaQuery("(min-width: 1920px)");
+// Large desktop screens, below their nominal height to allow for browser chrome.
+const qhd = useMediaQuery("(min-width: 2560px) and (min-height: 1250px)");
+const uhd = useMediaQuery("(min-width: 3840px) and (min-height: 1900px)");
 // Height tier for layouts that fit the viewport instead of scrolling the page.
 const tall = useMediaQuery("(min-height: 720px)");
 
@@ -44,6 +47,8 @@ export function useBreakpoint(): {
   lgAndDown: Ref<boolean>;
   xlAndUp: Ref<boolean>;
   tall: Ref<boolean>;
+  qhd: Ref<boolean>;
+  uhd: Ref<boolean>;
 } {
   return {
     xs,
@@ -55,6 +60,8 @@ export function useBreakpoint(): {
     lgAndDown,
     xlAndUp,
     tall,
+    qhd,
+    uhd,
   };
 }
 
@@ -74,6 +81,8 @@ const TOKENS: ReadonlyArray<readonly [Ref<boolean>, string]> = [
   [lgAndDown, "lg-and-down"],
   [xlAndUp, "xl-and-up"],
   [tall, "tall"],
+  [qhd, "qhd"],
+  [uhd, "uhd"],
 ];
 
 let installed = false;
