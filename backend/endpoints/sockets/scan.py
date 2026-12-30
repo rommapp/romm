@@ -1581,15 +1581,30 @@ async def scan_platforms(
                 if db_platforms_by_slug.get(platform_slug) is None
             ]
 
-        total_platforms = len(platforms_to_scan)
         total_roms = 0
+        empty_slugs: set[str] = set()
+        skip_empty = cm.get_config().SKIP_EMPTY_PLATFORMS
         for platform_slug in platforms_to_scan:
+            rom_count = 0
             try:
-                total_roms += await fs_rom_handler.count_roms(
+                rom_count = await fs_rom_handler.count_roms(
                     Platform(fs_slug=platform_slug)
                 )
             except RomsNotFoundException as e:
                 log.error(e)
+            total_roms += rom_count
+            # Platforms already in the database are scanned even when empty.
+            if (
+                skip_empty
+                and not rom_count
+                and platform_slug not in db_platforms_by_slug
+            ):
+                empty_slugs.add(platform_slug)
+
+        if empty_slugs:
+            log.info(f"Skipping {hl(str(len(empty_slugs)))} platforms with no games")
+            platform_list = [s for s in platform_list if s not in empty_slugs]
+        total_platforms = len(platforms_to_scan) - len(empty_slugs)
 
     await scan_stats.update(
         audience=audience,
@@ -1622,7 +1637,7 @@ async def scan_platforms(
                     rating_changes=rating_changes,
                 )
         else:
-            if len(platform_list) == 0:
+            if len(platform_list) == 0 and not fs_platforms:
                 log.warning(
                     f"{hl(emoji.EMOJI_WARNING, color=LIGHTYELLOW)} No platforms found, verify that the folder structure is right and the volume is mounted correctly."
                     f"{FOLDER_STRUCT_MSG}"

@@ -6,7 +6,7 @@ from typing import Annotated, Final
 from anyio import Path as AnyioPath
 from fastapi import HTTPException
 from fastapi import Path as PathVar
-from fastapi import Request, status
+from fastapi import Query, Request, status
 
 from adapters.services.rom_converto import rom_converto_service
 from adapters.services.sigil import SigilService
@@ -50,6 +50,7 @@ from endpoints.responses.heartbeat import (
     SetupLibraryResponse,
     SetupPlatformsResponse,
 )
+from exceptions.config_exceptions import ConfigNotWritableException
 from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.auth.base_handler import reset_link_base_url
 from handler.auth.constants import Scope
@@ -430,6 +431,8 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
             "supported_platforms": get_supported_platforms(
                 get_rom_visibility_filter(request)
             ),
+            "skip_empty_platforms": config.SKIP_EMPTY_PLATFORMS,
+            "config_writable": config.CONFIG_FILE_WRITABLE,
         }
 
     # Get existing platforms from filesystem
@@ -486,6 +489,8 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
         "library_structure": config.default_structure_pattern,
         "existing_platforms": existing_platforms,
         "supported_platforms": supported_platforms,
+        "skip_empty_platforms": config.SKIP_EMPTY_PLATFORMS,
+        "config_writable": config.CONFIG_FILE_WRITABLE,
     }
 
 
@@ -501,7 +506,7 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
         status.HTTP_403_FORBIDDEN: {
             "description": (
                 "The server already has an admin user, and the caller lacks the"
-                " `platforms.write` scope."
+                " `platforms.write` scope or sent `skip_empty_platforms`."
             )
         },
         status.HTTP_500_INTERNAL_SERVER_ERROR: {
@@ -513,13 +518,24 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     },
 )
 async def create_setup_platforms(
-    request: Request, platform_slugs: ValueList[str]
+    request: Request,
+    platform_slugs: ValueList[str],
+    skip_empty_platforms: Annotated[
+        bool | None,
+        Query(
+            description=(
+                "Whether scans leave out platforms with no games. Only accepted"
+                " until the first admin user exists."
+            )
+        ),
+    ] = None,
 ) -> SetupPlatformsResponse:
     """Create a library folder for each platform folder name in the body. Anyone can call it until the first admin user exists."""
 
-    if (
+    setup_finished = len(db_user_handler.get_admin_users()) > 0
+    if setup_finished and (
         Scope.PLATFORMS_WRITE not in request.auth.scopes
-        and len(db_user_handler.get_admin_users()) > 0
+        or skip_empty_platforms is not None
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -533,6 +549,14 @@ async def create_setup_platforms(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid platform folder: {exc}",
+            ) from exc
+
+    if skip_empty_platforms is not None:
+        try:
+            cm.set_skip_empty_platforms(skip_empty_platforms)
+        except ConfigNotWritableException as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=exc.message
             ) from exc
 
     if not platform_slugs:

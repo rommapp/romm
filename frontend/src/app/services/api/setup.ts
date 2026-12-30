@@ -12,10 +12,11 @@ export default {
     return await api.get<SetupLibraryResponse>("/setup/library");
   },
 
-  async createPlatforms(platformSlugs: string[]) {
+  async createPlatforms(platformSlugs: string[], skipEmptyPlatforms?: boolean) {
     return await api.post<SetupPlatformsResponse>(
       "/setup/platforms",
       platformSlugs,
+      { params: { skip_empty_platforms: skipEmptyPlatforms } },
     );
   },
 };

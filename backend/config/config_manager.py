@@ -568,6 +568,7 @@ class Config:
     SCAN_LANGUAGE_PRIORITY: list[str]
     SORT_ARTICLES: list[str]
     SCAN_MEDIA: list[str]
+    SKIP_EMPTY_PLATFORMS: bool
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
     GAMELIST_MEDIA_IMAGE: MetadataMediaType
     STREAMING_ENABLED: bool
@@ -909,6 +910,7 @@ class ConfigManager:
                     "manual",
                 ],
             ),
+            SKIP_EMPTY_PLATFORMS=self._raw_value("scan.skip_empty_platforms", False),
             GAMELIST_AUTO_EXPORT_ON_SCAN=self._raw_value("scan.gamelist.export", False),
             GAMELIST_MEDIA_THUMBNAIL=self._raw_value(
                 "scan.gamelist.media.thumbnail",
@@ -1332,6 +1334,12 @@ class ConfigManager:
             log.critical("Invalid config.yml: scan.media must be a list")
             sys.exit(3)
 
+        if not isinstance(self.config.SKIP_EMPTY_PLATFORMS, bool):
+            log.critical(
+                "Invalid config.yml: scan.skip_empty_platforms must be a boolean"
+            )
+            sys.exit(3)
+
         if not isinstance(self.config.STRUCTURE_TEMPLATES, dict):
             log.critical(
                 "Invalid config.yml: filesystem.structure must be a dictionary"
@@ -1570,6 +1578,7 @@ class ConfigManager:
                     "language": self.config.SCAN_LANGUAGE_PRIORITY,
                 },
                 "media": self.config.SCAN_MEDIA,
+                "skip_empty_platforms": self.config.SKIP_EMPTY_PLATFORMS,
                 "gamelist": {
                     "export": self.config.GAMELIST_AUTO_EXPORT_ON_SCAN,
                     "media": {
@@ -1717,6 +1726,10 @@ class ConfigManager:
         self.config.GAMELIST_MEDIA_THUMBNAIL = MetadataMediaType(gamelist_thumbnail)
         self.config.GAMELIST_MEDIA_IMAGE = MetadataMediaType(gamelist_image)
         self.config.PEGASUS_AUTO_EXPORT_ON_SCAN = pegasus_export
+        self._update_config_file()
+
+    def set_skip_empty_platforms(self, skip: bool) -> None:
+        self.config.SKIP_EMPTY_PLATFORMS = skip
         self._update_config_file()
 
     def update_converto_settings(self, converto: ConvertoConfig) -> None:

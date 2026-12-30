@@ -45,6 +45,8 @@ const EMPTY_LIBRARY_INFO: SetupLibraryResponse = {
   library_structure: "",
   existing_platforms: [],
   supported_platforms: [],
+  skip_empty_platforms: false,
+  config_writable: false,
 };
 const libraryInfo = ref<SetupLibraryResponse>({ ...EMPTY_LIBRARY_INFO });
 // Starts true so the first paint shows the spinner, not an empty flash.
@@ -53,6 +55,7 @@ const loadingLibrary = ref(true);
 // error with a retry instead of silently showing an empty platform list.
 const libraryError = ref<string | null>(null);
 const selectedNewPlatforms = ref<string[]>([]);
+const skipEmptyPlatforms = ref(false);
 
 // Step 2: admin user
 const adminUser = ref<AdminUserDraft>({
@@ -104,7 +107,10 @@ async function loadLibraryInfo() {
   libraryError.value = null;
   try {
     const { data } = await setupApi.getLibraryInfo();
-    if (data) libraryInfo.value = data;
+    if (data) {
+      libraryInfo.value = data;
+      skipEmptyPlatforms.value = data.skip_empty_platforms;
+    }
   } catch (err) {
     console.error("Failed to load setup library info:", err);
     libraryError.value = t("setup.loading-library-failed");
@@ -133,11 +139,17 @@ function next() {
 async function finishWizard() {
   submitting.value = true;
   try {
-    if (selectedNewPlatforms.value.length > 0) {
+    const hasNewPlatforms = selectedNewPlatforms.value.length > 0;
+    const skipEmptyChanged =
+      skipEmptyPlatforms.value !== libraryInfo.value.skip_empty_platforms;
+    if (hasNewPlatforms || skipEmptyChanged) {
       const { data } = await setupApi.createPlatforms(
         selectedNewPlatforms.value,
+        skipEmptyChanged ? skipEmptyPlatforms.value : undefined,
       );
-      snackbar.success(data.message, { icon: "mdi-check-circle" });
+      if (hasNewPlatforms) {
+        snackbar.success(data.message, { icon: "mdi-check-circle" });
+      }
     }
 
     const { data: createdUser } = await userApi.createUser({
@@ -248,6 +260,7 @@ onMounted(loadLibraryInfo);
           v-if="step === 1"
           key="step-1"
           v-model:selected-new-platforms="selectedNewPlatforms"
+          v-model:skip-empty-platforms="skipEmptyPlatforms"
           :library-info="libraryInfo"
         />
         <SetupStepAdmin

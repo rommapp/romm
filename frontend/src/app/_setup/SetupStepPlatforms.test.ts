@@ -2,7 +2,7 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { SetupExistingPlatform } from "@/__generated__";
 import { platformFixture } from "@/app/utils/platform.fixtures";
-import { RCheckbox } from "@/lib";
+import { RCheckbox, RSwitch } from "@/lib";
 import SetupStepPlatforms from "./SetupStepPlatforms.vue";
 
 vi.mock("vue-i18n");
@@ -24,8 +24,11 @@ function mountStep(
         library_structure: "{platform}/roms",
         existing_platforms: existing,
         supported_platforms: supportedPlatforms,
+        skip_empty_platforms: false,
+        config_writable: true,
       },
       selectedNewPlatforms: [],
+      skipEmptyPlatforms: false,
     },
     global: {
       stubs: {
@@ -97,5 +100,15 @@ describe("SetupStepPlatforms detected folders", () => {
       { name: "Nintendo GameCube", folder: "gamecube", roms: "0" },
     ]);
     expect(await selectAll(wrapper)).toEqual(["n64"]);
+  });
+});
+
+describe("SetupStepPlatforms empty platforms switch", () => {
+  it("emits the new value", async () => {
+    const wrapper = mountStep([]);
+
+    await wrapper.getComponent(RSwitch).vm.$emit("update:modelValue", true);
+
+    expect(wrapper.emitted("update:skipEmptyPlatforms")).toEqual([[true]]);
   });
 });
