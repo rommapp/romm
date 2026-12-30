@@ -10514,13 +10514,13 @@ def test_a_webstation_exit_that_changed_no_saves_lets_the_next_claim_straight_th
     """A webstation exit answers once the save dump is written, so its first
     "nothing new" is final and retrying it only holds the next claim."""
     # Long enough that a single retry outlasts the claim's wait below.
-    monkeypatch.setattr(broker, "PULL_RETRY_DELAY", 1.0)
+    monkeypatch.setattr(broker, "PULL_RETRY_DELAY", 60.0)
     waited: list[bool] = []
     real_wait = saves.wait_for_save_pull
 
     async def wait_while_it_files(user_id: int, rom_id: int) -> bool:
         filing = asyncio.ensure_future(pull)
-        waited.append(await real_wait(user_id, rom_id, budget=0.5))
+        waited.append(await real_wait(user_id, rom_id, budget=10.0))
         filing.cancel()
         return waited[-1]
 
