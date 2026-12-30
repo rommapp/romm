@@ -26,7 +26,7 @@ _INVERTED_ARTICLE_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-# A long "o" or "u" as LaunchBox romanizes Japanese ("Akumajō"), decomposed.
+# The macron vowels in LaunchBox's romanized Japanese ("Akumajō"), in NFD form.
 _LONG_VOWEL_REGEX = re.compile("[ou]\u0304", re.IGNORECASE)
 
 
@@ -84,10 +84,10 @@ def has_long_vowel(title: str) -> bool:
 
 
 def fold_long_vowels(title: str) -> str:
-    """Fold a title with "ou", "oo" and "uu" shortened, as dropping a macron does.
+    """Fold a title and shorten "ou", "oo" and "uu", so "Akumajou" matches "Akumajō".
 
-    English words shorten too ("Moon"), so compare only against titles that
-    `has_long_vowel` accepts.
+    English words are shortened too ("Moon" becomes "mon"), so compare only
+    against titles that `has_long_vowel` accepts.
     """
     return re.sub(r"uu+", "u", re.sub(r"o[ou]+", "o", fold_title(title)))
 
