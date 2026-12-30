@@ -51,6 +51,7 @@ def test_build_entry_names_the_game_the_player_and_the_device(
     assert entry["username"] == admin_user.username
     assert entry["rom_id"] == rom.id
     assert entry["platform_slug"] == rom.platform_slug
+    assert entry["platform_fs_slug"] == rom.platform_fs_slug
     assert entry["device_id"] == "container-1"
     assert entry["device_type"] == "streaming"
 

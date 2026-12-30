@@ -86,6 +86,7 @@ const BROWSE_MODES: Record<string, BrowseConfig> = {
         key: String(item.id),
         label: item.name,
         platformSlug: item.slug,
+        platformFsSlug: item.fs_slug,
         count: item.count,
       }));
     },

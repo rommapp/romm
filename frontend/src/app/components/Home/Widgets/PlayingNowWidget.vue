@@ -47,6 +47,7 @@ const otherPlayers = computed(() => (pick.value?.playerCount ?? 1) - 1);
         <div class="r-widget-live__platform">
           <CachedPlatformIcon
             :slug="lead.platform_slug"
+            :fs-slug="lead.platform_fs_slug"
             :name="lead.platform_name"
             :size="14"
           />

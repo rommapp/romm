@@ -711,11 +711,14 @@ class DBMusicHandler(DBBaseHandler):
             select(
                 Platform.id.label("id"),
                 Platform.slug.label("slug"),
+                Platform.fs_slug.label("fs_slug"),
                 Platform.name.label("name"),
                 count_col,
             )
         ).where(*where)
-        base = base.group_by(Platform.id, Platform.slug, Platform.name)
+        base = base.group_by(
+            Platform.id, Platform.slug, Platform.fs_slug, Platform.name
+        )
         total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
         primary: UnaryExpression[Any]
         if order_by == "count":

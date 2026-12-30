@@ -89,12 +89,19 @@ class MusicPlatformFacetSchema(BaseModel):
 
     id: int
     slug: str
+    fs_slug: str
     name: str
     count: int
 
     @classmethod
     def from_row(cls, row: Any) -> MusicPlatformFacetSchema:
-        return cls(id=row.id, slug=row.slug, name=row.name, count=row.count)
+        return cls(
+            id=row.id,
+            slug=row.slug,
+            fs_slug=row.fs_slug,
+            name=row.name,
+            count=row.count,
+        )
 
 
 class MusicGameFacetSchema(BaseModel):

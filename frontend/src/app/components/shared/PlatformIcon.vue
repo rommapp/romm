@@ -17,7 +17,7 @@ interface Props {
   name?: string | undefined;
   /** Alias for `name`. */
   slug?: string | undefined;
-  /** Filesystem slug, tried only when no icon ships for `slug`. */
+  /** Folder name, whose shipped icon wins over the one for `slug`. */
   fsSlug?: string | undefined;
   /** Explicit override. */
   src?: string | undefined;

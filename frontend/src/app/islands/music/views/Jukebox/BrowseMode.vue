@@ -26,6 +26,7 @@ export interface BrowseEntry {
   count: number;
   /** Platform rows show the console badge instead of a generic glyph. */
   platformSlug?: string | undefined;
+  platformFsSlug?: string | undefined;
   coverUrl?: string | undefined;
   subtitle?: string | undefined;
 }
@@ -169,6 +170,7 @@ function onDelete(fileId: number, romId: number) {
               <PlatformIcon
                 v-else-if="entry.platformSlug"
                 :slug="entry.platformSlug"
+                :fs-slug="entry.platformFsSlug"
                 :alt="entry.label"
                 size="100%"
                 :show-tooltip="false"

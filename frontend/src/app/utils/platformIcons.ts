@@ -13,14 +13,21 @@ export function shippedPlatformIconUrl(slug: string): string | null {
   return file ? `${PLATFORM_ICON_DIR}/${file}` : null;
 }
 
-/** Icon URL for a platform: `slug` first, then `fsSlug`, then the default. */
+/** Prefers `fsSlug` when it ships an icon, since mapped folders share a `slug`. */
+export function platformIconSlug(
+  slug?: string | null,
+  fsSlug?: string | null,
+): string {
+  return (fsSlug && shippedPlatformIconUrl(fsSlug) ? fsSlug : slug) ?? "";
+}
+
+/** Icon URL for a platform: `fsSlug` first, then `slug`, then the default. */
 export function platformIconUrl(
   slug?: string | null,
   fsSlug?: string | null,
 ): string {
   return (
-    (slug && shippedPlatformIconUrl(slug)) ||
-    (fsSlug && shippedPlatformIconUrl(fsSlug)) ||
+    shippedPlatformIconUrl(platformIconSlug(slug, fsSlug)) ??
     DEFAULT_PLATFORM_ICON
   );
 }

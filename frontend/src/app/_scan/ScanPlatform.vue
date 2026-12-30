@@ -69,6 +69,7 @@ function getItemKey(item: SimpleRom) {
         v-if="platform.slug"
         :key="platform.slug"
         :slug="platform.slug"
+        :fs-slug="platform.fs_slug"
         :name="platform.display_name"
         :size="32"
       />

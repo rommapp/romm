@@ -132,6 +132,7 @@ onMounted(() => reroll({ notify: false }));
         <div class="r-widget-pick__platform">
           <CachedPlatformIcon
             :slug="pick.platform_slug"
+            :fs-slug="pick.platform_fs_slug"
             :name="pick.platform_display_name"
             :size="14"
           />

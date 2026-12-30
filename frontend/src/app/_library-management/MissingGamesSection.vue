@@ -69,6 +69,7 @@ import { useLoadingPhase } from "@/lib/composables/useLoadingPhase";
 interface PlatformItem {
   id: number;
   slug: string;
+  fsSlug: string;
   name: string;
 }
 
@@ -107,7 +108,7 @@ const platformItems = computed<PlatformItem[]>(() =>
   allPlatforms.value
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((p) => ({ id: p.id, slug: p.slug, name: p.name })),
+    .map((p) => ({ id: p.id, slug: p.slug, fsSlug: p.fs_slug, name: p.name })),
 );
 
 // Bridge between the chip multi-select (id[]) and the gallery filter
@@ -351,6 +352,7 @@ onBeforeUnmount(() => {
           <span class="r-missing__platform-chip">
             <CachedPlatformIcon
               :slug="(item.raw as PlatformItem).slug"
+              :fs-slug="(item.raw as PlatformItem).fsSlug"
               :name="(item.raw as PlatformItem).name"
               :size="14"
             />
@@ -361,6 +363,7 @@ onBeforeUnmount(() => {
           <li v-bind="itemProps">
             <CachedPlatformIcon
               :slug="(item.raw as PlatformItem).slug"
+              :fs-slug="(item.raw as PlatformItem).fsSlug"
               :name="(item.raw as PlatformItem).name"
               :size="20"
             />

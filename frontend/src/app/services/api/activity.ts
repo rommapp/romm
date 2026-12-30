@@ -11,6 +11,7 @@ export interface ActivityEntry {
   // screenshot); empty when none: the card then shows cover art.
   screenshot_path: string;
   platform_slug: string;
+  platform_fs_slug?: string;
   platform_name: string;
   device_id: string;
   device_type: string;

@@ -628,7 +628,7 @@ def test_platforms_facet_lists_only_platforms_with_tracks(
     items = r.json()["items"]
     by_slug = {i["slug"]: i["count"] for i in items}
     assert by_slug == {"genesis": 2, "nes": 1}
-    assert all(i["id"] and i["name"] for i in items)
+    assert all(i["id"] and i["name"] and i["fs_slug"] for i in items)
 
 
 def test_games_facet_is_the_album_list(

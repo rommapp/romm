@@ -10,6 +10,7 @@ class ActivityEntrySchema(BaseModel):
     rom_cover_path: str = ""
     screenshot_path: str = ""
     platform_slug: str
+    platform_fs_slug: str = ""
     platform_name: str
     device_id: str
     device_type: str
