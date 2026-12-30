@@ -62,7 +62,7 @@ from models.rom import (
 )
 from utils.facets import facet_names
 from utils.release_types import ReleaseType
-from utils.rom_patcher import is_patch_file_name
+from utils.rom_file_categories import effective_category
 
 from .base import BaseModel, UTCDatetime
 
@@ -371,11 +371,7 @@ class RomFileSchema(BaseModel):
 
     @model_validator(mode="after")
     def default_category_to_game(self) -> RomFileSchema:
-        # Rows scanned before patch formats were classified still carry their folder's.
-        if is_patch_file_name(self.file_name):
-            self.category = RomFileCategory.PATCH
-        elif self.category is None:
-            self.category = RomFileCategory.GAME
+        self.category = effective_category(self.file_name, self.category)
         return self
 
 

@@ -1,3 +1,4 @@
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,7 +15,8 @@ from handler.redis_handler import redis_lock
 from handler.scan_handler import persist_soundtrack_cover
 from logger.formatter import highlight as hl
 from logger.logger import log
-from models.rom import Rom, RomFile, RomIdentity
+from models.rom import Rom, RomFile, RomFileCategory, RomIdentity
+from utils.rom_file_categories import effective_category
 
 ROM_LEVEL_HASH_COLUMNS = ("crc_hash", "md5_hash", "sha1_hash", "ra_hash")
 
@@ -23,6 +25,33 @@ ROM_LEVEL_HASH_COLUMNS = ("crc_hash", "md5_hash", "sha1_hash", "ra_hash")
 # let the slower listing drop what the faster one just registered. The lock
 # lives in Redis because the uploads may land on different gunicorn workers.
 REFRESH_LOCK_TIMEOUT_SECONDS = 600
+
+
+def select_files(
+    files: Iterable[RomFile],
+    *,
+    ids: Collection[int] | None = None,
+    include: Collection[RomFileCategory] | None = None,
+    exclude: Collection[RomFileCategory] | None = None,
+) -> list[RomFile]:
+    """The files that match every filter given, sorted by file name.
+
+    Args:
+        files: The rom's files.
+        ids: The file ids to keep, or None for any.
+        include: The categories to keep, or None for any.
+        exclude: The categories to leave out, even if they are also in `include`.
+    """
+
+    def matches(file: RomFile) -> bool:
+        category = effective_category(file.file_name, file.category)
+        return (
+            (ids is None or file.id in ids)
+            and (include is None or category in include)
+            and (exclude is None or category not in exclude)
+        )
+
+    return sorted(filter(matches, files), key=lambda f: f.file_name)
 
 
 @dataclass(frozen=True)
