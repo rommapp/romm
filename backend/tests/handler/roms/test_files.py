@@ -17,7 +17,7 @@ from adapters.services.sigil import SigilExtractionResult, SigilService
 from handler.database import db_rom_handler
 from handler.filesystem import fs_rom_handler
 from handler.filesystem.roms_handler import ParsedRomFiles, category_for_path_parts
-from handler.roms.files import refresh_rom_files
+from handler.roms.files import refresh_rom_files, select_files
 from models.platform import Platform
 from models.rom import (
     Rom,
@@ -876,3 +876,28 @@ async def test_a_file_rom_converto_has_not_read_is_not_unchanged(
 
     assert await _is_unchanged(rom, "psx")
     await _assert_refresh_writes_nothing(rom, mocker)
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({}, ["base.bin", "game.bin", "manual.pdf"]),
+        ({"include": {RomFileCategory.GAME}}, ["base.bin", "game.bin"]),
+        ({"exclude": {RomFileCategory.GAME}}, ["manual.pdf"]),
+        ({"ids": {1, 3}, "include": {RomFileCategory.GAME}}, ["base.bin"]),
+        (
+            {
+                "include": {RomFileCategory.GAME, RomFileCategory.MANUAL},
+                "exclude": {RomFileCategory.GAME},
+            },
+            ["manual.pdf"],
+        ),
+    ],
+)
+def test_select_files_matches_every_filter(filters, expected):
+    files = [
+        RomFile(id=1, file_name="manual.pdf", category=RomFileCategory.MANUAL),
+        RomFile(id=2, file_name="game.bin", category=RomFileCategory.GAME),
+        RomFile(id=3, file_name="base.bin", category=None),
+    ]
+    assert [f.file_name for f in select_files(files, **filters)] == expected

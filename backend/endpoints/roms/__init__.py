@@ -136,7 +136,7 @@ from handler.metadata.ss_handler import (
 )
 from handler.recommendation import similar_roms
 from handler.roms.conversion import promote_single_file_to_folder
-from handler.roms.files import assert_name_free
+from handler.roms.files import assert_name_free, select_files
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -1760,15 +1760,14 @@ async def _negotiate_format(
     )
 
 
-def _files_with_ids(files: list[RomFile], file_ids: str) -> list[RomFile]:
-    """The files whose ids are in a comma-separated list, or a 400 if it isn't one."""
+def _parse_file_ids(value: str) -> set[int]:
+    """The ids in a comma-separated list, or a 400 if it isn't one."""
     try:
-        wanted = parse_comma_separated_ids(file_ids, "file ID")
+        return set(parse_comma_separated_ids(value, "file ID"))
     except ValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message
         ) from exc
-    return [file for file in files if file.id in wanted]
 
 
 def _parse_categories(value: str) -> set[RomFileCategory]:
@@ -1789,26 +1788,19 @@ def _select_content_files(
     include_categories: str | None,
     exclude_categories: str | None,
 ) -> list[RomFile]:
-    """The rom's files that match every given filter, by name, or a 404 if none do."""
-    files = rom.files
-    if file_ids:
-        files = _files_with_ids(files, file_ids)
-    # A file outside any category folder has no category, and is the game's own.
-    if include_categories:
-        included = _parse_categories(include_categories)
-        files = [f for f in files if (f.category or RomFileCategory.GAME) in included]
-    if exclude_categories:
-        excluded = _parse_categories(exclude_categories)
-        files = [
-            f for f in files if (f.category or RomFileCategory.GAME) not in excluded
-        ]
-
+    """The rom's files that match every given filter, or a 404 if none do."""
+    files = select_files(
+        rom.files,
+        ids=_parse_file_ids(file_ids) if file_ids else None,
+        include=_parse_categories(include_categories) if include_categories else None,
+        exclude=_parse_categories(exclude_categories) if exclude_categories else None,
+    )
     if not files:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No files found for ROM {rom.id}",
         )
-    return sorted(files, key=lambda f: f.file_name)
+    return files
 
 
 @protected_route(
