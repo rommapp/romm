@@ -291,8 +291,8 @@ def _slug_tokens(value: str) -> list[str]:
     return [token for token in _SLUG_SEPARATORS.split(value.lower()) if token]
 
 
-def _is_version(tokens: list[str]) -> bool:
-    """Whether the tokens after a slug are a version, a language or nothing."""
+def _can_follow_slug(tokens: list[str]) -> bool:
+    """Whether `tokens` can follow a slug: a version, a language or nothing."""
     if not tokens or _VERSION_TOKEN.match(tokens[0]):
         return True
     # A year in the title (anno_1404_gold_edition) reads like a build number or a
@@ -320,14 +320,14 @@ def _slug_starts_installer(slug: str, installer_stem: str) -> bool:
     stem_tokens = _slug_tokens(installer_stem)
     if not slug_tokens or stem_tokens[: len(slug_tokens)] != slug_tokens:
         return False
-    return _is_version(stem_tokens[len(slug_tokens) :])
+    return _can_follow_slug(stem_tokens[len(slug_tokens) :])
 
 
 def _split_installer_stem(stem: str) -> tuple[str, bool]:
-    """The title in an installer's slug, and whether a version follows it."""
+    """The title in an installer's slug, and whether a version or language follows it."""
     tokens = _slug_tokens(stem)
     end = next(
-        (end for end in range(1, len(tokens)) if _is_version(tokens[end:])),
+        (end for end in range(1, len(tokens)) if _can_follow_slug(tokens[end:])),
         len(tokens),
     )
     title = _TRADEMARK_LETTERS.sub("", " ".join(tokens[:end]))
@@ -709,8 +709,7 @@ class GogHandler(MetadataHandler):
 
     @staticmethod
     def _find_installers(files: Sequence[RomFile]) -> list[_Installer]:
-        """Files named like a GOG installer, shallowest first. Names other publishers
-        use too count only when no file has a name that is GOG's own."""
+        """Files named like a GOG installer, shallowest first."""
         marked: list[_Installer] = []
         unmarked: list[_Installer] = []
         for rom_file in files:
@@ -727,6 +726,7 @@ class GogHandler(MetadataHandler):
                 _split_installer_stem(match[1])[1]
             ):
                 unmarked.append(_Installer(file=rom_file, stem=match[1], marked=False))
+        # An unmarked name could be another publisher's, so a marked one wins.
         return sorted(
             marked or unmarked,
             key=lambda installer: (

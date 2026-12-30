@@ -547,7 +547,7 @@ async def test_get_rom_searches_each_title_once(library: Path):
     assert rom == {"gog_id": None}
 
 
-def _search_only(service: MagicMock, term: str, product: GogCatalogProduct):
+def _search_only(service: MagicMock, term: str, product: GogCatalogProduct) -> None:
     """Have the catalog return `product` for `term` and nothing for other searches."""
 
     async def search(searched: str) -> list[GogCatalogProduct]:
