@@ -40,8 +40,8 @@ class RemoteSource:
         if lower != file_name_clean:
             candidates.append(lower)
 
-        # Dump filenames invert leading articles, so the inverted form is tried
-        # against both indexes before giving up.
+        # Dump filenames move a leading article to the end of the title, where
+        # LaunchBox keeps it in front.
         for candidate in list(candidates):
             deinverted = deinvert_article(candidate)
             if deinverted:
