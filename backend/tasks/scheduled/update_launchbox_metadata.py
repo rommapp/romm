@@ -1,3 +1,4 @@
+import sys
 import zipfile
 from collections.abc import Callable, Iterator
 from io import BytesIO
@@ -11,16 +12,23 @@ from handler.metadata.launchbox_handler.types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,
     LAUNCHBOX_FILE_FIELDS,
     LAUNCHBOX_FILES_TABLE,
+    LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE,
     LAUNCHBOX_FOLDED_NAME_TABLE,
     LAUNCHBOX_IMAGE_FIELDS,
     LAUNCHBOX_IMAGE_TABLE,
+    LAUNCHBOX_LONG_VOWEL_NAME_TABLE,
     LAUNCHBOX_MAME_FIELDS,
     LAUNCHBOX_MAME_TABLE,
     LAUNCHBOX_METADATA_STORE,
     LAUNCHBOX_METADATA_TABLE,
     LAUNCHBOX_NAME_TABLE,
 )
-from handler.metadata.launchbox_handler.utils import fold_title
+from handler.metadata.launchbox_handler.utils import (
+    fold_long_vowels,
+    fold_title,
+    has_long_vowel,
+    put_unambiguous,
+)
 from logger.logger import log
 from tasks.registry import UPDATE_LAUNCHBOX_METADATA_SPEC
 from tasks.tasks import RemoteFilePullTask
@@ -65,6 +73,10 @@ def _iter_elements(source: Any) -> Iterator[Any]:
 def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
     current_game_image_db_id: str | None = None
     current_game_images: list[dict[str, Any]] = []
+    # Alternate names carry no platform, and the dump lists them after every game.
+    platform_by_id: dict[str, str] = {}
+    folded_alternates: dict[str, str | None] = {}
+    long_vowels: dict[str, str | None] = {}
 
     for elem in _iter_elements(source):
         if elem.tag == "Game":
@@ -76,6 +88,9 @@ def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
 
             name = (elem.findtext("Name") or "").strip()
             platform_name = (elem.findtext("Platform") or "").strip()
+            if database_id and platform_name:
+                platform_by_id[database_id] = sys.intern(platform_name)
+
             if database_id and name and platform_name:
                 # The title indexes hold the id, not a second copy of the record.
                 writer.put(
@@ -91,16 +106,37 @@ def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
                         f"{folded}:{platform_name}",
                         database_id,
                     )
+                    if has_long_vowel(name):
+                        put_unambiguous(
+                            long_vowels,
+                            f"{fold_long_vowels(name)}:{platform_name}",
+                            database_id,
+                        )
 
         elif elem.tag == "GameAlternateName":
             alternate_name = (elem.findtext("AlternateName") or "").strip()
             alternate_id = (elem.findtext("DatabaseID") or "").strip()
-            if alternate_name and alternate_id:
+            alternate_platform = platform_by_id.get(alternate_id)
+            if alternate_name and alternate_platform:
                 writer.put(
                     LAUNCHBOX_ALTERNATE_NAME_TABLE,
-                    alternate_name.lower(),
+                    f"{alternate_name.lower()}:{alternate_platform}",
                     alternate_id,
                 )
+
+                folded = fold_title(alternate_name)
+                if folded:
+                    put_unambiguous(
+                        folded_alternates,
+                        f"{folded}:{alternate_platform}",
+                        alternate_id,
+                    )
+                    if has_long_vowel(alternate_name):
+                        put_unambiguous(
+                            long_vowels,
+                            f"{fold_long_vowels(alternate_name)}:{alternate_platform}",
+                            alternate_id,
+                        )
 
         elif elem.tag == "GameImage":
             image_id = (elem.findtext("DatabaseID") or "").strip()
@@ -124,6 +160,14 @@ def _import_metadata(source: IO[bytes], writer: DumpWriter) -> None:
 
     if current_game_image_db_id is not None:
         writer.put(LAUNCHBOX_IMAGE_TABLE, current_game_image_db_id, current_game_images)
+
+    for table, index in (
+        (LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE, folded_alternates),
+        (LAUNCHBOX_LONG_VOWEL_NAME_TABLE, long_vowels),
+    ):
+        for key, indexed_id in index.items():
+            if indexed_id is not None:
+                writer.put(table, key, indexed_id)
 
 
 def _import_mame(source: IO[bytes], writer: DumpWriter) -> None:

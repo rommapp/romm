@@ -150,7 +150,7 @@ class TestUpdateLaunchboxMetadataTask:
             "67890",
         ]
         assert _rows(LAUNCHBOX_ALTERNATE_NAME_TABLE) == {
-            "super mario 64 (usa)": "12345"
+            "super mario 64 (usa):Nintendo 64": "12345"
         }
 
         # Images keep only the fields media selection reads.

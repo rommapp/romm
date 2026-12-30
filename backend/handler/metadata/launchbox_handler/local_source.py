@@ -6,7 +6,13 @@ from logger.logger import log
 
 from .platforms import get_platform
 from .types import LAUNCHBOX_PLATFORMS_DIR
-from .utils import file_name_forms
+from .utils import (
+    file_name_forms,
+    fold_long_vowels,
+    fold_title,
+    has_long_vowel,
+    put_unambiguous,
+)
 
 
 class LocalSource:
@@ -32,6 +38,7 @@ class LocalSource:
         ):
             try:
                 indexed_val: dict[str, dict[str, str]] = {}
+                long_vowels: dict[str, str | None] = {}
                 root = ET.parse(str(xml_path.resolve())).getroot()
                 if root is not None:
                     for game_elem in root.findall(".//Game"):
@@ -53,6 +60,20 @@ class LocalSource:
                         title = (entry.get("Title") or "").strip().lower()
                         if title:
                             indexed_val.setdefault(f"title:{title}", entry)
+
+                        folded = fold_title(title)
+                        if folded:
+                            indexed_val.setdefault(f"folded:{folded}", entry)
+                            if has_long_vowel(title):
+                                put_unambiguous(
+                                    long_vowels, fold_long_vowels(title), folded
+                                )
+
+                    for key, folded_title in long_vowels.items():
+                        if folded_title is not None:
+                            indexed_val[f"long_vowel:{key}"] = indexed_val[
+                                f"folded:{folded_title}"
+                            ]
             except (ET.ParseError, FileNotFoundError, PermissionError) as e:
                 log.warning(f"Failed to parse local LaunchBox XML {xml_path}: {e}")
                 self._cache[platform_slug] = {}
@@ -77,6 +98,8 @@ class LocalSource:
             *(f"stem:{stem}" for stem in stems),
             *(f"title:{stem}" for stem in stems),
             f"title:{fs_key}",
+            *(f"folded:{fold_title(stem)}" for stem in stems),
+            *(f"long_vowel:{fold_long_vowels(stem)}" for stem in stems),
         ]
 
         for probe in dict.fromkeys(probes):
