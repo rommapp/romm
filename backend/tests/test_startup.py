@@ -1,9 +1,11 @@
 """Tests for startup-time auto-enqueue of the recompute task."""
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 import startup
+from rq import Worker
 from rq.exceptions import DuplicateJobError, NoSuchJobError
 from rq.job import JOB_ID_PATTERN, Job, JobStatus
 
@@ -91,12 +93,45 @@ def test_enqueue_recompute_name_sort_keys_when_the_articles_change(
     ],
 )
 def test_a_stopped_job_frees_its_id_and_a_live_one_keeps_it(mocker, status, freed):
+    job_id = "recompute_name_sort_keys_bootstrap_abc"
     job = mocker.Mock(get_status=mocker.Mock(return_value=status))
     mocker.patch.object(Job, "fetch", return_value=job)
+    live_worker = mocker.Mock(
+        death_date=None,
+        get_current_job_id=mocker.Mock(return_value=job_id),
+    )
+    mocker.patch.object(Worker, "all", return_value=[live_worker])
 
-    startup._free_finished_job_id("recompute_name_sort_keys_bootstrap_abc")
+    startup._free_finished_job_id(job_id)
 
     assert job.delete.called is freed
+
+
+@pytest.mark.parametrize(
+    "workers_spec",
+    [
+        [],
+        [("dead", "convert_images_to_webp_bootstrap")],
+        [("live", "some_other_job")],
+    ],
+    ids=["no-workers", "dead-worker", "live-worker-on-other-job"],
+)
+def test_a_stale_started_job_without_a_live_worker_frees_its_id(mocker, workers_spec):
+    """A STARTED job left behind by a container restart must not block re-enqueue."""
+    job = mocker.Mock(get_status=mocker.Mock(return_value=JobStatus.STARTED))
+    mocker.patch.object(Job, "fetch", return_value=job)
+    workers = [
+        mocker.Mock(
+            death_date=None if state == "live" else datetime(2026, 12, 29, tzinfo=timezone.utc),
+            get_current_job_id=mocker.Mock(return_value=current_id),
+        )
+        for state, current_id in workers_spec
+    ]
+    mocker.patch.object(Worker, "all", return_value=workers)
+
+    startup._free_finished_job_id(startup.CONVERT_IMAGES_TO_WEBP_JOB_ID)
+
+    job.delete.assert_called_once_with()
 
 
 def test_a_missing_job_leaves_nothing_to_free(mocker):

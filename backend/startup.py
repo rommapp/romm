@@ -4,6 +4,7 @@ import asyncio
 from typing import Final, NamedTuple, cast
 
 from opentelemetry import trace
+from rq import Worker
 from rq.exceptions import DuplicateJobError, NoSuchJobError
 from rq.job import Job, JobStatus
 from rq.utils import as_text
@@ -101,13 +102,26 @@ TERMINAL_JOB_STATUSES = frozenset(
 )
 
 
+def _is_job_running_on_live_worker(job_id: str) -> bool:
+    """Return whether a live RQ worker is currently executing ``job_id``."""
+    return any(
+        worker.death_date is None
+        and (current_job_id := worker.get_current_job_id()) is not None
+        and as_text(current_job_id) == job_id
+        for worker in Worker.all(connection=redis_client)
+    )
+
+
 def _free_finished_job_id(job_id: str) -> None:
     """Delete a job that has stopped running, so its id can be enqueued again."""
     try:
         job = Job.fetch(job_id, connection=redis_client)
     except NoSuchJobError:
         return
-    if job.get_status() in TERMINAL_JOB_STATUSES:
+    status = job.get_status()
+    if status in TERMINAL_JOB_STATUSES or (
+        status == JobStatus.STARTED and not _is_job_running_on_live_worker(job_id)
+    ):
         job.delete()
 
 
