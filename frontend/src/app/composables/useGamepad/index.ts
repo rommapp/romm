@@ -246,7 +246,12 @@ export function useGamepad() {
     // Cleared only on release, so a chord still held after its dialog is
     // cancelled doesn't reopen it.
     let chordFired = false;
+    // A hidden tab gets no frames, so the loop alone can miss the time away.
+    let returning = !document.hasFocus();
 
+    useEventListener(window, "blur", () => {
+      returning = true;
+    });
     useEventListener(window, "gamepadconnected", () => setModality("pad"));
     // Polling pauses with the last pad gone, so release its held chord here.
     useEventListener(window, "gamepaddisconnected", () => {
@@ -270,9 +275,10 @@ export function useGamepad() {
       // (the player's exit dialog): translation resumes so the dialog is
       // navigable by pad, and closing it hands the pad back to the game.
       const gameOwnsInput = playingStore.playing && !hasOpenEscapable();
-      // Browsers report pads to visible windows without focus too. The loop
-      // still tracks presses, so an A held as focus returns doesn't click.
-      const focused = document.hasFocus();
+      // Browsers report pads to visible windows without focus too. The first
+      // frame back only records what is held, so a held A doesn't click.
+      const focused = document.hasFocus() && !returning;
+      returning = !document.hasFocus();
       const muted = gameOwnsInput || !focused;
       const onAnyInput = () => {
         if (focused) setModality("pad");

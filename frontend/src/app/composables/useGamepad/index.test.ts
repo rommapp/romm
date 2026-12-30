@@ -214,6 +214,35 @@ describe("useGamepad", () => {
       step();
       expect(router.back).toHaveBeenCalledOnce();
     });
+
+    it("does the same when the tab got no frames while away", () => {
+      hasFocus.mockReturnValue(true);
+      let pad = padHolding();
+      installOnMouse(() => [pad]);
+      step();
+
+      window.dispatchEvent(new Event("blur"));
+      pad = padHolding(PAD_BUTTON.b);
+      step();
+      step();
+      expect(router.back).not.toHaveBeenCalled();
+
+      pad = padHolding();
+      step();
+      pad = padHolding(PAD_BUTTON.b);
+      step();
+      expect(router.back).toHaveBeenCalledOnce();
+    });
+
+    it("does the same in a tab opened in the background", () => {
+      installOnMouse(padHolding(PAD_BUTTON.b));
+
+      hasFocus.mockReturnValue(true);
+      step();
+      step();
+
+      expect(router.back).not.toHaveBeenCalled();
+    });
   });
 
   describe("bumpers", () => {
