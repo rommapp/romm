@@ -124,18 +124,27 @@ beforeEach(() => {
   mocks.getRom.mockResolvedValue({ data: rom });
   window.RufflePlayer = {
     newest: () => null,
-  } as unknown as typeof window.RufflePlayer;
+  } as typeof window.RufflePlayer;
 });
 
+type RufflePlayer = ReturnType<RuffleSourceAPI["createPlayer"]>;
+
 function makeRuffleSource(): RuffleSourceAPI {
-  const player = Object.assign(document.createElement("div"), {
+  const api: Partial<RufflePlayer> = {
     load: vi.fn(),
     fullscreenEnabled: false,
     enterFullscreen: vi.fn(),
-  });
+  };
+  const player = Object.assign(
+    document.createElement("ruffle-player"),
+    api,
+  ) as RufflePlayer;
   return {
+    version: "",
+    polyfill: vi.fn(),
+    pluginPolyfill: vi.fn(),
     createPlayer: () => player,
-  } as unknown as RuffleSourceAPI;
+  };
 }
 
 async function mountAndPlay(): Promise<VueWrapper> {
@@ -171,7 +180,7 @@ describe("Ruffle launch", () => {
   it("guards the unload once a player is running", async () => {
     window.RufflePlayer = {
       newest: () => makeRuffleSource(),
-    } as unknown as typeof window.RufflePlayer;
+    } as typeof window.RufflePlayer;
 
     const wrapper = await mountAndPlay();
 
@@ -184,7 +193,7 @@ describe("Ruffle launch", () => {
     const source = makeRuffleSource();
     window.RufflePlayer = {
       newest: () => source,
-    } as unknown as typeof window.RufflePlayer;
+    } as typeof window.RufflePlayer;
 
     const wrapper = await mountAndPlay();
 
@@ -240,7 +249,7 @@ describe("Ruffle saves", () => {
   beforeEach(() => {
     window.RufflePlayer = {
       newest: () => makeRuffleSource(),
-    } as unknown as typeof window.RufflePlayer;
+    } as typeof window.RufflePlayer;
   });
 
   it("syncs saves left in storage and restores the synced copy", async () => {

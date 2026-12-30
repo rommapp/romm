@@ -29,10 +29,7 @@ const RForm = {
 // Emits the raw item in object mode and its value otherwise, like RSelect.
 const RSelect = defineComponent({
   props: {
-    modelValue: {
-      type: null as unknown as PropType<unknown>,
-      default: undefined,
-    },
+    modelValue: { type: null, default: undefined },
     items: { type: Array as PropType<unknown[]>, default: () => [] },
     itemTitle: {
       type: [String, Function] as PropType<

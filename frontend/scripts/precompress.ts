@@ -42,7 +42,7 @@ async function* walk(dir: string): AsyncGenerator<string> {
   }
 }
 
-export function precompress(): Plugin {
+export function precompress() {
   let outDir = "";
 
   return {
@@ -51,11 +51,11 @@ export function precompress(): Plugin {
     // `post` so the service worker vite-plugin-pwa emits is compressed too.
     enforce: "post",
 
-    configResolved(config) {
+    configResolved(config: { root: string; build: { outDir: string } }) {
       outDir = resolve(config.root, config.build.outDir);
     },
 
-    async closeBundle() {
+    async closeBundle(this: { info(message: string): void }) {
       let raw = 0;
       let packed = 0;
       let count = 0;
@@ -85,5 +85,5 @@ export function precompress(): Plugin {
               `(${Math.round((1 - packed / raw) * 100)}% smaller)`,
       );
     },
-  };
+  } satisfies Plugin;
 }

@@ -1,12 +1,20 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import { ref } from "vue";
 import BackToTopButton from "./BackToTopButton.vue";
 
 vi.mock("vue-i18n");
 
 const { viewport } = vi.hoisted(() => ({
-  viewport: { height: null as unknown as { value: number } },
+  viewport: { height: null as { value: number } | null },
 }));
 vi.mock("@vueuse/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vueuse/core")>()),
@@ -18,14 +26,11 @@ vi.mock("@/lib/composables/useReducedMotion", () => ({
   useReducedMotion: () => ({ enabled: reducedMotion }),
 }));
 
-let scrollTo: ReturnType<typeof vi.fn>;
+let scrollTo: MockInstance<typeof window.scrollTo>;
 
 beforeEach(() => {
   viewport.height = ref(800);
-  scrollTo = vi.fn();
-  vi.spyOn(window, "scrollTo").mockImplementation(
-    scrollTo as unknown as typeof window.scrollTo,
-  );
+  scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
 
 function makeRoot() {
@@ -87,7 +92,7 @@ describe("BackToTopButton", () => {
     const wrapper = mountButton(makeRoot(), 1000);
     expect(wrapper.find("button").exists()).toBe(true);
 
-    viewport.height.value = 1200;
+    viewport.height!.value = 1200;
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find("button").exists()).toBe(false);

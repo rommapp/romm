@@ -1,5 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { resolve } from "node:path";
+import type { Connect } from "vite";
 import { describe, expect, it, vi } from "vitest";
 import {
   ISOLATED_PLAYER_URLS,
@@ -32,22 +35,12 @@ function mapPatterns(variable: string): string[] {
   );
 }
 
-type Middleware = (
-  req: { url?: string },
-  res: { setHeader: (name: string, value: string) => void },
-  next: () => void,
-) => void;
-
 type ServerHook = "configureServer" | "configurePreviewServer";
 
 /** Drive one of the plugin's server hooks and hand back its middleware. */
-function middleware(hook: ServerHook = "configureServer"): Middleware {
-  let registered: Middleware | undefined;
-  const plugin = playerIsolationHeaders() as unknown as Record<
-    ServerHook,
-    (server: { middlewares: { use: (fn: Middleware) => void } }) => void
-  >;
-  plugin[hook]({
+function middleware(hook: ServerHook = "configureServer") {
+  let registered: Connect.NextHandleFunction | undefined;
+  playerIsolationHeaders()[hook]({
     middlewares: {
       use: (fn) => {
         registered = fn;
@@ -58,28 +51,19 @@ function middleware(hook: ServerHook = "configureServer"): Middleware {
   return registered;
 }
 
-function headersFor(
-  url: string | undefined,
-  hook?: ServerHook,
-): Record<string, string> {
-  const headers: Record<string, string> = {};
+function headersFor(url: string | undefined, hook?: ServerHook) {
+  const req = new IncomingMessage(new Socket());
+  if (url !== undefined) req.url = url;
+  const res = new ServerResponse(req);
   const next = vi.fn();
-  middleware(hook)(
-    { url },
-    {
-      setHeader: (name, value) => {
-        headers[name] = value;
-      },
-    },
-    next,
-  );
+  middleware(hook)(req, res, next);
   expect(next).toHaveBeenCalledOnce();
-  return headers;
+  return { ...res.getHeaders() };
 }
 
 const ISOLATED = {
-  "Cross-Origin-Embedder-Policy": "require-corp",
-  "Cross-Origin-Opener-Policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp",
+  "cross-origin-opener-policy": "same-origin",
 };
 
 describe("playerIsolationHeaders", () => {

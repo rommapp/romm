@@ -99,28 +99,6 @@ const schemaCastRule = {
     "Build API objects with a fixture, a typed variable or `satisfies` instead of casting an object literal, so a missing field fails the typecheck.",
 };
 
-// Tests written before romm/no-double-cast. Drop a file once its casts are gone.
-const doubleCastTests = [
-  "src/app/_rom/SaveDataTab/UploadAssetDialog.test.ts",
-  "src/app/_rom/_pico8/pico8Input.test.ts",
-  "src/app/_rom/_pico8/pico8Runtime.test.ts",
-  "src/app/_rom/_ruffle/Ruffle.test.ts",
-  "src/app/_server-stats/PlatformsStatsSection.test.ts",
-  "src/app/_stream/_desktop/Desktop.test.ts",
-  "src/app/components/Gallery/BackToTopButton.test.ts",
-  "src/app/components/GameDetails/YoutubeEmbed.test.ts",
-  "src/app/islands/netplay/runtime.test.ts",
-  "src/app/islands/streaming/api.test.ts",
-  "src/app/islands/streaming/components/StreamSavePicker.test.ts",
-  "src/app/islands/streaming/store.test.ts",
-  "src/app/islands/streaming/views/Stream.test.ts",
-  "src/app/utils/smartCollectionCriteria.test.ts",
-  "src/lib/utils/autofocus.test.ts",
-  "test/playerIsolationHeaders.test.ts",
-  "test/precompress.test.ts",
-  "test/withInputModality.test.ts",
-];
-
 export default withVueTs(
   eslint.configs.recommended,
   vueTsConfigs.recommendedTypeChecked,
@@ -389,7 +367,6 @@ export default withVueTs(
   },
   {
     files: ["src/**/*.test.ts", "test/**/*.test.ts"],
-    ignores: doubleCastTests,
     plugins: { romm },
     rules: { "romm/no-double-cast": "error" },
   },

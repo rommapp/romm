@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
-import type { Composer } from "vue-i18n";
+import { createI18n } from "vue-i18n";
 import { platformFixture } from "@/app/utils/platform.fixtures";
+import enRom from "@/locales/en_US/rom.json";
 import {
   buildSmartFilterCriteria,
   type GalleryFilterSnapshot,
   summarizeSmartFilterCriteria,
 } from "./smartCollectionCriteria";
 
-// Minimal i18n stub: returns the provided fallback (or the key). Cast to the
-// real composer type since we only exercise the (key, fallback) overload.
-const tStub = ((key: string, fallback?: string) =>
-  fallback ?? key) as unknown as Composer["t"];
+// With no messages loaded, it returns the fallback it is given, or the key.
+const { t } = createI18n({
+  legacy: false,
+  locale: "en_US",
+  missingWarn: false,
+  fallbackWarn: false,
+}).global;
 
 // Minimal "no filters set" snapshot; individual tests override fields.
 function emptySnapshot(): GalleryFilterSnapshot {
@@ -89,7 +93,7 @@ describe("buildSmartFilterCriteria — metadata providers", () => {
   it("surfaces providers in the human-readable summary", () => {
     const rows = summarizeSmartFilterCriteria(
       { metadata_providers: ["igdb"], metadata_providers_logic: "any" },
-      tStub,
+      t,
     );
 
     const row = rows.find((r) => r.key === "metadata_providers");
@@ -130,7 +134,7 @@ describe("buildSmartFilterCriteria — publishers and developers", () => {
         developers: ["Artech Studios"],
         developers_logic: "any",
       },
-      tStub,
+      t,
     );
 
     expect(rows.find((r) => r.key === "publishers")?.values).toEqual(["Atari"]);
@@ -178,7 +182,7 @@ describe("buildSmartFilterCriteria: platforms", () => {
   it("marks an exclusion in the human-readable summary", () => {
     const rows = summarizeSmartFilterCriteria(
       { platform_ids: [3], platforms_logic: "none" },
-      tStub,
+      t,
       () => "SNES",
     );
 
@@ -210,7 +214,7 @@ describe("buildSmartFilterCriteria — tags", () => {
   it("surfaces tags in the human-readable summary", () => {
     const rows = summarizeSmartFilterCriteria(
       { tags: ["Proto"], tags_logic: "any" },
-      tStub,
+      t,
     );
 
     const row = rows.find((r) => r.key === "tags");
@@ -233,13 +237,15 @@ describe("buildSmartFilterCriteria: release types", () => {
   });
 
   it("labels each release type through its locale key", () => {
+    const english = createI18n({ legacy: false, locale: "en_US" }).global;
+    english.setLocaleMessage("en_US", { rom: enRom });
     const rows = summarizeSmartFilterCriteria(
       { release_types: ["color_patch"], release_types_logic: "any" },
-      ((key: string) => key) as unknown as Composer["t"],
+      english.t,
     );
 
     const row = rows.find((r) => r.key === "release_types");
-    expect(row?.values).toEqual(["rom.release-type-color-patch"]);
+    expect(row?.values).toEqual(["Color patch"]);
   });
 });
 
@@ -254,7 +260,7 @@ describe("buildSmartFilterCriteria — soundtrack", () => {
   });
 
   it("surfaces the soundtrack filter in the human-readable summary", () => {
-    const rows = summarizeSmartFilterCriteria({ has_soundtrack: true }, tStub);
+    const rows = summarizeSmartFilterCriteria({ has_soundtrack: true }, t);
 
     expect(rows).toContainEqual(
       expect.objectContaining({ key: "has_soundtrack" }),
@@ -277,7 +283,7 @@ describe("buildSmartFilterCriteria — saves and states", () => {
   it("surfaces saves and states in the human-readable summary", () => {
     const rows = summarizeSmartFilterCriteria(
       { has_saves: true, has_states: true },
-      tStub,
+      t,
     );
 
     expect(rows).toContainEqual(expect.objectContaining({ key: "has_saves" }));
@@ -293,7 +299,7 @@ describe("buildSmartFilterCriteria: owned on Steam", () => {
     });
 
     expect(out.owned_on_steam).toBe(true);
-    expect(summarizeSmartFilterCriteria(out, tStub)).toContainEqual(
+    expect(summarizeSmartFilterCriteria(out, t)).toContainEqual(
       expect.objectContaining({ key: "owned_on_steam" }),
     );
   });
@@ -322,7 +328,7 @@ describe("buildSmartFilterCriteria — negative tri-state filters", () => {
   });
 
   it("renders `false` values with their negative label in the summary", () => {
-    const rows = summarizeSmartFilterCriteria({ matched: false }, tStub);
+    const rows = summarizeSmartFilterCriteria({ matched: false }, t);
 
     const row = rows.find((r) => r.key === "matched");
     expect(row).toBeDefined();
@@ -355,7 +361,7 @@ describe("buildSmartFilterCriteria — game length", () => {
   it("summarizes the bounds back as hours", () => {
     const summary = summarizeSmartFilterCriteria(
       { hltb_main_story_min: 5 * 3600, hltb_main_story_max: 20 * 3600 },
-      tStub,
+      t,
       undefined,
       "en-US",
     );
@@ -366,7 +372,7 @@ describe("buildSmartFilterCriteria — game length", () => {
   it("reports a fractional bound as saved", () => {
     const summary = summarizeSmartFilterCriteria(
       { hltb_main_story_min: 5.25 * 3600 },
-      tStub,
+      t,
       undefined,
       "en-US",
     );
@@ -377,7 +383,7 @@ describe("buildSmartFilterCriteria — game length", () => {
   it("keeps a zero minimum, which still hides unknown-length games", () => {
     const summary = summarizeSmartFilterCriteria(
       { hltb_main_story_min: 0 },
-      tStub,
+      t,
       undefined,
       "en-US",
     );
@@ -409,7 +415,7 @@ describe("buildSmartFilterCriteria: release year", () => {
   it("summarizes the bounds as plain years", () => {
     const summary = summarizeSmartFilterCriteria(
       { release_year_min: 1990, release_year_max: 1999 },
-      tStub,
+      t,
     );
 
     expect(summary.map((row) => row.values)).toEqual([["1990"], ["1999"]]);
@@ -425,7 +431,7 @@ describe("buildSmartFilterCriteria: rating", () => {
     });
 
     expect(out).toEqual({ average_rating_min: 0, average_rating_max: 79.5 });
-    const summary = summarizeSmartFilterCriteria(out, tStub);
+    const summary = summarizeSmartFilterCriteria(out, t);
     expect(summary.map((row) => row.values)).toEqual([["0"], ["79.5"]]);
   });
 });

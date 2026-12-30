@@ -8,12 +8,8 @@ import { precompress } from "../scripts/precompress";
 /** Run the plugin's build hooks against a throwaway output directory. */
 async function runOn(outDir: string): Promise<void> {
   const plugin = precompress();
-  const { configResolved, closeBundle } = plugin as unknown as {
-    configResolved: (config: unknown) => void;
-    closeBundle: (this: { info: (msg: string) => void }) => Promise<void>;
-  };
-  configResolved({ root: outDir, build: { outDir } });
-  await closeBundle.call({ info: () => {} });
+  plugin.configResolved({ root: outDir, build: { outDir } });
+  await plugin.closeBundle.call({ info: () => {} });
 }
 
 async function fixture(

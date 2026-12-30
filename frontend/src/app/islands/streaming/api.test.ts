@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import streamingApi from "@/app/islands/streaming/api";
 
 const post = vi.hoisted(() => vi.fn());
@@ -17,9 +17,12 @@ describe("releaseSessionKeepalive", () => {
 
   it("names the container and the claim where URLSearchParams has no size", async () => {
     // Chrome 111-112 and Safari 16.4 are in .browserslistrc and predate it.
-    vi.spyOn(URLSearchParams.prototype, "size", "get").mockReturnValue(
-      undefined as unknown as number,
-    );
+    const { prototype } = URLSearchParams;
+    const size = Object.getOwnPropertyDescriptor(prototype, "size")!;
+    Reflect.deleteProperty(prototype, "size");
+    onTestFinished(() => {
+      Object.defineProperty(prototype, "size", size);
+    });
 
     await streamingApi.releaseSessionKeepalive(
       "ps2",

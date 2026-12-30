@@ -15,9 +15,14 @@ function isIsolated(url: string): boolean {
   return ISOLATED_PLAYER_URLS.some((pattern) => pattern.test(url));
 }
 
+// The part of a dev or preview server this plugin uses.
+interface MiddlewareHost {
+  middlewares: { use(handler: Connect.NextHandleFunction): unknown };
+}
+
 // `vite preview` serves the built app with no nginx in front of it either, so
 // it answers the player URLs the same way the dev server does.
-export function playerIsolationHeaders(): Plugin {
+export function playerIsolationHeaders() {
   const isolate: Connect.NextHandleFunction = (req, res, next) => {
     if (isIsolated(req.url ?? "")) {
       res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
@@ -29,11 +34,11 @@ export function playerIsolationHeaders(): Plugin {
   return {
     name: "romm:player-isolation-headers",
     apply: "serve",
-    configureServer(server) {
+    configureServer(server: MiddlewareHost) {
       server.middlewares.use(isolate);
     },
-    configurePreviewServer(server) {
+    configurePreviewServer(server: MiddlewareHost) {
       server.middlewares.use(isolate);
     },
-  };
+  } satisfies Plugin;
 }
