@@ -258,6 +258,9 @@ def _replay(connection: sa.Connection, filename: str) -> None:
 # one narrows them to its own column list, so a test that does replays this one.
 FACET_TRIGGERS_REVISION = "0175_ifdb_metadata.py"
 
+# The last revision to define the `rom_identity_keys` triggers.
+IDENTITY_TRIGGERS_REVISION = "0180_demoscene_identity_keys.py"
+
 
 # None of these is touched by a later revision, so replaying one over the
 # migrated schema has to leave that schema exactly as it found it.
@@ -1215,12 +1218,86 @@ def test_the_gog_identity_keys_revision_groups_a_platforms_copies(
 
             migration.upgrade()
             migration.upgrade()
+            _load_migration(IDENTITY_TRIGGERS_REVISION).upgrade()
 
         assert gog_keys(connection) == {installer.id, installed.id, elsewhere.id}
         assert groups(connection) == {
             installer.id: installer.id,
             installed.id: installer.id,
         }
+
+
+@pytest.mark.parametrize(
+    ("field", "provider"), [("demozoo_id", 10), ("pouet_id", 11), ("csdb_id", 12)]
+)
+def test_the_demoscene_identity_keys_revision_groups_a_platforms_copies(
+    platform: Platform, other_platform: Platform, field: str, provider: int
+):
+    """0180 groups ROMs sharing a demoscene id on one platform, and only there."""
+    migration = _load_migration(IDENTITY_TRIGGERS_REVISION)
+    ids: dict[str, Any] = {field: 63}
+    party = make_rom(platform, "Second Reality (party)", igdb_id=10, **ids)
+    final = make_rom(platform, "Second Reality (final)", **ids)
+    igdb_only = make_rom(platform, "Second Reality", igdb_id=10)
+    elsewhere = make_rom(other_platform, "Second Reality", **ids)
+    ours = {party.id, final.id, igdb_only.id, elsewhere.id}
+
+    def keyed_roms(connection: sa.Connection) -> set[int]:
+        return set(
+            connection.execute(
+                sa.text("SELECT rom_id FROM rom_identity_keys WHERE provider = :code"),
+                {"code": provider},
+            ).scalars()
+        )
+
+    def groups(connection: sa.Connection) -> dict[int, int]:
+        rows = connection.execute(
+            sa.text("SELECT rom_id, group_id FROM rom_sibling_groups")
+        ).all()
+        return {rom_id: group_id for rom_id, group_id in rows if rom_id in ours}
+
+    with sync_engine.begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            migration.downgrade()
+            assert keyed_roms(connection) == set()
+            # The IGDB pair keeps its group.
+            assert groups(connection) == {party.id: party.id, igdb_only.id: party.id}
+            # The restored triggers write no key for the field.
+            connection.execute(
+                sa.text(f"UPDATE roms SET {field} = 64 WHERE id = :id"),  # nosec B608
+                {"id": elsewhere.id},
+            )
+            assert keyed_roms(connection) == set()
+
+            migration.upgrade()
+            migration.upgrade()
+
+        assert keyed_roms(connection) == {party.id, final.id, elsewhere.id}
+        assert groups(connection) == {
+            party.id: party.id,
+            final.id: party.id,
+            igdb_only.id: party.id,
+        }
+
+
+def test_the_identity_key_triggers_run_before_the_search_triggers():
+    """MySQL 8.4 can lose a full-text write followed by an ignored duplicate key."""
+    with sync_engine.connect() as connection:
+        if is_postgresql(connection):
+            pytest.skip("PostgreSQL has no FULLTEXT index to lose a write from")
+        order: dict[str, int] = dict(
+            connection.execute(
+                sa.text(
+                    "SELECT trigger_name, action_order FROM information_schema.triggers "
+                    "WHERE event_object_schema = DATABASE() "
+                    "AND event_object_table = 'roms'"
+                )
+            ).all()
+        )
+
+    assert order["rom_identity_keys_ai"] < order["roms_search_after_insert"]
+    assert order["rom_identity_keys_au"] < order["roms_search_after_update"]
 
 
 def test_the_arcadedb_revision_downgrades_its_rows_back_out_of_the_facets(
