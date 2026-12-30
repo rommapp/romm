@@ -7,7 +7,7 @@ import startup
 from fakeredis import FakeRedis
 from rq import Queue
 from rq.exceptions import DuplicateJobError, NoSuchJobError
-from rq.job import JOB_ID_PATTERN, Job, JobStatus
+from rq.job import JOB_ID_PATTERN, Job, JobStatus, Retry
 from rq.registry import StartedJobRegistry
 
 from config.config_manager import config_manager
@@ -127,23 +127,60 @@ def test_enqueue_convert_webp_fires_when_not_queued(mocker, enqueue_task):
     )
 
 
-def test_a_backfill_its_worker_died_on_is_queued_again():
-    """A restart leaves the job started, and RQ's sweep must requeue it, not fail it."""
+def _orphaned_backfill(retry: Retry | None) -> tuple[Queue, Job]:
+    """A backfill left started, as when a restart kills its worker."""
     connection = FakeRedis(version=7)
     queue = Queue(low_prio_queue.name, connection=connection)
     job = enqueue_registered_task(
-        "convert_images_to_webp", queue=queue, retry=startup.BACKFILL_RETRY
+        "convert_images_to_webp",
+        queue=queue,
+        job_id=startup.CONVERT_IMAGES_TO_WEBP_JOB_ID,
+        retry=retry,
     )
     queue.remove(job)
     worker = RomMWorker([queue], connection=connection)
     worker.prepare_execution(job)
     worker.prepare_job_execution(job)
     assert job.get_status() == JobStatus.STARTED
+    return queue, job
+
+
+@pytest.mark.parametrize(
+    "retry", [startup.BACKFILL_RETRY, None], ids=["queued_with", "queued_without"]
+)
+def test_a_backfill_its_worker_died_on_is_queued_again(mocker, enqueue_task, retry):
+    """The next start finds the id taken, and RQ's sweep must requeue the job."""
+    queue, job = _orphaned_backfill(retry)
+    mocker.patch.object(startup, "redis_client", queue.connection)
+    enqueue_task.side_effect = DuplicateJobError("exists")
+
+    startup._enqueue_convert_images_to_webp()
 
     StartedJobRegistry(queue=queue).cleanup(timestamp=2**40)
 
     assert job.get_status() == JobStatus.QUEUED
     assert queue.get_job_ids() == [job.id]
+
+
+def test_a_backfill_out_of_retries_gets_no_more(mocker):
+    """Otherwise a backfill that kills its worker would run again on every start."""
+    queue, job = _orphaned_backfill(startup.BACKFILL_RETRY)
+    job.retries_left = 0
+    job.save()
+    mocker.patch.object(startup, "redis_client", queue.connection)
+
+    startup._allow_retries(job.id)
+
+    assert Job.fetch(job.id, connection=queue.connection).retries_left == 0
+
+
+def test_a_job_that_is_gone_is_not_recreated(mocker):
+    connection = FakeRedis(version=7)
+    mocker.patch.object(startup, "redis_client", connection)
+
+    startup._allow_retries(startup.CONVERT_IMAGES_TO_WEBP_JOB_ID)
+
+    assert connection.keys() == []
 
 
 @pytest.mark.parametrize(
@@ -172,6 +209,7 @@ def test_a_failed_backfill_enqueue_does_not_crash_startup(mocker, error):
         db_save_handler, "count_saves_missing_content_hash", return_value=10
     )
     mocker.patch.object(startup, "enqueue_task", side_effect=error)
+    mocker.patch.object(startup, "redis_client", FakeRedis(version=7))
 
     startup._enqueue_recompute_save_hashes_if_needed()
     startup._enqueue_convert_images_to_webp()

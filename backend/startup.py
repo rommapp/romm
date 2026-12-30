@@ -4,6 +4,7 @@ import asyncio
 from typing import Final, NamedTuple, cast
 
 from opentelemetry import trace
+from redis.client import Pipeline
 from rq.exceptions import DuplicateJobError, NoSuchJobError
 from rq.job import Job, JobStatus, Retry
 from rq.utils import as_text
@@ -77,8 +78,30 @@ def _enqueue_backfill(
             f"{task_name} already queued or running from a previous restart; "
             "skipping enqueue"
         )
+        try:
+            _allow_retries(job_id)
+        except Exception:
+            log.exception(f"Failed to let {job_id} retry; it may need a manual run")
     except Exception:
         log.exception(f"Failed to enqueue {task_name}; admins can run it manually")
+
+
+def _allow_retries(job_id: str) -> None:
+    """Give a job queued without retries the ones a new backfill gets.
+
+    A count of 0 means that the job used its retries up, so it is left alone.
+    """
+    key = Job.key_for(job_id)
+
+    def set_retries(pipeline: Pipeline) -> None:
+        # Watched, as writing to a job deleted meanwhile would recreate its key
+        # and block the id for good.
+        missing = pipeline.exists(key) and not pipeline.hexists(key, "retries_left")
+        pipeline.multi()
+        if missing:
+            pipeline.hset(key, "retries_left", str(BACKFILL_RETRY.max))
+
+    redis_client.transaction(set_retries, key)
 
 
 def _enqueue_recompute_save_hashes_if_needed() -> None:
