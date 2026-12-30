@@ -29,7 +29,10 @@ from exceptions.endpoint_exceptions import (
 )
 from handler.audit_handler import AuditTarget, changed_fields, record
 from handler.auth.constants import Scope
-from handler.auth.dependencies import get_rom_visibility_filter
+from handler.auth.dependencies import (
+    assert_can_delete_own,
+    get_rom_visibility_filter,
+)
 from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import db_collection_handler, db_rom_handler
 from handler.database.roms.rom_filters import RomFilterParams
@@ -46,6 +49,7 @@ from models.collection import (
     SmartCollection,
     VirtualCollection,
 )
+from models.permission import PermEntity
 from utils.json_module import loads_strict
 from utils.router import APIRouter
 from utils.validation import BulkIds, ValidationError
@@ -191,6 +195,9 @@ SMART_COLLECTION_404 = {
     "description": "No smart collection the caller can see has this ID."
 }
 NOT_OWNER_403 = {"description": "The collection is public, but another user owns it."}
+DELETE_403 = {
+    "description": "The collection is public, but another user owns it, or the caller's permissions don't include deleting collections."
+}
 NAME_TAKEN_409 = {"description": "The caller already has a collection with this name."}
 SMART_NAME_TAKEN_409 = {
     "description": "The caller already has a smart collection with this name."
@@ -891,7 +898,7 @@ def update_smart_collection_visibility(
     "/{id}",
     [Scope.COLLECTIONS_WRITE],
     responses={
-        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_403_FORBIDDEN: DELETE_403,
         status.HTTP_404_NOT_FOUND: COLLECTION_404,
     },
 )
@@ -903,6 +910,7 @@ async def delete_collection(
     collection = _owned_or_error(
         request, db_collection_handler.get_collection(id, visibility=UNRESTRICTED), id
     )
+    assert_can_delete_own(request, PermEntity.COLLECTIONS)
 
     log.info(f"Deleting {hl(collection.name, color=BLUE)} from database")
     db_collection_handler.delete_collection(id)
@@ -922,7 +930,7 @@ async def delete_collection(
     "/smart/{id}",
     [Scope.COLLECTIONS_WRITE],
     responses={
-        status.HTTP_403_FORBIDDEN: NOT_OWNER_403,
+        status.HTTP_403_FORBIDDEN: DELETE_403,
         status.HTTP_404_NOT_FOUND: SMART_COLLECTION_404,
     },
 )
@@ -934,6 +942,7 @@ async def delete_smart_collection(
     smart_collection = _owned_or_error(
         request, db_collection_handler.get_smart_collection(id), id
     )
+    assert_can_delete_own(request, PermEntity.COLLECTIONS)
 
     log.info(f"Deleting {hl(smart_collection.name, color=BLUE)} from database")
     db_collection_handler.delete_smart_collection(id)

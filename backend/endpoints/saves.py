@@ -52,6 +52,7 @@ from handler.assets.store import (
 )
 from handler.auth.constants import Scope
 from handler.auth.dependencies import (
+    assert_can_delete_own,
     get_rom_visibility_filter,
     owned_rom_asset_or_404,
     owned_rom_assets_or_404,
@@ -94,6 +95,7 @@ from models.assets import (
 from models.base import FILE_NAME_MAX_LENGTH, FILE_PATH_MAX_LENGTH
 from models.device import Device
 from models.device_save_sync import DeviceSaveSync
+from models.permission import PermEntity
 from models.rom import Rom
 from utils.assets import normalize_asset_labels
 from utils.auth import (
@@ -1518,6 +1520,9 @@ async def rename_save(
     [Scope.ASSETS_WRITE],
     responses={
         status.HTTP_400_BAD_REQUEST: {"description": "The list of saves is empty."},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The caller's permissions don't include deleting saves."
+        },
         status.HTTP_404_NOT_FOUND: {
             "description": "The caller has no save that it can see with one of the given IDs."
         },
@@ -1548,6 +1553,7 @@ async def delete_saves(
     )
     # Resolved up front, so a bad id fails the batch before anything is removed.
     owned = owned_rom_assets_or_404(request, saves, found, "Save")
+    assert_can_delete_own(request, PermEntity.ASSETS)
     await asyncio.to_thread(assert_backups, owned)
     for save in owned:
         affected_rom_ids.add(save.attached_rom_id)
