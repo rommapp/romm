@@ -1,6 +1,6 @@
 import asyncio
 import re
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import PurePosixPath
 from typing import Final, NotRequired, TypedDict
 
@@ -756,6 +756,16 @@ class GogHandler(MetadataHandler):
         return title
 
     @staticmethod
+    def _title_match(
+        title: str, products: list[GogCatalogProduct], key: Callable[[str], str]
+    ) -> GogCatalogProduct | None:
+        """The first product whose title has the same `key` as `title`."""
+        wanted = key(title)
+        return next(
+            (product for product in products if key(product["title"]) == wanted), None
+        )
+
+    @staticmethod
     def _slug_match(
         installer_stem: str, products: list[GogCatalogProduct]
     ) -> GogCatalogProduct | None:
@@ -777,11 +787,8 @@ class GogHandler(MetadataHandler):
         if slug_match := self._slug_match(installer_stem, products):
             return slug_match
         # A store slug can differ from the installer's (FTL's is faster_than_light).
-        title_key = self._title_key(_split_installer_stem(installer_stem)[0])
-        for product in products:
-            if self._title_key(product["title"]) == title_key:
-                return product
-        return None
+        slug_title, _ = _split_installer_stem(installer_stem)
+        return self._title_match(slug_title, products, self._title_key)
 
     def _pick_product(
         self,
@@ -793,26 +800,17 @@ class GogHandler(MetadataHandler):
         edition-free title, in that order, or else the only one whose part around a
         colon matches."""
         # No fuzzy fallback: it scores a sequel (Darkest Dungeon II) as high as the game.
-        title_key = self._title_key(title)
-        for product in products:
-            if self._title_key(product["title"]) == title_key:
-                return product
-
-        if slug_match := self._slug_match(installer_stem, products):
-            return slug_match
-
-        loose_key = self._loose_key(title)
-        for product in products:
-            if self._loose_key(product["title"]) == loose_key:
-                return product
-
-        edition_key = self._edition_key(title)
-        for product in products:
-            if self._edition_key(product["title"]) == edition_key:
-                return product
+        if match := (
+            self._title_match(title, products, self._title_key)
+            or self._slug_match(installer_stem, products)
+            or self._title_match(title, products, self._loose_key)
+            or self._title_match(title, products, self._edition_key)
+        ):
+            return match
 
         # Older installers drop the subtitle or series ("Demon Stone" for "Forgotten
         # Realms: Demon Stone"); two products sharing that part make it ambiguous.
+        loose_key = self._loose_key(title)
         part_matches = [
             product
             for product in products
