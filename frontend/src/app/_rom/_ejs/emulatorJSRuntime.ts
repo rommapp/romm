@@ -1,5 +1,6 @@
 import Bowser from "bowser";
 import { type Body_add_state_api_states_post as AddStateInput } from "@/__generated__";
+import { keepDosArchiveWhole } from "@/app/_rom/_ejs/playerDosArchive";
 import {
   keepArcadeBiosWhole,
   pointSystemDirectoryAtFirmware,
@@ -506,6 +507,7 @@ export function installEJSDefaultOptionsTrap() {
       releaseAxisButtonsOnSkippedZero(value);
       replayConnectedGamepads(value);
       keepArcadeBiosWhole(value);
+      keepDosArchiveWhole(value);
       pointSystemDirectoryAtFirmware(value);
       writeArrayBuffersAsBytes();
       applyOnlyEnabledCheats(value);
