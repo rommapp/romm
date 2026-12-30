@@ -35,6 +35,7 @@ jobs:
     outputs:
       # The push trigger's own `paths:` already scoped a push.
       run: ${{ github.event_name == 'push' || steps.filter.outputs.run == 'true' }}
+      postgres-versions: ${{ steps.filter.outputs.postgres-versions }}
     steps:
       - name: Detect relevant changes
         id: filter
@@ -50,6 +51,11 @@ jobs:
               - ".python-version"
               - "Dockerfile"
               - "docker/Dockerfile"
+            # The files outside backend/ that test_postgresql_versions.py reads.
+            postgres-versions:
+              - ".github/workflows/**"
+              - "docker-compose.yml"
+              - "examples/docker-compose.example.yml"
 
   pytest:
     needs: changes
@@ -170,6 +176,28 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Most PRs that change these files skip the full suite, so the version check runs on its own.
+  postgres-versions:
+    needs: changes
+    if: needs.changes.outputs.postgres-versions == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the backend
+        uses: ./.github/actions/setup-backend
+        with:
+          sync-args: --extra test
+
+      # The shared fixtures need a database, which this test doesn't use.
+      - name: Check the PostgreSQL versions
+        working-directory: backend
+        run: uv run pytest --noconftest tests/test_postgresql_versions.py
+
   # The suite migrates its databases from empty, so this covers the migrations too.
   pytest-postgres-intermediate:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -222,7 +250,7 @@ jobs:
     # The weekly job alone must not satisfy the required check on a branch it is started for.
     name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Pytest Intermediate Pass' || 'Pytest Pass' }}
     if: always()
-    needs: [changes, pytest, pytest-postgres-intermediate]
+    needs: [changes, pytest, postgres-versions, pytest-postgres-intermediate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
