@@ -101,6 +101,29 @@ describe("usePlatformPlayable", () => {
     expect(playable.value).toBe(true);
   });
 
+  it("names js-dos for a platform only it runs", () => {
+    jsDosSlugs.add("win9x");
+    const { mode, emulator } = usePlatformPlayable(() => "win9x");
+    expect(mode.value).toBe("browser");
+    expect(emulator.value).toBe("jsdos");
+  });
+
+  it("names DOSBox for DOS while EmulatorJS can run it", () => {
+    ejsSlugs.add("dos");
+    dosboxSlugs.add("dos");
+    jsDosSlugs.add("dos");
+    const { emulator } = usePlatformPlayable(() => "dos");
+    expect(emulator.value).toBe("dosbox");
+  });
+
+  it("names js-dos for DOS when EmulatorJS is disabled", () => {
+    dosboxSlugs.add("dos");
+    jsDosSlugs.add("dos");
+    const { mode, emulator } = usePlatformPlayable(() => "dos");
+    expect(mode.value).toBe("browser");
+    expect(emulator.value).toBe("jsdos");
+  });
+
   it("resolves PICO-8 as a browser player", () => {
     pico8Slugs.add("pico");
     const { mode, emulator } = usePlatformPlayable(() => "pico");

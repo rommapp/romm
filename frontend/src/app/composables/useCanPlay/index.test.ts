@@ -216,6 +216,36 @@ describe("useCanPlay", () => {
     expect(canPlay.value).toBe(false);
   });
 
+  // DOS is the platform both engines support.
+  it.each([
+    ["both engines for a bundle", true, true, true, true, true],
+    ["EmulatorJS without a bundle", true, true, false, true, false],
+    ["EmulatorJS for a bundle with js-dos off", true, false, true, true, false],
+    ["js-dos for a bundle with EmulatorJS off", false, true, true, false, true],
+    [
+      "nothing without a bundle or EmulatorJS",
+      false,
+      true,
+      false,
+      false,
+      false,
+    ],
+  ])(
+    "offers a DOS game %s",
+    (_label, ejs, jsDos, bundle, playEJS, playJsDos) => {
+      support.ejs.mockReturnValue(ejs);
+      support.jsDos.mockReturnValue(jsDos);
+      support.jsDosBundle.mockReturnValue(bundle);
+      const { canPlay, canPlayEJS, canPlayJsDos } = useCanPlay(() =>
+        playableRom({ platform_slug: "dos" }),
+      );
+
+      expect(canPlayEJS.value).toBe(playEJS);
+      expect(canPlayJsDos.value).toBe(playJsDos);
+      expect(canPlay.value).toBe(playEJS || playJsDos);
+    },
+  );
+
   it("refuses PICO-8 for a rom with another extension", () => {
     support.pico8.mockReturnValue(true);
     support.pico8Rom.mockReturnValue(false);
