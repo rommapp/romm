@@ -53,9 +53,9 @@ const mosaicSlots = computed(() => {
     </template>
     <template v-else-if="displayCovers.length === 1">
       <img
+        loading="lazy"
         :src="displayCovers[0] ?? undefined"
         alt=""
-        loading="lazy"
         decoding="async"
       />
     </template>
@@ -63,9 +63,9 @@ const mosaicSlots = computed(() => {
       <img
         v-for="(cover, i) in mosaicSlots"
         :key="`m-${i}`"
+        loading="lazy"
         :src="cover"
         alt=""
-        loading="lazy"
         decoding="async"
       />
     </template>

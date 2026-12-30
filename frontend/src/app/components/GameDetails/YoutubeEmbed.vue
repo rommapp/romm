@@ -105,10 +105,10 @@ onBeforeUnmount(() => releasePlayer(owner));
     <iframe
       ref="frame"
       class="r-youtube-embed__frame"
+      loading="lazy"
       :src="src"
       :title="title"
       v-bind="embedAttrs"
-      loading="lazy"
       allow="
         accelerometer;
         autoplay;

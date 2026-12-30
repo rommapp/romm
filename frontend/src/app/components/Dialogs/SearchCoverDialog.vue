@@ -529,9 +529,9 @@ function closeDialog() {
                 @click="pickProviderCover(src.url_cover)"
               >
                 <img
+                  loading="lazy"
                   :src="src.url_cover"
                   :alt="src.name"
-                  loading="lazy"
                   class="r-sgdb__cover-img"
                 />
                 <span class="r-sgdb__cover-provider">
@@ -570,9 +570,9 @@ function closeDialog() {
                 />
                 <img
                   v-else
+                  loading="lazy"
                   :src="resource.thumb"
                   :alt="game.name"
-                  loading="lazy"
                   class="r-sgdb__cover-img"
                 />
                 <span class="r-sgdb__cover-provider">

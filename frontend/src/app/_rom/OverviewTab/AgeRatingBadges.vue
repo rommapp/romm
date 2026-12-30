@@ -138,10 +138,10 @@ const badges = computed<Badge[]>(() => {
         >
           <img
             v-if="b.rating_cover_url && !failedImages.has(b.rating_cover_url)"
+            loading="lazy"
             :src="b.rating_cover_url"
             :alt="b.label"
             class="age-ratings__img"
-            loading="lazy"
             @error="failedImages.add(b.rating_cover_url!)"
           />
           <span v-else class="age-ratings__chip">

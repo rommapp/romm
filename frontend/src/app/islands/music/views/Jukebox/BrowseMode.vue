@@ -163,9 +163,9 @@ function onDelete(fileId: number, romId: number) {
             <div class="jukebox__entry-icon">
               <img
                 v-if="entry.coverUrl"
+                loading="lazy"
                 :src="entry.coverUrl"
                 alt=""
-                loading="lazy"
               />
               <PlatformIcon
                 v-else-if="entry.platformSlug"
