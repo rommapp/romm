@@ -16,6 +16,7 @@ from handler.scan_handler import persist_soundtrack_cover
 from logger.formatter import highlight as hl
 from logger.logger import log
 from models.rom import Rom, RomFile, RomFileCategory, RomIdentity
+from utils.rom_file_categories import effective_category
 
 ROM_LEVEL_HASH_COLUMNS = ("crc_hash", "md5_hash", "sha1_hash", "ra_hash")
 
@@ -43,8 +44,7 @@ def select_files(
     """
 
     def matches(file: RomFile) -> bool:
-        # A file outside any category folder has no category, and is the game's own.
-        category = file.category or RomFileCategory.GAME
+        category = effective_category(file.file_name, file.category)
         return (
             (ids is None or file.id in ids)
             and (include is None or category in include)

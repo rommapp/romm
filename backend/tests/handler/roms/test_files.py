@@ -881,9 +881,14 @@ async def test_a_file_rom_converto_has_not_read_is_not_unchanged(
 @pytest.mark.parametrize(
     ("filters", "expected"),
     [
-        ({}, ["base.bin", "game.bin", "manual.pdf"]),
+        ({}, ["base.bin", "fix.ips", "game.bin", "manual.pdf"]),
         ({"include": {RomFileCategory.GAME}}, ["base.bin", "game.bin"]),
-        ({"exclude": {RomFileCategory.GAME}}, ["manual.pdf"]),
+        ({"exclude": {RomFileCategory.GAME}}, ["fix.ips", "manual.pdf"]),
+        ({"include": {RomFileCategory.PATCH}}, ["fix.ips"]),
+        (
+            {"exclude": {RomFileCategory.PATCH}},
+            ["base.bin", "game.bin", "manual.pdf"],
+        ),
         ({"ids": {1, 3}, "include": {RomFileCategory.GAME}}, ["base.bin"]),
         (
             {
@@ -899,5 +904,7 @@ def test_select_files_matches_every_filter(filters, expected):
         RomFile(id=1, file_name="manual.pdf", category=RomFileCategory.MANUAL),
         RomFile(id=2, file_name="game.bin", category=RomFileCategory.GAME),
         RomFile(id=3, file_name="base.bin", category=None),
+        # A row scanned before patch formats were classified.
+        RomFile(id=4, file_name="fix.ips", category=RomFileCategory.GAME),
     ]
     assert [f.file_name for f in select_files(files, **filters)] == expected
