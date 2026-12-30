@@ -3934,15 +3934,13 @@ class TestScanSkipsEmptyPlatforms:
             AsyncMock(side_effect=lambda p: 3 if p.fs_slug == "new1" else 0),
         )
         config_manager.get_config().SKIP_EMPTY_PLATFORMS = True
-        identify = mocker.patch.object(
-            scan_module,
-            "_identify_platform",
-            AsyncMock(side_effect=lambda **kwargs: kwargs["scan_stats"]),
-        )
 
         result = await scan_platforms(platform_ids=[], metadata_sources=[])
 
-        identified = [c.kwargs["platform_slug"] for c in identify.await_args_list]
+        identified = [
+            call.kwargs["platform_slug"]
+            for call in scan_module._identify_platform.call_args_list
+        ]
         # "existing" is empty too, but already in the database.
         assert identified == ["existing", "new1"]
         assert result.total_platforms == 2
