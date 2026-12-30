@@ -1,5 +1,13 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { defineComponent, h, ref } from "vue";
 import storePlaying from "@/app/stores/playing";
 import { useInputModality } from "@/lib/composables/useInputModality";
@@ -164,6 +172,48 @@ describe("useGamepad", () => {
     expect(isPadEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }))).toBe(
       false,
     );
+  });
+
+  describe("without window focus", () => {
+    let hasFocus: MockInstance<() => boolean>;
+
+    beforeEach(() => {
+      hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    });
+
+    it("ignores the stick, the buttons and the modality", () => {
+      const presses = vi.fn();
+      window.addEventListener("gamepad:buttondown", presses);
+      installOnMouse(() => [
+        padWithStick(PUSHED, 0),
+        padHolding(PAD_BUTTON["dpad-down"], PAD_BUTTON.b, PAD_BUTTON.rb),
+      ]);
+
+      step();
+      window.removeEventListener("gamepad:buttondown", presses);
+
+      expect(keys).toEqual([]);
+      expect(presses).not.toHaveBeenCalled();
+      expect(router.back).not.toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled();
+      expect(modality.value).toBe("mouse");
+    });
+
+    it("waits for a new press of a button held as focus returns", () => {
+      let pad = padHolding(PAD_BUTTON.b);
+      installOnMouse(() => [pad]);
+      step();
+
+      hasFocus.mockReturnValue(true);
+      step();
+      expect(router.back).not.toHaveBeenCalled();
+
+      pad = padHolding();
+      step();
+      pad = padHolding(PAD_BUTTON.b);
+      step();
+      expect(router.back).toHaveBeenCalledOnce();
+    });
   });
 
   describe("bumpers", () => {

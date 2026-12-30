@@ -23,7 +23,8 @@
 // (arrows) use the v1 console input cadence: 350ms initial delay, 120ms
 // repeat.
 //
-// Two contexts suppress this translation:
+// Three contexts suppress this translation:
+//   * Window without focus: the pad is driving another app or tab.
 //   * Game running (storePlaying.playing): the emulator reads the pad
 //     itself, so all translation is off. Otherwise B (shared by Circle /
 //     Nintendo-A in the standard mapping) would quit the game. Holding
@@ -246,7 +247,6 @@ export function useGamepad() {
     // cancelled doesn't reopen it.
     let chordFired = false;
 
-    const onAnyInput = () => setModality("pad");
     useEventListener(window, "gamepadconnected", () => setModality("pad"));
     // Polling pauses with the last pad gone, so release its held chord here.
     useEventListener(window, "gamepaddisconnected", () => {
@@ -270,6 +270,13 @@ export function useGamepad() {
       // (the player's exit dialog): translation resumes so the dialog is
       // navigable by pad, and closing it hands the pad back to the game.
       const gameOwnsInput = playingStore.playing && !hasOpenEscapable();
+      // Browsers report pads to visible windows without focus too. The loop
+      // still tracks presses, so an A held as focus returns doesn't click.
+      const focused = document.hasFocus();
+      const muted = gameOwnsInput || !focused;
+      const onAnyInput = () => {
+        if (focused) setModality("pad");
+      };
       // In that overlay-over-game state only OVERLAY_SAFE_BUTTONS (and
       // the dpad/stick synthetic arrows) translate.
       const overlayOverGame = playingStore.playing && !gameOwnsInput;
@@ -281,7 +288,7 @@ export function useGamepad() {
       for (const pad of pads) {
         // Skip disconnected phantom gamepads.
         if (!isUsablePad(pad)) continue;
-        chordHeld ||= holdsExitChord(pad);
+        chordHeld ||= focused && holdsExitChord(pad);
         const key = `${pad.index}:${pad.id}`;
         const st = (states[key] ||= {
           buttons: {},
@@ -293,11 +300,11 @@ export function useGamepad() {
         const y = pad.axes[1] ?? 0;
         tickAxis(st, "x", x, t, (dir) => {
           onAnyInput();
-          if (!gameOwnsInput) dispatchKey(dir < 0 ? ARROWS.left : ARROWS.right);
+          if (!muted) dispatchKey(dir < 0 ? ARROWS.left : ARROWS.right);
         });
         tickAxis(st, "y", y, t, (dir) => {
           onAnyInput();
-          if (!gameOwnsInput) dispatchKey(dir < 0 ? ARROWS.up : ARROWS.down);
+          if (!muted) dispatchKey(dir < 0 ? ARROWS.up : ARROWS.down);
         });
 
         // Buttons. Three tracks, evaluated in order:
@@ -318,7 +325,7 @@ export function useGamepad() {
             if (!prev.pressed) {
               // Before dispatching, so handlers focus with the pad's ring.
               onAnyInput();
-              if (!gameOwnsInput) {
+              if (!muted) {
                 const suppressed =
                   overlayOverGame && !OVERLAY_SAFE_BUTTONS.has(i);
                 if (binding) dispatchKey(binding);
@@ -335,7 +342,7 @@ export function useGamepad() {
               }
               prev.pressed = true;
               prev.nextRepeatAt = t + INITIAL_DELAY_MS;
-            } else if (!gameOwnsInput && binding && t >= prev.nextRepeatAt) {
+            } else if (!muted && binding && t >= prev.nextRepeatAt) {
               // Only synthetic-key bindings repeat while held.
               dispatchKey(binding);
               prev.nextRepeatAt = t + REPEAT_MS;

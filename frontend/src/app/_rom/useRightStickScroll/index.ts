@@ -24,7 +24,7 @@ export function useRightStickScroll(elRef: Ref<HTMLElement | null>) {
 
   usePadRafFn(() => {
     const el = elRef.value;
-    if (!el) return;
+    if (!el || !document.hasFocus()) return;
     const { x, y } = readRightStick();
     if (Math.abs(y) > DEADZONE) el.scrollTop += y * SCROLL_PER_FRAME;
     if (Math.abs(x) > DEADZONE) el.scrollLeft += x * SCROLL_PER_FRAME;

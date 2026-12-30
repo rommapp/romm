@@ -59,6 +59,17 @@ describe("useRightStickScroll", () => {
     expect(el.scrollLeft).toBe(25);
   });
 
+  it("stays put while the window has no focus", () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const { el } = setup();
+    pads = [padWithRightStick(1, 1)];
+
+    step();
+
+    expect(el.scrollTop).toBe(0);
+    expect(el.scrollLeft).toBe(0);
+  });
+
   it("follows the most deflected stick across pads", () => {
     const { el } = setup();
     pads = [null, padWithRightStick(0, 0.4), padWithRightStick(0, 0.8)];
