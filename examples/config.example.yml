@@ -106,8 +106,6 @@
 #     - das
 
 # scan:
-#   # Don't add a platform to the library until its folder holds a game
-#   skip_empty_platforms: false
 #   # Metadata priority during scans
 #   priority:
 #     # Below are the default priority values used

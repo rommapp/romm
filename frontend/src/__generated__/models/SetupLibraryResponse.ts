@@ -9,7 +9,5 @@ export type SetupLibraryResponse = {
     library_structure: string;
     existing_platforms: Array<SetupExistingPlatform>;
     supported_platforms: Array<PlatformSchema>;
-    skip_empty_platforms: boolean;
-    config_writable: boolean;
 };
 

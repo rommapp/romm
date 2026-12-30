@@ -286,7 +286,6 @@ def patched(mocker):
     config = MagicMock()
     config.GAMELIST_AUTO_EXPORT_ON_SCAN = False
     config.PEGASUS_AUTO_EXPORT_ON_SCAN = False
-    config.SKIP_EMPTY_PLATFORMS = False
     mocker.patch.object(config_manager, "get_config", return_value=config)
 
     # Skip the actual per-platform scanning, returning the stats unchanged.
@@ -679,7 +678,6 @@ class TestScanAutoExport:
         config = MagicMock()
         config.GAMELIST_AUTO_EXPORT_ON_SCAN = False
         config.PEGASUS_AUTO_EXPORT_ON_SCAN = False
-        config.SKIP_EMPTY_PLATFORMS = False
         setattr(config, flag, True)
         mocker.patch.object(config_manager, "get_config", return_value=config)
         existing = MagicMock(id=1, fs_slug="existing")
@@ -2537,7 +2535,6 @@ class TestScopedScanSkipsLibraryWork:
         config = MagicMock()
         config.GAMELIST_AUTO_EXPORT_ON_SCAN = False
         config.PEGASUS_AUTO_EXPORT_ON_SCAN = False
-        config.SKIP_EMPTY_PLATFORMS = False
         mocker.patch.object(config_manager, "get_config", return_value=config)
 
         platform = MagicMock(id=1, fs_slug="test")
@@ -3924,23 +3921,3 @@ class TestVisibilityWhileScanning:
         await scan_platforms(platform_ids=[], metadata_sources=[])
 
         close.assert_awaited_once_with({7})
-
-
-class TestScanSkipsEmptyPlatforms:
-    async def test_new_folders_without_games_are_left_out(self, patched, mocker):
-        mocker.patch.object(
-            fs_rom_handler,
-            "count_roms",
-            AsyncMock(side_effect=lambda p: 3 if p.fs_slug == "new1" else 0),
-        )
-        config_manager.get_config().SKIP_EMPTY_PLATFORMS = True
-
-        result = await scan_platforms(platform_ids=[], metadata_sources=[])
-
-        identified = [
-            call.kwargs["platform_slug"]
-            for call in scan_module._identify_platform.call_args_list
-        ]
-        # "existing" is empty too, but already in the database.
-        assert identified == ["existing", "new1"]
-        assert result.total_platforms == 2

@@ -129,9 +129,6 @@ class SetupLibraryResponse(TypedDict):
     library_structure: str
     existing_platforms: list[SetupExistingPlatform]
     supported_platforms: list[PlatformSchema]
-    # The `scan.skip_empty_platforms` setting, and whether it can be saved.
-    skip_empty_platforms: bool
-    config_writable: bool
 
 
 class SetupPlatformsResponse(TypedDict):

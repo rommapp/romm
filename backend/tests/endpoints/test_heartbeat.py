@@ -7,7 +7,6 @@ from fastapi import status
 from main import app
 from tests.auth_helpers import hide, user_headers
 
-from config.config_manager import config_manager as cm
 from endpoints.heartbeat import METADATA_HEARTBEAT_RATE_LIMIT
 from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.database import db_user_handler
@@ -663,27 +662,3 @@ def test_the_setup_listing_keeps_hidden_folders_out_once_setup_is_done(
         User(username="boss", hashed_password="x", role=Role.ADMIN)
     )
     assert listed() == [folders[0]]
-
-
-def test_setup_saves_skip_empty_platforms(client):
-    with patch.object(cm, "set_skip_empty_platforms") as save:
-        response = client.post(
-            "/api/setup/platforms?skip_empty_platforms=true", json=[]
-        )
-
-    assert response.status_code == status.HTTP_201_CREATED
-    save.assert_called_once_with(True)
-
-
-def test_setup_refuses_skip_empty_platforms_once_an_admin_exists(
-    client, admin_user, access_token
-):
-    with patch.object(cm, "set_skip_empty_platforms") as save:
-        response = client.post(
-            "/api/setup/platforms?skip_empty_platforms=true",
-            json=[],
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-    save.assert_not_called()

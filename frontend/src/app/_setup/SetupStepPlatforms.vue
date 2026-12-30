@@ -28,7 +28,6 @@ import {
   REmptyState,
   RIcon,
   RSegmentedControl,
-  RSwitch,
   RTag,
   RTextField,
 } from "@/lib";
@@ -39,13 +38,11 @@ defineOptions({ inheritAttrs: false });
 interface Props {
   libraryInfo: SetupLibraryResponse;
   selectedNewPlatforms: string[];
-  skipEmptyPlatforms: boolean;
 }
 
 const props = defineProps<Props>();
 const emit = defineEmits<{
   (e: "update:selectedNewPlatforms", value: string[]): void;
-  (e: "update:skipEmptyPlatforms", value: boolean): void;
 }>();
 
 const { t } = useI18n();
@@ -328,22 +325,6 @@ const detectedPlatformCount = computed(
           — {{ t("setup.no-structure-banner-body") }}
         </span>
       </div>
-    </div>
-
-    <div class="r-setup-platforms__option">
-      <RSwitch
-        :model-value="skipEmptyPlatforms"
-        :label="t('setup.skip-empty-platforms')"
-        :disabled="!libraryInfo.config_writable"
-        @update:model-value="(v) => emit('update:skipEmptyPlatforms', v)"
-      />
-      <span class="r-setup-platforms__option-hint">
-        {{
-          libraryInfo.config_writable
-            ? t("setup.skip-empty-platforms-hint")
-            : t("setup.skip-empty-platforms-unavailable")
-        }}
-      </span>
     </div>
 
     <!-- Two-column body: detected | supported -->
@@ -755,18 +736,6 @@ const detectedPlatformCount = computed(
 }
 
 /* ── Two-column body ─────────────────────────────────────────────── */
-.r-setup-platforms__option {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--r-space-3);
-}
-
-.r-setup-platforms__option-hint {
-  font-size: var(--r-font-size-xs);
-  color: var(--r-color-fg-muted);
-}
-
 .r-setup-platforms__columns {
   flex: 1 1 auto;
   min-height: 0;
