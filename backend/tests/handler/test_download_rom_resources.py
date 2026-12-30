@@ -43,7 +43,7 @@ def resources() -> Iterator[SimpleNamespace]:
         "get_cover": AsyncMock(return_value=(None, None)),
         "get_manual": AsyncMock(return_value=None),
         "get_rom_screenshots": AsyncMock(return_value=[]),
-        "get_hero": AsyncMock(return_value=None),
+        "get_hero": AsyncMock(return_value=(None, True)),
         "store_metadata_media": AsyncMock(return_value=False),
         "remove_stale_media": AsyncMock(return_value=None),
         "remove_screenshots_past": AsyncMock(return_value=None),
@@ -74,7 +74,7 @@ async def test_downloads_every_file_of_a_rom_together(resources: SimpleNamespace
     resources.get_cover.side_effect = tracker.returning(("small.png", "big.png"))
     resources.get_manual.side_effect = tracker.returning("manual.pdf")
     resources.get_rom_screenshots.side_effect = tracker.returning(["0.jpg"])
-    resources.get_hero.side_effect = tracker.returning("hero.png")
+    resources.get_hero.side_effect = tracker.returning(("hero.png", True))
     resources.store_metadata_media.side_effect = tracker.returning(False)
     resources.store_achievement_image.side_effect = tracker.returning(None)
 
@@ -373,7 +373,7 @@ async def test_the_hero_is_fetched_only_when_heroes_are_downloaded(
 ):
     rom = _rom()
     rom.url_hero = "http://x/hero.png"
-    resources.get_hero.return_value = "roms/1/7/hero/hero.png"
+    resources.get_hero.return_value = ("roms/1/7/hero/hero.png", True)
 
     with patch(
         "handler.scan_handler.get_preferred_media_types", return_value=media_types
@@ -385,3 +385,27 @@ async def test_the_hero_is_fetched_only_when_heroes_are_downloaded(
     )
     written = resources.update_rom.call_args.args[1]
     assert written["path_hero"] == rom.path_hero == "roms/1/7/hero/hero.png"
+
+
+@pytest.mark.parametrize(
+    ("hero", "expected"),
+    [
+        (("roms/1/7/hero/hero.png", True), "http://x/hero.png"),
+        (("roms/1/7/hero/hero.png", False), None),
+        ((None, False), "http://x/hero.png"),
+    ],
+    ids=["stored", "old_file_kept", "nothing_stored"],
+)
+async def test_a_failed_hero_replacement_forgets_its_url_so_it_is_retried(
+    resources: SimpleNamespace, hero: tuple[str | None, bool], expected: str | None
+):
+    rom = _rom()
+    rom.url_hero = "http://x/hero.png"
+    resources.get_hero.return_value = hero
+
+    await _download(rom, [])
+
+    written = resources.update_rom.call_args.args[1]
+    assert rom.url_hero == expected
+    assert written.get("url_hero", rom.url_hero) == expected
+    assert written["path_hero"] == hero[0]

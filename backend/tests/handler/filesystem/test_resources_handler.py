@@ -3374,9 +3374,9 @@ class TestGetHero:
 
         with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
             mock_ctx.get.return_value = _FakeHttpxClient(_FakeResponse())
-            path = await handler.get_hero(rom, overwrite, "http://example.com/h.png")
+            hero = await handler.get_hero(rom, overwrite, "http://example.com/h.png")
 
-        assert path == self.PATH
+        assert hero == (self.PATH, True)
         content = await AnyioPath(stored).read_bytes()
         assert (content == b"old hero") is not overwrite
 
@@ -3400,13 +3400,13 @@ class TestGetHero:
             patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx,
         ):
             mock_ctx.get.return_value = client
-            path = await handler.get_hero(
+            hero = await handler.get_hero(
                 Rom(id=7, platform_id=1, path_hero=self.PATH),
                 True,
                 "http://example.com/h.png",
             )
 
-        assert path == self.PATH
+        assert hero == (self.PATH, True)
         assert await AnyioPath(sibling).exists() is convert
         if convert:
             assert await AnyioPath(sibling).read_bytes() != b"old webp"
@@ -3416,7 +3416,7 @@ class TestGetHero:
     ):
         rom = Rom(id=7, platform_id=1, path_hero=self.PATH)
 
-        assert await handler.get_hero(rom, True, None) == self.PATH
+        assert await handler.get_hero(rom, True, None) == (self.PATH, True)
         assert await AnyioPath(stored).exists()
 
     @pytest.mark.parametrize("rematched", [False, True])
@@ -3436,7 +3436,7 @@ class TestGetHero:
                     "path_hero": "",
                 }
             else:
-                assert await handler.get_hero(rom, True, url) == self.PATH
+                assert await handler.get_hero(rom, True, url) == (self.PATH, False)
 
         assert await AnyioPath(stored).exists() is not rematched
 
@@ -3446,8 +3446,8 @@ class TestGetHero:
 
         with patch("handler.filesystem.resources_handler.ctx_httpx_client") as mock_ctx:
             mock_ctx.get.return_value = _FakeHttpxClient(response)
-            path = await handler.get_hero(
+            hero = await handler.get_hero(
                 Rom(id=7, platform_id=1), True, "http://example.com/h.png"
             )
 
-        assert path is None
+        assert hero == (None, False)

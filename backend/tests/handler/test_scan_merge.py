@@ -80,6 +80,26 @@ def test_steamgriddb_artwork_is_ranked_per_field(
             Rom(locked_fields=[]),
             SGDBRom(sgdb_id=7, url_cover="sgdb-cover", url_hero="sgdb-hero"),
             {MetadataSource.IGDB: {"handler": igdb}},
+            keep_hero=True,
         )
 
     assert rom_attrs == {"sgdb_id": 7, **expected}
+
+
+@pytest.mark.parametrize(
+    ("keep_hero", "expected"), [(True, "igdb-hero"), (False, "sgdb-hero")]
+)
+def test_only_a_complete_rescan_lets_steamgriddb_replace_a_stored_hero(
+    keep_hero: bool, expected: str
+):
+    rom_attrs = {"url_hero": "igdb-hero"}
+
+    apply_sgdb_match(
+        rom_attrs,
+        Rom(locked_fields=[], url_hero="igdb-hero"),
+        SGDBRom(sgdb_id=7, url_hero="sgdb-hero"),
+        {},
+        keep_hero=keep_hero,
+    )
+
+    assert rom_attrs["url_hero"] == expected

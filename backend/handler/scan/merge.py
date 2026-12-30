@@ -631,8 +631,14 @@ def apply_sgdb_match(
     rom: Rom,
     sgdb_rom: SGDBRom,
     metadata_handlers: dict[MetadataSource, dict[str, Any]],
+    *,
+    keep_hero: bool,
 ) -> None:
-    """Record the SteamGridDB id, and each artwork of its that outranks the rest."""
+    """Record the SteamGridDB id, and each artwork of its that outranks the rest.
+
+    Args:
+        keep_hero: Whether a stored hero stays, as `keep_base_fields` leaves it.
+    """
     rom_attrs["sgdb_id"] = sgdb_rom["sgdb_id"]
 
     for field, url in (
@@ -642,6 +648,8 @@ def apply_sgdb_match(
         # Never over a locked field, and only when SGDB outranks every other source
         # that already produced one under the field's priority.
         if not url or rom.is_field_locked(field):
+            continue
+        if field == "url_hero" and keep_hero and rom.url_hero:
             continue
         sources = [
             name

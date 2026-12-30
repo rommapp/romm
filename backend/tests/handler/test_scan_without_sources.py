@@ -204,6 +204,7 @@ class TestHasResources:
             {"url_cover": "file://pico/roms/celeste.p8.png"},
             {"url_manual": "https://example.com/manual.pdf"},
             {"url_screenshots": ["https://example.com/1.png"]},
+            {"url_hero": "https://example.com/hero.png"},
             {"ss_metadata": {"bezel_url": "https://example.com/bezel.png"}},
         ],
         ids=lambda media: "-".join(media),

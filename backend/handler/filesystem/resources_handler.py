@@ -1037,10 +1037,15 @@ class FSResourcesHandler(FSHandler):
 
     async def get_hero(
         self, rom: Rom, overwrite: bool, url_hero: str | None
-    ) -> str | None:
-        """Store the rom's hero artwork and return its path, or None if it didn't land."""
+    ) -> tuple[str | None, bool]:
+        """Store the rom's hero artwork.
+
+        Returns:
+            The path of the hero on disk, if any, and whether it is up to date
+            with `url_hero`.
+        """
         if not url_hero:
-            return rom.path_hero or None
+            return rom.path_hero or None, True
 
         folder = self.get_media_resources_path(
             rom.platform_id, rom.id, MetadataMediaType.HERO
@@ -1052,18 +1057,15 @@ class FSResourcesHandler(FSHandler):
             # lands never leaves the old hero being served.
             await self._discard_webp_sibling(path)
         # A failed download keeps the hero that is already stored.
-        await self.store_media_file(url_hero, path, overwrite=overwrite)
+        stored = await self.store_media_file(url_hero, path, overwrite=overwrite)
         if not await self.file_exists(path):
-            return None
+            return None, False
         if fetch:
             await self._refresh_webp_sibling(path)
-        return path
+        return path, stored
 
     async def replace_matched_hero(self, rom: Rom, url_hero: str) -> dict[str, str]:
-        """Swap the hero after the rom was matched to another game.
-
-        The stored one shows the previous game, so it goes even when the new game
-        has none or its download fails.
+        """Swap the hero for the newly matched game's, dropping the old one even if none lands.
 
         Returns:
             The rom's new `url_hero` and `path_hero`.
@@ -1071,11 +1073,11 @@ class FSResourcesHandler(FSHandler):
         changed = url_hero != rom.url_hero
         if changed or not url_hero:
             await self.remove_hero(rom)
-        path_hero = (
-            await self.get_hero(rom=rom, overwrite=changed, url_hero=url_hero)
-            if url_hero
-            else None
-        )
+        path_hero = None
+        if url_hero:
+            path_hero, _ = await self.get_hero(
+                rom=rom, overwrite=changed, url_hero=url_hero
+            )
         return {"url_hero": url_hero, "path_hero": path_hero or ""}
 
     async def remove_hero(self, rom: Rom) -> None:
@@ -1091,8 +1093,8 @@ class FSResourcesHandler(FSHandler):
     ) -> bool:
         """Fetch a media file into ``dest_path``, keeping an existing one unless told to overwrite.
 
-        Returns whether the file is on disk afterwards, so callers can stop
-        recording a path for media that never landed.
+        Returns whether the requested media is on disk afterwards, so callers can
+        stop recording a path for media that never landed.
         """
         directory, filename = os.path.split(dest_path)
 
@@ -1123,17 +1125,18 @@ class FSResourcesHandler(FSHandler):
                         ) as response,
                     ):
                         await slot.report_status(response.status_code)
-                        if response.status_code == status.HTTP_200_OK:
-                            if not _check_content_type(
-                                response,
-                                ("image/", "video/", "application/pdf"),
-                                "media",
-                            ):
-                                return False
+                        if response.status_code != status.HTTP_200_OK:
+                            return False
+                        if not _check_content_type(
+                            response,
+                            ("image/", "video/", "application/pdf"),
+                            "media",
+                        ):
+                            return False
 
-                            await self._write_response(
-                                response, directory, filename, decode_gzip=True
-                            )
+                        await self._write_response(
+                            response, directory, filename, decode_gzip=True
+                        )
                 except _FETCH_ERRORS as exc:
                     log.error(f"Unable to fetch media file at {url_media}: {str(exc)}")
                     return False
@@ -1148,8 +1151,7 @@ class FSResourcesHandler(FSHandler):
         if await self._discard_if_chroma_key(dest_path):
             return False
 
-        # A non-200 response, or a local URI that resolved to nothing, leaves no
-        # file behind without raising.
+        # A local URI that resolved to nothing leaves no file behind without raising.
         return await self.file_exists(dest_path)
 
     async def _trim_logo(self, relative_path: str) -> bool:

@@ -597,7 +597,13 @@ async def scan_rom(
         rom_attrs["sgdb_id"] = None
 
     if sgdb_handler_rom.get("sgdb_id"):
-        apply_sgdb_match(rom_attrs, rom, sgdb_handler_rom, metadata_handlers)
+        apply_sgdb_match(
+            rom_attrs,
+            rom,
+            sgdb_handler_rom,
+            metadata_handlers,
+            keep_hero=not is_complete_rescan,
+        )
 
     # Providers like libretro match without supplying a name. A new rom keeps the
     # name it was created with, which for a physical game is what the user typed.
@@ -629,6 +635,7 @@ async def has_resources(rom: Rom) -> bool:
         rom.url_cover
         or rom.url_manual
         or rom.url_screenshots
+        or rom.url_hero
         or any(getattr(rom, column) for column in PROVIDER_METADATA_COLUMNS)
     ) or await fs_resource_handler.directory_exists(rom.fs_resources_path)
 
@@ -740,7 +747,12 @@ async def download_rom_resources(
 
     updates: dict[str, Any] = dict(media_updates)
     if not isinstance(paths, BaseException):
-        (path_cover_s, path_cover_l), path_manual, path_screenshots, path_hero = paths
+        (
+            (path_cover_s, path_cover_l),
+            path_manual,
+            path_screenshots,
+            (path_hero, hero_stored),
+        ) = paths
         added_rom.path_cover_s = path_cover_s
         added_rom.path_cover_l = path_cover_l
         added_rom.path_screenshots = path_screenshots
@@ -753,6 +765,10 @@ async def download_rom_resources(
             path_manual=path_manual,
             path_hero=path_hero,
         )
+        # The kept file isn't this url's, so forgetting the url makes the next scan retry.
+        if path_hero and not hero_stored:
+            added_rom.url_hero = None
+            updates["url_hero"] = None
     if updates:
         db_rom_handler.update_rom(added_rom.id, updates)
     if url_screenshots and not isinstance(paths, BaseException):
