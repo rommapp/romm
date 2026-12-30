@@ -84,11 +84,7 @@ def has_long_vowel(title: str) -> bool:
 
 
 def fold_long_vowels(title: str) -> str:
-    """Fold a title and shorten "ou", "oo" and "uu", so "Akumajou" matches "Akumajō".
-
-    English words are shortened too ("Moon" becomes "mon"), so compare only
-    against titles that `has_long_vowel` accepts.
-    """
+    """Fold a title and shorten "ou", "oo" and "uu", to compare only with titles that have a macron."""
     return re.sub(r"uu+", "u", re.sub(r"o[ou]+", "o", fold_title(title)))
 
 
