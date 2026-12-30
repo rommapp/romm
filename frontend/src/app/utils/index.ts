@@ -536,6 +536,9 @@ export function isRuffleEmulationSupported(
 /**
  * Check if js-dos emulation is supported for a given platform.
  *
+ * Only games that pass `hasJsDosBundle` can boot, so on `dos` this can be true
+ * alongside `isEJSEmulationSupported`.
+ *
  * @param platformSlug The platform slug.
  * @param heartbeat The heartbeat object.
  * @param config Optional configuration object.
@@ -549,7 +552,7 @@ export function isJsDosEmulationSupported(
   if (heartbeat.EMULATION.DISABLE_JSDOS) return false;
 
   const slug = resolvePlatformSlug(platformSlug, config);
-  return ["win3x", "win9x"].includes(slug.toLowerCase());
+  return ["win3x", "win9x", "dos"].includes(slug.toLowerCase());
 }
 
 /**

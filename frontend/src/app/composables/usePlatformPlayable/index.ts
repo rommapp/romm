@@ -9,11 +9,12 @@
 // slugs at once (sort comparators, group-by buckets in PlatformsIndex).
 //
 // `emulator` resolves to the in-browser engine that actually drives the
-// platform: "ruffle" for Flash, "jsdos" for Windows 3.x/9x, "dosbox" when
-// the EJS catalogue picks the dosbox_pure core (DOS is wrapped by EJS but
-// distinctive enough to surface by name in the UI), "emulatorjs" for
-// everything else playable, and `null` when no in-browser engine can run it
-// or the user lacks the in-browser play grant.
+// platform: "ruffle" for Flash, "jsdos" for Windows 3.x/9x (and for DOS
+// when EmulatorJS is unavailable), "dosbox" when the EJS catalogue picks the
+// dosbox_pure core (DOS is wrapped by EJS but distinctive enough to surface
+// by name in the UI), "emulatorjs" for everything else playable,
+// and `null` when no in-browser engine can run it or the user lacks the
+// in-browser play grant.
 //
 // `mode` folds the in-browser answer together with streaming: a platform
 // served by a configured streaming container is playable too, just not in
@@ -66,12 +67,14 @@ function resolveEmulator(
 ): PlatformEmulator {
   if (!slug) return null;
   if (isRuffleEmulationSupported(slug, heartbeat, config)) return "ruffle";
-  if (isJsDosEmulationSupported(slug, heartbeat, config)) return "jsdos";
   if (isPico8EmulationSupported(slug, heartbeat, config)) return "pico8";
   if (isEasyRpgEmulationSupported(slug, heartbeat, config)) return "easyrpg";
   if (isParchmentEmulationSupported(slug, heartbeat, config))
     return "parchment";
-  if (!isEJSEmulationSupported(slug, heartbeat, config)) return null;
+  // js-dos needs a bundle per game, which a platform can't see, so EmulatorJS
+  // names the platforms both can run.
+  if (!isEJSEmulationSupported(slug, heartbeat, config))
+    return isJsDosEmulationSupported(slug, heartbeat, config) ? "jsdos" : null;
   const cores = getSupportedEJSCores(
     resolvePlatformSlug(slug, config),
     heartbeat.EMULATION,

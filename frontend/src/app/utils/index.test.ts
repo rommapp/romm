@@ -42,36 +42,36 @@ function makeConfig(versions: Record<string, string> = {}): Config {
 }
 
 describe("isJsDosEmulationSupported", () => {
-  it("supports win3x and win9x", () => {
+  it("supports win3x, win9x and dos", () => {
     expect(isJsDosEmulationSupported("win3x", makeHeartbeat())).toBe(true);
     expect(isJsDosEmulationSupported("win9x", makeHeartbeat())).toBe(true);
+    expect(isJsDosEmulationSupported("dos", makeHeartbeat())).toBe(true);
   });
 
   it("is case-insensitive on the slug", () => {
     expect(isJsDosEmulationSupported("WIN3X", makeHeartbeat())).toBe(true);
   });
 
-  it("does not claim dos or other platforms", () => {
-    expect(isJsDosEmulationSupported("dos", makeHeartbeat())).toBe(false);
+  it("does not claim other platforms", () => {
     expect(isJsDosEmulationSupported("flash", makeHeartbeat())).toBe(false);
     expect(isJsDosEmulationSupported("snes", makeHeartbeat())).toBe(false);
   });
 
-  it("respects the DISABLE_JSDOS admin toggle", () => {
-    expect(
-      isJsDosEmulationSupported(
-        "win3x",
-        makeHeartbeat({ DISABLE_JSDOS: true }),
-      ),
-    ).toBe(false);
-  });
+  it.each(["win3x", "dos"])(
+    "respects the DISABLE_JSDOS admin toggle for %s",
+    (slug) => {
+      expect(
+        isJsDosEmulationSupported(slug, makeHeartbeat({ DISABLE_JSDOS: true })),
+      ).toBe(false);
+    },
+  );
 
   it("honours a PLATFORMS_VERSIONS remap onto win3x", () => {
     expect(
       isJsDosEmulationSupported(
-        "dos",
+        "windows-3-1",
         makeHeartbeat(),
-        makeConfig({ dos: "win3x" }),
+        makeConfig({ "windows-3-1": "win3x" }),
       ),
     ).toBe(true);
   });
