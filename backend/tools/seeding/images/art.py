@@ -1,5 +1,6 @@
 """Cover, screenshot and media files for `generate_test_data.py`, at every fidelity level."""
 
+import io
 import math
 import random
 from dataclasses import dataclass, field
@@ -159,6 +160,15 @@ def rom_colors(rom_id: int) -> tuple[RGB, RGB]:
         _fit_oklch(BASE_LIGHTNESS, BASE_CHROMA, hue),
         _fit_oklch(INK_LIGHTNESS, INK_CHROMA, hue),
     )
+
+
+def picture(rom_id: int, content: bytes) -> bytes:
+    base, ink = rom_colors(rom_id)
+    image = Image.new("RGB", (480, 270), base)
+    ImageDraw.Draw(image).multiline_text((20, 20), content.decode(), fill=ink)
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
 
 
 @lru_cache(maxsize=256)

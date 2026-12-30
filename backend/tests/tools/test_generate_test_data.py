@@ -10,6 +10,9 @@ from redis.exceptions import RedisError
 from sqlalchemy import Connection, event, text
 from tests.factories import make_platform, make_rom
 from tools import generate_test_data
+from tools.seeding import database
+from tools.seeding.catalog import facts, metadata, pools, title_words, titles
+from tools.seeding.users import accounts
 
 from handler.auth.permissions import resolve_permissions
 from handler.database import db_rom_handler, db_user_handler
@@ -47,7 +50,7 @@ def _rom_rows(
             rows.extend(batch)
 
     monkeypatch.setattr(generate_test_data, "bulk_insert", record)
-    monkeypatch.setattr(generate_test_data, "_advance_sequences", lambda *_: None)
+    monkeypatch.setattr(generate_test_data, "advance_sequences", lambda *_: None)
     monkeypatch.setattr(generate_test_data, "datetime", _FrozenDatetime)
     monkeypatch.setattr(db_rom_handler, "invalidate_filter_values_cache", rotate_cache)
     monkeypatch.setattr(generate_test_data, "invalidate_all_cached_feeds", rotate_feeds)
@@ -64,6 +67,7 @@ def _rom_rows(
             "--image-fidelity", "2",
             "--image-workers", "1",
             "--resources-path", str(resources),
+            "--no-files",
             *flags,
         ],
     )  # fmt: skip
@@ -114,13 +118,13 @@ def test_the_utc_listener_is_removed_after_a_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     listeners: list[Callable[..., None]] = []
-    pin_utc = generate_test_data._pin_utc
+    pin_utc = database.pin_utc_listener
 
     def recorded(postgresql: bool) -> Callable[..., None]:
         listeners.append(pin_utc(postgresql))
         return listeners[-1]
 
-    monkeypatch.setattr(generate_test_data, "_pin_utc", recorded)
+    monkeypatch.setattr(generate_test_data, "pin_utc_listener", recorded)
 
     _rom_rows(monkeypatch, tmp_path)
 
@@ -143,7 +147,7 @@ def test_a_cache_failure_still_reports_the_saved_seed(
 
 
 def _facts(seed: int) -> dict[str, Any]:
-    return generate_test_data.make_facts(random.Random(seed), {})
+    return facts.make_facts(random.Random(seed), {})
 
 
 def _without_metadata_extras(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -154,7 +158,7 @@ def test_metadata_extras_never_shift_the_rows(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seeded = _rom_rows(monkeypatch, tmp_path / "seeded")
-    monkeypatch.setattr(generate_test_data, "extra_rng", lambda *_: random.Random(0))
+    monkeypatch.setattr(metadata, "extra_rng", lambda *_: random.Random(0))
 
     reseeded = _rom_rows(monkeypatch, tmp_path / "reseeded")
 
@@ -179,8 +183,8 @@ def test_rom_rows_carry_their_aliases_and_min_age(
 def test_title_parts_rebuild_every_title() -> None:
     rng = random.Random(5)
     for _ in range(2000):
-        title = generate_test_data.make_title(rng)
-        prefix, noun, subtitle, sequel = generate_test_data.title_parts(title)
+        title = titles.make_title(rng)
+        prefix, noun, subtitle, sequel = titles.title_parts(title)
 
         rebuilt = f"{prefix} {noun}" + (f": {subtitle}" if subtitle else "")
         assert rebuilt + (f" {sequel}" if sequel else "") == title
@@ -196,12 +200,12 @@ def _seeded_aliases(games: int) -> list[list[str]]:
     rng = random.Random(1337)
     aliases = []
     for _ in range(games):
-        facts = generate_test_data.make_facts(rng, {})
-        metadata = {
-            "igdb_metadata": generate_test_data.build_igdb_metadata(rng, facts),
-            "ss_metadata": generate_test_data.build_ss_metadata(rng, facts),
+        game = facts.make_facts(rng, {})
+        stored = {
+            "igdb_metadata": metadata.build_igdb_metadata(rng, game),
+            "ss_metadata": metadata.build_ss_metadata(rng, game),
         }
-        aliases.append(resolve_alternative_names(metadata))
+        aliases.append(resolve_alternative_names(stored))
     return aliases
 
 
@@ -216,17 +220,17 @@ def test_popular_games_carry_regional_titles_past_a_real_librarys_longest() -> N
 
 
 def test_the_most_popular_game_is_named_in_every_region_and_script() -> None:
-    titles = max(_seeded_aliases(4000), key=len)
-    text = " ".join(titles)
+    popular = max(_seeded_aliases(4000), key=len)
+    text = " ".join(popular)
 
-    assert len(titles) >= 20
+    assert len(popular) >= 20
     # Its subtitle in at least four of the five European languages.
     assert any(
         sum(translation in text for translation in translations[:5]) >= 4
-        for translations in generate_test_data.SUBTITLE_TRANSLATIONS.values()
+        for translations in title_words.SUBTITLE_TRANSLATIONS.values()
     )
-    assert generate_test_data.has_script(text, generate_test_data.KANA)
-    assert generate_test_data.has_script(text, generate_test_data.HANGUL_SYLLABLES)
+    assert titles.has_script(text, titles.KANA)
+    assert titles.has_script(text, titles.HANGUL_SYLLABLES)
 
 
 def test_seeded_titles_hold_kana_that_differ_only_by_voicing_marks() -> None:
@@ -241,29 +245,27 @@ def test_seeded_titles_hold_kana_that_differ_only_by_voicing_marks() -> None:
 
 
 def test_ss_metadata_links_every_media_kind() -> None:
-    metadata = generate_test_data.build_ss_metadata(random.Random(1), _facts(1))
+    stored = metadata.build_ss_metadata(random.Random(1), _facts(1))
 
-    for kind in generate_test_data.SS_MEDIA_KINDS:
-        assert metadata[f"{kind}_url"].startswith("https://")
-        has_path = kind in generate_test_data.SS_PATH_KINDS
-        assert (f"{kind}_path" in metadata) == has_path
+    for kind in pools.SS_MEDIA_KINDS:
+        assert stored[f"{kind}_url"].startswith("https://")
+        has_path = kind in pools.SS_PATH_KINDS
+        assert (f"{kind}_path" in stored) == has_path
 
 
 def test_list_lengths_follow_the_measured_shape() -> None:
     rng = random.Random(7)
-    least, p50, _, _, top = generate_test_data.LIST_SHAPES["igdb.keywords"]
+    least, p50, _, _, top = facts.LIST_SHAPES["igdb.keywords"]
 
-    lengths = sorted(
-        generate_test_data.sample_length(rng, "igdb.keywords") for _ in range(4000)
-    )
+    lengths = sorted(facts.sample_length(rng, "igdb.keywords") for _ in range(4000))
 
     assert least <= lengths[0] and lengths[-1] <= top
     assert abs(lengths[len(lengths) // 2] - p50) <= 1
 
 
 def test_the_longest_keyword_list_holds_distinct_keywords() -> None:
-    top = generate_test_data.LIST_SHAPES["igdb.keywords"][-1]
-    keywords = generate_test_data.KEYWORDS
+    top = facts.LIST_SHAPES["igdb.keywords"][-1]
+    keywords = pools.KEYWORDS
 
     assert len(set(keywords)) == len(keywords) >= top
 
@@ -283,7 +285,7 @@ def test_a_wipe_empties_the_rows_a_cascade_would_have_removed() -> None:
 
     with sync_engine.connect() as conn:
         before = _row_counts(conn, tables)
-        generate_test_data._wipe(conn, sync_engine.dialect.name == "postgresql")
+        database.wipe(conn, sync_engine.dialect.name == "postgresql")
         conn.commit()
         after = _row_counts(conn, tables)
 
@@ -299,7 +301,7 @@ def test_a_seed_ends_by_analyzing_its_tables(
     runs: int,
 ) -> None:
     analyzed: list[bool] = []
-    monkeypatch.setattr(generate_test_data, "_analyze", analyzed.append)
+    monkeypatch.setattr(generate_test_data, "analyze", analyzed.append)
 
     _rom_rows(monkeypatch, tmp_path, "--no-images", *flags)
 
@@ -309,7 +311,7 @@ def test_a_seed_ends_by_analyzing_its_tables(
 def test_analyze_refreshes_the_seeded_tables(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    generate_test_data._analyze(sync_engine.dialect.name == "postgresql")
+    database.analyze(sync_engine.dialect.name == "postgresql")
 
     out = capsys.readouterr().out
     assert "Analyzing" in out
@@ -317,16 +319,16 @@ def test_analyze_refreshes_the_seeded_tables(
 
 
 def test_igdb_metadata_always_has_ten_similar_games() -> None:
-    metadata = generate_test_data.build_igdb_metadata(random.Random(3), _facts(3))
+    stored = metadata.build_igdb_metadata(random.Random(3), _facts(3))
 
-    assert len(metadata["similar_games"]) == 10
-    for game in metadata["similar_games"]:
-        assert game["slug"] == generate_test_data.slugify(game["name"])
+    assert len(stored["similar_games"]) == 10
+    for game in stored["similar_games"]:
+        assert game["slug"] == titles.slugify(game["name"])
 
 
 def test_metadata_holds_every_key_a_scan_stores() -> None:
-    igdb = generate_test_data.build_igdb_metadata(random.Random(4), _facts(4))
-    ss = generate_test_data.build_ss_metadata(random.Random(4), _facts(4))
+    igdb = metadata.build_igdb_metadata(random.Random(4), _facts(4))
+    ss = metadata.build_ss_metadata(random.Random(4), _facts(4))
 
     assert IGDBMetadata.__required_keys__ <= igdb.keys()
     assert SSMetadata.__required_keys__ <= ss.keys()
@@ -335,9 +337,9 @@ def test_metadata_holds_every_key_a_scan_stores() -> None:
 def test_metadata_builders_draw_a_fixed_count_from_the_main_stream() -> None:
     rng = random.Random(11)
     for _ in range(20):
-        facts = generate_test_data.make_facts(rng, {})
-        generate_test_data.build_igdb_metadata(rng, facts)
-        generate_test_data.build_ss_metadata(rng, facts)
+        game = facts.make_facts(rng, {})
+        metadata.build_igdb_metadata(rng, game)
+        metadata.build_ss_metadata(rng, game)
 
     # A new draw on `rng` shifts every later row for a given --seed; draw from
     # `extra_rng` instead, or update this value if the shift is intended.
@@ -362,6 +364,7 @@ def test_the_child_sees_only_rated_roms_up_to_its_age_and_the_parent_sees_all(
             "--collections", "1",
             "--play-sessions", "2",
             "--no-images",
+            "--no-files",
             "--wipe",
             "--resources-path", str(tmp_path),
         ],
@@ -377,7 +380,7 @@ def test_the_child_sees_only_rated_roms_up_to_its_age_and_the_parent_sees_all(
     with sync_engine.connect() as conn:
         roms = conn.execute(Rom.__table__.select()).all()
     assert parent and child
-    limit = generate_test_data.CHILD_AGE_LIMIT
+    limit = accounts.CHILD_AGE_LIMIT
     child_view = resolve_permissions(child).rom_visibility
     child_sees = {r.id for r in roms if child_view.allows(r)}
 

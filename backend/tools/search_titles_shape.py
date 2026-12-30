@@ -10,16 +10,18 @@ import sys
 os.environ.setdefault("DB_USER", "offline")
 os.environ.setdefault("DB_PASSWD", "offline")
 
-from tools.generate_test_data import (  # noqa: E402
-    HANGUL_SYLLABLES,
-    KANA,
+from tools.seeding.catalog.facts import make_facts  # noqa: E402
+from tools.seeding.catalog.metadata import (  # noqa: E402
     build_igdb_metadata,
     build_moby_metadata,
-    build_platform_pool,
     build_ss_metadata,
-    has_script,
-    make_facts,
 )
+from tools.seeding.catalog.titles import (  # noqa: E402
+    HANGUL_SYLLABLES,
+    KANA,
+    has_script,
+)
+from tools.seeding.library.platforms import build_platform_pool  # noqa: E402
 
 from models.rom import compute_search_titles  # noqa: E402
 

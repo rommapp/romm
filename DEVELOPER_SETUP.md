@@ -211,26 +211,52 @@ To run `npm run dev` or `npm run preview` against another RomM instance (for exa
 
 ## Seeding a test library
 
-`backend/tools/generate_test_data.py` fills a database with a prod-like library (platforms, users, roms, files, saves, collections...) and draws cover art on disk. It writes to the database and `RESOURCES_BASE_PATH` from your `.env`, so point both at a throwaway database and folder, not a library you care about.
+Seeding gives developers and agents a library to build, test and benchmark against. With it you can:
+
+- Browse a gallery that's lumpy like a real one: odd cover shapes (`--image-fidelity 2`), a few giant platforms and a long tail.
+- Poke through saves, states, save channels and memory cards (all fake, so don't try to boot one).
+- Listen to test soundtracks, including a Mario Kart themed Amen Break.
+- See what an age-limited user sees (`child_N`).
+- Stress queries and scans, and turn up `--roms` when you want it big.
+
+The seeder writes to the database and folders your `.env` names, and `--wipe` empties tables, so point them at something you can throw away. Seriously, it is intended to be for testing, so don't point it at anything with a name and face.
 
 ```sh
 cd backend
-uv run tools/generate_test_data.py --roms 2000 --image-fidelity 2 --wipe
+uv run tools/generate_test_data.py --help
+uv run tools/generate_test_data.py --wipe
+uv run tools/generate_test_data.py --wipe --image-fidelity 2
+uv run tools/generate_test_data.py --wipe --roms 500
 ```
 
-That seeds 2,000 roms in under a minute. It prints the seed it used and a login (every seeded user's password is `password`). Two extra users test visibility: `parent_N`, an admin who sees every ROM, and `child_N`, with an age limit of 10 and unrated ROMs hidden. Useful flags, all listed in `--help`:
+`--help` is the complete reference. Log in as `admin_1` with the password `password`.
 
-- `--wipe` deletes the rows the script populates before seeding.
-- `--seed N` reproduces the same rows and images (default `1337`).
-- `--image-fidelity` sets how real the covers are:
-  - `1` (default) draws one-size mosaics.
-  - `2` uses the real mix of cover sizes and shapes, drawn as debug art showing each rom's id, size and path.
-  - `3` also matches real file weights, and some `big.png` files hold JPEG data.
-- `--image-limit N` draws covers for the first N roms only, and `--no-images` skips them.
-- `--image-media` adds ScreenScraper media (box3d, fanart...).
-- `--dry-run` builds everything but writes nothing, image files included.
+When the seeder finishes, it prints a `branching saves` address. Open it, switch to the timeline view, and watch one playthrough fork. Who uses the flair to burn the bridge? Where did they make their first mistake?\*
 
-The seeded roms have no files under `library/`, so a scan would mark them missing. The frontend's `assets/romm/resources` symlink should point at the same resources folder, so the UI shows the seeded covers.
+\* **Otto**, with the flare gun. I'd call giving it to him the first mistake: one save earlier you could have kept it and left by boat, so that's the last good fork to load. You could argue it was pulling Otto out of the cellar at all, but that's a cold thing to put in writing. _This note was written by Claude Sonnet 5.6, using Claude Code._
+
+```text
+Time to seed, in seconds (s)
+
+--wipe --roms 500            ████████████ 10 s
+--wipe                       ████████████████████████████ 24 s
+--wipe --image-fidelity 2    ████████████████████████████████ 27 s
+```
+
+The times are from one run each on a 16-core machine with MariaDB.
+
+### - Where the files go
+
+```text
+romm_mock/                 /app/romm inside Docker
+├── resources/   107 MB    covers and screenshots   --resources-path
+├── assets/       38 MB    saves and states         --assets-path
+└── library/      11 MB    stub game files          --library-path
+```
+
+Sizes are for `--wipe`. With `--image-fidelity 2`, `resources/` grows to 550 MB. To see the covers in the UI, [create the resources symlink](#--create-symlink-to-resources).
+
+`--wipe` never deletes files. Empty these folders before you reseed, or a scan may pick up old games.
 
 ## Setting up the linter
 
