@@ -1,3 +1,4 @@
+import io
 from dataclasses import dataclass
 from os.path import isabs
 from pathlib import Path
@@ -9,15 +10,17 @@ from tests.factories import make_platform, make_rom
 
 from config import FRONTEND_RESOURCES_PATH
 from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
+from config.config_manager import config_manager as cm
 from handler.database import db_rom_handler, db_rom_media_override_handler
 from handler.filesystem import (
     fs_platform_handler,
     fs_resource_handler,
     fs_rom_handler,
 )
+from handler.media.overrides import store_override, sync_platform_overrides
 from handler.metadata.gamelist_handler import GamelistHandler
 from models.platform import Platform
-from models.rom import RomMediaOverride
+from models.rom import Rom, RomMediaOverride
 from models.user import User
 from utils.gamelist_exporter import GamelistExporter
 
@@ -1061,6 +1064,7 @@ def test_a_media_folder_override_is_exported_ahead_of_provider_art(
         file_path="snes/roms/bezels/Super Mario World (USA).png",
         file_size_bytes=4,
         last_modified=1700000000.0,
+        uploaded=True,
     )
     db_rom_media_override_handler.set_overrides(
         {roms[0].id: {MetadataMediaType.BEZEL: override}}
@@ -1109,6 +1113,7 @@ def test_a_local_export_points_at_media_folder_files_in_place(
             file_path=f"snes/roms/{folder}/{file.name}",
             file_size_bytes=4,
             last_modified=1700000000.0,
+            uploaded=True,
         )
     db_rom_media_override_handler.set_overrides({roms[0].id: overrides})
     rom = db_rom_handler.get_rom(roms[0].id)
@@ -1123,3 +1128,160 @@ def test_a_local_export_points_at_media_folder_files_in_place(
     assert refs["marquee"] == "./logos/Super Mario World (USA).png"
     assert refs["box2d"] == "./covers/Super Mario World (USA).png"
     assert not (platform_dir / "marquees").exists()
+
+
+COVER = "snes/covers/super-mario-world.jpg"
+EXPORTED_COVER = "covers/Super Mario World (USA).jpg"
+
+
+@pytest.fixture
+def exported_library(
+    isolated_filesystem: IsolatedFilesystem, monkeypatch: pytest.MonkeyPatch
+) -> IsolatedFilesystem:
+    monkeypatch.setattr(fs_rom_handler, "base_path", isolated_filesystem.library_base)
+    return isolated_filesystem
+
+
+@pytest.fixture
+def overwrite(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each call reads config.yml again, so the config itself is replaced.
+    config = cm.get_config()
+    config.GAMELIST_MEDIA_OVERWRITE = True
+    monkeypatch.setattr(cm, "get_config", lambda: config)
+
+
+async def _export(platform: Platform) -> None:
+    exporter = GamelistExporter(local_export=True)
+    assert await exporter.export_platform_to_file(platform.id, request=None) is True
+
+
+def _change_cover(library: IsolatedFilesystem, content: bytes) -> None:
+    """Replace the stored cover with a new file, as a download does."""
+    (library.resources_base / COVER).unlink(missing_ok=True)
+    library.write_resource(COVER, content)
+
+
+def _box_front_override(rom: Rom) -> RomMediaOverride | None:
+    return db_rom_media_override_handler.get_override(rom.id, MetadataMediaType.BOX2D)
+
+
+async def test_overwrite_replaces_an_export_made_before_the_cover_changed(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, roms = platform_with_roms
+    exported = exported_library.platform_dir(platform) / EXPORTED_COVER
+    _change_cover(exported_library, b"first cover")
+    await _export(platform)
+    assert exported.read_bytes() == b"first cover"
+
+    # A scan fetches the new cover, then takes the old export for an override.
+    _change_cover(exported_library, b"a second cover")
+    sync_platform_overrides(platform)
+    assert _box_front_override(roms[0]) is not None
+    await _export(platform)
+
+    assert exported.read_bytes() == b"a second cover"
+    assert _box_front_override(roms[0]) is None
+    gamelist = (exported.parent.parent / "gamelist.xml").read_text()
+    assert fromstring(gamelist).findtext("game/thumbnail") == f"./{EXPORTED_COVER}"
+
+
+async def test_an_old_export_is_kept_without_overwrite(
+    platform_with_roms, exported_library
+):
+    platform, roms = platform_with_roms
+    _change_cover(exported_library, b"first cover")
+    await _export(platform)
+
+    _change_cover(exported_library, b"a second cover")
+    sync_platform_overrides(platform)
+    await _export(platform)
+
+    exported = exported_library.platform_dir(platform) / EXPORTED_COVER
+    assert exported.read_bytes() == b"first cover"
+    assert _box_front_override(roms[0]) is not None
+
+
+async def test_overwrite_keeps_an_upload_even_for_a_rom_sharing_its_name(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, roms = platform_with_roms
+    _change_cover(exported_library, b"scraped cover")
+    twin = make_rom(
+        platform,
+        "Super Mario World",
+        fs_stem="Super Mario World (USA)",
+        fs_extension="smc",
+        path_cover_l=COVER,
+    )
+    await store_override(
+        platform, roms[0], MetadataMediaType.BOX2D, io.BytesIO(b"mine"), "mine.jpg"
+    )
+    sync_platform_overrides(platform)
+    found = _box_front_override(twin)
+    assert found is not None and not found.uploaded
+
+    await _export(platform)
+
+    exported = exported_library.platform_dir(platform) / EXPORTED_COVER
+    assert exported.read_bytes() == b"mine"
+
+
+async def test_overwrite_lets_the_first_of_two_roms_sharing_a_name_keep_the_file(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    _change_cover(exported_library, b"first cover")
+    exported_library.write_resource("snes/covers/twin.jpg", b"the twin's cover")
+    make_rom(
+        platform,
+        "Super Mario World",
+        fs_stem="Super Mario World (USA)",
+        fs_extension="smc",
+        path_cover_l="snes/covers/twin.jpg",
+    )
+
+    await _export(platform)
+    exported = exported_library.platform_dir(platform) / EXPORTED_COVER
+    first = exported.read_bytes()
+    inode = exported.stat().st_ino
+    await _export(platform)
+
+    assert exported.read_bytes() == first
+    assert exported.stat().st_ino == inode
+
+
+async def test_overwrite_keeps_a_folder_file_romm_has_nothing_for(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    bezel = platform_dir / "bezels/Super Mario World (USA).png"
+    bezel.parent.mkdir(parents=True)
+    bezel.write_bytes(b"mine")
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    assert bezel.read_bytes() == b"mine"
+    gamelist = (platform_dir / "gamelist.xml").read_text()
+    assert fromstring(gamelist).findtext("game/bezel") == f"./bezels/{bezel.name}"
+
+
+async def test_overwrite_replaces_screenshots(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    exported_library.write_resource(
+        "snes/screenshots/super-mario-world-1.jpg", b"new screenshot"
+    )
+    exported = (
+        exported_library.platform_dir(platform)
+        / "screenshots/Super Mario World (USA).jpg"
+    )
+    exported.parent.mkdir(parents=True)
+    exported.write_bytes(b"old")
+
+    await _export(platform)
+
+    assert exported.read_bytes() == b"new screenshot"

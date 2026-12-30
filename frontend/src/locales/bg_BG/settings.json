@@ -437,6 +437,8 @@
   "scan-gamelist-export": "Експортирай gamelist.xml след сканиране",
   "scan-gamelist-export-desc": "Записва файл gamelist.xml за ES-DE, Batocera и RetroBAT при завършване на сканиране.",
   "scan-gamelist-image": "Медия за изображение",
+  "scan-gamelist-overwrite": "Заменяй променените експортирани медии",
+  "scan-gamelist-overwrite-desc": "Заменя експортираните файлове, които се различават от изображенията в RomM, включително файлове, които сте поставили там сами. Изображенията, качени в RomM, се запазват.",
   "scan-gamelist-thumbnail": "Медия за миниатюра",
   "scan-language-placeholder": "Добави езиков код (напр. en, fr)",
   "scan-language-priority": "Приоритет на езиците",

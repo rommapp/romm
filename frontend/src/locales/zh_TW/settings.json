@@ -437,6 +437,8 @@
   "scan-gamelist-export": "掃描後匯出 gamelist.xml",
   "scan-gamelist-export-desc": "掃描完成時為 ES-DE、Batocera 和 RetroBAT 寫入 gamelist.xml 檔案。",
   "scan-gamelist-image": "圖像媒體",
+  "scan-gamelist-overwrite": "取代已變更的匯出媒體",
+  "scan-gamelist-overwrite-desc": "取代與 RomM 圖像不同的已匯出檔案，包括您自行放入的檔案。在 RomM 中上傳的圖像會保留。",
   "scan-gamelist-thumbnail": "縮圖媒體",
   "scan-language-placeholder": "新增語言代碼（例如 en, fr）",
   "scan-language-priority": "語言優先順序",

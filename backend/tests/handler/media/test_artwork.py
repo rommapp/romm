@@ -100,6 +100,7 @@ def _override(media_type: MetadataMediaType, path: str) -> RomMediaOverride:
         file_path=path,
         file_size_bytes=3,
         last_modified=1700000000.5,
+        uploaded=True,
     )
 
 

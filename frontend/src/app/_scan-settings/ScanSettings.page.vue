@@ -212,6 +212,7 @@ interface ScanForm {
   gamelistExport: boolean;
   gamelistThumbnail: MetadataMediaType;
   gamelistImage: MetadataMediaType;
+  gamelistOverwrite: boolean;
   pegasusExport: boolean;
 }
 
@@ -236,6 +237,7 @@ function configToForm(cfg: Config): ScanForm {
       "box2d") as MetadataMediaType,
     gamelistImage: (cfg.GAMELIST_MEDIA_IMAGE ??
       "screenshot") as MetadataMediaType,
+    gamelistOverwrite: cfg.GAMELIST_MEDIA_OVERWRITE ?? false,
     pegasusExport: cfg.PEGASUS_AUTO_EXPORT_ON_SCAN ?? false,
   };
 }
@@ -253,6 +255,7 @@ function formToPayload(f: ScanForm): ScanSettingsPayload {
     gamelist_export: f.gamelistExport,
     gamelist_thumbnail: f.gamelistThumbnail,
     gamelist_image: f.gamelistImage,
+    gamelist_overwrite: f.gamelistOverwrite,
     pegasus_export: f.pegasusExport,
   };
 }
@@ -502,6 +505,12 @@ useUnloadGuard(hasPendingEdits);
           :title="t('settings.scan-gamelist-export')"
           :description="t('settings.scan-gamelist-export-desc')"
           :disabled="!canEdit"
+        />
+        <SettingsToggleRow
+          v-model="form.gamelistOverwrite"
+          :title="t('settings.scan-gamelist-overwrite')"
+          :description="t('settings.scan-gamelist-overwrite-desc')"
+          :disabled="!canEdit || !form.gamelistExport"
         />
       </div>
       <div class="r-scan-settings__field r-scan-settings__field--bordered">

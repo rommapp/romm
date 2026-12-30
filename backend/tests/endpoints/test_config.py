@@ -44,6 +44,7 @@ def test_config(client):
     assert not config.get("SKIP_HASH_CALCULATION")
     assert config.get("GAMELIST_MEDIA_THUMBNAIL") == "box2d"
     assert config.get("GAMELIST_MEDIA_IMAGE") == "screenshot"
+    assert config.get("GAMELIST_MEDIA_OVERWRITE") is False
     assert config.get("GAMELIST_AUTO_EXPORT_ON_SCAN") is False
     assert config.get("PEGASUS_AUTO_EXPORT_ON_SCAN") is False
 
@@ -281,6 +282,7 @@ def _scan_payload(**overrides):
         "gamelist_export": True,
         "gamelist_thumbnail": "box2d",
         "gamelist_image": "screenshot",
+        "gamelist_overwrite": True,
         "pegasus_export": False,
     }
     payload.update(overrides)
@@ -310,6 +312,7 @@ def test_update_scan_settings_payload_shape(client, access_token: str):
         gamelist_export=True,
         gamelist_thumbnail="box2d",
         gamelist_image="screenshot",
+        gamelist_overwrite=True,
         pegasus_export=False,
     )
 

@@ -437,6 +437,8 @@
   "scan-gamelist-export": "Taramadan sonra gamelist.xml dışa aktar",
   "scan-gamelist-export-desc": "Bir tarama tamamlandığında ES-DE, Batocera ve RetroBAT için bir gamelist.xml dosyası yaz.",
   "scan-gamelist-image": "Görsel medyası",
+  "scan-gamelist-overwrite": "Değişen dışa aktarılmış medyayı değiştir",
+  "scan-gamelist-overwrite-desc": "RomM'daki görsellerden farklı olan dışa aktarılmış dosyaları, kendi koyduğunuz dosyalar dahil değiştirir. RomM'da yüklenen görseller korunur.",
   "scan-gamelist-thumbnail": "Küçük resim medyası",
   "scan-language-placeholder": "Bir dil kodu ekleyin (ör. en, fr)",
   "scan-language-priority": "Dil önceliği",

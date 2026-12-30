@@ -20,7 +20,7 @@ from handler.media.overrides import (
     sync_platform_overrides,
 )
 from models.platform import Platform
-from models.rom import Rom
+from models.rom import MEDIA_OVERRIDES_KEY, Rom
 
 
 @pytest.fixture
@@ -196,6 +196,36 @@ def test_a_file_replaced_by_one_of_the_same_size_is_recorded_again(
     os.utime(bezel, (1_700_000_000.01, 1_700_000_000.01))
 
     assert sync_platform_overrides(platform) == {rom.id}
+
+
+def _is_upload(rom: Rom, media_type: MetadataMediaType) -> bool:
+    override = db_rom_media_override_handler.get_override(rom.id, media_type)
+    assert override is not None
+    return override.uploaded
+
+
+async def test_an_upload_stays_one_when_only_its_mtime_changes(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    bezel = MetadataMediaType.BEZEL
+    stored = await store_override(platform, rom, bezel, io.BytesIO(b"mine"), "a.png")
+    file = library / stored.file_path
+
+    os.utime(file, (1_700_000_000, 1_700_000_000))
+    assert sync_platform_overrides(platform) == {rom.id}
+    assert _is_upload(rom, bezel)
+
+    file.write_bytes(b"dropped in by hand")
+    sync_platform_overrides(platform)
+    assert not _is_upload(rom, bezel)
+
+
+def test_a_record_that_does_not_say_is_taken_for_an_upload(platform: Platform) -> None:
+    entry = {"file_path": "a.png", "file_size_bytes": 1, "last_modified": 1.0}
+    rom = _rom(platform, manual_metadata={MEDIA_OVERRIDES_KEY: {"bezel": entry}})
+
+    assert _is_upload(rom, MetadataMediaType.BEZEL)
 
 
 def test_a_removed_file_drops_its_override(

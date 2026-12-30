@@ -1,4 +1,5 @@
 import errno
+import filecmp
 import os
 import posixpath
 import re
@@ -165,28 +166,41 @@ def path_within(path: Path, root: Path) -> str | None:
         return None
 
 
-def place_export_asset(source: Path, dest: Path) -> bool:
-    """Link or copy an exported asset to ``dest``, keeping one already there.
+def _same_file_content(source: Path, dest: Path) -> bool:
+    """Whether two paths are one hard-linked file, or hold the same content."""
+    # A copy keeps its source's mtime, so an unchanged export compares by stat alone.
+    return os.path.samefile(source, dest) or filecmp.cmp(source, dest)
 
-    Returns: whether ``dest`` holds the asset afterwards.
+
+def place_export_asset(source: Path, dest: Path, *, overwrite: bool = False) -> bool:
+    """Link or copy an exported asset to ``dest``.
+
+    Args:
+        source: The file to export.
+        dest: Where the export file expects it.
+        overwrite: Replace a file already at ``dest`` that differs from ``source``,
+            instead of keeping it.
+    Returns:
+        Whether ``dest`` holds a file afterwards.
     """
-    if dest.exists():
+    if dest.exists() and not overwrite:
         return True
 
     # Metadata scanned before unfetched media paths were cleared can still
     # point at files that were never downloaded.
     if not source.is_file():
         log.debug(f"Skipping asset {source}: source file is missing")
-        return False
+        return dest.exists()
 
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        link_or_copy_file(source, dest)
+        if not (dest.exists() and _same_file_content(source, dest)):
+            link_or_copy_file(source, dest)
         return True
     except OSError as e:
         log.warning(f"Failed to copy {source} -> {dest}: {e}")
-        return False
+        return dest.exists()
 
 
 INVALID_CHARS_HYPHENS = re.compile(r"[\\/:|]")

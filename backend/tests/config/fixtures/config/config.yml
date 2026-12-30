@@ -67,6 +67,7 @@ scan:
     media:
       thumbnail: "box3d"
       image: "title_screen"
+      overwrite: true
 
 emulatorjs:
   debug: true
