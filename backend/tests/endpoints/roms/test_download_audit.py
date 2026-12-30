@@ -61,6 +61,13 @@ class TestRomContent:
 
         events = recorded_events()
         assert len(events) == 3
+        filters = [
+            (event.data["include_categories"], event.data["exclude_categories"])
+            for event in events
+        ]
+        assert sorted(filters, key=str) == sorted(
+            [(None, None), (["manual"], None), (None, ["manual"])], key=str
+        )
         selections = [event.data["file_ids"] for event in events]
         assert None in selections
         assert [manual.id] in selections

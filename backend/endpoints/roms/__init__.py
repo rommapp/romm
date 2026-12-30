@@ -1965,6 +1965,16 @@ async def get_rom_content(
                     files[0].file_name if len(files) == 1 else f"{file_name}.zip"
                 ),
                 "file_ids": [f.id for f in files] if any(filters) else None,
+                "include_categories": (
+                    sorted(_parse_categories(include_categories))
+                    if include_categories
+                    else None
+                ),
+                "exclude_categories": (
+                    sorted(_parse_categories(exclude_categories))
+                    if exclude_categories
+                    else None
+                ),
                 "size_bytes": sum(f.file_size_bytes for f in files),
             },
             action=(
