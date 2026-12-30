@@ -6,10 +6,8 @@ import {
   shouldClaimFocusOnModality,
 } from "./autofocus";
 
-function fakeWindow(matches: boolean): Window {
-  return {
-    matchMedia: (media: string) => ({ matches, media }),
-  } as unknown as Window;
+function fakeWindow(matches: boolean) {
+  return { matchMedia: () => ({ matches }) };
 }
 
 describe("shouldAutofocusSearch", () => {
@@ -24,7 +22,7 @@ describe("shouldAutofocusSearch", () => {
 
   it("defaults to autofocus when matchMedia is unavailable (SSR / old env)", () => {
     expect(shouldAutofocusSearch(undefined)).toBe(true);
-    expect(shouldAutofocusSearch({} as unknown as Window)).toBe(true);
+    expect(shouldAutofocusSearch({})).toBe(true);
   });
 });
 

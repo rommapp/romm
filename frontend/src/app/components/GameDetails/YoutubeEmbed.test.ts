@@ -8,19 +8,19 @@ import { claimMedia, releaseMedia } from "@/app/utils/releaseMedia";
 
 vi.mock("vue-i18n");
 
-type Player = { postMessage: ReturnType<typeof vi.fn> };
-type EmbedWrapper = VueWrapper & { player: Player };
+type EmbedWrapper = VueWrapper & { player: MessagePort };
 
 const mounted: VueWrapper[] = [];
 
-// The test DOM loads no iframe pages, so each frame gets a stand-in window
+// The test DOM loads no iframe pages, so each frame gets a message port
 // that records what the page posts to the player.
 function mountEmbed(props: { suspended?: boolean } = {}): EmbedWrapper {
   const wrapper = mount(YoutubeEmbed, {
     props: { videoId: "abc123", title: "YouTube", ...props },
     attachTo: document.body,
   });
-  const player: Player = { postMessage: vi.fn() };
+  const { port1: player } = new MessageChannel();
+  vi.spyOn(player, "postMessage").mockImplementation(() => {});
   Object.defineProperty(wrapper.get("iframe").element, "contentWindow", {
     value: player,
   });
@@ -38,13 +38,17 @@ function playerSays(
     new MessageEvent("message", {
       data: JSON.stringify(data),
       origin,
-      source: wrapper.player as unknown as Window,
+      source: wrapper.player,
     }),
   );
 }
 
+function posted(wrapper: EmbedWrapper) {
+  return vi.mocked(wrapper.player.postMessage).mock.calls;
+}
+
 function sentCommands(wrapper: EmbedWrapper) {
-  return wrapper.player.postMessage.mock.calls
+  return posted(wrapper)
     .map(
       ([msg]) => JSON.parse(msg as string) as { event: string; func?: string },
     )
@@ -81,14 +85,10 @@ describe("YoutubeEmbed", () => {
 
     await wrapper.get("iframe").trigger("load");
 
-    expect(
-      JSON.parse(wrapper.player.postMessage.mock.calls[0]![0] as string),
-    ).toMatchObject({
+    expect(JSON.parse(posted(wrapper)[0]![0] as string)).toMatchObject({
       event: "listening",
     });
-    expect(wrapper.player.postMessage.mock.calls[0]![1]).toBe(
-      "https://www.youtube.com",
-    );
+    expect(posted(wrapper)[0]![1]).toBe("https://www.youtube.com");
   });
 
   it("toggles playback from the host button", async () => {

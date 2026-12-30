@@ -7,6 +7,7 @@ import storeConfig from "@/app/stores/config";
 import type { Platform } from "@/app/stores/platforms";
 import storePlatforms from "@/app/stores/platforms";
 import { platformFixture } from "@/app/utils/platform.fixtures";
+import { RSegmentedControl, RTextField } from "@/lib";
 import enSettings from "@/locales/en_US/settings.json";
 import PlatformsStatsSection from "./PlatformsStatsSection.vue";
 
@@ -75,12 +76,12 @@ function coverageLogos(wrapper: Section): (string | undefined)[] {
 }
 
 async function setOrder(wrapper: Section, order: "name" | "size" | "count") {
-  (wrapper.vm as unknown as { orderBy: string }).orderBy = order;
+  wrapper.getComponent(RSegmentedControl).vm.$emit("update:modelValue", order);
   await wrapper.vm.$nextTick();
 }
 
 async function setSearch(wrapper: Section, query: string) {
-  (wrapper.vm as unknown as { searchQuery: string }).searchQuery = query;
+  wrapper.getComponent(RTextField).vm.$emit("update:modelValue", query);
   await wrapper.vm.$nextTick();
 }
 

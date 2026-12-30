@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import streamingApi, {
   type JoinableSession,
+  type StreamingConfig,
 } from "@/app/islands/streaming/api";
 import { useStreamingStore } from "@/app/islands/streaming/store";
 
@@ -13,33 +14,33 @@ vi.mock("@/app/islands/streaming/api", () => ({
   },
 }));
 
+const CONTAINER: StreamingConfig["containers"][number] = {
+  platform: "dc",
+  host: "http://x",
+  label: "RetroArch",
+  emulator: "retroarch",
+  supports_memory_cards: false,
+  supports_save_picker: false,
+  resumes_from_archive: false,
+  supports_live_states: true,
+  import_kinds: [],
+  capabilities: {
+    max_slots: 0,
+    has_autosave: true,
+    autosave_slot: 10,
+    has_memory_card: false,
+    supports_disc_swap: true,
+    has_manual_disc_swap: false,
+  },
+};
+
 describe("platformCapabilities disc flags", () => {
   it("maps the backend disc flags to camelCase", () => {
     const store = useStreamingStore();
     store.config = {
       enabled: true,
       emulator_labels: {},
-      containers: [
-        {
-          platform: "dc",
-          host: "http://x",
-          label: "RetroArch",
-          emulator: "retroarch",
-          supports_memory_cards: false,
-          supports_save_picker: false,
-          resumes_from_archive: false,
-          supports_live_states: true,
-          import_kinds: [],
-          capabilities: {
-            max_slots: 0,
-            has_autosave: true,
-            autosave_slot: 10,
-            has_memory_card: false,
-            supports_disc_swap: true,
-            has_manual_disc_swap: false,
-          },
-        },
-      ],
+      containers: [CONTAINER],
     };
     expect(store.platformCapabilities("dc").supportsDiscSwap).toBe(true);
     expect(store.platformCapabilities("dc").hasManualDiscSwap).toBe(false);
@@ -85,8 +86,9 @@ describe("emulator labels", () => {
 });
 
 describe("joinable sessions", () => {
-  const listJoinableSessions =
-    streamingApi.listJoinableSessions as unknown as Mock;
+  const listJoinableSessions = vi.mocked(streamingApi.listJoinableSessions, {
+    partial: true,
+  });
 
   function sessions(romId: number) {
     const session: JoinableSession = {
@@ -167,9 +169,10 @@ describe("joinable sessions", () => {
 });
 
 describe("save-and-exit", () => {
-  const saveAndExit = streamingApi.saveAndExit as unknown as Mock;
-  const saveAndExitKeepalive =
-    streamingApi.saveAndExitKeepalive as unknown as Mock;
+  const saveAndExit = vi.mocked(streamingApi.saveAndExit, { partial: true });
+  const saveAndExitKeepalive = vi.mocked(streamingApi.saveAndExitKeepalive, {
+    partial: true,
+  });
 
   beforeEach(() => {
     saveAndExit.mockReset();
@@ -177,7 +180,9 @@ describe("save-and-exit", () => {
   });
 
   it("names the claim it saves", async () => {
-    saveAndExit.mockResolvedValue({ data: { released: true, saved: true } });
+    saveAndExit.mockResolvedValue({
+      data: { status: "ok", platform: "ps2", released: true, saved: true },
+    });
 
     await useStreamingStore().saveAndExit(
       "ps2",
@@ -216,7 +221,7 @@ describe("save-and-exit", () => {
 });
 
 describe("config", () => {
-  const fetchConfig = streamingApi.fetchConfig as unknown as Mock;
+  const fetchConfig = vi.mocked(streamingApi.fetchConfig, { partial: true });
 
   beforeEach(() => {
     fetchConfig.mockReset();
@@ -259,7 +264,7 @@ describe("config", () => {
   it("drops a reply asked for before a logout", async () => {
     // The old account's platforms must not land in the next account's config.
     const store = useStreamingStore();
-    let answer!: (value: unknown) => void;
+    let answer!: (value: { data: StreamingConfig }) => void;
     fetchConfig.mockImplementationOnce(
       () => new Promise((resolve) => (answer = resolve)),
     );
@@ -270,7 +275,7 @@ describe("config", () => {
     answer({
       data: {
         enabled: true,
-        containers: [{ platform: "n64" }],
+        containers: [CONTAINER],
         emulator_labels: {},
       },
     });

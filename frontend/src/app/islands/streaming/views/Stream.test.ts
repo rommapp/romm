@@ -1,6 +1,12 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, nextTick, type Slots, type VNodeChild } from "vue";
+import {
+  type ComponentPublicInstance,
+  defineComponent,
+  nextTick,
+  type Slots,
+  type VNodeChild,
+} from "vue";
 import type {
   ChannelSchema,
   RomFileSchema,
@@ -474,7 +480,7 @@ describe("Stream save picker", () => {
     expect(saveList(wrapper)!.props("selectedId")).toBe(1);
     expect((preview(wrapper)!.props("asset") as SaveSchema).id).toBe(1);
 
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBe(1);
   });
 
@@ -693,7 +699,7 @@ describe("Stream save picker", () => {
     );
     expect(saveList(wrapper)!.props("selectedId")).toBe(9);
 
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBe(9);
   });
 
@@ -718,13 +724,13 @@ describe("Stream save picker", () => {
   it("sends no pick where the container would not honour one", async () => {
     const wrapper = await launch({ picker: false });
 
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
   });
 
   it("falls back to the newest when the picked archive is gone", async () => {
     const wrapper = await launch({ picker: true });
-    const vm = wrapper.vm as unknown as { rom: unknown };
+    const vm = vmOf(wrapper);
 
     await saveList(wrapper)!.vm.$emit("select", ARCHIVES[2]);
     expect(saveList(wrapper)!.props("selectedId")).toBe(1);
@@ -834,7 +840,7 @@ describe("Stream save channels picker", () => {
     });
 
     // Untouched default leaves saveId, channelId, and snapshotId off the claim.
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     const call = mocks.claimSession.mock.calls[0]!;
     expect(call[2]).toBeUndefined();
     expect(call[7]).toBeUndefined();
@@ -857,7 +863,7 @@ describe("Stream save channels picker", () => {
       channelId: "lane-a",
       snapshotId: null,
     });
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
     expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
     expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
@@ -882,7 +888,7 @@ describe("Stream save channels picker", () => {
       channelId: "lane-a",
       snapshotId: 8,
     });
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
     expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
     expect(mocks.claimSession.mock.calls[0]![8]).toBe(8);
@@ -902,7 +908,7 @@ describe("Stream save channels picker", () => {
     const picker = wrapper.findComponent(StreamSavePicker);
 
     await picker.vm.$emit("select", { kind: "save", saveId: 5 });
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBe(5);
     expect(mocks.claimSession.mock.calls[0]![7]).toBeUndefined();
     expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
@@ -949,7 +955,7 @@ describe("Stream save channels picker", () => {
     const picker = wrapper.findComponent(StreamSavePicker);
     expect(picker.props("selected")).toBeNull();
 
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     const call = mocks.claimSession.mock.calls[0]!;
     expect(call[2]).toBeUndefined();
     expect(call[7]).toBeUndefined();
@@ -1006,7 +1012,7 @@ describe("Stream save channels picker", () => {
       snapshotId: null,
     });
 
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![7]).toBeUndefined();
     expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
 
@@ -1022,7 +1028,7 @@ describe("Stream save channels picker", () => {
       channelId: "lane-native",
       snapshotId: null,
     });
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![7]).toBeUndefined();
     expect(mocks.claimSession.mock.calls[0]![8]).toBeUndefined();
   });
@@ -1060,7 +1066,7 @@ describe("Stream save channels picker", () => {
       "play.snapshot-rewinds",
     );
 
-    await (wrapper.vm as unknown as StreamVm).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![2]).toBeUndefined();
     expect(mocks.claimSession.mock.calls[0]![7]).toBe("lane-a");
     expect(mocks.claimSession.mock.calls[0]![8]).toBe(19);
@@ -1201,7 +1207,7 @@ describe("Stream save channels picker", () => {
 
 type UserState = DetailedRom["all_user_states"][number];
 
-type StreamVm = {
+type StreamVm = ComponentPublicInstance & {
   onPlay: () => Promise<void>;
   performStop: () => Promise<void>;
   handleSwapGame: (romId: number, platform?: string) => Promise<void>;
@@ -1259,7 +1265,7 @@ function flattenVNodes(nodes: unknown): VNodeLike[] {
 }
 
 function vmOf(wrapper: VueWrapper): StreamVm {
-  return wrapper.vm as unknown as StreamVm;
+  return wrapper.vm as StreamVm;
 }
 
 function endSession(notice: Record<string, unknown>): void {
@@ -1326,7 +1332,7 @@ describe("Stream starting disc", () => {
     const wrapper = await launch({ picker: false, files: DISCS });
 
     expect(discSelect(wrapper)).toBeDefined();
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![6]).toBeUndefined();
   });
 
@@ -1334,7 +1340,7 @@ describe("Stream starting disc", () => {
     const wrapper = await launch({ picker: false, files: DISCS });
 
     await discSelect(wrapper)!.vm.$emit("update:modelValue", 102);
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
+    await vmOf(wrapper).onPlay();
     expect(mocks.claimSession.mock.calls[0]![6]).toBe(102);
   });
 
@@ -1418,8 +1424,6 @@ describe("Stream disc swap", () => {
     }),
   ];
 
-  type DiscVm = { canSwapDisc: boolean; showManualDiscHint: boolean };
-
   beforeEach(() => {
     mocks.claimSession.mockResolvedValue(CLAIM);
   });
@@ -1432,7 +1436,7 @@ describe("Stream disc swap", () => {
     mocks.capabilities = { supportsDiscSwap: true };
     const wrapper = await launch({ picker: false, files: PLAYLIST_SET });
 
-    expect((wrapper.vm as unknown as DiscVm).canSwapDisc).toBe(true);
+    expect(vmOf(wrapper).canSwapDisc).toBe(true);
   });
 
   it("offers no swap once a disc outside the playlist is picked to start", async () => {
@@ -1440,17 +1444,17 @@ describe("Stream disc swap", () => {
     const wrapper = await launch({ picker: false, files: PLAYLIST_SET });
 
     await discSelect(wrapper)!.vm.$emit("update:modelValue", 306);
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
-    expect((wrapper.vm as unknown as DiscVm).canSwapDisc).toBe(false);
+    await vmOf(wrapper).onPlay();
+    expect(vmOf(wrapper).canSwapDisc).toBe(false);
   });
 
   it("keeps the swap the claim was sent with when the pick changes afterwards", async () => {
     mocks.capabilities = { supportsDiscSwap: true };
     const wrapper = await launch({ picker: false, files: PLAYLIST_SET });
 
-    await (wrapper.vm as unknown as { onPlay: () => Promise<void> }).onPlay();
+    await vmOf(wrapper).onPlay();
     await discSelect(wrapper)!.vm.$emit("update:modelValue", 306);
-    expect((wrapper.vm as unknown as DiscVm).canSwapDisc).toBe(true);
+    expect(vmOf(wrapper).canSwapDisc).toBe(true);
   });
 
   it("offers no swap when only a variant ships the playlist", async () => {
@@ -1464,7 +1468,7 @@ describe("Stream disc swap", () => {
       ],
     });
 
-    expect((wrapper.vm as unknown as DiscVm).canSwapDisc).toBe(false);
+    expect(vmOf(wrapper).canSwapDisc).toBe(false);
   });
 
   it("gives no manual swap hint for a single disc sheet with its tracks", async () => {
@@ -1478,7 +1482,7 @@ describe("Stream disc swap", () => {
       ],
     });
 
-    expect((wrapper.vm as unknown as DiscVm).showManualDiscHint).toBe(false);
+    expect(vmOf(wrapper).showManualDiscHint).toBe(false);
   });
 });
 

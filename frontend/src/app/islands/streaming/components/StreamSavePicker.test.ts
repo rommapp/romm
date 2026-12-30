@@ -300,12 +300,7 @@ describe("StreamSavePicker", () => {
       id: "lane-null-emu",
       label: "unknown",
       snapshot_count: 1,
-      current: makeSnapshot(
-        50,
-        "game.saves.zip",
-        {},
-        { emulator: null as unknown as string },
-      ),
+      current: makeSnapshot(50, "game.saves.zip", {}, { emulator: null }),
     });
     const emptyEmuLane = channelFixture({
       id: "lane-empty-emu",

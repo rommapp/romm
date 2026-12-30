@@ -1,16 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createPico8Runtime, type Fake08Module } from "./pico8Runtime";
+import {
+  createPico8Runtime,
+  type Fake08Module,
+  PICO8_HEIGHT,
+  PICO8_WIDTH,
+} from "./pico8Runtime";
 
 const heap = new Uint8Array(new ArrayBuffer(64 * 1024));
 const context = {
-  createImageData: vi.fn((width: number, height: number): ImageData => ({
-    data: new Uint8ClampedArray(width * height * 4),
-    width,
-    height,
+  createImageData: vi.fn((): ImageData => ({
+    data: new Uint8ClampedArray(PICO8_WIDTH * PICO8_HEIGHT * 4),
+    width: PICO8_WIDTH,
+    height: PICO8_HEIGHT,
     colorSpace: "srgb",
   })),
   putImageData: vi.fn(),
 };
+const canvasContext: Partial<CanvasRenderingContext2D> = context;
 
 // Hand out distinct addresses so the palette and audio buffers do not alias.
 let nextAddress = 200;
@@ -70,7 +76,7 @@ beforeEach(() => {
   nextAddress = 200;
   heap[100] = 0x21;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-    context as unknown as CanvasRenderingContext2D,
+    canvasContext as CanvasRenderingContext2D,
   );
 });
 

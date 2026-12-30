@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { buttonsHolding, gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import { createPico8Input } from "./pico8Input";
 import { PICO8_INPUT_BITS } from "./pico8Runtime";
 
@@ -6,15 +7,7 @@ const { left, right, up, down, a, b } = PICO8_INPUT_BITS;
 
 /** A standard-mapping pad with the given buttons held and sticks centred. */
 function pad(pressed: number[] = [], axes: number[] = [0, 0]): Gamepad {
-  return {
-    connected: true,
-    buttons: Array.from({ length: 17 }, (_, index) => ({
-      pressed: pressed.includes(index),
-      touched: false,
-      value: 0,
-    })),
-    axes,
-  } as unknown as Gamepad;
+  return gamepadFixture({ buttons: buttonsHolding(...pressed), axes });
 }
 
 function stubPads(...pads: (Gamepad | null)[]) {

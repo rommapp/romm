@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { defineComponent } from "vue";
+import { type ComponentPublicInstance, defineComponent } from "vue";
 import { serverError } from "@/app/test-utils/serverError";
 import Desktop from "./Desktop.page.vue";
 
@@ -80,7 +80,11 @@ const StreamStageStub = defineComponent({
   },
 });
 
-type DesktopVm = { state: string; errorMessage: string; endedReason: string };
+type DesktopVm = ComponentPublicInstance & {
+  state: string;
+  errorMessage: string;
+  endedReason: string;
+};
 
 const CLAIMED_AT = "2026-09-17T10:00:00";
 const KEY = "http://webstation-dev:8000";
@@ -134,7 +138,7 @@ async function refuseDesktop(detail: unknown): Promise<VueWrapper> {
 }
 
 function vmOf(wrapper: VueWrapper): DesktopVm {
-  return wrapper.vm as unknown as DesktopVm;
+  return wrapper.vm as DesktopVm;
 }
 
 function endSession(notice: Record<string, unknown>): void {

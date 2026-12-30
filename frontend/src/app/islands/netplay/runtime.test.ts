@@ -47,16 +47,17 @@ describe("installNetplayHostAudioTap", () => {
   }
   class FakeAudioContext {
     destination = new FakeAudioNode(this);
+    capture = new FakeAudioNode(this);
     createGain() {
       return new FakeAudioNode(this);
     }
     createMediaStreamDestination() {
-      return new FakeAudioNode(this);
+      return this.capture;
     }
   }
 
   const nativeConnect = FakeAudioNode.prototype.connect;
-  const fallbackStream = { id: "fallback" } as unknown as MediaStream;
+  const fallbackStream = { id: "fallback" } as MediaStream;
   function createNetplay() {
     return {
       _captureHostAudio: vi.fn((): MediaStream | null => fallbackStream),
@@ -83,7 +84,8 @@ describe("installNetplayHostAudioTap", () => {
 
     const stream = netplay._captureHostAudio();
 
-    const output = netplay._hostAudioDest as unknown as FakeAudioNode;
+    const output = context.capture;
+    expect(netplay._hostAudioDest).toBe(output);
     expect(stream).toBe(output.stream);
     const [played, boost] = source.targets as FakeAudioNode[];
     expect(played).toBe(context.destination);
