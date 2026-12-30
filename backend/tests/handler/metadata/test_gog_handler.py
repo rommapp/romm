@@ -146,6 +146,16 @@ class TestSlugStartsInstaller:
             ("crosscode", "crosscode_enUS"),
             ("ftl_advanced_edition", "ftl_advanced_edition_1_6_12_2_35269"),
             ("terraria", "terraria_v1_4_6_2_95705"),
+            ("devils_kiss", "devil_s_kiss_1_0_12345"),
+            ("bastion", "bastion_1_0_1747_initial_test_33876"),
+            (
+                "baldurs_gate_enhanced_edition",
+                "baldur_s_gate_enhanced_edition_2_7_3_0_s_91867",
+            ),
+            (
+                "jill_of_the_jungle_the_complete_trilogy",
+                "jill_of_the_jungle_the_complete_trilogy_gog_1_24778",
+            ),
         ],
     )
     def test_matches_a_slug_followed_by_a_version(self, slug: str, stem: str):
@@ -182,6 +192,12 @@ class TestSplitInstallerStem:
             ("syberia_2_en_1_0_0_gog_15710", "syberia 2"),
             ("dungeon_keepertm_2_1.7_(77775)", "dungeon keeper 2"),
             ("ftl_advanced_edition_1_6_12_2_35269", "ftl advanced edition"),
+            ("terraria_v1.4.5.6_(89298)", "terraria"),
+            ("crysis_remastered_rc2_(82938)", "crysis remastered"),
+            (
+                "wonder_boy_the_dragon_s_trap_1_03f_12345",
+                "wonder boy the dragons trap",
+            ),
         ],
     )
     def test_cuts_the_slug_at_its_version(self, stem: str, title: str):
@@ -607,6 +623,33 @@ async def test_get_rom_searches_the_slug_without_its_edition(library: Path):
     await handler.get_rom(ROM, "TW3", [installer])
 
     service.get_game.assert_awaited_once_with(1495134320)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "product"),
+    [
+        (
+            "icewind_dale_1.0.0.11.dmg",
+            _product(
+                "1", "Icewind Dale: Enhanced Edition", "icewind_dale_enhanced_edition"
+            ),
+        ),
+        (
+            "setup_pharaoh_gold_2.1.0.15.exe",
+            _product("2", "Pharaoh™: A New Era", "pharaoh_a_new_era"),
+        ),
+    ],
+    ids=["enhanced edition", "remake with a subtitle"],
+)
+async def test_get_rom_rejects_a_remake_of_the_installers_game(
+    library: Path, file_name: str, product: GogCatalogProduct
+):
+    handler, service = _handler([product])
+
+    rom = await handler.get_rom(ROM, "game001", [_rom_file(file_name)])
+
+    assert rom == {"gog_id": None}
+    service.get_game.assert_not_awaited()
 
 
 async def test_get_rom_matches_an_unmarked_installer_by_its_title(library: Path):

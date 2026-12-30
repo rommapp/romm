@@ -74,10 +74,14 @@ GOG_MACOS_DISK_IMAGE_REGEX: Final = re.compile(
 _LANGUAGE_PATCH: Final = re.compile(r"_language_patch_", re.IGNORECASE)
 
 # The token after a slug in an installer name, when it opens the version: a
-# dotted number (1.4), or the first part of a build number or date (401776, 2022).
-_VERSION_TOKEN: Final = re.compile(r"^\d+[.\-]\d")
+# dotted number (1.4, v1.4), a release candidate (rc2), or the first part of a build
+# number or date (401776, 2022).
+_VERSION_TOKEN: Final = re.compile(r"^(?:v?\d+[.\-]\d|rc\d+$)")
 _BUILD_NUMBER_TOKEN: Final = re.compile(r"^\d{4,}$")
+_VERSION_PART_TOKEN: Final = re.compile(r"^\d{1,3}$")
 _SLUG_SEPARATORS: Final = re.compile(r"[_\-]+")
+# Newer Linux and macOS names turn an apostrophe into a separator (baldur_s_gate).
+_SPLIT_POSSESSIVE: Final = re.compile(r"(?<=[a-z])[_\-]+s(?=[_\-]|$)")
 # macOS installers put a language between the slug and the version
 # (dungeon_keeper_2_enUS_1_7_.pkg), sometimes followed by "gog". Codes are lowercase.
 GOG_INSTALLER_LANGUAGES: Final = frozenset(
@@ -153,6 +157,8 @@ _EDITION_SUFFIX: Final = re.compile(
     r"\s+(?:edition|game of the year|goty|complete|deluxe|definitive|enhanced"
     r"|ultimate|gold|special|directors cut|base)$"
 )
+
+_ENHANCED: Final[str] = "enhanced"
 
 # Installers drop apostrophes that store titles keep ("Dragons Dogma").
 _APOSTROPHES: Final = re.compile(r"['’]")
@@ -288,7 +294,8 @@ def _depth(rom_file: RomFile) -> int:
 
 
 def _slug_tokens(value: str) -> list[str]:
-    return [token for token in _SLUG_SEPARATORS.split(value.lower()) if token]
+    value = _SPLIT_POSSESSIVE.sub("s", value.lower())
+    return [token for token in _SLUG_SEPARATORS.split(value) if token]
 
 
 def _can_follow_slug(tokens: list[str]) -> bool:
@@ -306,11 +313,16 @@ def _can_follow_slug(tokens: list[str]) -> bool:
         map(_UNDERSCORED_VERSION_TOKEN.match, tokens)
     ):
         return True
-    if tokens[0] not in GOG_INSTALLER_LANGUAGES:
-        return False
-    rest = tokens[1:]
+    # A note can sit between the two (bastion_1_0_1747_initial_test_33876).
+    if _BUILD_NUMBER_TOKEN.match(tokens[-1]) and all(
+        map(_VERSION_PART_TOKEN.match, tokens[:2])
+    ):
+        return True
+    rest = tokens[1:] if tokens[0] in GOG_INSTALLER_LANGUAGES else tokens
     if rest[:1] == [_GOG_INSTALLER_MARK]:
         rest = rest[1:]
+    if len(rest) == len(tokens):
+        return False
     return not rest or bool(_UNDERSCORED_VERSION_TOKEN.match(rest[0]))
 
 
@@ -341,6 +353,18 @@ def _cut_off_sequel(stem: str, sequels: set[int]) -> int | None:
     if version and version[0].isdecimal() and int(version[0]) in sequels:
         return int(version[0])
     return None
+
+
+def _without_unnamed_enhanced(
+    stem: str, products: list[GogCatalogProduct]
+) -> list[GogCatalogProduct]:
+    """`products` without the Enhanced Editions that the installer doesn't name."""
+    # GOG sells an Enhanced Edition as a separate game from the original.
+    if _ENHANCED in _slug_tokens(stem):
+        return products
+    return [
+        product for product in products if _ENHANCED not in product["title"].lower()
+    ]
 
 
 def extract_gog_metadata(
@@ -504,12 +528,14 @@ class GogHandler(MetadataHandler):
         slug_titles = dict.fromkeys(
             _split_installer_stem(installer["stem"])[0] for installer in installers
         )
+        editionless_titles: set[str] = set()
         for slug_title in list(slug_titles)[:GOG_INSTALLER_TITLE_LIMIT]:
             titles.setdefault(slug_title)
             # The catalog search can miss a game when the term includes its edition.
             edition_key = self._edition_key(slug_title)
-            if edition_key != self._title_key(slug_title):
-                titles.setdefault(edition_key)
+            if edition_key != self._title_key(slug_title) and edition_key not in titles:
+                titles[edition_key] = None
+                editionless_titles.add(edition_key)
         searched: set[str] = set()
         for title in titles:
             # Only case is ignored: the catalog finds "hollow knight" but not
@@ -541,7 +567,15 @@ class GogHandler(MetadataHandler):
                 if not installer["marked"] or title not in folder_titles:
                     product = self._pick_named_product(stem, candidates)
                 if not product and installer["marked"]:
-                    product = self._pick_product(title, stem, candidates)
+                    if title not in folder_titles:
+                        candidates = _without_unnamed_enhanced(stem, candidates)
+                    product = self._pick_product(
+                        title,
+                        stem,
+                        candidates,
+                        # "Pharaoh Gold" is not "Pharaoh: A New Era".
+                        match_part=title not in editionless_titles,
+                    )
                 if product:
                     log.debug(
                         "Found GOG match for '%s' -> '%s'", title, product["title"]
@@ -795,10 +829,12 @@ class GogHandler(MetadataHandler):
         title: str,
         installer_stem: str,
         products: list[GogCatalogProduct],
+        *,
+        match_part: bool = True,
     ) -> GogCatalogProduct | None:
         """Return the product matched by exact title, installer slug, loose title or
-        edition-free title, in that order, or else the only one whose part around a
-        colon matches."""
+        edition-free title, in that order, or else, with `match_part`, the only one
+        whose part around a colon matches."""
         # No fuzzy fallback: it scores a sequel (Darkest Dungeon II) as high as the game.
         if match := (
             self._title_match(title, products, self._title_key)
@@ -807,6 +843,8 @@ class GogHandler(MetadataHandler):
             or self._title_match(title, products, self._edition_key)
         ):
             return match
+        if not match_part:
+            return None
 
         # Older installers drop the subtitle or series ("Demon Stone" for "Forgotten
         # Realms: Demon Stone"); two products sharing that part make it ambiguous.
