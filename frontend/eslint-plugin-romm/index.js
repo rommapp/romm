@@ -1,4 +1,5 @@
 // @ts-check
+import lazyLoadingBeforeSrc from "./rules/lazy-loading-before-src.js";
 import noColorLiteral from "./rules/no-color-literal.js";
 import noDynamicMdiName from "./rules/no-dynamic-mdi-name.js";
 import noLayoutMediaQuery from "./rules/no-layout-media-query.js";
@@ -11,6 +12,7 @@ import noUnscopedLocalStorage from "./rules/no-unscoped-local-storage.js";
 export default {
   meta: { name: "eslint-plugin-romm" },
   rules: {
+    "lazy-loading-before-src": lazyLoadingBeforeSrc,
     "no-color-literal": noColorLiteral,
     "no-dynamic-mdi-name": noDynamicMdiName,
     "no-layout-media-query": noLayoutMediaQuery,

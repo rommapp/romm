@@ -253,6 +253,7 @@ defineExpose({
     <img
       v-if="showingImage"
       ref="imgEl"
+      loading="lazy"
       :src="
         showFallback
           ? (art.fallbackUrl.value ?? undefined)
@@ -270,7 +271,6 @@ defineExpose({
         'game-cover__img--behind': isVideoPlaying,
         'game-cover__img--reveal': !coverLoaded && art.motionEnabled.value,
       }"
-      loading="lazy"
       decoding="async"
       @load="onCoverLoad"
       @error="failedCoverUrl = art.coverUrl.value"

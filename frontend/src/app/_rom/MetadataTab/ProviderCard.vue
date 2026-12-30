@@ -46,10 +46,10 @@ const isClickable = computed(() => isLinked.value && Boolean(props.href));
     <div class="provider-card__head">
       <img
         v-if="logo"
+        loading="lazy"
         :src="logo"
         :alt="name"
         class="provider-card__logo"
-        loading="lazy"
         @error="($event.target as HTMLImageElement).style.display = 'none'"
       />
       <span class="provider-card__name">{{ name }}</span>

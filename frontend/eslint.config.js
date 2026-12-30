@@ -341,6 +341,7 @@ export default withVueTs(
     files: ["src/**/*.ts", "src/**/*.vue"],
     plugins: { romm },
     rules: {
+      "romm/lazy-loading-before-src": "error",
       "romm/no-color-literal": "error",
       "romm/no-dynamic-mdi-name": "error",
       "romm/no-layout-media-query": "error",

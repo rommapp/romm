@@ -85,9 +85,9 @@ function canEdit(shot: ScreenshotItem): boolean {
         @click="open(i)"
       >
         <img
+          loading="lazy"
           :src="shot.url"
           :alt="t('rom.screenshot-num', { n: i + 1 })"
-          loading="lazy"
         />
       </button>
 

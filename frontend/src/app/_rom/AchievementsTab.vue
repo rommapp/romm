@@ -267,9 +267,9 @@ function achievementTypeLabel(type: string | null | undefined): string {
           <div class="r-det-ach__badge">
             <img
               v-if="a.icon"
+              loading="lazy"
               :src="a.icon"
               :alt="a.hidden ? '' : a.title"
-              loading="lazy"
               @error="
                 ($event.target as HTMLImageElement).style.visibility = 'hidden'
               "

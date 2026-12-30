@@ -122,9 +122,9 @@ function onClipPlay(event: Event, key: string) {
           >
             <img
               class="r-media-shelf__media"
+              loading="lazy"
               :src="item.url"
               :alt="item.label"
-              loading="lazy"
             />
           </button>
           <div v-if="$slots.actions" class="r-media-shelf__actions">
