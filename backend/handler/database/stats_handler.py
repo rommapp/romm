@@ -93,7 +93,7 @@ class DBStatsHandler(DBBaseHandler):
     def get_play_time_by_platform(
         self,
         user_id: int,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> dict[int, int]:
         """Get how long one user has played each platform's ROMs, in milliseconds."""

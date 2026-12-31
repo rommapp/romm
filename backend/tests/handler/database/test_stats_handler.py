@@ -8,8 +8,9 @@ through the normal handler and assert the breakdowns read the mirrored values.
 
 from tests.factories import make_platform, make_play_session, make_rom
 
-from handler.auth.rom_visibility import RomVisibilityFilter
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_stats_handler
+from models.user import User
 
 
 class TestRegionBreakdown:
@@ -146,7 +147,9 @@ class TestMetadataCoverage:
 
 
 class TestPlayTimeByPlatform:
-    def test_sums_the_users_sessions_per_platform(self, admin_user, viewer_user):
+    def test_sums_the_users_sessions_per_platform(
+        self, admin_user: User, viewer_user: User
+    ):
         platform_a = make_platform("platform_a")
         platform_b = make_platform("platform_b")
         rom_a1, rom_a2 = make_rom(platform_a, "a1"), make_rom(platform_a, "a2")
@@ -157,11 +160,11 @@ class TestPlayTimeByPlatform:
         # A session whose ROM is gone belongs to no platform.
         make_play_session(None, admin_user, 8_000)
 
-        assert db_stats_handler.get_play_time_by_platform(admin_user.id) == {
-            platform_a.id: 3_000
-        }
+        assert db_stats_handler.get_play_time_by_platform(
+            admin_user.id, UNRESTRICTED
+        ) == {platform_a.id: 3_000}
 
-    def test_hidden_roms_and_platforms_are_excluded(self, admin_user):
+    def test_hidden_roms_and_platforms_are_excluded(self, admin_user: User):
         platform_a = make_platform("platform_a")
         platform_b = make_platform("platform_b")
         hidden_rom = make_rom(platform_a, "a1")
