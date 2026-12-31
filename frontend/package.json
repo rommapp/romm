@@ -122,9 +122,7 @@
     "esbuild": "^0.28.1",
     "form-data": "^4.0.6",
     "minimatch": "^11.0.5",
-    "js-beautify": {
-      "glob": "^15.0.0"
-    },
+    "glob": "^15.0.0",
     "@storybook/addon-vitest": {
       "vitest": "$vitest",
       "@vitest/browser": "$vitest",
