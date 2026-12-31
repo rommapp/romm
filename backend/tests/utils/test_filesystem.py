@@ -250,6 +250,34 @@ class TestPlaceExportAsset:
 
         link_or_copy.assert_not_called()
 
+    @pytest.mark.parametrize("unit_ns", [100, 10_000_000, 2_000_000_000])
+    def test_overwrite_does_not_reread_a_copy_with_a_rounded_mtime(
+        self, tmp_path, unit_ns
+    ):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"same")
+        mtime_ns = 1_700_000_001_999_999_999
+        os.utime(source, ns=(mtime_ns, mtime_ns))
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"same")
+        rounded_ns = mtime_ns - mtime_ns % unit_ns
+        os.utime(dest, ns=(rounded_ns, rounded_ns))
+
+        with patch("filecmp._do_cmp") as read_both:
+            assert place_export_asset(source, dest, overwrite=True)
+
+        read_both.assert_not_called()
+
+    def test_overwrite_replaces_a_dest_of_the_same_size(self, tmp_path):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"new")
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"old")
+        os.utime(dest, (1_700_000_000, 1_700_000_000))
+
+        assert place_export_asset(source, dest, overwrite=True)
+        assert dest.read_bytes() == b"new"
+
     def test_overwrite_keeps_dest_when_the_source_is_missing(self, tmp_path):
         dest = tmp_path / "dest.png"
         dest.write_bytes(b"old")

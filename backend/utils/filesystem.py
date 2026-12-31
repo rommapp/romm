@@ -166,10 +166,22 @@ def path_within(path: Path, root: Path) -> str | None:
         return None
 
 
+# FAT keeps mtimes to two seconds, the coarsest of the filesystems a library is on.
+_COPY_MTIME_TOLERANCE_SECONDS: Final = 2
+
+
 def _same_file_content(source: Path, dest: Path) -> bool:
     """Whether two paths are one hard-linked file, or hold the same content."""
-    # A copy keeps its source's mtime, so an unchanged export compares by stat alone.
-    return os.path.samefile(source, dest) or filecmp.cmp(source, dest)
+    source_stat, dest_stat = source.stat(), dest.stat()
+    if os.path.samestat(source_stat, dest_stat):
+        return True
+    if source_stat.st_size != dest_stat.st_size:
+        return False
+    # A copy keeps its source's mtime, rounded to what its filesystem stores, so
+    # an unchanged export compares by stat alone.
+    if abs(source_stat.st_mtime - dest_stat.st_mtime) <= _COPY_MTIME_TOLERANCE_SECONDS:
+        return True
+    return filecmp.cmp(source, dest, shallow=False)
 
 
 def place_export_asset(source: Path, dest: Path, *, overwrite: bool = False) -> bool:

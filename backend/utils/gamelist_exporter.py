@@ -20,13 +20,17 @@ from config import FRONTEND_RESOURCES_PATH, YOUTUBE_BASE_URL
 from config.config_manager import PLATFORM_MEDIA_DIRS
 from config.config_manager import config_manager as cm
 from handler.auth.rom_visibility import UNRESTRICTED
-from handler.database import db_platform_handler, db_rom_handler
+from handler.database import (
+    db_platform_handler,
+    db_rom_handler,
+    db_rom_media_override_handler,
+)
 from handler.filesystem import fs_platform_handler, fs_resource_handler, fs_rom_handler
 from handler.media.artwork import box_front_file, resolved_media_files
 from handler.media.overrides import sync_platform_overrides
 from handler.metadata.gamelist_handler import gamelist_path_to_rel_path
 from logger.logger import log
-from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom
+from models.rom import HAS_FILE_ON_DISK_FILTERS, Rom, media_overrides_from
 from utils.datetime import format_utc
 from utils.filesystem import (
     join_rel_path,
@@ -392,11 +396,12 @@ class GamelistExporter:
         overwrite = (
             platform_dir is not None and cm.get_config().GAMELIST_MEDIA_OVERWRITE
         )
+        # A missing rom's uploads count too: a rom sharing its name may be exported.
         kept_files = (
             {
                 fs_platform_handler.base_path / o.file_path
-                for rom in roms
-                for o in rom.media_overrides
+                for row in db_rom_media_override_handler.get_rom_names(platform.id)
+                for o in media_overrides_from(row.id, row.manual_metadata).values()
                 if o.uploaded
             }
             if overwrite

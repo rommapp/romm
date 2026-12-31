@@ -1285,3 +1285,27 @@ async def test_overwrite_replaces_screenshots(
     await _export(platform)
 
     assert exported.read_bytes() == b"new screenshot"
+
+
+async def test_overwrite_keeps_the_upload_of_a_missing_rom_sharing_its_name(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, roms = platform_with_roms
+    _change_cover(exported_library, b"scraped cover")
+    await store_override(
+        platform, roms[0], MetadataMediaType.BOX2D, io.BytesIO(b"mine"), "mine.jpg"
+    )
+    db_rom_handler.update_rom(roms[0].id, {"missing_from_fs": True})
+    make_rom(
+        platform,
+        "Super Mario World",
+        fs_stem="Super Mario World (USA)",
+        fs_extension="smc",
+        path_cover_l=COVER,
+    )
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    exported = exported_library.platform_dir(platform) / EXPORTED_COVER
+    assert exported.read_bytes() == b"mine"

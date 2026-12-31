@@ -221,6 +221,24 @@ async def test_an_upload_stays_one_when_only_its_mtime_changes(
     assert not _is_upload(rom, bezel)
 
 
+async def test_an_upload_stays_one_when_it_moves_with_its_rom(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform)
+    bezel = MetadataMediaType.BEZEL
+    stored = await store_override(platform, rom, bezel, io.BytesIO(b"mine"), "a.png")
+    file = library / stored.file_path
+
+    file.rename(file.with_name("Renamed.png"))
+    db_rom_handler.update_rom(
+        rom.id, {"fs_name": "Renamed.sfc", "fs_name_no_ext": "Renamed"}
+    )
+    assert sync_platform_overrides(platform) == {rom.id}
+
+    assert _overrides(rom)[bezel].endswith("/Renamed.png")
+    assert _is_upload(rom, bezel)
+
+
 def test_a_record_that_does_not_say_is_taken_for_an_upload(platform: Platform) -> None:
     entry = {"file_path": "a.png", "file_size_bytes": 1, "last_modified": 1.0}
     rom = _rom(platform, manual_metadata={MEDIA_OVERRIDES_KEY: {"bezel": entry}})
