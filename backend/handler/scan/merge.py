@@ -302,6 +302,15 @@ def build_metadata_handlers(
     return metadata_handlers
 
 
+def metadata_column(source: MetadataSource) -> str | None:
+    """The rom column holding the source's metadata, or None when it stores none."""
+    # SteamGridDB's rule names no column, since its id alone is a match.
+    if source == MetadataSource.SGDB:
+        return "sgdb_metadata"
+    rule = RESCAN_RULES.get(source)
+    return rule.metadata_field if rule else None
+
+
 def reset_rematched_sources(
     rom_attrs: dict[str, Any],
     metadata_handlers: dict[MetadataSource, dict[str, Any]],
@@ -313,13 +322,7 @@ def reset_rematched_sources(
     for source, fields in metadata_handlers.items():
         if source in attempted_sources or source not in metadata_sources:
             rom_attrs[fields["id_field"]] = None
-            # SteamGridDB's rule names no column, since its id alone is a match.
-            column = (
-                "sgdb_metadata"
-                if source == MetadataSource.SGDB
-                else fields["metadata_field"]
-            )
-            if column:
+            if column := metadata_column(source):
                 rom_attrs[column] = {}
 
     # Clear the asset urls so the sources that match now can replace the files.

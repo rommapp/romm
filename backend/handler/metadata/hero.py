@@ -3,7 +3,10 @@
 from typing import NotRequired, TypedDict
 
 from config.config_manager import MetadataMediaType
+from handler.filesystem import fs_resource_handler
 from models.rom import Rom
+
+from .ss_handler import get_preferred_media_types
 
 
 class HeroMedia(TypedDict):
@@ -12,15 +15,11 @@ class HeroMedia(TypedDict):
 
 
 def heroes_enabled() -> bool:
-    from handler.metadata.ss_handler import get_preferred_media_types
-
     return MetadataMediaType.HERO in get_preferred_media_types()
 
 
 def hero_path(rom: Rom) -> str:
     """Where the rom's hero is stored, shared by every provider that offers one."""
-    from handler.filesystem import fs_resource_handler
-
     folder = fs_resource_handler.get_media_resources_path(
         rom.platform_id, rom.id, MetadataMediaType.HERO
     )

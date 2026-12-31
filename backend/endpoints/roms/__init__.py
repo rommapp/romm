@@ -138,6 +138,7 @@ from handler.metadata.ss_handler import (
 from handler.recommendation import similar_roms
 from handler.roms.conversion import promote_single_file_to_folder
 from handler.roms.files import assert_name_free, select_files
+from handler.scan.merge import metadata_column
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -2309,10 +2310,7 @@ class _MatchRefetch:
 
     @property
     def metadata_field(self) -> str | None:
-        # Its rule names no column, since a scan counts the id alone as a match.
-        if self.source == MetadataSource.SGDB:
-            return "sgdb_metadata"
-        return RESCAN_RULES[self.source].metadata_field
+        return metadata_column(self.source)
 
 
 # Applied in order, so a later provider's name, summary or cover wins.

@@ -71,15 +71,7 @@ class SGDBBaseHandler(MetadataHandler):
                 (res for res in game_details["resources"] if res["url"]), None
             )
 
-            result = SGDBRom(sgdb_id=game["id"])
-            if first_resource:
-                result["url_cover"] = first_resource["url"]
-            if (
-                rom
-                and (metadata := await self.get_metadata(rom, game["id"])) is not None
-            ):
-                result["sgdb_metadata"] = metadata
-            return result
+            return await self._build_match(game["id"], first_resource, rom)
         except Exception as e:
             log.warning(f"Failed to fetch ROM by SteamGridDB ID {sgdb_id}: {e}")
             raise
@@ -149,9 +141,10 @@ class SGDBBaseHandler(MetadataHandler):
                     min_similarity_score=self.min_similarity_score,
                 )
                 if best_match:
+                    matched_game = games_by_name[best_match]
                     game_details = await self._get_game_covers(
-                        game_id=games_by_name[best_match]["id"],
-                        game_name=games_by_name[best_match]["name"],
+                        game_id=matched_game["id"],
+                        game_name=matched_game["name"],
                         types=(SGDBType.STATIC,),
                         is_nsfw=False,
                         is_humor=False,
@@ -164,20 +157,21 @@ class SGDBBaseHandler(MetadataHandler):
                     if not first_resource and hero_only:
                         continue
 
-                    sgdb_id = games_by_name[best_match]["id"]
-                    result = SGDBRom(sgdb_id=sgdb_id)
-                    metadata = await self.get_metadata(rom, sgdb_id) if rom else None
-                    if metadata is not None:
-                        result["sgdb_metadata"] = metadata
+                    result = await self._build_match(
+                        matched_game["id"], first_resource, rom
+                    )
                     if first_resource:
                         log.debug(
                             f"Found match for '{search_term}' -> '{best_match}' (score: {best_score:.3f})"
                         )
-                        result["url_cover"] = first_resource["url"]
                         return result
                     # The stored match stands when its hero request failed.
-                    hero_failed = metadata is None and rom and rom.sgdb_id == sgdb_id
-                    if metadata or hero_failed:
+                    hero_failed = (
+                        rom is not None
+                        and "sgdb_metadata" not in result
+                        and rom.sgdb_id == result["sgdb_id"]
+                    )
+                    if result.get("sgdb_metadata") or hero_failed:
                         hero_only = result
         except Exception as e:
             log.error(
@@ -190,6 +184,17 @@ class SGDBBaseHandler(MetadataHandler):
 
         log.debug(f"No good match found for '{', '.join(game_names)}' on SteamGridDB")
         return SGDBRom(sgdb_id=None)
+
+    async def _build_match(
+        self, sgdb_id: int, cover: CoverResource | None, rom: Rom | None
+    ) -> SGDBRom:
+        """The match for a game, with its cover and the ROM's hero when there are any."""
+        result = SGDBRom(sgdb_id=sgdb_id)
+        if cover:
+            result["url_cover"] = cover["url"]
+        if rom and (metadata := await self.get_metadata(rom, sgdb_id)) is not None:
+            result["sgdb_metadata"] = metadata
+        return result
 
     async def get_metadata(self, rom: Rom, sgdb_id: int) -> SGDBMetadata | None:
         """The metadata to store for a match: its best hero, when heroes are downloaded.

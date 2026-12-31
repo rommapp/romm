@@ -1753,7 +1753,7 @@ class TestHero:
         path: str | None,
     ):
         monkeypatch.setattr(
-            "handler.metadata.ss_handler.get_preferred_media_types", lambda: media_types
+            "handler.metadata.hero.get_preferred_media_types", lambda: media_types
         )
         monkeypatch.setattr(IGDBHandler, "is_enabled", lambda *_: True)
         handler = IGDBHandler()

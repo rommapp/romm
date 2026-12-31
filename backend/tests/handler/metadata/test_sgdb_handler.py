@@ -461,7 +461,7 @@ class TestHeroes:
     def media_types(self, monkeypatch: pytest.MonkeyPatch) -> list[MetadataMediaType]:
         enabled = [MetadataMediaType.HERO]
         monkeypatch.setattr(
-            "handler.metadata.ss_handler.get_preferred_media_types", lambda: enabled
+            "handler.metadata.hero.get_preferred_media_types", lambda: enabled
         )
         return enabled
 
