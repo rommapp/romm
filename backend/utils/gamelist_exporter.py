@@ -157,8 +157,8 @@ class GamelistExporter:
     def _collect_assets(self, rom: Rom, *, overwrite: bool = False) -> dict[str, Path]:
         """Collect available media assets for a ROM.
 
-        With ``overwrite``, RomM's own file comes ahead of one a scan found in the
-        media folders, so the folder file gets replaced. Uploads stay first.
+        With ``overwrite``, RomM's own file is used instead of one a scan found in
+        the media folders. Artwork uploaded in RomM always comes first.
 
         Returns a dict mapping gamelist asset key to the absolute source file path.
         """
@@ -207,7 +207,7 @@ class GamelistExporter:
         mirroring ``rel_folder`` so two identically named roms keep their own media,
         and, if ``platform_dir`` is provided, copies the source files into place.
         Without ``kept_files``, files already there are kept. With it, only the files it
-        lists are, and each placed file is added so a rom sharing its name keeps it.
+        lists are, and each placed file is added so another rom can't replace it.
 
         For non-local exports, returns absolute URLs built from ``request.base_url``.
         """
@@ -396,7 +396,7 @@ class GamelistExporter:
         overwrite = (
             platform_dir is not None and cm.get_config().GAMELIST_MEDIA_OVERWRITE
         )
-        # A missing rom's uploads count too: a rom sharing its name may be exported.
+        # Uploads of missing roms are listed too, since another rom can share the name.
         kept_files = (
             {
                 fs_platform_handler.base_path / o.file_path
@@ -442,7 +442,7 @@ class GamelistExporter:
             root.append(game_element)
             count += 1
 
-        # A replaced file is RomM's own art now, so it no longer overrides it.
+        # A replaced file is a copy of RomM's own art, so its override is cleared.
         if overwrite:
             found_in_folders = [
                 rom.id

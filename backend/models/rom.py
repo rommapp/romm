@@ -310,7 +310,7 @@ class RomMediaOverride:
     file_size_bytes: int
     # The file's mtime, so a scan can tell a replaced file from the recorded one.
     last_modified: float
-    # Uploaded in RomM, rather than found in the folder by a scan.
+    # True when the file was uploaded in RomM, false when a scan found it in the folder.
     uploaded: bool
 
     @property
@@ -329,7 +329,7 @@ class RomMediaOverride:
             file_path=entry["file_path"],
             file_size_bytes=entry["file_size_bytes"],
             last_modified=entry["last_modified"],
-            # An entry without the key could be an upload, so it's protected as one.
+            # An entry without the key could be an upload, so it's treated as one.
             uploaded=entry.get("uploaded", True),
         )
 

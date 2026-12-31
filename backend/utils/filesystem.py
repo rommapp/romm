@@ -166,7 +166,7 @@ def path_within(path: Path, root: Path) -> str | None:
         return None
 
 
-# FAT keeps mtimes to two seconds, the coarsest of the filesystems a library is on.
+# FAT rounds mtimes to two seconds, more than any other filesystem a library may use.
 _COPY_MTIME_TOLERANCE_SECONDS: Final = 2
 
 
@@ -188,8 +188,8 @@ def place_export_asset(source: Path, dest: Path, *, overwrite: bool = False) -> 
     Args:
         source: The file to export.
         dest: Where the export file expects it.
-        overwrite: Replace a file already at ``dest`` that differs from ``source``,
-            instead of keeping it.
+        overwrite: Whether to replace a file already at ``dest`` that differs from
+            ``source``.
     Returns:
         Whether ``dest`` holds a file afterwards.
     """
