@@ -526,9 +526,7 @@ async def scan_rom(
     metadata_handlers = build_metadata_handlers(handler_roms)
 
     if is_complete_rescan:
-        reset_rematched_sources(
-            rom_attrs, metadata_handlers, lookups.attempted_sources, metadata_sources
-        )
+        reset_rematched_sources(rom_attrs, lookups.attempted_sources, metadata_sources)
 
     apply_sources, scene_locked = resolve_scene_lock(rom_attrs, metadata_handlers)
 

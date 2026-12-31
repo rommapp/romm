@@ -7,6 +7,7 @@ from handler.scan.merge import (
     apply_sgdb_match,
     build_metadata_handlers,
     keep_base_fields,
+    reset_rematched_sources,
     settle_claims,
 )
 from handler.scan.sources import MetadataSource
@@ -79,6 +80,36 @@ def test_a_stored_steamgriddb_match_never_claims_the_name():
     )
 
     assert rom_attrs["name"] == "New name"
+
+
+def test_a_complete_rescan_clears_attempted_and_deselected_sources():
+    stored = {
+        "igdb_id": 1,
+        "igdb_metadata": {"total_rating": "9"},
+        "moby_id": 2,
+        "moby_metadata": {"moby_score": "8"},
+        "sgdb_id": 7,
+        "sgdb_metadata": {"hero_url": "old"},
+        "tgdb_id": 3,
+    }
+    rom_attrs: dict[str, object] = dict(stored)
+
+    # MobyGames is selected but wasn't asked, so its match stays.
+    reset_rematched_sources(
+        rom_attrs,
+        {MetadataSource.IGDB},
+        [MetadataSource.IGDB, MetadataSource.MOBY],
+    )
+
+    assert {key: rom_attrs[key] for key in stored} == {
+        "igdb_id": None,
+        "igdb_metadata": {},
+        "moby_id": 2,
+        "moby_metadata": {"moby_score": "8"},
+        "sgdb_id": None,
+        "sgdb_metadata": {},
+        "tgdb_id": None,
+    }
 
 
 HERO = {"hero_url": "https://h/igdb.png", "hero_path": "roms/1/1/hero/hero.png"}
