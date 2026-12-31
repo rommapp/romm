@@ -188,10 +188,13 @@ class SteamGridDBService:
         is_nsfw: bool | Literal["any"] | None = None,
         is_humor: bool | Literal["any"] | None = None,
         is_epilepsy: bool | Literal["any"] | None = None,
-    ) -> list[SGDBHero]:
+    ) -> list[SGDBHero] | None:
         """Retrieve the first page of heroes by game ID, best scored first.
 
         Reference: https://www.steamgriddb.com/api/v2#tag/HEROES/operation/getHeroesByGameId
+
+        Returns:
+            The heroes, or None when the request failed.
         """
         params: dict[str, str] = {}
         if dimensions:
@@ -208,7 +211,7 @@ class SteamGridDBService:
 
         url = self.url.joinpath("heroes/game", str(game_id)).with_query(params)
         response = await self._request(str(url), SGDBHeroList)
-        return response["data"] if response else []
+        return response["data"] if response else None
 
     async def search_games(self, term: str) -> list[SGDBGame]:
         """Search for games by name.

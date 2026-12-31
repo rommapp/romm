@@ -495,12 +495,26 @@ def order_merge_sources(
     return priority_ordered, hash_claims, ordered
 
 
+def _keep_igdb_hero(rom_attrs: dict[str, Any], igdb_match: Mapping[str, Any]) -> None:
+    """Carry over the hero of the same IGDB game, which Hasheous's copy of its metadata lacks."""
+    metadata = rom_attrs.get("igdb_metadata")
+    if not metadata or igdb_match.get("igdb_id") != rom_attrs.get("igdb_id"):
+        return
+    known = igdb_match.get("igdb_metadata") or {}
+    hero = {key: known[key] for key in ("hero_url", "hero_path") if known.get(key)}
+    rom_attrs["igdb_metadata"] = {**hero, **metadata}
+
+
 def apply_metadata_priority(
     rom_attrs: dict[str, Any],
     metadata_handlers: dict[MetadataSource, dict[str, Any]],
     priority_ordered: list[MetadataSource],
 ) -> None:
     """Write each source's non-empty fields, the highest priority last."""
+    igdb_match: Mapping[str, Any] = metadata_handlers[MetadataSource.IGDB]["handler"]
+    if not igdb_match.get("igdb_id"):
+        igdb_match = {key: rom_attrs.get(key) for key in ("igdb_id", "igdb_metadata")}
+
     for source_name in reversed(priority_ordered):
         for key, field_value in metadata_handlers[source_name]["handler"].items():
             if (
@@ -510,6 +524,8 @@ def apply_metadata_priority(
                 continue
             if field_value:
                 rom_attrs[key] = field_value
+
+    _keep_igdb_hero(rom_attrs, igdb_match)
 
 
 def merge_tags(

@@ -242,7 +242,7 @@ class FakeSGDB(SteamGridDBService):
         is_nsfw: bool | Literal["any"] | None = None,
         is_humor: bool | Literal["any"] | None = None,
         is_epilepsy: bool | Literal["any"] | None = None,
-    ) -> list[SGDBHero]:
+    ) -> list[SGDBHero] | None:
         self.hero_queries.append(
             {
                 "types": types,
@@ -538,19 +538,51 @@ class TestHeroes:
         assert "sgdb_metadata" not in await handler.get_details_by_names(["Half-Life"])
         assert fake.hero_queries == []
 
+    @pytest.mark.parametrize(
+        "request_mock",
+        [AsyncMock(side_effect=TimeoutError), AsyncMock(return_value=None)],
+        ids=["raised", "error-status"],
+    )
     async def test_a_failed_hero_request_keeps_the_match_and_cover(
         self,
         matched: tuple[SGDBBaseHandler, FakeSGDB],
         monkeypatch: pytest.MonkeyPatch,
+        request_mock: AsyncMock,
     ):
         handler, fake = matched
-        monkeypatch.setattr(
-            fake, "get_heroes_for_game", AsyncMock(side_effect=TimeoutError)
-        )
+        monkeypatch.setattr(fake, "get_heroes_for_game", request_mock)
         expected = {"sgdb_id": 7, "url_cover": "https://g/cover.png"}
 
         assert await handler.get_rom_by_id(7, HERO_ROM) == expected
         assert await handler.get_details_by_names(["Half-Life"], HERO_ROM) == expected
+
+    @pytest.mark.parametrize(
+        ("stored_id", "expected"),
+        [(7, {"sgdb_id": 7}), (None, {"sgdb_id": None})],
+        ids=["stored-match", "new-match"],
+    )
+    async def test_a_failed_hero_request_keeps_a_stored_match_without_covers(
+        self,
+        matched: tuple[SGDBBaseHandler, FakeSGDB],
+        monkeypatch: pytest.MonkeyPatch,
+        stored_id: int | None,
+        expected: dict[str, int | None],
+    ):
+        handler, fake = matched
+        fake.grids.clear()
+        monkeypatch.setattr(fake, "get_heroes_for_game", AsyncMock(return_value=None))
+        rom = Rom(id=5, platform_id=2, sgdb_id=stored_id)
+
+        assert await handler.get_details_by_names(["Half-Life"], rom) == expected
+
+
+async def test_a_failed_request_is_not_an_empty_hero_list(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    service = SteamGridDBService()
+    monkeypatch.setattr(service, "_request", AsyncMock(return_value=None))
+
+    assert await service.get_heroes_for_game(7) is None
 
 
 async def test_heroes_are_requested_with_the_content_filters(

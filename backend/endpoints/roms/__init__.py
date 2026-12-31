@@ -2558,6 +2558,11 @@ async def update_rom(
             },
         )
 
+        # A file left at a provider's path would pass for the next match's media.
+        await refresh_provider_media(
+            rom, {column: {} for column, *_ in MEDIA_PROVIDERS}
+        )
+
         refreshed = db_rom_handler.get_rom(id)
         if not refreshed:
             raise RomNotFoundInDatabaseException(id)

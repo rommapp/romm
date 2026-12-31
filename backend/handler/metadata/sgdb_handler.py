@@ -164,12 +164,9 @@ class SGDBBaseHandler(MetadataHandler):
                     if not first_resource and hero_only:
                         continue
 
-                    result = SGDBRom(sgdb_id=games_by_name[best_match]["id"])
-                    metadata = (
-                        await self.get_metadata(rom, games_by_name[best_match]["id"])
-                        if rom
-                        else None
-                    )
+                    sgdb_id = games_by_name[best_match]["id"]
+                    result = SGDBRom(sgdb_id=sgdb_id)
+                    metadata = await self.get_metadata(rom, sgdb_id) if rom else None
                     if metadata is not None:
                         result["sgdb_metadata"] = metadata
                     if first_resource:
@@ -178,7 +175,9 @@ class SGDBBaseHandler(MetadataHandler):
                         )
                         result["url_cover"] = first_resource["url"]
                         return result
-                    if metadata:
+                    # The stored match stands when its hero request failed.
+                    hero_failed = metadata is None and rom and rom.sgdb_id == sgdb_id
+                    if metadata or hero_failed:
                         hero_only = result
         except Exception as e:
             log.error(
@@ -213,6 +212,8 @@ class SGDBBaseHandler(MetadataHandler):
             )
         except Exception as e:
             log.warning(f"Failed to fetch SteamGridDB heroes for game {sgdb_id}: {e}")
+            return None
+        if heroes is None:
             return None
         for hero in heroes:
             # Locked heroes serve a DMCA takedown placeholder, as locked grids do.

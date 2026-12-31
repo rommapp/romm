@@ -131,9 +131,8 @@ export function romArtworkItems(rom: DetailedRom): MediaShelfItem[] {
   const artwork = (rom.resolved_artwork ?? []).filter(
     (entry) =>
       // Without a banner of its own, the hero slot repeats the fan art.
-      (!(entry.slot === "hero" && entry.url === fanartUrl) &&
-        !entry.file_name?.toLowerCase().endsWith(".jxl")) ||
-      canRenderJxl(),
+      !(entry.slot === "hero" && entry.url === fanartUrl) &&
+      (!entry.file_name?.toLowerCase().endsWith(".jxl") || canRenderJxl()),
   );
   const hasExtraDiscs = artwork.some((entry) =>
     EXTRA_DISC_SLOT.test(entry.slot),
