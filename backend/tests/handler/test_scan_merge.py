@@ -5,7 +5,9 @@ from handler.metadata.sgdb_handler import SGDBMetadata, SGDBRom
 from handler.scan.merge import (
     apply_metadata_priority,
     apply_sgdb_match,
+    build_metadata_handlers,
     keep_base_fields,
+    settle_claims,
 )
 from handler.scan.sources import MetadataSource
 from models.platform import Platform
@@ -58,6 +60,25 @@ def test_only_a_failed_hero_request_keeps_the_same_games_metadata(
     apply_sgdb_match(rom_attrs, rom, sgdb_rom, {})
 
     assert rom_attrs["sgdb_metadata"] == expected
+
+
+def test_a_stored_steamgriddb_match_never_claims_the_name():
+    rom = Rom(name="Old name", sgdb_id=7, sgdb_metadata={"hero_url": "old"})
+    rom_attrs = {"name": "New name", "sgdb_id": 7, "sgdb_metadata": rom.sgdb_metadata}
+    handlers = build_metadata_handlers(
+        {MetadataSource.IGDB: {"igdb_id": 1, "name": "New name"}}
+    )
+    order = [MetadataSource.SGDB, MetadataSource.IGDB]
+
+    settle_claims(
+        rom_attrs,
+        rom,
+        handlers,
+        {"metadata": order, "url_cover": order, "url_screenshots": order},
+        scene_locked=False,
+    )
+
+    assert rom_attrs["name"] == "New name"
 
 
 HERO = {"hero_url": "https://h/igdb.png", "hero_path": "roms/1/1/hero/hero.png"}

@@ -138,7 +138,6 @@ from handler.metadata.ss_handler import (
 from handler.recommendation import similar_roms
 from handler.roms.conversion import promote_single_file_to_folder
 from handler.roms.files import assert_name_free, select_files
-from handler.scan.merge import metadata_column
 from handler.scan.sources import (
     RESCAN_RULES,
     SCAN_CLAIMS_KEY,
@@ -2310,7 +2309,7 @@ class _MatchRefetch:
 
     @property
     def metadata_field(self) -> str | None:
-        return metadata_column(self.source)
+        return RESCAN_RULES[self.source].metadata_field
 
 
 # Applied in order, so a later provider's name, summary or cover wins.

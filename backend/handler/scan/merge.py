@@ -302,15 +302,6 @@ def build_metadata_handlers(
     return metadata_handlers
 
 
-def metadata_column(source: MetadataSource) -> str | None:
-    """The rom column holding the source's metadata, or None when it stores none."""
-    # SteamGridDB's rule names no column, since its id alone counts as a match.
-    if source == MetadataSource.SGDB:
-        return "sgdb_metadata"
-    rule = RESCAN_RULES.get(source)
-    return rule.metadata_field if rule else None
-
-
 def reset_rematched_sources(
     rom_attrs: dict[str, Any],
     metadata_handlers: dict[MetadataSource, dict[str, Any]],
@@ -322,8 +313,8 @@ def reset_rematched_sources(
     for source, fields in metadata_handlers.items():
         if source in attempted_sources or source not in metadata_sources:
             rom_attrs[fields["id_field"]] = None
-            if column := metadata_column(source):
-                rom_attrs[column] = {}
+            if fields["metadata_field"]:
+                rom_attrs[fields["metadata_field"]] = {}
 
     # Clear the asset urls so the sources that match now can replace the files.
     rom_attrs.update({"url_cover": "", "url_screenshots": [], "url_manual": ""})
@@ -443,7 +434,8 @@ def settle_claims(
         handler = fields["handler"]
         metadata_field = fields["metadata_field"]
         id_field = fields["id_field"]
-        if not metadata_field:
+        # SteamGridDB answers after the merge, so its blob never records claims.
+        if not metadata_field or source == MetadataSource.SGDB:
             continue
         if handler.get(id_field):
             claims[source] = handler
