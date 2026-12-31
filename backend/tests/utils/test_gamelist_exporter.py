@@ -1360,3 +1360,100 @@ async def test_overwrite_keeps_the_upload_of_a_missing_rom_sharing_its_name(
 
     exported = exported_library.platform_dir(platform) / EXPORTED_COVER
     assert exported.read_bytes() == b"mine"
+
+
+async def test_overwrite_removes_an_old_logo_exported_as_a_marquee(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, roms = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    old_logo = platform_dir / "logos/Super Mario World (USA).png"
+    old_logo.parent.mkdir(parents=True)
+    old_logo.write_bytes(b"old logo")
+    exported_library.write_resource("snes/logos/new.png", b"a new logo")
+    db_rom_handler.update_rom(
+        roms[0].id, {"ss_metadata": {"logo_path": "snes/logos/new.png"}}
+    )
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    marquee = platform_dir / "marquees/Super Mario World (USA).png"
+    assert marquee.read_bytes() == b"a new logo"
+    assert not old_logo.exists()
+    logo = db_rom_media_override_handler.get_override(
+        roms[0].id, MetadataMediaType.LOGO
+    )
+    assert logo is None
+
+
+async def test_overwrite_keeps_a_marquee_when_a_folder_logo_is_exported(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    files = [
+        platform_dir / folder / "Super Mario World (USA).png"
+        for folder in ("logos", "marquees")
+    ]
+    for file in files:
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"mine")
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    assert all(file.exists() for file in files)
+
+
+async def test_overwrite_keeps_media_a_carried_over_entry_points_at(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    old_export = platform_dir / "covers/Super Mario World (USA).png"
+    old_export.parent.mkdir(parents=True)
+    old_export.write_bytes(b"old cover")
+    (platform_dir / "gamelist.xml").write_text(
+        "<gameList><game><path>./Super Mario World (USA).smc</path>"
+        f"<thumbnail>./covers/{old_export.name}</thumbnail></game></gameList>"
+    )
+    _change_cover(exported_library, b"a jpg cover")
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    assert old_export.read_bytes() == b"old cover"
+
+
+async def test_overwrite_shares_one_file_between_roms_whose_covers_differ_in_format(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    _change_cover(exported_library, b"a jpg cover")
+    exported_library.write_resource("snes/covers/twin.png", b"a png cover")
+    _make_twin(platform, "snes/covers/twin.png")
+
+    await _export(platform)
+
+    [cover] = (platform_dir / "covers").iterdir()
+    root = fromstring((platform_dir / "gamelist.xml").read_text())
+    thumbnails = {game.findtext("thumbnail") for game in root.iter("game")}
+    assert thumbnails == {f"./covers/{cover.name}"}
+
+
+async def test_overwrite_shares_an_upload_with_a_rom_whose_cover_has_another_format(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, roms = platform_with_roms
+    _change_cover(exported_library, b"a jpg cover")
+    _make_twin(platform, COVER)
+    await store_override(
+        platform, roms[0], MetadataMediaType.BOX2D, io.BytesIO(b"mine"), "mine.png"
+    )
+
+    await _export(platform)
+
+    [cover] = (exported_library.platform_dir(platform) / "covers").iterdir()
+    assert cover.read_bytes() == b"mine"

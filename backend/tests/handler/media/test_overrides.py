@@ -221,6 +221,20 @@ async def test_an_upload_stays_one_when_only_its_mtime_changes(
     assert not _is_upload(rom, bezel)
 
 
+async def test_an_upload_matching_held_art_stays_one_when_its_mtime_changes(
+    library: Path, resources: Path, platform: Platform
+) -> None:
+    rom = _rom(platform, path_cover_l="cover.png")
+    (resources / "cover.png").write_bytes(b"mine")
+    box2d = MetadataMediaType.BOX2D
+    stored = await store_override(platform, rom, box2d, io.BytesIO(b"mine"), "a.png")
+
+    os.utime(library / stored.file_path, (1_700_000_000, 1_700_000_000))
+    sync_platform_overrides(platform)
+
+    assert _is_upload(rom, box2d)
+
+
 async def test_an_upload_stays_one_when_it_moves_with_its_rom(
     library: Path, resources: Path, platform: Platform
 ) -> None:

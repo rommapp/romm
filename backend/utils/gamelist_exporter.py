@@ -1,3 +1,4 @@
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -53,6 +54,13 @@ GAMELIST_ASSET_SLOTS: Final[dict[str, tuple[str, ...]]] = {
     "physical": ("physical",),
     "title_screen": ("title_screen",),
     "bezel": ("bezel",),
+}
+
+# The asset each artwork slot is exported as.
+SLOT_ASSETS: Final[dict[str, str]] = {
+    slot: asset_key
+    for asset_key, slots in GAMELIST_ASSET_SLOTS.items()
+    for slot in slots
 }
 
 # Each tag maps to the assets it can take, best first. RetroBat reads some of the
@@ -157,10 +165,12 @@ class GamelistExporter:
     def _collect_assets(self, rom: Rom, *, overwrite: bool = False) -> dict[str, Path]:
         """Collect available media assets for a ROM.
 
-        With ``overwrite``, RomM's own file is used instead of one a scan found in
-        the media folders. Artwork uploaded in RomM always comes first.
-
-        Returns a dict mapping gamelist asset key to the absolute source file path.
+        Args:
+            rom: The rom whose media is collected.
+            overwrite: Whether RomM's own file is used instead of one a scan found
+                in the media folders. Artwork uploaded in RomM always comes first.
+        Returns:
+            The absolute source file path of each gamelist asset key.
         """
         assets: dict[str, Path] = {}
         box_front = box_front_file(rom)
@@ -195,18 +205,22 @@ class GamelistExporter:
     def _superseded_files(
         self, rom: Rom, asset_refs: dict[str, str], platform_dir: Path
     ) -> set[Path]:
-        """The folder files whose export now sits beside them in another format.
-
-        ES-DE and RomM would still pick such a file by its extension.
-        """
+        """The folder files a scan would still pick over the artwork exported for them."""
         superseded: set[Path] = set()
         for override in rom.media_overrides:
-            ref = asset_refs.get(override.media_type.value)
+            slot = override.media_type.value
+            asset_key = SLOT_ASSETS.get(slot, slot)
+            ref = asset_refs.get(asset_key)
             if override.uploaded or ref is None:
                 continue
             old = fs_platform_handler.base_path / override.file_path
             exported = platform_dir / ref
-            if old.with_suffix("") != exported.with_suffix("") or not old.exists():
+            # A file referenced from another kind's folder replaced nothing here.
+            if not exported.is_relative_to(
+                platform_dir / PLATFORM_MEDIA_DIRS[asset_key]
+            ):
+                continue
+            if old.stem != exported.stem or not old.exists():
                 continue
             # A case-insensitive disk can hold both names as one file.
             if not old.samefile(exported):
@@ -220,17 +234,21 @@ class GamelistExporter:
         assets: dict[str, Path],
         platform_dir: Path | None = None,
         rel_folder: str = "",
-        kept_files: set[Path] | None = None,
+        claimed_files: dict[Path, Path] | None = None,
     ) -> dict[str, str]:
         """Build the asset references that will appear in gamelist.xml.
 
-        For local exports, returns relative paths like ``./covers/<rom>.jpg``,
-        mirroring ``rel_folder`` so two identically named roms keep their own media,
-        and, if ``platform_dir`` is provided, copies the source files into place.
-        Without ``kept_files``, files already there are kept. With it, only the files it
-        lists are, and each placed file is added so another rom can't replace it.
-
-        For non-local exports, returns absolute URLs built from ``request.base_url``.
+        Args:
+            rom: The rom the assets belong to.
+            request: The request whose base URL a non-local export's URLs start with.
+            assets: The source file of each asset key.
+            platform_dir: Where a local export copies the files, or None to copy nothing.
+            rel_folder: The rom's folder below its platform, mirrored in the media folders.
+            claimed_files: The file that owns each media path without its extension.
+                Other files are replaced, and each placed file is added. When None,
+                files already in place are kept.
+        Returns:
+            A relative path (local export) or an absolute URL for each asset key.
         """
         refs: dict[str, str] = {}
 
@@ -250,13 +268,20 @@ class GamelistExporter:
 
                 if platform_dir is not None:
                     dest_path = platform_dir / rel_path
-                    overwrite = kept_files is not None and dest_path not in kept_files
+                    # Roms sharing a name share one file, whatever its format, since
+                    # a scan picks a single file per name.
+                    claim = dest_path.parent / rom.fs_name_no_ext
+                    if claimed_files and (claimed := claimed_files.get(claim)):
+                        refs[asset_key] = (
+                            f"./{claimed.relative_to(platform_dir).as_posix()}"
+                        )
+                        continue
                     if not place_export_asset(
-                        source_path, dest_path, overwrite=overwrite
+                        source_path, dest_path, overwrite=claimed_files is not None
                     ):
                         continue
-                    if kept_files is not None:
-                        kept_files.add(dest_path)
+                    if claimed_files is not None:
+                        claimed_files[claim] = dest_path
 
                 refs[asset_key] = rel_path
             return refs
@@ -418,12 +443,13 @@ class GamelistExporter:
             platform_dir is not None and cm.get_config().GAMELIST_MEDIA_OVERWRITE
         )
         # Uploads of missing roms are listed too, since another rom can share the name.
-        kept_files = (
+        claimed_files = (
             {
-                fs_platform_handler.base_path / o.file_path
+                path.with_suffix(""): path
                 for row in db_rom_media_override_handler.get_rom_names(platform.id)
                 for o in media_overrides_from(row.id, row.manual_metadata).values()
                 if o.uploaded
+                and (path := fs_platform_handler.base_path / o.file_path).is_file()
             }
             if overwrite
             else None
@@ -444,7 +470,7 @@ class GamelistExporter:
                 assets=assets,
                 platform_dir=platform_dir,
                 rel_folder=rel_folder,
-                kept_files=kept_files,
+                claimed_files=claimed_files,
             )
             if overwrite and platform_dir is not None:
                 referenced_files |= {platform_dir / ref for ref in asset_refs.values()}
@@ -470,7 +496,19 @@ class GamelistExporter:
             root.append(game_element)
             count += 1
 
-        for path in superseded_files - referenced_files - (kept_files or set()):
+        root.extend(unmatched_games.values())
+        root.extend(unmatched_by_rom_id.values())
+
+        if superseded_files and platform_dir is not None:
+            # Entries carried over from the old file can point at media too.
+            referenced_files |= {
+                Path(os.path.normpath(platform_dir / elem.text.strip()))
+                for elem in root.iter()
+                if elem.text
+            }
+            referenced_files |= set((claimed_files or {}).values())
+
+        for path in superseded_files - referenced_files:
             try:
                 path.unlink(missing_ok=True)
             except OSError as e:
@@ -485,9 +523,6 @@ class GamelistExporter:
             ]
             if found_in_folders:
                 sync_platform_overrides(platform, found_in_folders)
-
-        root.extend(unmatched_games.values())
-        root.extend(unmatched_by_rom_id.values())
 
         indent(root, space="  ", level=0)
         xml_str = tostring(root, encoding="unicode", xml_declaration=True)

@@ -187,7 +187,9 @@ def resolved_media_files(
 ) -> dict[str, Path]:
     """The file on disk each artwork slot shows, keyed by slot, for exports.
 
-    Takes the same `overrides` as `pick_artwork`.
+    Args:
+        rom: The rom whose artwork is resolved.
+        overrides: The media folder overrides to use, or all of the rom's when None.
     """
     files: dict[str, Path] = {}
     for pick in pick_artwork(rom, overrides):
@@ -205,7 +207,9 @@ def box_front_file(
 ) -> Path | None:
     """The box front exports carry: a media folder override, or otherwise the rom's cover.
 
-    Takes the same `overrides` as `pick_artwork`.
+    Args:
+        rom: The rom whose box front is resolved.
+        overrides: The media folder overrides to use, or all of the rom's when None.
     """
     for override in rom.media_overrides if overrides is None else overrides:
         if override.media_type == MetadataMediaType.BOX2D:
