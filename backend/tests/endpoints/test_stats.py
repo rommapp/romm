@@ -30,10 +30,10 @@ def test_stats_report_the_callers_own_playtime(
     headers = {"Authorization": f"Bearer {access_token}"}
 
     totals = client.get("/api/stats", headers=headers).json()
-    assert totals["PLAYTIME_MS"] == 1_500
-    assert "PLAYTIME_BY_PLATFORM" not in totals
+    assert totals["PLAY_TIME_MS"] == 1_500
+    assert "PLAY_TIME_BY_PLATFORM" not in totals
 
     detailed = client.get(
         "/api/stats", params={"include_platform_stats": True}, headers=headers
     ).json()
-    assert detailed["PLAYTIME_BY_PLATFORM"] == {str(rom.platform_id): 1_500}
+    assert detailed["PLAY_TIME_BY_PLATFORM"] == {str(rom.platform_id): 1_500}

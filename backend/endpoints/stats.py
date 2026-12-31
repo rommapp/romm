@@ -23,7 +23,7 @@ def stats(
         Query(
             description=(
                 "Whether to add `METADATA_COVERAGE`, `REGION_BREAKDOWN` and"
-                " `PLAYTIME_BY_PLATFORM`, each broken down by platform."
+                " `PLAY_TIME_BY_PLATFORM`, each broken down by platform."
             )
         ),
     ] = False,
@@ -40,7 +40,7 @@ def stats(
         "STATES": db_stats_handler.get_states_count(visibility),
         "SCREENSHOTS": db_stats_handler.get_screenshots_count(visibility),
         "TOTAL_FILESIZE_BYTES": db_stats_handler.get_total_filesize(visibility),
-        "PLAYTIME_MS": sum(play_time.values()),
+        "PLAY_TIME_MS": sum(play_time.values()),
     }
 
     if include_platform_stats:
@@ -50,6 +50,6 @@ def stats(
         result["REGION_BREAKDOWN"] = db_stats_handler.get_region_breakdown_by_platform(
             visibility
         )
-        result["PLAYTIME_BY_PLATFORM"] = play_time
+        result["PLAY_TIME_BY_PLATFORM"] = play_time
 
     return result

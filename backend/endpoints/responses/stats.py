@@ -18,7 +18,7 @@ class StatsReturn(TypedDict, total=False):
     STATES: int
     SCREENSHOTS: int
     TOTAL_FILESIZE_BYTES: int
-    PLAYTIME_MS: int
+    PLAY_TIME_MS: int
     METADATA_COVERAGE: dict[int, list[MetadataCoverageItem]]
     REGION_BREAKDOWN: dict[int, list[RegionBreakdownItem]]
-    PLAYTIME_BY_PLATFORM: dict[int, int]
+    PLAY_TIME_BY_PLATFORM: dict[int, int]
