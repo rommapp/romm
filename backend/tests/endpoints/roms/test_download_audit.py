@@ -34,6 +34,47 @@ class TestRomContent:
         assert (event.target_type, event.target_id) == ("rom", str(rom.id))
         assert event.data["file_name"] == "test_rom.zip"
 
+    def test_a_category_filtered_download_is_its_own_selection(
+        self, client: TestClient, access_token: str, multi_file_rom: Rom
+    ):
+        manual = db_rom_handler.add_rom_file(
+            RomFile(
+                rom_id=multi_file_rom.id,
+                file_name="manual.pdf",
+                file_path=f"{multi_file_rom.full_path}/manual",
+                file_size_bytes=1,
+                category=RomFileCategory.MANUAL,
+            )
+        )
+        for params in (
+            {},
+            {"include_categories": "manual"},
+            {"exclude_categories": "manual"},
+        ):
+            response = client.get(
+                f"/api/roms/{multi_file_rom.id}/content/game",
+                params=params,
+                headers=bearer(access_token),
+                follow_redirects=False,
+            )
+            assert response.status_code == status.HTTP_200_OK
+
+        events = recorded_events()
+        assert len(events) == 3
+        filters = [
+            (event.data["include_categories"], event.data["exclude_categories"])
+            for event in events
+        ]
+        assert sorted(filters, key=str) == sorted(
+            [(None, None), (["manual"], None), (None, ["manual"])], key=str
+        )
+        selections = [event.data["file_ids"] for event in events]
+        assert None in selections
+        assert [manual.id] in selections
+        assert sorted(f.id for f in multi_file_rom.files) in [
+            sorted(ids) for ids in selections if ids
+        ]
+
     def test_a_players_fetch_is_a_player_load(
         self, client: TestClient, access_token: str, rom: Rom, rom_file: RomFile
     ):

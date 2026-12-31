@@ -4,14 +4,16 @@ from .platforms import get_platform
 from .types import (
     LAUNCHBOX_ALTERNATE_NAME_TABLE,
     LAUNCHBOX_FILES_TABLE,
+    LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE,
     LAUNCHBOX_FOLDED_NAME_TABLE,
     LAUNCHBOX_IMAGE_TABLE,
+    LAUNCHBOX_LONG_VOWEL_NAME_TABLE,
     LAUNCHBOX_MAME_TABLE,
     LAUNCHBOX_METADATA_STORE,
     LAUNCHBOX_METADATA_TABLE,
     LAUNCHBOX_NAME_TABLE,
 )
-from .utils import deinvert_article, file_name_forms, fold_title
+from .utils import deinvert_article, file_name_forms, fold_long_vowels, fold_title
 
 
 class RemoteSource:
@@ -20,14 +22,6 @@ class RemoteSource:
             dict[str, Any] | None,
             LAUNCHBOX_METADATA_STORE.get(LAUNCHBOX_METADATA_TABLE, str(database_id)),
         )
-
-    async def _lookup_title_index(self, table: str, key: str) -> dict[str, Any] | None:
-        """Read a title index hit and resolve the database id it holds."""
-        database_id = LAUNCHBOX_METADATA_STORE.get(table, key)
-        if not database_id:
-            return None
-
-        return await self.get_by_id(database_id)
 
     async def get_rom(
         self, file_name: str, platform_slug: str
@@ -46,46 +40,36 @@ class RemoteSource:
         if lower != file_name_clean:
             candidates.append(lower)
 
-        # Dump filenames invert leading articles, so the inverted form is tried
-        # against both indexes before giving up.
+        # Dump filenames move a leading article to the end of the title, where
+        # LaunchBox keeps it in front.
         for candidate in list(candidates):
             deinverted = deinvert_article(candidate)
             if deinverted:
                 candidates.append(deinverted)
         candidates = list(dict.fromkeys(candidates))
 
-        for candidate in candidates:
-            entry = await self._lookup_title_index(
-                LAUNCHBOX_NAME_TABLE, f"{candidate}:{platform_name}"
-            )
-            if entry:
-                return entry
-
-        for candidate in candidates:
-            entry = await self._lookup_title_index(
-                LAUNCHBOX_ALTERNATE_NAME_TABLE, candidate
-            )
-            if not entry:
-                continue
-
-            # The alternate name index is not keyed by platform, so a hit can
-            # point at a same-titled game on a completely different system.
-            if entry.get("Platform") == platform_name:
-                return entry
-
-        # Last resort: compare titles with punctuation, accents and spacing
-        # removed. A dump filename can only differ from the title it was cut
-        # from by characters `fold_title` drops, so this is checked after every
-        # exact form has missed.
-        for candidate in candidates:
-            folded = fold_title(candidate)
-            if not folded:
-                continue
-            entry = await self._lookup_title_index(
-                LAUNCHBOX_FOLDED_NAME_TABLE, f"{folded}:{platform_name}"
-            )
-            if entry:
-                return entry
+        # Each step ignores more of the title than the one before it, so a looser
+        # match never beats a closer one.
+        folded = [fold_title(candidate) for candidate in candidates]
+        long_vowels = [fold_long_vowels(candidate) for candidate in candidates]
+        for table, titles in (
+            (LAUNCHBOX_NAME_TABLE, candidates),
+            (LAUNCHBOX_ALTERNATE_NAME_TABLE, candidates),
+            (LAUNCHBOX_FOLDED_NAME_TABLE, folded),
+            (LAUNCHBOX_FOLDED_ALTERNATE_NAME_TABLE, folded),
+            (LAUNCHBOX_LONG_VOWEL_NAME_TABLE, long_vowels),
+        ):
+            for title in dict.fromkeys(titles):
+                if not title:
+                    continue
+                database_id = LAUNCHBOX_METADATA_STORE.get(
+                    table, f"{title}:{platform_name}"
+                )
+                # Several games share this title, so a looser step would only guess.
+                if database_id == "":
+                    return None
+                if database_id and (entry := await self.get_by_id(database_id)):
+                    return entry
 
         return None
 

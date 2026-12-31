@@ -11,6 +11,7 @@ from urllib.parse import unquote
 import pytest
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from pytest_mock import MockerFixture
 from sqlalchemy.exc import IntegrityError
 from tests.auth_helpers import bearer, hide
@@ -38,6 +39,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.moby_handler import MobyGamesHandler, MobyGamesRom
 from handler.metadata.pouet_handler import PouetHandler
 from handler.metadata.ra_handler import RAGameRom, RAHandler
+from handler.metadata.sgdb_handler import SGDBBaseHandler
 from handler.metadata.ss_handler import (
     ScreenScraperExhaustedError,
     SSHandler,
@@ -1556,6 +1558,25 @@ def test_update_rom_unmatch_metadata_clears_revision_and_version(
     assert response.json()["version"] is None
 
 
+def test_unmatching_deletes_the_providers_media_files(
+    client: TestClient, access_token: str, rom: Rom
+):
+    hero = f"roms/{rom.platform_id}/{rom.id}/hero/hero.png"
+    db_rom_handler.update_rom(
+        rom.id, {"igdb_id": 1, "igdb_metadata": {"hero_path": hero}}
+    )
+
+    with patch.object(FSResourcesHandler, "_remove_media_file") as remove:
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers=bearer(access_token),
+            params={"unmatch_metadata": True},
+        )
+    assert response.status_code == status.HTTP_200_OK
+
+    remove.assert_awaited_once_with(hero)
+
+
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
 def test_update_rom_manual_alternative_names_are_searchable(
@@ -1712,6 +1733,40 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
     assert stored.igdb_metadata is not None
     assert stored.igdb_metadata.get("scan_claims") == kept
     assert stored.igdb_metadata["youtube_video_id"] == "x"
+
+
+@pytest.mark.parametrize(
+    ("sgdb_id", "fetched", "expected"),
+    [
+        pytest.param("7", None, {"hero_url": "old"}, id="same-match"),
+        pytest.param("8", {"hero_url": "new"}, {"hero_url": "new"}, id="new-match"),
+        pytest.param("8", None, {}, id="new-match-request-failed"),
+        pytest.param("", None, {}, id="cleared-match"),
+    ],
+)
+def test_update_rom_takes_the_hero_of_a_new_steamgriddb_match(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    sgdb_id: str,
+    fetched: dict[str, str] | None,
+    expected: dict[str, str],
+):
+    db_rom_handler.update_rom(
+        rom.id, {"sgdb_id": 7, "sgdb_metadata": {"hero_url": "old"}}
+    )
+
+    with patch.object(SGDBBaseHandler, "get_metadata", return_value=fetched):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"sgdb_id": sgdb_id},
+        )
+    assert response.status_code == status.HTTP_200_OK
+
+    stored = db_rom_handler.get_rom(rom.id)
+    assert stored is not None
+    assert stored.sgdb_metadata == expected
 
 
 @patch.object(FSRomsHandler, "rename_fs_rom")
@@ -4550,6 +4605,36 @@ class TestUpdateRawMetadata:
         assert body["igdb_metadata"]["genres"] == ["Action"]
         assert body["igdb_metadata"]["franchises"] == ["Metroid"]
 
+    @pytest.mark.usefixtures("store_metadata_media_mock")
+    @patch.object(
+        IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=MOCK_IGDB_ID)
+    )
+    def test_update_raw_igdb_metadata_drops_a_foreign_hero(
+        self,
+        _get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        raw_metadata = {
+            "hero_url": "file://some/library/file.bin",
+            "hero_path": f"roms/{rom.platform_id}/{rom.id + 1}/hero/hero.png",
+        }
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={
+                "igdb_id": str(MOCK_IGDB_ID),
+                "raw_igdb_metadata": json.dumps(raw_metadata),
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        stored = response.json()["igdb_metadata"]
+        assert "hero_url" not in stored
+        assert stored["hero_path"] is None
+
     @patch.object(
         MobyGamesHandler,
         "get_rom_by_id",
@@ -5341,3 +5426,199 @@ def test_a_changed_rating_checks_who_is_playing(
     assert edit(data={"summary": "Another"}) == 0
     # Losing the rating hides it from users who may not see unrated games.
     assert edit(data={"raw_manual_metadata": json.dumps({"age_ratings": []})}) == 1
+
+
+class TestContentCategoryFilters:
+    @pytest.fixture
+    def categorized_rom(self, multi_file_rom: Rom) -> Rom:
+        """Two discs outside any category folder, and one file in each of four folders."""
+        for file_name, folder, category in (
+            ("bonus.bin", "game", RomFileCategory.GAME),
+            ("update.pkg", "update", RomFileCategory.UPDATE),
+            ("manual.pdf", "manual", RomFileCategory.MANUAL),
+            ("theme.mp3", "soundtrack", RomFileCategory.SOUNDTRACK),
+        ):
+            db_rom_handler.add_rom_file(
+                RomFile(
+                    rom_id=multi_file_rom.id,
+                    file_name=file_name,
+                    file_path=f"{multi_file_rom.full_path}/{folder}",
+                    file_size_bytes=1,
+                    category=category,
+                )
+            )
+        rom = db_rom_handler.get_rom(multi_file_rom.id)
+        assert rom is not None
+        return rom
+
+    def _request(
+        self,
+        client: TestClient,
+        token: str,
+        rom: Rom,
+        params: dict[str, str],
+        method: str = "GET",
+    ) -> Response:
+        return client.request(
+            method,
+            f"/api/roms/{rom.id}/content/{rom.fs_name}",
+            headers=bearer(token),
+            params=params,
+            follow_redirects=False,
+        )
+
+    @pytest.mark.parametrize(
+        ("params", "expected"),
+        [
+            (
+                {},
+                {
+                    "bonus.bin",
+                    "disc1.bin",
+                    "disc2.bin",
+                    "manual.pdf",
+                    "theme.mp3",
+                    "update.pkg",
+                },
+            ),
+            (
+                {"include_categories": "game"},
+                {"bonus.bin", "disc1.bin", "disc2.bin"},
+            ),
+            (
+                {"include_categories": "update, manual"},
+                {"manual.pdf", "update.pkg"},
+            ),
+            (
+                {"exclude_categories": "manual,soundtrack"},
+                {"bonus.bin", "disc1.bin", "disc2.bin", "update.pkg"},
+            ),
+            (
+                {"exclude_categories": "game"},
+                {"manual.pdf", "theme.mp3", "update.pkg"},
+            ),
+            (
+                {
+                    "include_categories": "manual,soundtrack,update",
+                    "exclude_categories": "manual",
+                },
+                {"theme.mp3", "update.pkg"},
+            ),
+        ],
+    )
+    def test_the_zip_holds_the_selected_files(
+        self,
+        client: TestClient,
+        access_token: str,
+        categorized_rom: Rom,
+        params: dict[str, str],
+        expected: set[str],
+    ):
+        response = self._request(client, access_token, categorized_rom, params)
+
+        assert response.status_code == status.HTTP_200_OK
+        names = {f.file_name for f in categorized_rom.files}
+        assert {name for name in names if name in response.text} == expected
+
+    def test_the_playlist_lists_only_the_selected_discs(
+        self, client: TestClient, access_token: str, categorized_rom: Rom
+    ):
+        game = self._request(
+            client, access_token, categorized_rom, {"include_categories": "game"}
+        )
+        extras = self._request(
+            client, access_token, categorized_rom, {"exclude_categories": "game,update"}
+        )
+
+        playlist = _generated_playlist(game.text)
+        assert playlist is not None
+        assert "disc1.bin" in playlist
+        assert "update.pkg" not in playlist
+        assert _generated_playlist(extras.text) is None
+
+    def test_file_ids_and_categories_both_apply(
+        self, client: TestClient, access_token: str, categorized_rom: Rom
+    ):
+        ids = {f.file_name: f.id for f in categorized_rom.files}
+
+        response = self._request(
+            client,
+            access_token,
+            categorized_rom,
+            {
+                "file_ids": f"{ids['disc1.bin']},{ids['manual.pdf']}",
+                "include_categories": "game",
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.headers["X-Accel-Redirect"].endswith("/disc1.bin")
+
+    @pytest.mark.parametrize(
+        ("params", "expected_status"),
+        [
+            ({"include_categories": "game"}, status.HTTP_200_OK),
+            ({"include_categories": "manual"}, status.HTTP_200_OK),
+            ({"include_categories": "game,nope"}, status.HTTP_400_BAD_REQUEST),
+            ({"exclude_categories": "nope"}, status.HTTP_400_BAD_REQUEST),
+            ({"include_categories": "dlc"}, status.HTTP_404_NOT_FOUND),
+            (
+                {"include_categories": "manual", "exclude_categories": "manual"},
+                status.HTTP_404_NOT_FOUND,
+            ),
+            # One file can be converted, several can't.
+            (
+                {"exclude_categories": "manual", "format": "iso"},
+                status.HTTP_406_NOT_ACCEPTABLE,
+            ),
+            ({"include_categories": "manual", "format": "pdf"}, status.HTTP_200_OK),
+        ],
+    )
+    def test_get_and_head_agree(
+        self,
+        client: TestClient,
+        access_token: str,
+        categorized_rom: Rom,
+        params: dict[str, str],
+        expected_status: int,
+    ):
+        get = self._request(client, access_token, categorized_rom, params)
+        head = self._request(client, access_token, categorized_rom, params, "HEAD")
+
+        assert get.status_code == head.status_code == expected_status
+        for header in ("X-Accel-Redirect", "Content-Disposition"):
+            assert get.headers.get(header) == head.headers.get(header)
+
+    def test_an_unknown_category_is_named(
+        self, client: TestClient, access_token: str, categorized_rom: Rom
+    ):
+        response = self._request(
+            client, access_token, categorized_rom, {"include_categories": "game,nope"}
+        )
+
+        assert response.json()["detail"].startswith("Unknown file category: nope.")
+
+    def test_a_resumable_zip_holds_only_the_selected_files(
+        self,
+        client: TestClient,
+        access_token: str,
+        categorized_rom: Rom,
+        mocker: MockerFixture,
+    ):
+        resolve = mocker.patch(
+            "endpoints.roms.resolve_cached_zip", AsyncMock(return_value=None)
+        )
+
+        client.get(
+            f"/api/roms/{categorized_rom.id}/content/{categorized_rom.fs_name}",
+            headers={**bearer(access_token), "Range": "bytes=0-"},
+            params={"exclude_categories": "game"},
+        )
+
+        assert resolve.await_args is not None
+        entries = resolve.await_args.args[1]
+        assert {Path(entry.download_name).name for entry in entries} == {
+            "manual.pdf",
+            "theme.mp3",
+            "update.pkg",
+        }

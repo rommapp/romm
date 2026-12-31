@@ -19,6 +19,8 @@ COLUMNS = {
     MetadataSource.GAMELIST: "gamelist_metadata",
     MetadataSource.LAUNCHBOX: "launchbox_metadata",
     MetadataSource.GOG: "gog_metadata",
+    MetadataSource.SGDB: "sgdb_metadata",
+    MetadataSource.IGDB: "igdb_metadata",
 }
 
 
@@ -77,6 +79,19 @@ def test_slots_come_in_display_order_without_repeating_a_path() -> None:
         ("logo", False),
         ("video", True),
     ]
+
+
+def test_the_hero_shows_only_a_hero_and_prefers_steamgriddb() -> None:
+    fanart = ProviderMedia(MetadataSource.SS, MetadataMediaType.FANART)
+    igdb = ProviderMedia(MetadataSource.IGDB, MetadataMediaType.HERO)
+    sgdb = ProviderMedia(MetadataSource.SGDB, MetadataMediaType.HERO)
+
+    def shown(*media: ProviderMedia) -> dict[str, str]:
+        return {p.slot: p.path for p in pick_artwork(_rom(list(media)))}
+
+    assert shown(fanart) == {"fanart": "ss/fanart"}
+    assert shown(fanart, igdb) == {"fanart": "ss/fanart", "hero": "igdb/hero"}
+    assert shown(igdb, sgdb) == {"hero": "sgdb/hero"}
 
 
 def test_extra_discs_follow_their_slot_from_listed_sources_only() -> None:

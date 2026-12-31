@@ -26,6 +26,9 @@ _INVERTED_ARTICLE_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+# The macron vowels in LaunchBox's romanized Japanese ("Akumajō"), in NFD form.
+_LONG_VOWEL_REGEX = re.compile("[ou]\u0304", re.IGNORECASE)
+
 
 def deinvert_article(term: str) -> str | None:
     """Move a trailing article back to the front of a title.
@@ -73,6 +76,21 @@ def fold_title(title: str) -> str:
             kept.append(char)
 
     return "".join(kept)
+
+
+def has_long_vowel(title: str) -> bool:
+    """Whether a title marks a long "o" or "u" with a macron."""
+    return bool(_LONG_VOWEL_REGEX.search(unicodedata.normalize("NFD", title)))
+
+
+def fold_long_vowels(title: str) -> str:
+    """Fold a title and shorten "ou", "oo" and "uu", to compare only with titles that have a macron."""
+    return re.sub(r"uu+", "u", re.sub(r"o[ou]+", "o", fold_title(title)))
+
+
+def put_unambiguous(index: dict[str, str], key: str, value: str) -> None:
+    """Index a value, leaving "" under a key that two different values claim."""
+    index[key] = value if index.get(key, value) == value else ""
 
 
 def file_name_forms(file_name: str) -> list[str]:

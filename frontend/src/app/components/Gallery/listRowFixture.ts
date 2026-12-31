@@ -18,6 +18,7 @@ export const ROM_USER: RomUserSchema = {
   rating: 0,
   difficulty: 0,
   completion: 0,
+  play_time_ms: 0,
   status: null,
   pinned_media: null,
 };
@@ -79,6 +80,7 @@ export const ROM_DEFAULTS: SimpleRom = {
   igdb_metadata: null,
   moby_metadata: null,
   ss_metadata: null,
+  sgdb_metadata: null,
   launchbox_metadata: null,
   hasheous_metadata: null,
   flashpoint_metadata: null,

@@ -213,3 +213,18 @@ def test_rom_details_list_the_artwork_romm_shows(
     assert artwork[1]["url"].startswith(
         "/assets/romm/resources/roms/1/1/box3d/ss.png?ts="
     )
+
+
+def test_the_hero_is_served_as_its_own_slot(
+    client: TestClient, access_token: str, media_rom: Rom
+) -> None:
+    db_rom_handler.update_rom(
+        media_rom.id, {"sgdb_metadata": {"hero_path": "roms/1/1/hero/hero.png"}}
+    )
+
+    response = client.get(f"/api/roms/{media_rom.id}", headers=bearer(access_token))
+
+    artwork = {a["slot"]: a["url"] for a in response.json()["resolved_artwork"]}
+    assert artwork["hero"].startswith(
+        "/assets/romm/resources/roms/1/1/hero/hero.png?ts="
+    )

@@ -316,6 +316,7 @@ IDENTITY_TRIGGERS_REVISION = "0180_demoscene_identity_keys.py"
         ("0175_ifdb_metadata.py", "roms_facets"),
         ("0178_genre_source.py", "roms"),
         ("0178_genre_source.py", "roms_facets"),
+        ("0180_sgdb_metadata.py", "roms"),
     ],
 )
 def test_a_revision_replayed_over_the_migrated_schema_is_a_no_op(

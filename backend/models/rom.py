@@ -56,6 +56,7 @@ from models.base import (
     compute_file_name_parts,
 )
 from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
+from models.play_session import PlaySession
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, ExactText, is_non_blank
@@ -91,6 +92,7 @@ PROVIDER_METADATA_COLUMNS: Final = (
     "igdb_metadata",
     "moby_metadata",
     "ss_metadata",
+    "sgdb_metadata",
     "ra_metadata",
     "launchbox_metadata",
     "hasheous_metadata",
@@ -1198,6 +1200,9 @@ class Rom(BaseModel):
     ss_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
+    sgdb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
     ra_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
@@ -2033,6 +2038,15 @@ class RomUser(BaseModel):
 
     rom_id: Mapped[int] = mapped_column(ForeignKey("roms.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+    # Deferred because most loads never read it. A query that needs it uses `undefer`.
+    play_time_ms: Mapped[int] = column_property(
+        select(func.coalesce(func.sum(PlaySession.duration_ms), 0))
+        .where(PlaySession.user_id == user_id, PlaySession.rom_id == rom_id)
+        .correlate_except(PlaySession)
+        .scalar_subquery(),
+        deferred=True,
+    )
 
     rom: Mapped[Rom] = relationship(lazy="joined", back_populates="rom_users")
     user: Mapped[User] = relationship(lazy="joined", back_populates="rom_users")

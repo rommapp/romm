@@ -7,6 +7,8 @@ import type { IGDBMetadataMultiplayerMode } from './IGDBMetadataMultiplayerMode'
 import type { IGDBMetadataPlatform } from './IGDBMetadataPlatform';
 import type { RelatedGame } from './RelatedGame';
 export type RomIGDBMetadata = {
+    hero_url?: (string | null);
+    hero_path?: (string | null);
     total_rating?: (string | null);
     total_rating_count?: (number | null);
     aggregated_rating?: (string | null);

@@ -1,5 +1,11 @@
-# Reached through workbox-build (glob ^11) and @vue/test-utils > js-beautify (glob ^13).
+# Reached through workbox-build (glob ^11).
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
 effectiveUntil = 2027-05-16
-reason = "Dev-only callers never pass an AbortSignal; glob 11 has no fix and the advisory does not list the 13.0.7 backport."
+reason = "Dev-only callers never pass an AbortSignal, and glob 11 has no fix."
+
+# openapi-typescript-codegen, run by `npm run generate` and `generate:branch`.
+[[IgnoredVulns]]
+id = "GHSA-3pr5-x7xf-mg4g"
+effectiveUntil = 2027-06-30
+reason = "No patched version. Dev-only, and its only input is the schema of our own backend."

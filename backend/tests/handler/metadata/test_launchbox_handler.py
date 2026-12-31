@@ -9,6 +9,7 @@ Covers:
   - handler.py:       LaunchboxHandler orchestration
 """
 
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -34,7 +35,6 @@ from handler.metadata.launchbox_handler.media import (
 from handler.metadata.launchbox_handler.platforms import get_platform
 from handler.metadata.launchbox_handler.remote_source import RemoteSource
 from handler.metadata.launchbox_handler.types import (
-    LAUNCHBOX_ALTERNATE_NAME_TABLE,
     LAUNCHBOX_FILES_TABLE,
     LAUNCHBOX_FOLDED_NAME_TABLE,
     LAUNCHBOX_IMAGE_TABLE,
@@ -55,6 +55,7 @@ from handler.metadata.launchbox_handler.utils import (
     parse_release_date,
     sanitize_filename,
 )
+from tasks.scheduled.update_launchbox_metadata import _import_metadata
 
 # ---------------------------------------------------------------------------
 # Sample XML that mirrors a real LaunchBox platform file
@@ -475,6 +476,50 @@ class TestLocalSource:
 
         assert result is None
 
+    @pytest.mark.parametrize(
+        ("file_name", "expected_id"),
+        [
+            ("Crime - Punishment (Japan).zip", "1"),
+            ("Akumajou Dracula (Japan).zip", "2"),
+            ("Akumajo Dracula (Japan).zip", "2"),
+            ("Kyuukyokuu (Japan).zip", None),
+            # Two games claim the looser form, so neither is picked.
+            ("Sorcery (Japan).zip", None),
+            ("Shobu One (Japan).zip", None),
+        ],
+    )
+    async def test_loose_title_match(
+        self,
+        source: LocalSource,
+        platforms_dir: Path,
+        file_name: str,
+        expected_id: str | None,
+    ):
+        (platforms_dir / "Nintendo Entertainment System.xml").write_text(
+            """<LaunchBox>
+              <Game><Title>Crime * Punishment</Title><DatabaseID>1</DatabaseID></Game>
+              <Game><Title>Akumajō Dracula</Title><DatabaseID>2</DatabaseID></Game>
+              <Game><Title>Akumajō Dracula</Title><DatabaseID>2</DatabaseID></Game>
+              <Game><Title>Kyūkyoku</Title><DatabaseID>3</DatabaseID></Game>
+              <Game><Title>Kyūkyokuu</Title><DatabaseID>4</DatabaseID></Game>
+              <Game><Title>Sorcery+</Title><DatabaseID>5</DatabaseID></Game>
+              <Game><Title>Sorcery!</Title><DatabaseID>6</DatabaseID></Game>
+              <Game><Title>Shōbu: One</Title><DatabaseID>7</DatabaseID></Game>
+              <Game><Title>Shobu - One</Title><DatabaseID>8</DatabaseID></Game>
+            </LaunchBox>""",
+            encoding="utf-8",
+        )
+        with patch(
+            "handler.metadata.launchbox_handler.local_source.LAUNCHBOX_PLATFORMS_DIR",
+            platforms_dir,
+        ):
+            result = await source.get_rom(file_name, "nes")
+
+            exact = await source.get_rom(file_name, "nes", loose=False)
+
+        assert (result and result["DatabaseID"]) == expected_id
+        assert exact is None
+
     async def test_empty_fs_name_returns_none(
         self, source: LocalSource, nes_xml: Path, platforms_dir: Path
     ):
@@ -609,42 +654,84 @@ class TestRemoteSourceGetRom:
         assert result is not None
         assert result.get("Name", None) == "Super Mario Bros."
 
-    async def test_alternate_name_match(self, source: RemoteSource):
-        alt_entry = {"DatabaseID": "1234"}
+    @pytest.fixture
+    def built_store(self) -> None:
+        """A store built by the importer from a small dump."""
+        dump = """<LaunchBox>
+          <Game><DatabaseID>1</DatabaseID><Name>Castlevania</Name>
+            <Platform>Nintendo Entertainment System</Platform></Game>
+          <Game><DatabaseID>2</DatabaseID><Name>Haunted Castle</Name>
+            <Platform>Arcade</Platform></Game>
+          <Game><DatabaseID>3</DatabaseID><Name>Mōn</Name>
+            <Platform>Nintendo Entertainment System</Platform></Game>
+          <Game><DatabaseID>4</DatabaseID><Name>Moon</Name>
+            <Platform>Nintendo Entertainment System</Platform></Game>
+          <Game><DatabaseID>5</DatabaseID><Name>Boost</Name>
+            <Platform>Nintendo Entertainment System</Platform></Game>
+          <Game><DatabaseID>6</DatabaseID><Name>First</Name>
+            <Platform>Nintendo Entertainment System</Platform></Game>
+          <Game><DatabaseID>7</DatabaseID><Name>Second</Name>
+            <Platform>Nintendo Entertainment System</Platform></Game>
+          <GameAlternateName><DatabaseID>1</DatabaseID>
+            <AlternateName>Akumajō Dracula</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>1</DatabaseID>
+            <AlternateName>Vampire: Killer</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>2</DatabaseID>
+            <AlternateName>Akumajō Dracula</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>6</DatabaseID>
+            <AlternateName>Shōbu: One</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>7</DatabaseID>
+            <AlternateName>Shobu - One</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>6</DatabaseID>
+            <AlternateName>Kyūkyoku</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>7</DatabaseID>
+            <AlternateName>Kyūkyokū</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>6</DatabaseID>
+            <AlternateName>Soccer</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>7</DatabaseID>
+            <AlternateName>Soccer</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>6</DatabaseID>
+            <AlternateName>Bo-ost</AlternateName></GameAlternateName>
+          <GameAlternateName><DatabaseID>7</DatabaseID>
+            <AlternateName>Bo-ost</AlternateName></GameAlternateName>
+        </LaunchBox>"""
+        with LAUNCHBOX_METADATA_STORE.build() as writer:
+            _import_metadata(BytesIO(dump.encode()), writer)
 
-        def side_effect(table, _key):
-            if table == LAUNCHBOX_NAME_TABLE:
-                return None
-            if table == LAUNCHBOX_ALTERNATE_NAME_TABLE:
-                return alt_entry
-            if table == LAUNCHBOX_METADATA_TABLE:
-                return REMOTE_ENTRY
-            return None
-
-        with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom("super mario bros.", "nes")
-        assert result is not None
-        assert result.get("Name", None) == "Super Mario Bros."
-
-    async def test_alternate_name_on_other_platform_is_rejected(
-        self, source: RemoteSource
+    @pytest.mark.usefixtures("built_store")
+    @pytest.mark.parametrize(
+        ("search_term", "platform_slug", "expected_id"),
+        [
+            # Each platform keeps its own game under a shared alternate name.
+            ("akumajō dracula", "nes", "1"),
+            ("akumajō dracula", "arcade", "2"),
+            ("akumajō dracula", "psx", None),
+            ("vampire killer", "nes", "1"),
+            ("akumajo dracula", "nes", "1"),
+            ("akumajou dracula", "nes", "1"),
+            ("akumajoo dracula", "arcade", "2"),
+            # A closer match wins over the long vowel one.
+            ("moon", "nes", "4"),
+            ("moun", "nes", "3"),
+            # Only a title with a macron is matched by its shortened vowels.
+            ("bost", "nes", None),
+            # Two games claim the name or its looser form, so neither is picked.
+            ("soccer", "nes", None),
+            ("shobu one", "nes", None),
+            ("kyuukyokuu", "nes", None),
+            # A primary name still matches past a shared alternate name.
+            ("bo-ost", "nes", "5"),
+        ],
+    )
+    async def test_loose_title_match(
+        self,
+        source: RemoteSource,
+        search_term: str,
+        platform_slug: str,
+        expected_id: str | None,
     ):
-        """The alternate name index is not keyed by platform, so a hit pointing
-        at a same-titled game on another system must not be returned."""
-        alt_entry = {"DatabaseID": "1234"}
-
-        def side_effect(table, _key):
-            if table == LAUNCHBOX_NAME_TABLE:
-                return None
-            if table == LAUNCHBOX_ALTERNATE_NAME_TABLE:
-                return alt_entry
-            if table == LAUNCHBOX_METADATA_TABLE:
-                return REMOTE_ENTRY
-            return None
-
-        with patch.object(LAUNCHBOX_METADATA_STORE, "get", side_effect=side_effect):
-            result = await source.get_rom("super mario bros.", "psx")
-        assert result is None
+        result = await source.get_rom(search_term, platform_slug)
+        assert (result and result["DatabaseID"]) == expected_id
 
     async def test_inverted_article_match(self, source: RemoteSource):
         """Dump names invert the article, so the de-inverted form is tried too."""
@@ -1730,6 +1817,51 @@ class TestLaunchboxHandlerGetRom:
         monkeypatch.setattr(LAUNCHBOX_METADATA_STORE, "exists", lambda: False)
         result = await handler.get_rom("game.nes", "nes")
         assert result["launchbox_id"] is None
+
+    @pytest.mark.parametrize(
+        ("cloud_id", "expected_name"),
+        [("1234", "Super Mario Bros."), ("28407", "Sorcery+"), (None, "Sorcery+")],
+    )
+    async def test_loose_local_match_gives_way_to_another_cloud_game(
+        self,
+        handler: LaunchboxHandler,
+        cloud_id: str | None,
+        expected_name: str,
+    ):
+        local = {"Title": "Sorcery+", "DatabaseID": "28407"}
+        cloud = {**REMOTE_ENTRY, "DatabaseID": cloud_id} if cloud_id else None
+
+        async def get_local(_fs_name, _slug, *, loose=True):
+            return local if loose else None
+
+        with (
+            patch.object(handler._local, "get_rom", new=get_local),
+            patch.object(handler._remote, "get_rom", new=AsyncMock(return_value=cloud)),
+            patch.object(
+                handler._remote,
+                "get_by_id",
+                new=AsyncMock(return_value={**REMOTE_ENTRY, "DatabaseID": "28407"}),
+            ),
+        ):
+            result = await handler.get_rom("Sorcery.dsk", "acpc")
+
+        assert result.get("name") == expected_name
+
+    async def test_tag_in_filename_wins_over_loose_local_match(
+        self, handler: LaunchboxHandler
+    ):
+        async def get_local(_fs_name, _slug, *, loose=True):
+            return {"Title": "Sorcery+", "DatabaseID": "28407"} if loose else None
+
+        with (
+            patch.object(handler._local, "get_rom", new=get_local),
+            patch.object(
+                handler._remote, "get_by_id", new=AsyncMock(return_value=REMOTE_ENTRY)
+            ),
+        ):
+            result = await handler.get_rom("Sorcery (launchbox-1234).dsk", "acpc")
+
+        assert result.get("launchbox_id") == 1234
 
     async def test_tag_in_filename_matches_by_id(self, handler: LaunchboxHandler):
         with patch.object(

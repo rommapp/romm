@@ -16,6 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sqlalchemy.orm.attributes import set_committed_value
 
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
@@ -41,6 +42,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxMetadata
 from handler.metadata.moby_handler import MobyMetadata
 from handler.metadata.pouet_handler import PouetMetadata
 from handler.metadata.ra_handler import RAMetadata
+from handler.metadata.sgdb_handler import SGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
 from handler.metadata.steam_handler import SteamMetadata
 from handler.scan.sources import SCAN_CLAIMS_KEY
@@ -62,7 +64,7 @@ from models.rom import (
 )
 from utils.facets import facet_names
 from utils.release_types import ReleaseType
-from utils.rom_patcher import is_patch_file_name
+from utils.rom_file_categories import effective_category
 
 from .base import BaseModel, UTCDatetime
 
@@ -116,6 +118,11 @@ RomMobyMetadata = TypedDict(  # type: ignore[misc]
 RomSSMetadata = TypedDict(  # type: ignore[misc]
     "RomSSMetadata",
     {k: NotRequired[v] for k, v in get_type_hints(SSMetadata).items()},
+    total=False,
+)
+RomSGDBMetadata = TypedDict(  # type: ignore[misc]
+    "RomSGDBMetadata",
+    {k: NotRequired[v] for k, v in get_type_hints(SGDBMetadata).items()},
     total=False,
 )
 RomRAMetadata = TypedDict(  # type: ignore[misc]
@@ -214,6 +221,7 @@ _METADATA_NAME_LIST_KEYS: Final = {
     "igdb_metadata": _name_list_keys(RomIGDBMetadata),
     "moby_metadata": _name_list_keys(RomMobyMetadata),
     "ss_metadata": _name_list_keys(RomSSMetadata),
+    "sgdb_metadata": _name_list_keys(RomSGDBMetadata),
     "launchbox_metadata": _name_list_keys(RomLaunchboxMetadata),
     "hasheous_metadata": _name_list_keys(RomHasheousMetadata),
     "flashpoint_metadata": _name_list_keys(RomFlashpointMetadata),
@@ -259,6 +267,7 @@ def rom_user_schema_factory() -> RomUserSchema:
         rating=0,
         difficulty=0,
         completion=0,
+        play_time_ms=0,
         status=None,
         pinned_media=None,
     )
@@ -284,14 +293,27 @@ class RomUserSchema(BaseModel):
     """The user's difficulty rating, from 0 to 10. 0 means unset."""
     completion: int
     """The user's completion percentage, from 0 to 100. 0 means unset."""
+    play_time_ms: int
+    """The total length of the user's play sessions on every device, in milliseconds."""
     status: RomUserStatus | None
     pinned_media: list[str] | None
     """The media keys pinned on the overview, in order. Null means the default selection."""
 
     @classmethod
-    def for_user(cls, user_id: int, db_rom: Rom) -> RomUserSchema:
+    def for_user(
+        cls, user_id: int, db_rom: Rom, play_time_ms: int | None = None
+    ) -> RomUserSchema:
+        """Build the user's own row, reading their playtime unless the caller batched it."""
+        from handler.database import db_play_session_handler
+
         for n in db_rom.rom_users:
             if n.user_id == user_id:
+                if play_time_ms is None:
+                    play_time_ms = db_play_session_handler.get_total_play_time(
+                        user_id, db_rom.id
+                    )
+                # The model defers `play_time_ms`, so other users' sessions are never summed.
+                set_committed_value(n, "play_time_ms", play_time_ms)
                 return cls.model_validate(n)
 
         # Return a dummy RomUserSchema if the user + rom combination doesn't exist
@@ -371,11 +393,7 @@ class RomFileSchema(BaseModel):
 
     @model_validator(mode="after")
     def default_category_to_game(self) -> RomFileSchema:
-        # Rows scanned before patch formats were classified still carry their folder's.
-        if is_patch_file_name(self.file_name):
-            self.category = RomFileCategory.PATCH
-        elif self.category is None:
-            self.category = RomFileCategory.GAME
+        self.category = effective_category(self.file_name, self.category)
         return self
 
 
@@ -508,6 +526,8 @@ class RomSchema(BaseModel):
     """The raw MobyGames metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     ss_metadata: RomSSMetadata | None
     """The raw ScreenScraper metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    sgdb_metadata: RomSGDBMetadata | None
+    """The SteamGridDB hero banner. An empty object when there is none, and null when `with_provider_metadata` is false."""
     launchbox_metadata: RomLaunchboxMetadata | None
     """The raw LaunchBox metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     hasheous_metadata: RomHasheousMetadata | None
@@ -652,11 +672,17 @@ class RomSchema(BaseModel):
 
     @classmethod
     def populate_properties(
-        cls, db_rom: Rom, request: Request, has_notes: bool | None = None
+        cls,
+        db_rom: Rom,
+        request: Request,
+        has_notes: bool | None = None,
+        play_time_ms: int | None = None,
     ) -> Rom:
         from handler.media.artwork import resolved_media_urls
 
-        db_rom.rom_user = RomUserSchema.for_user(request.user.id, db_rom)  # type: ignore[attr-defined]
+        db_rom.rom_user = RomUserSchema.for_user(  # type: ignore[attr-defined]
+            request.user.id, db_rom, play_time_ms
+        )
         db_rom.media_urls = resolved_media_urls(db_rom)  # type: ignore[attr-defined]
         # Callers that batched the flag pass it in and never load `Rom.notes`.
         db_rom.has_notes = (  # type: ignore[attr-defined]
@@ -740,7 +766,7 @@ class RomMediaSchema(BaseModel):
     type: str
     """The kind of media: a `MetadataMediaType` value, `cover_large` or `cover_small`, or `image` or `video` for a library file."""
     source: str
-    """Where the file came from: a metadata source (`ss`, `gamelist` or `launchbox`), `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom."""
+    """Where the file came from: a metadata source such as `ss` or `sgdb`, `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom."""
     path: str
     """The server path the file is served from."""
     size_bytes: int = Field(json_schema_extra={"format": "int64"})
@@ -770,7 +796,7 @@ class RomMediaSetSchema(BaseModel):
 
 class RomArtworkSchema(BaseModel):
     slot: str
-    """The slot the file fills: `cover`, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
+    """The slot the file fills: `cover`, `hero` for a wide banner, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
     url: str
     """The URL to load the file from, versioned so a changed file isn't served from cache."""
     is_video: bool = False
@@ -842,9 +868,12 @@ class SimpleRomSchema(RomSchema):
         siblings: Sequence[tuple[Rom, bool]] | None = None,
         screenshot_path: str | None = None,
         has_notes: bool | None = None,
+        play_time_ms: int | None = None,
         with_provider_metadata: bool = True,
     ) -> SimpleRomSchema:
-        db_rom = cls.populate_properties(db_rom, request, has_notes=has_notes)
+        db_rom = cls.populate_properties(
+            db_rom, request, has_notes=has_notes, play_time_ms=play_time_ms
+        )
         db_rom.screenshot_path = screenshot_path  # type: ignore[attr-defined]
 
         # The list endpoint passes pre-fetched `files`/`siblings` (batched via

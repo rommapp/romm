@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict, cast
 
 import httpx2
@@ -38,6 +38,7 @@ from .base_handler import (
     provider_tag_regex,
     tag_id_from_filename,
 )
+from .hero import HeroMedia, record_hero_path
 
 PS1_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PSX]["id"]
 PS2_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PS2]["id"]
@@ -115,7 +116,7 @@ class IGDBMetadataMultiplayerMode(TypedDict):
     platform: IGDBMetadataPlatform
 
 
-class IGDBMetadata(TypedDict):
+class IGDBMetadata(HeroMedia):
     total_rating: str | None
     # 9/10 from a thousand > 10/10 from one
     total_rating_count: int | None
@@ -511,6 +512,20 @@ def extract_localized_data(
     return default_name, default_cover
 
 
+def pick_hero_url(
+    handler: MetadataHandler, artworks: Iterable[Mapping[str, Any]]
+) -> str | None:
+    """The first of a game's artworks that suits a wide banner."""
+    for artwork in artworks:
+        # Transparent artworks are mostly logos, and portrait ones are posters.
+        is_wide = artwork.get("width", 0) > artwork.get("height", 0)
+        if artwork.get("url") and is_wide and not artwork.get("alpha_channel"):
+            return handler.normalize_cover_url(artwork["url"]).replace(
+                "t_thumb", "t_1080p"
+            )
+    return None
+
+
 def build_igdb_rom(
     handler: "IGDBHandler",
     rom: Game,
@@ -533,6 +548,12 @@ def build_igdb_rom(
 
     localized_name, localized_cover = extract_localized_data(rom, preferred_locales)
 
+    metadata = extract_metadata_from_igdb_rom(handler, rom, platform_igdb_id)
+    artworks = rom.get("artworks", [])
+    assert mark_list_expanded(artworks)
+    if hero_url := pick_hero_url(handler, artworks):
+        metadata["hero_url"] = hero_url
+
     return IGDBRom(
         igdb_id=rom["id"],
         slug=rom.get("slug", ""),
@@ -545,7 +566,7 @@ def build_igdb_rom(
             handler.normalize_cover_url(s.get("url", "")).replace("t_thumb", "t_720p")
             for s in rom_screenshots
         ],
-        igdb_metadata=extract_metadata_from_igdb_rom(handler, rom, platform_igdb_id),
+        igdb_metadata=metadata,
     )
 
 
@@ -933,9 +954,11 @@ class IGDBHandler(MetadataHandler):
         if not res:
             return fallback_rom
 
-        return build_igdb_rom(
+        igdb_rom = build_igdb_rom(
             self, res, get_igdb_preferred_locales(rom=rom), platform_igdb_id
         )
+        record_hero_path(rom, igdb_rom.get("igdb_metadata"))
+        return igdb_rom
 
     async def get_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom:
         if not self.is_enabled():
@@ -949,7 +972,11 @@ class IGDBHandler(MetadataHandler):
         if not roms:
             return IGDBRom(igdb_id=None)
 
-        return build_igdb_rom(self, roms[0], get_igdb_preferred_locales(rom=rom), None)
+        igdb_rom = build_igdb_rom(
+            self, roms[0], get_igdb_preferred_locales(rom=rom), None
+        )
+        record_hero_path(rom, igdb_rom.get("igdb_metadata"))
+        return igdb_rom
 
     async def get_matched_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom | None:
         if not self.is_enabled():
@@ -1115,6 +1142,9 @@ GAMES_FIELDS = (
     "aggregated_rating",
     "first_release_date",
     "artworks.url",
+    "artworks.width",
+    "artworks.height",
+    "artworks.alpha_channel",
     "cover.url",
     "screenshots.url",
     "platforms.id",

@@ -161,6 +161,7 @@ const MEDIA_TYPES: MetadataMediaType[] = [
   "screenshot",
   "title_screen",
   "fanart",
+  "hero",
   "marquee",
   "logo",
   "bezel",
