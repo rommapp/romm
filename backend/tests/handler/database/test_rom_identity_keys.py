@@ -140,27 +140,32 @@ class TestRomIdentityKeys:
         assert loaded is not None
         assert [sibling.id for sibling in loaded.sibling_roms] == [second.id]
 
+    @pytest.mark.parametrize("field", IDENTITY_ID_FIELDS)
     def test_metadata_refresh_moves_the_keys(
-        self, admin_user: User, platform: Platform
+        self, admin_user: User, platform: Platform, field: str
     ):
         """`update_rom` is a Core-level UPDATE, so only the trigger covers it."""
-        rom = make_rom(platform, "refreshed", igdb_id=100)
-        old_match = make_rom(platform, "old_match", igdb_id=100)
-        new_match = make_rom(platform, "new_match", igdb_id=200)
+        old_id: dict[str, Any] = {field: _sample_id(field, 100)}
+        new_id: dict[str, Any] = {field: _sample_id(field, 200)}
+        rom = make_rom(platform, "refreshed", **old_id)
+        old_match = make_rom(platform, "old_match", **old_id)
+        new_match = make_rom(platform, "new_match", **new_id)
 
-        db_rom_handler.update_rom(rom.id, {"igdb_id": 200})
+        db_rom_handler.update_rom(rom.id, new_id)
 
-        assert _keys(rom.id) == {
-            (IDENTITY_ID_FIELDS.index("igdb_id"), platform.id, "200")
-        }
+        assert _keys(rom.id) == {(IDENTITY_ID_FIELDS.index(field), platform.id, "200")}
         assert _siblings(rom.id, admin_user.id) == [new_match.id]
         assert _siblings(old_match.id, admin_user.id) == []
 
-    def test_clearing_an_id_drops_the_key(self, admin_user: User, platform: Platform):
-        rom = make_rom(platform, "cleared", igdb_id=300)
-        other = make_rom(platform, "still_matched", igdb_id=300)
+    @pytest.mark.parametrize("field", IDENTITY_ID_FIELDS)
+    def test_clearing_an_id_drops_the_key(
+        self, admin_user: User, platform: Platform, field: str
+    ):
+        ids: dict[str, Any] = {field: _sample_id(field, 300)}
+        rom = make_rom(platform, "cleared", **ids)
+        other = make_rom(platform, "still_matched", **ids)
 
-        db_rom_handler.update_rom(rom.id, {"igdb_id": None})
+        db_rom_handler.update_rom(rom.id, {field: None})
 
         assert _keys(rom.id) == set()
         assert _siblings(rom.id, admin_user.id) == []
