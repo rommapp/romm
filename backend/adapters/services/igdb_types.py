@@ -117,6 +117,18 @@ class AlternativeName(IGDBEntity, total=False):
     name: str
 
 
+# https://api-docs.igdb.com/#artwork
+class Artwork(IGDBEntity, total=False):
+    alpha_channel: bool
+    animated: bool
+    checksum: str  # uuid
+    game: ExpandableField[Game]
+    height: int
+    image_id: str
+    url: str
+    width: int
+
+
 # https://api-docs.igdb.com/#collection
 class Collection(IGDBEntity, total=False):
     as_child_relations: list[ExpandableField[CollectionRelation]]
@@ -482,17 +494,6 @@ class Region(IGDBEntity, total=False):
 
 
 # https://api-docs.igdb.com/#screenshot
-class Artwork(IGDBEntity, total=False):
-    alpha_channel: bool
-    animated: bool
-    checksum: str  # uuid
-    game: ExpandableField[Game]
-    height: int
-    image_id: str
-    url: str
-    width: int
-
-
 class Screenshot(IGDBEntity, total=False):
     alpha_channel: bool
     animated: bool

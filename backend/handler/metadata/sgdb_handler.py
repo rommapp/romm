@@ -23,7 +23,7 @@ class SGDBMetadata(HeroMedia):
 class SGDBRom(TypedDict):
     sgdb_id: int | None
     url_cover: NotRequired[str]
-    # Left out when the hero request failed or wasn't made.
+    # Left out when the hero request failed or the lookup had no ROM.
     sgdb_metadata: NotRequired[SGDBMetadata]
 
 

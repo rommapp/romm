@@ -371,9 +371,8 @@ class MetadataMediaType(enum.StrEnum):
     MANUAL = "manual"
 
 
-# The kinds a file in the platform's media folders can supply for a rom. Screenshots
-# and manuals have uploads of their own, only ScreenScraper makes a normalized video,
-# and heroes have no folder.
+# The kinds a platform's media folders can supply. Screenshots and manuals have their own
+# uploads, only ScreenScraper makes a normalized video, and heroes have no folder.
 MEDIA_FOLDER_TYPES: Final = tuple(
     media_type
     for media_type in MetadataMediaType
