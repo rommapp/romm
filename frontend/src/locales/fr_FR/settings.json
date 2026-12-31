@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Quitter",
   "scan-leave-title": "Quitter sans enregistrer ?",
   "scan-media": "Médias à télécharger",
-  "scan-media-desc": "Sélectionnez les médias à télécharger lors d'un scan. Utilisé uniquement par ScreenScraper et gamelist.xml d'ES-DE.",
+  "scan-media-desc": "Sélectionnez les médias à télécharger lors d'un scan.",
   "scan-media-note": "La jaquette est toujours téléchargée, quelle que soit cette sélection.",
   "scan-media-placeholder": "Sélectionner les types de médias",
   "scan-metadata-priority": "Priorité des métadonnées",

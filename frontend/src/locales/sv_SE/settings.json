@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Lämna",
   "scan-leave-title": "Lämna utan att spara?",
   "scan-media": "Media att ladda ner",
-  "scan-media-desc": "Välj vilka mediaobjekt som ska laddas ner vid genomsökning. Används bara av ScreenScraper och ES-DE-gamelist.xml.",
+  "scan-media-desc": "Välj vilka mediaobjekt som ska laddas ner vid genomsökning.",
   "scan-media-note": "Omslagsbilder laddas alltid ner, oavsett detta val.",
   "scan-media-placeholder": "Välj medietyper",
   "scan-metadata-priority": "Metadataprioritet",

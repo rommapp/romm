@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Kilépés",
   "scan-leave-title": "Kilépés mentés nélkül?",
   "scan-media": "Letöltendő média",
-  "scan-media-desc": "Válaszd ki, mely médiaelemeket töltse le a szkennelés során. Csak a ScreenScraper és az ES-DE gamelist.xml használja.",
+  "scan-media-desc": "Válaszd ki, mely médiaelemeket töltse le a szkennelés során.",
   "scan-media-note": "A dobozkép mindig letöltésre kerül, ettől a választástól függetlenül.",
   "scan-media-placeholder": "Válaszd ki a médiatípusokat",
   "scan-metadata-priority": "Metaadat prioritás",

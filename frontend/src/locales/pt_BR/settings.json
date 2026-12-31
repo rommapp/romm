@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Sair",
   "scan-leave-title": "Sair sem salvar?",
   "scan-media": "Mídia para baixar",
-  "scan-media-desc": "Selecione quais mídias baixar durante um escaneamento. Usado apenas pelo ScreenScraper e pelo gamelist.xml do ES-DE.",
+  "scan-media-desc": "Selecione quais mídias baixar durante um escaneamento.",
   "scan-media-note": "A capa é sempre baixada, independentemente desta seleção.",
   "scan-media-placeholder": "Selecionar tipos de mídia",
   "scan-metadata-priority": "Prioridade de metadados",

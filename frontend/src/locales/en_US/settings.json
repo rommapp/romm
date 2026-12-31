@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Leave",
   "scan-leave-title": "Leave without saving?",
   "scan-media": "Media to download",
-  "scan-media-desc": "Select which media assets to download during a scan. Only used by ScreenScraper and ES-DE gamelist.xml.",
+  "scan-media-desc": "Select which media assets to download during a scan.",
   "scan-media-note": "Box art is always downloaded, regardless of this selection.",
   "scan-media-placeholder": "Select media types",
   "scan-metadata-priority": "Metadata priority",

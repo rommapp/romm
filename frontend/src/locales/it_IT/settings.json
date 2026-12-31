@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Esci",
   "scan-leave-title": "Uscire senza salvare?",
   "scan-media": "Media da scaricare",
-  "scan-media-desc": "Seleziona quali media scaricare durante una scansione. Usato solo da ScreenScraper e dal gamelist.xml di ES-DE.",
+  "scan-media-desc": "Seleziona quali media scaricare durante una scansione.",
   "scan-media-note": "La copertina viene sempre scaricata, indipendentemente da questa selezione.",
   "scan-media-placeholder": "Seleziona i tipi di media",
   "scan-metadata-priority": "Priorità metadati",

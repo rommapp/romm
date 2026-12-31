@@ -446,7 +446,7 @@
   "scan-leave-confirm": "나가기",
   "scan-leave-title": "저장하지 않고 나가시겠어요?",
   "scan-media": "다운로드할 미디어",
-  "scan-media-desc": "스캔 중에 다운로드할 미디어 자산을 선택합니다. ScreenScraper와 ES-DE gamelist.xml에서만 사용됩니다.",
+  "scan-media-desc": "스캔 중에 다운로드할 미디어 자산을 선택합니다.",
   "scan-media-note": "박스아트는 이 선택과 관계없이 항상 다운로드됩니다.",
   "scan-media-placeholder": "미디어 유형 선택",
   "scan-metadata-priority": "메타데이터 우선순위",

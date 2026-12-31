@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Wyjdź",
   "scan-leave-title": "Wyjść bez zapisywania?",
   "scan-media": "Media do pobrania",
-  "scan-media-desc": "Wybierz, które media pobierać podczas skanowania. Używane tylko przez ScreenScraper i gamelist.xml dla ES-DE.",
+  "scan-media-desc": "Wybierz, które media pobierać podczas skanowania.",
   "scan-media-note": "Okładka jest zawsze pobierana, niezależnie od tego wyboru.",
   "scan-media-placeholder": "Wybierz typy mediów",
   "scan-metadata-priority": "Priorytet metadanych",

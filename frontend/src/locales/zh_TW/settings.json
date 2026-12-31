@@ -446,7 +446,7 @@
   "scan-leave-confirm": "離開",
   "scan-leave-title": "不儲存就離開？",
   "scan-media": "要下載的媒體",
-  "scan-media-desc": "選擇在掃描期間下載的媒體資源。僅由 ScreenScraper 和 ES-DE gamelist.xml 使用。",
+  "scan-media-desc": "選擇在掃描期間下載的媒體資源。",
   "scan-media-note": "無論此選擇為何，封面圖都會一律下載。",
   "scan-media-placeholder": "選擇媒體類型",
   "scan-metadata-priority": "元數據優先順序",

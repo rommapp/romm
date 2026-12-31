@@ -446,7 +446,7 @@
   "scan-leave-confirm": "Rời đi",
   "scan-leave-title": "Rời đi mà không lưu?",
   "scan-media": "Media cần tải về",
-  "scan-media-desc": "Chọn các loại media tải về khi quét. Chỉ áp dụng cho ScreenScraper và gamelist.xml của ES-DE.",
+  "scan-media-desc": "Chọn các loại media tải về khi quét.",
   "scan-media-note": "Ảnh hộp luôn được tải về, bất kể lựa chọn này.",
   "scan-media-placeholder": "Chọn loại media",
   "scan-metadata-priority": "Ưu tiên metadata",
