@@ -29,6 +29,10 @@ export type RomUserSchema = {
      * The user's completion percentage, from 0 to 100. 0 means unset.
      */
     completion: number;
+    /**
+     * The total length of the user's play sessions on every device, in milliseconds.
+     */
+    play_time_ms: number;
     status: (RomUserStatus | null);
     /**
      * The media keys pinned on the overview, in order. Null means the default selection.

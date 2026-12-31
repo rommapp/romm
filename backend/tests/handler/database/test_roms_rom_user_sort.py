@@ -10,11 +10,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
-from tests.factories import make_rom
+from sqlalchemy import inspect
+from tests.factories import make_play_session, make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
+from endpoints.responses.rom import RomUserSchema
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
-from handler.database import db_rom_handler
+from handler.database import db_play_session_handler, db_rom_handler
+from handler.database.base_handler import sync_session
 from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom, RomUser, RomUserStatus
@@ -197,10 +200,12 @@ class TestRomUserSortResults:
         assert letters == []
 
 
-def _grouped_names(user: User, platform: Platform, order_dir: str) -> list[str]:
+def _grouped_names(
+    user: User, platform: Platform, order_dir: str, order_by: str = "last_played"
+) -> list[str]:
     return _ordered_names(
         user,
-        "last_played",
+        order_by,
         order_dir,
         attr="fs_name_no_ext",
         platform_ids=[platform.id],
@@ -564,3 +569,125 @@ class TestGroupedRepresentativeVisibility:
             group_by_meta_id=True,
             statuses=["now_playing"],
         ) == ["Tails (USA)", "Sonic (USA)"]
+
+
+class TestPlayTimeSort:
+    """`play_time_ms` is summed from play sessions, not stored on `rom_user`."""
+
+    @pytest.fixture
+    def played(
+        self, admin_user: User, viewer_user: User, platform: Platform
+    ) -> dict[str, Rom]:
+        roms = {
+            name: _make_rom(platform, name)
+            for name in ("short", "long", "never", "new")
+        }
+        for name in ("short", "long", "never"):
+            db_rom_handler.add_rom_user(roms[name].id, admin_user.id)
+        make_play_session(roms["short"], admin_user, 5_000)
+        make_play_session(roms["long"], admin_user, 3_000)
+        make_play_session(roms["long"], admin_user, 4_000)
+        # Another user's sessions don't count toward the caller's total.
+        db_rom_handler.add_rom_user(roms["never"].id, viewer_user.id)
+        make_play_session(roms["never"], viewer_user, 60_000)
+        return roms
+
+    @pytest.mark.parametrize(
+        ("order_dir", "expected"),
+        [
+            ("desc", ["long", "short", "new", "never"]),
+            ("asc", ["short", "long", "never", "new"]),
+        ],
+    )
+    def test_sorts_by_the_callers_summed_sessions(
+        self,
+        admin_user: User,
+        played: dict[str, Rom],
+        order_dir: str,
+        expected: list[str],
+    ):
+        assert _ordered_names(admin_user, "play_time_ms", order_dir) == expected
+
+    @pytest.mark.parametrize("grouped", [False, True])
+    def test_unplayed_and_untracked_roms_tie_as_unset(
+        self, admin_user: User, platform: Platform, grouped: bool
+    ):
+        # A zero total, and sessions without the caller's rom_user row, both read as 0.
+        zero, untracked, played = (
+            _make_rom(platform, name) for name in ("zero", "untracked", "played")
+        )
+        for rom, duration_ms in ((zero, 0), (untracked, 9_000), (played, 1_000)):
+            if rom is not untracked:
+                db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+
+        for order_dir, expected in (
+            ("asc", [played.id, zero.id, untracked.id]),
+            ("desc", [played.id, untracked.id, zero.id]),
+        ):
+            # Without the resolved sort key, `filter_roms` joins the totals itself.
+            query, sort_key = db_rom_handler.get_roms_query(
+                order_by="play_time_ms", order_dir=order_dir, user_id=admin_user.id
+            )
+            for key in (sort_key, None):
+                ids = db_rom_handler.filter_roms(
+                    query=query,
+                    filters=RomFilterParams(group_by_meta_id=grouped),
+                    sort_key=key,
+                    order_by="play_time_ms",
+                    order_dir=order_dir,
+                    user_id=admin_user.id,
+                    include_related=False,
+                    visibility=UNRESTRICTED,
+                ).with_only_columns(Rom.id)
+                with sync_session.begin() as session:
+                    assert list(session.scalars(ids)) == expected
+
+    def test_each_user_reads_their_own_total(
+        self, admin_user: User, viewer_user: User, played: dict[str, Rom]
+    ):
+        rom = db_rom_handler.get_rom(played["never"].id)
+        assert rom is not None
+        # Only the caller's total is read, never another user's.
+        assert all("play_time_ms" in inspect(row).unloaded for row in rom.rom_users)
+
+        for user, total in ((admin_user, 0), (viewer_user, 60_000)):
+            assert RomUserSchema.for_user(user.id, rom).play_time_ms == total
+
+    def test_totals_are_batched_for_one_user(
+        self, admin_user: User, played: dict[str, Rom]
+    ):
+        ids = [rom.id for rom in played.values()]
+
+        assert db_play_session_handler.get_total_play_times(admin_user.id, ids) == {
+            played["short"].id: 5_000,
+            played["long"].id: 7_000,
+        }
+        assert db_play_session_handler.get_total_play_times(admin_user.id, []) == {}
+
+    @pytest.mark.parametrize(
+        ("order_dir", "expected"),
+        [
+            ("desc", ["Sonic (USA)", "Tails (USA)", "Knuckles (USA)"]),
+            ("asc", ["Tails (USA)", "Sonic (USA)", "Knuckles (USA)"]),
+        ],
+    )
+    def test_group_sorts_by_its_most_played_sibling(
+        self,
+        admin_user: User,
+        platform: Platform,
+        order_dir: str,
+        expected: list[str],
+    ):
+        _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        sonic_jp = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        tails = _make_rom(platform, "Tails", region="USA", igdb_id=200)
+        _make_rom(platform, "Knuckles", region="USA", igdb_id=300)
+        _make_rom(platform, "Knuckles", region="Japan", igdb_id=300)
+        for rom, duration_ms in ((sonic_jp, 9_000), (tails, 1_000)):
+            db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+
+        assert (
+            _grouped_names(admin_user, platform, order_dir, "play_time_ms") == expected
+        )

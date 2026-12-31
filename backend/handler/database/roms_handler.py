@@ -51,7 +51,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql.dml import Insert
-from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.elements import ColumnElement, KeyedColumnElement
 from sqlalchemy.sql.selectable import Select
 
 from adapters.services.sigil import SIGIL_FILE_COLUMNS
@@ -80,6 +80,7 @@ from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
 from models.collection import Collection, CollectionRom, SmartCollection
 from models.platform import Platform
+from models.play_session import PlaySession
 from models.rom import (
     ALTERNATIVE_NAME_SOURCES,
     DERIVED_ROM_COLUMNS,
@@ -730,11 +731,13 @@ _GROUP_SORT_AGGREGATE_TYPES = (DateTime, Integer)
 
 
 class _GallerySortKey(NamedTuple):
-    column: QueryableAttribute[Any]
+    column: QueryableAttribute[Any] | KeyedColumnElement[Any]
     source: Literal["rom", "rom_user", "rom_metadata"]
     # Nullable keys get the NULLS LAST treatment; an indexed Rom column is
     # sorted as-is.
     nullable: bool = False
+    # The subquery of per-ROM sums that `column` belongs to, if it has one.
+    totals: Subquery | None = None
 
 
 def _mapped_sort_column(model: type, order_by: str) -> QueryableAttribute[Any] | None:
@@ -768,10 +771,37 @@ def _zero_unset_folded(column: Any) -> Any:
     return column
 
 
+def _play_time_sort_key(user_id: int) -> _GallerySortKey:
+    """Build the sort key for a user's playtime, summing all their sessions in one subquery."""
+    play_time = func.sum(PlaySession.duration_ms)
+    totals = (
+        select(PlaySession.rom_id, play_time.label(RomUser.play_time_ms.key))
+        .where(PlaySession.user_id == user_id, PlaySession.rom_id.is_not(None))
+        .group_by(PlaySession.rom_id)
+        # A total of zero sorts as unplayed.
+        .having(play_time > 0)
+        .subquery()
+    )
+    return _GallerySortKey(
+        totals.c[RomUser.play_time_ms.key], "rom_user", nullable=True, totals=totals
+    )
+
+
+def _join_sort_totals[S: Select[*tuple[Any, ...]]](
+    query: S, sort_key: _GallerySortKey
+) -> S:
+    """Join a sort key's per-ROM sums to a query that already joins `RomUser`."""
+    if sort_key.totals is None:
+        return query
+    return query.outerjoin(sort_key.totals, sort_key.totals.c.rom_id == RomUser.rom_id)
+
+
 def _resolve_gallery_sort_key(order_by: str, user_id: int | None) -> _GallerySortKey:
     """Map a gallery `order_by` name to its sort column and source table."""
     rom_column = _mapped_sort_column(Rom, order_by)
     if user_id and rom_column is None:
+        if order_by == RomUser.play_time_ms.key:
+            return _play_time_sort_key(user_id)
         rom_user_column = _mapped_sort_column(RomUser, order_by)
         if rom_user_column is not None:
             return _GallerySortKey(rom_user_column, "rom_user", nullable=True)
@@ -932,7 +962,7 @@ def _drop_filter_values_bump(session: Session) -> None:
     session.info.pop(FILTER_VALUES_BUMP_KEY, None)
 
 
-# Per-user cache invalidations queued by `_queue_user_cache_bumps`, keyed by
+# Per-user cache invalidations queued by `queue_user_cache_bumps`, keyed by
 # user id; they run once the transaction commits.
 USER_CACHE_BUMPS_KEY = "user_cache_bumps"
 
@@ -967,7 +997,7 @@ def _drop_user_cache_bumps(session: Session) -> None:
     session.info.pop(USER_CACHE_BUMPS_KEY, None)
 
 
-def _queue_user_cache_bumps(
+def queue_user_cache_bumps(
     session: Session,
     user_id: int,
     *,
@@ -2160,6 +2190,7 @@ class DBRomsHandler(DBBaseHandler):
         if filters.group_by_meta_id:
             if sort_key is None:
                 sort_key = _resolve_gallery_sort_key(order_by, user_id)
+                query = _join_sort_totals(query, sort_key)
             # A group sorts by its best sibling's key; only rom_user keys
             # aggregate, since a roms-side key would leave the covering index.
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
@@ -2317,6 +2348,8 @@ class DBRomsHandler(DBBaseHandler):
             )
             .add_columns(*window_columns)
         )
+        if aggregate:
+            window = _join_sort_totals(window, sort_key)
         if grouped_only:
             # The base merges into this select, so the join order is set here.
             window = straight_join_on_mysql(window)
@@ -2669,6 +2702,7 @@ class DBRomsHandler(DBBaseHandler):
         sort_key = _resolve_gallery_sort_key(order_by, user_id)
         if sort_key.source == "rom_metadata":
             query = query.outerjoin(RomMetadata, RomMetadata.rom_id == Rom.id)
+        query = _join_sort_totals(query, sort_key)
 
         order_clauses = self._gallery_order_clauses(
             order_by=order_by,
@@ -3470,7 +3504,7 @@ class DBRomsHandler(DBBaseHandler):
             return existing
         # A fresh row's zero defaults replace NULL sort keys, which moves
         # this user's RomUser-sorted order.
-        _queue_user_cache_bumps(session, user_id, sort_keys=True)
+        queue_user_cache_bumps(session, user_id, sort_keys=True)
         return rom_user
 
     @begin_session
@@ -3542,7 +3576,7 @@ class DBRomsHandler(DBBaseHandler):
 
         # A freshly inserted row has no status, so the UPDATE counts it too.
         if updated:
-            _queue_user_cache_bumps(session, user_id, sort_keys=True, feed=True)
+            queue_user_cache_bumps(session, user_id, sort_keys=True, feed=True)
         return updated
 
     @begin_session
@@ -3559,13 +3593,15 @@ class DBRomsHandler(DBBaseHandler):
             .execution_options(synchronize_session="evaluate")
         )
 
-        rom_user = session.scalars(select(RomUser).filter_by(id=id)).one_or_none()
+        rom_user = session.scalars(
+            select(RomUser).filter_by(id=id).options(undefer(RomUser.play_time_ms))
+        ).one_or_none()
         if not rom_user:
             return None
 
         # Other RomUser columns can back a sort (hidden bumps the global version,
         # pinned_media sorts nothing); main-sibling picks move grouped sets.
-        _queue_user_cache_bumps(
+        queue_user_cache_bumps(
             session,
             rom_user.user_id,
             sort_keys=bool(data.keys() - {"hidden", "pinned_media"}),

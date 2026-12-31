@@ -23,6 +23,7 @@ UNKNOWN_BUCKET = "Unknown"
 _MB = 1024 * 1024
 _GB = 1024 * _MB
 _HOUR = 3600
+_HOUR_MS = 1000 * _HOUR
 # MariaDB's day number for 1970-01-01.
 _EPOCH_DAY_NUMBER = 719_528
 
@@ -46,6 +47,10 @@ _BANDS: dict[str, _Bands] = {
     "generated_hltb_main_story": _Bands(
         (5 * _HOUR, 10 * _HOUR, 20 * _HOUR, 40 * _HOUR),
         ("<5 h", "5–10 h", "10–20 h", "20–40 h", "40 h+"),
+    ),
+    "play_time_ms": _Bands(
+        (_HOUR_MS, 5 * _HOUR_MS, 20 * _HOUR_MS, 50 * _HOUR_MS),
+        ("<1 h", "1–5 h", "5–20 h", "20–50 h", "50 h+"),
     ),
 }
 _TIMESTAMP_KEYS = frozenset({"created_at", "updated_at", "last_played"})
