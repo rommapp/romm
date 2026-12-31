@@ -115,13 +115,8 @@ class DBPlaySessionsHandler(DBBaseHandler):
         rom_id: int,
         session: Session = INJECTED_SESSION,
     ) -> int:
-        result = session.scalar(
-            select(func.sum(PlaySession.duration_ms)).where(
-                PlaySession.user_id == user_id,
-                PlaySession.rom_id == rom_id,
-            )
-        )
-        return int(result or 0)
+        totals = self.get_total_play_times(user_id, [rom_id], session=session)
+        return totals.get(rom_id, 0)
 
     @begin_session
     def get_total_play_times(
