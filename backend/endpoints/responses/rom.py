@@ -713,6 +713,8 @@ class SiblingRomSchema(BaseModel):
     """The file name without its extension. Tags are kept."""
     is_main_sibling: bool
     """Whether the user chose this version as the main one."""
+    play_time_ms: int
+    """The total length of the user's play sessions of this version, in milliseconds."""
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -728,13 +730,16 @@ class SiblingRomSchema(BaseModel):
         )
 
     @classmethod
-    def from_rom(cls, rom: Rom, *, is_main_sibling: bool = False) -> SiblingRomSchema:
+    def from_rom(
+        cls, rom: Rom, *, is_main_sibling: bool = False, play_time_ms: int = 0
+    ) -> SiblingRomSchema:
         return cls(
             id=rom.id,
             name=rom.name,
             fs_name_no_tags=rom.fs_name_no_tags,
             fs_name_no_ext=rom.fs_name_no_ext,
             is_main_sibling=is_main_sibling,
+            play_time_ms=play_time_ms,
         )
 
 
@@ -753,6 +758,25 @@ def _visible_siblings(db_rom: Rom, request: Request) -> list[Rom]:
 
     perms = get_permissions(request)
     return [s for s in siblings if perms.can_see_rom(s)]
+
+
+def _sibling_versions(db_rom: Rom, request: Request) -> list[tuple[Rom, bool, int]]:
+    """Read the visible siblings of one rom, each with the user's main flag and playtime."""
+    from handler.database import db_play_session_handler
+
+    user_id = request.user.id
+    siblings = _visible_siblings(db_rom, request)
+    play_times = db_play_session_handler.get_total_play_times(
+        user_id, [s.id for s in siblings]
+    )
+    return [
+        (
+            s,
+            any(ru.user_id == user_id and ru.is_main_sibling for ru in s.rom_users),
+            play_times.get(s.id, 0),
+        )
+        for s in siblings
+    ]
 
 
 # The schema serves `ra_metadata` as `merged_ra_metadata`, with absolute badge paths.
@@ -865,7 +889,7 @@ class SimpleRomSchema(RomSchema):
         db_rom: Rom,
         request: Request,
         files: Sequence[RomFile] | None = None,
-        siblings: Sequence[tuple[Rom, bool]] | None = None,
+        siblings: Sequence[tuple[Rom, bool, int]] | None = None,
         screenshot_path: str | None = None,
         has_notes: bool | None = None,
         play_time_ms: int | None = None,
@@ -886,22 +910,14 @@ class SimpleRomSchema(RomSchema):
         if files is None:
             files = db_rom.files
         if siblings is None:
-            user_id = request.user.id
-            siblings = [
-                (
-                    s,
-                    any(
-                        ru.user_id == user_id and ru.is_main_sibling
-                        for ru in s.rom_users
-                    ),
-                )
-                for s in _visible_siblings(db_rom, request)
-            ]
+            siblings = _sibling_versions(db_rom, request)
 
         db_rom.included_files = list(files)  # type: ignore[attr-defined]
         db_rom.included_sibling_roms = [  # type: ignore[attr-defined]
-            SiblingRomSchema.from_rom(s, is_main_sibling=is_main)
-            for s, is_main in siblings
+            SiblingRomSchema.from_rom(
+                s, is_main_sibling=is_main, play_time_ms=play_time_ms
+            )
+            for s, is_main, play_time_ms in siblings
         ]
         schema = cls.model_validate(db_rom)
         if not with_provider_metadata:
@@ -1001,13 +1017,9 @@ class DetailedRomSchema(RomSchema):
         sorted_siblings = sorted(
             (
                 SiblingRomSchema.from_rom(
-                    s,
-                    is_main_sibling=any(
-                        ru.user_id == user_id and ru.is_main_sibling
-                        for ru in s.rom_users
-                    ),
+                    s, is_main_sibling=is_main, play_time_ms=play_time_ms
                 )
-                for s in _visible_siblings(db_rom, request)
+                for s, is_main, play_time_ms in _sibling_versions(db_rom, request)
             ),
             key=lambda x: x.sort_comparator,
         )

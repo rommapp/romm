@@ -2043,7 +2043,8 @@ class RomUser(BaseModel):
         BigInteger(),
         server_default="0",
         deferred=True,
-        info={"zero_is_unset": True},
+        # `sums_versions`: a grouped game sorts by the total over all its versions.
+        info={"zero_is_unset": True, "sums_versions": True},
     )
 
     rom: Mapped[Rom] = relationship(lazy="joined", back_populates="rom_users")

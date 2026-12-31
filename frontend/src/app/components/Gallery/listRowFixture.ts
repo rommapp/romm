@@ -1,7 +1,11 @@
 // Shared list-row fixture: a complete `SimpleRom`, so a new required field
 // breaks the build instead of hiding behind a cast. Tests override only the
 // fields they read.
-import type { RomMetadataSchema, RomUserSchema } from "@/__generated__";
+import type {
+  RomMetadataSchema,
+  RomUserSchema,
+  SiblingRomSchema,
+} from "@/__generated__";
 import type { SimpleRom } from "@/app/stores/galleryRoms";
 
 export const ROM_USER: RomUserSchema = {
@@ -21,6 +25,16 @@ export const ROM_USER: RomUserSchema = {
   play_time_ms: 0,
   status: null,
   pinned_media: null,
+};
+
+export const SIBLING: SiblingRomSchema = {
+  id: 2,
+  name: "Chrono Trigger",
+  fs_name_no_tags: "Chrono Trigger",
+  fs_name_no_ext: "Chrono Trigger (Japan)",
+  is_main_sibling: false,
+  play_time_ms: 0,
+  sort_comparator: "chrono trigger",
 };
 
 export const METADATUM: RomMetadataSchema = {

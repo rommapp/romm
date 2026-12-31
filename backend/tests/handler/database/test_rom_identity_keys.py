@@ -70,7 +70,7 @@ def _siblings(rom_id: int, user_id: int) -> list[int]:
         buckets = db_rom_handler.get_siblings_for_roms(
             [rom_id], user_id=user_id, session=session
         )
-        return sorted(sibling.id for sibling, _ in buckets[rom_id])
+        return sorted(sibling.id for sibling, *_ in buckets[rom_id])
 
 
 class TestRomIdentityKeys:
@@ -251,7 +251,7 @@ class TestRomIdentityKeys:
             buckets = db_rom_handler.get_siblings_for_roms(
                 [rom.id], user_id=admin_user.id, session=session
             )
-            assert [(s.id, is_main) for s, is_main in buckets[rom.id]] == [
+            assert [(s.id, is_main) for s, is_main, _ in buckets[rom.id]] == [
                 (sibling.id, True)
             ]
 
