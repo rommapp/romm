@@ -158,7 +158,12 @@ class Run:
     ids: Ids
     counts: dict[str, int]
     postgresql: bool
+    marker_id: int = 0
     rom_users: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def facts(self) -> dict[str, Any]:
+        return {"seed": self.args.seed, "roms": self.args.roms}
 
 
 @dataclass
@@ -220,7 +225,8 @@ def _explain(exc: Exception) -> str:
             "cannot-connect",
             f"{reason(exc)}{while_doing(exc)}",
             "Check DB_HOST, DB_PORT, DB_USER, DB_PASSWD and ROMM_DB_DRIVER, and that "
-            "the database is running",
+            "the database is running. If the seed had started writing, run again "
+            "with --wipe",
         )
     if isinstance(exc, SQLAlchemyError):
         return message("database-error", f"{reason(exc)}{while_doing(exc)}", again)
@@ -306,6 +312,7 @@ def _seed_people(run: Run, platforms: list[dict[str, Any]]) -> People:
     if not args.dry_run:
         preflight.unused_devices([row["id"] for row in devices], args.seed)
         with sync_engine.begin() as conn:
+            run.marker_id = marker.start(conn, run.facts)
             bulk_insert(conn, Platform, platform_values)
             bulk_insert(conn, User, users)
             bulk_insert(conn, Device, devices)
@@ -453,10 +460,6 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
     postgresql = is_postgresql(sync_engine)
     with step("reading the existing rows" + (" and wiping" if args.wipe else "")):
         starts = _first_ids(args, postgresql)
-    facts = {"seed": args.seed, "roms": args.roms}
-    if not args.dry_run:
-        with step("marking the seed as started"), sync_engine.begin() as conn:
-            marker_id = marker.start(conn, facts)
     counts = {name: 0 for name in ID_TABLES}
     counts.update(
         {"devices": 0, "collections_roms": 0, "device_save_sync": 0, "track_meta": 0}
@@ -542,7 +545,7 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
 
     if not args.dry_run:
         with step("marking the seed as finished"), sync_engine.begin() as conn:
-            marker.finish(conn, marker_id, facts)
+            marker.finish(conn, run.marker_id, run.facts)
 
     _report(run, people, time.time() - t0, images_written)
     return 0

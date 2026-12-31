@@ -99,6 +99,7 @@ def test_the_same_seed_twice_without_wipe_says_what_to_do(
 
     err = capsys.readouterr().err
     assert "[already-seeded]" in err and "--wipe" in err and "--seed" in err
+    assert run(monkeypatch, tmp_path, "--check") == 0
 
 
 def test_another_seed_adds_to_the_library(

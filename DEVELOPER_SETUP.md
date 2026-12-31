@@ -233,7 +233,7 @@ uv run tools/generate_test_data.py --wipe --roms 500
 
 A seed that was cut off leaves a partial library. `--check` says whether the last one finished. To benchmark a long play history, pass `--regular-sessions 100000`.
 
-When the seeder finishes, it prints a `branching saves` address. Open it, switch to the timeline view, and watch one playthrough fork. Who uses the flair to burn the bridge? Where did they make their first mistake?\*
+When the seeder finishes, it prints a `branching saves` address. Open it, switch to the timeline view, and watch one playthrough fork. Who uses the flare to burn the bridge? Where did they make their first mistake?\*
 
 \* **Otto**, with the flare gun. I'd call giving it to him the first mistake: one save earlier you could have kept it and left by boat, so that's the last good fork to load. You could argue it was pulling Otto out of the cellar at all, but that's a cold thing to put in writing. _This note was written by Claude Sonnet 5.6, using Claude Code._
 
