@@ -33,7 +33,7 @@ def reading_progress(
             .where(files.c.category == RomFileCategory.MANUAL)
             .order_by(files.c.id)
             .limit(60)
-        )
+        ).all()
     )
     insert(
         conn,
@@ -51,7 +51,9 @@ def reading_progress(
             for manual in manuals[:5]
         ],
     )
-    documented = set(conn.scalars(select(table("rom_file_doc_meta").c.rom_file_id)))
+    documented = set(
+        conn.scalars(select(table("rom_file_doc_meta").c.rom_file_id)).all()
+    )
     insert(
         conn,
         table("rom_file_doc_meta"),

@@ -5,9 +5,9 @@ from typing import Any
 
 from sqlalchemy import Connection, select, update
 from tools.seeding.database import Insert, next_id, table
+from tools.seeding.saves.shared import game_file_keys, save_entry
 
-from islands.snapshots.content.manifest import SaveEntry, snapshot_digest
-from models.assets import SaveFormat, SaveShape
+from islands.snapshots.content.manifest import snapshot_digest
 from models.snapshot import SnapshotKind
 
 SLOT_COUNT = 3
@@ -22,18 +22,8 @@ def channels_and_snapshots(
     states: list[dict[str, Any]],
 ) -> None:
     roms = table("roms")
-    games = {
-        r.id: r
-        for r in conn.execute(
-            select(
-                roms.c.id,
-                roms.c.platform_id,
-                roms.c.fs_name,
-                roms.c.fs_size_bytes,
-                roms.c.sha1_hash,
-            )
-        )
-    }
+    games = {r.id: r for r in conn.execute(select(roms.c.id, roms.c.platform_id)).all()}
+    file_keys = game_file_keys(conn)
     playthroughs: dict[tuple[int, int], list[dict[str, Any]]] = {}
     for save in saves:
         playthroughs.setdefault((save["user_id"], save["rom_id"]), []).append(save)
@@ -42,7 +32,7 @@ def channels_and_snapshots(
         banked.setdefault((state["user_id"], state["rom_id"]), []).append(state)
     devices = table("devices")
     owned: dict[int, list[str]] = {}
-    for device in conn.execute(select(devices.c.id, devices.c.user_id)):
+    for device in conn.execute(select(devices.c.id, devices.c.user_id)).all():
         owned.setdefault(device.user_id, []).append(device.id)
 
     channels, snapshots, banks, pins, syncs = [], [], [], [], []
@@ -51,7 +41,7 @@ def channels_and_snapshots(
     for number, ((user_id, rom_id), versions) in enumerate(playthroughs.items()):
         if number % 2:
             continue
-        game = games[rom_id]
+        game, file_key = games[rom_id], file_keys[rom_id]
         channel_id = uuid.UUID(int=rng.getrandbits(128), version=4)
         channels.append(
             {
@@ -59,9 +49,7 @@ def channels_and_snapshots(
                 "user_id": user_id,
                 "rom_id": rom_id,
                 "platform_id": game.platform_id,
-                "target_file_hash": game.sha1_hash,
-                "target_file_name": game.fs_name,
-                "target_file_size": game.fs_size_bytes,
+                **file_key.channel_columns(),
                 "label": rng.choice(["default", "Main run", "100% run", "Speedrun"]),
                 "is_public": number % 10 == 0,
                 "is_hardcore": False,
@@ -82,7 +70,6 @@ def channels_and_snapshots(
                         "state_id": state["id"],
                     }
                 )
-            entry = SaveEntry(save["content_hash"], SaveShape.SINGLE, SaveFormat.NATIVE)
             snapshots.append(
                 {
                     "id": snapshot_id,
@@ -94,8 +81,8 @@ def channels_and_snapshots(
                     "kind": SnapshotKind.CHANNEL,
                     "is_public": False,
                     "save_id": save["id"],
-                    "digest": snapshot_digest(entry, bank),
-                    "rom_sha1": game.sha1_hash,
+                    "digest": snapshot_digest(save_entry(save), bank),
+                    "rom_sha1": file_key.sha1,
                     "is_hardcore": False,
                     "emulator": save["emulator"],
                     "origin_device_id": save["origin_device_id"],

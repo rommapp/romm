@@ -103,8 +103,6 @@ from handler.database import db_rom_handler  # noqa: E402
 from handler.database.base_handler import sync_engine  # noqa: E402
 from handler.recommendation import invalidate_all_cached_feeds  # noqa: E402
 from models.assets import (  # noqa: E402
-    MemoryCard,
-    MemoryCardVersion,
     Save,
     Screenshot,
     State,
@@ -118,7 +116,6 @@ from models.collection import (  # noqa: E402
 from models.device import Device  # noqa: E402
 from models.device_save_sync import DeviceSaveSync  # noqa: E402
 from models.firmware import Firmware  # noqa: E402
-from models.music import MusicPlaylist  # noqa: E402
 from models.platform import Platform  # noqa: E402
 from models.play_session import PlaySession  # noqa: E402
 
@@ -128,7 +125,6 @@ from models.play_session import PlaySession  # noqa: E402
 # (and rebuild `rom_sibling_groups` once the ROMs are in).
 # `roms_facets` is a real table, but triggers on `roms` fill it in.
 from models.rom import Rom, RomFile, RomNote, RomUser, TrackMeta  # noqa: E402
-from models.snapshot import Snapshot  # noqa: E402
 from models.sync_session import SyncSession  # noqa: E402
 from models.user import User  # noqa: E402
 from utils.database import is_postgresql  # noqa: E402
@@ -295,7 +291,7 @@ def _seed_people(run: Run, platforms: list[dict[str, Any]]) -> People:
             bulk_insert(conn, ClientToken, tokens)
             bulk_insert(conn, Firmware, firmware)
             if run.postgresql:
-                advance_sequences(conn, (Platform, User, ClientToken, Firmware))
+                advance_sequences(conn)
         if args.files:
             firmware_files(Path(args.library_path), firmware)
     run.counts["platforms"] = len(platform_values)
@@ -359,9 +355,7 @@ def _write_batch(run: Run, batch: Batch) -> None:
             bulk_insert(conn, RomNote, batch.notes)
             bulk_insert(conn, DeviceSaveSync, batch.device_syncs)
             if run.postgresql:
-                advance_sequences(
-                    conn, (Rom, RomFile, RomUser, Save, State, Screenshot, RomNote)
-                )
+                advance_sequences(conn)
 
     run.counts["roms"] += len(batch.roms)
     run.counts["rom_files"] += len(batch.files)
@@ -393,9 +387,7 @@ def _seed_social(run: Run, people: People, rom_ids: range) -> None:
             bulk_insert(conn, SyncSession, syncs)
             bulk_insert(conn, PlaySession, plays)
             if run.postgresql:
-                advance_sequences(
-                    conn, (Collection, SmartCollection, SyncSession, PlaySession)
-                )
+                advance_sequences(conn)
     run.counts["collections"] = len(collections)
     run.counts["collections_roms"] = len(members)
     run.counts["smart_collections"] = len(smart)
@@ -484,10 +476,7 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                 draw=partial(image_pool.map, chunksize=16) if image_pool else map,
             )
             if postgresql:
-                advance_sequences(
-                    conn,
-                    (Snapshot, MemoryCard, MemoryCardVersion, MusicPlaylist),
-                )
+                advance_sequences(conn)
 
     # The handlers group siblings on each ROM write, which the bulk insert skips.
     if not args.dry_run:

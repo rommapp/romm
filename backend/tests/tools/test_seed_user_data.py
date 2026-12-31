@@ -7,12 +7,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
+from tests.factories import make_save
 from tools import generate_test_data
+from tools.seeding.database import advance_sequences
 
 from config.config_manager import config_manager as cm
 from config.config_manager import parse_structure_template
 from endpoints.sockets import scan as scan_module
-from handler.database import db_rom_handler
+from handler.database import db_rom_handler, db_user_handler
 from handler.database.base_handler import sync_engine
 from handler.filesystem import (
     fs_asset_handler,
@@ -23,6 +25,9 @@ from handler.filesystem import (
 )
 from handler.filesystem.roms_handler import category_for_path_parts
 from handler.scan.sources import ScanType
+from islands.snapshots.content.file_key import FileKey
+from islands.snapshots.content.manifest import SaveEntry, snapshot_digest
+from islands.snapshots.db import db_snapshot_handler
 from models.base import BaseModel
 from models.platform import Platform
 from models.rom import RomFileCategory
@@ -407,6 +412,90 @@ def test_a_channel_points_at_a_snapshot_of_its_own_save(monkeypatch, tmp_path):
         current = snapshots[channel["current_snapshot_id"]]
         assert current["channel_id"] == channel["id"]
         assert saves[current["save_id"]]["channel_id"] == channel["id"]
+
+
+@pytest.mark.skipif(
+    sync_engine.dialect.name != "postgresql", reason="only sequences can fall behind"
+)
+def test_advancing_never_hands_out_an_id_the_app_already_drew():
+    sequence = "pg_get_serial_sequence('users', 'id')"
+    with sync_engine.begin() as conn:
+        conn.execute(sa.text(f"SELECT setval({sequence}, 500)"))  # nosec B608
+
+        advance_sequences(conn)
+        advance_sequences(conn)
+
+        drawn = conn.scalar(sa.text(f"SELECT nextval({sequence})"))  # nosec B608
+    assert drawn > 500
+
+
+def test_a_new_save_can_be_added_after_a_seed(monkeypatch, tmp_path):
+    seed(monkeypatch, tmp_path)
+    seeded = max(row["id"] for row in rows("saves"))
+    rom = db_rom_handler.get_rom(rows("roms")[0]["id"])
+    user = db_user_handler.get_user(rows("users")[0]["id"])
+    assert rom and user
+
+    assert make_save(rom, user, "after the seed.srm").id > seeded
+
+
+@pytest.mark.skipif(
+    sync_engine.dialect.name != "postgresql", reason="only sequences can fall behind"
+)
+def test_every_id_sequence_is_past_the_seeded_rows(monkeypatch, tmp_path):
+    seed(monkeypatch, tmp_path)
+
+    behind = []
+    with sync_engine.connect() as conn:
+        for table in BaseModel.metadata.tables.values():
+            column = table.columns.get("id")
+            if column is None or not isinstance(column.type, sa.Integer):
+                continue
+            sequence = conn.scalar(
+                sa.select(sa.func.pg_get_serial_sequence(table.name, "id"))
+            )
+            if not sequence:
+                continue
+            last, called = conn.execute(
+                sa.text(f"SELECT last_value, is_called FROM {sequence}")  # nosec B608
+            ).one()
+            if (conn.scalar(sa.select(sa.func.max(column))) or 0) >= last + called:
+                behind.append(table.name)
+    assert behind == []
+
+
+def test_every_channel_is_found_by_its_game_file(monkeypatch, tmp_path):
+    seed(monkeypatch, tmp_path)
+
+    files: dict[int, sa.RowMapping] = {}
+    for row in sorted(rows("rom_files"), key=lambda row: row["id"]):
+        if row["category"] == RomFileCategory.GAME:
+            files.setdefault(row["rom_id"], row)
+    for channel in rows("channels"):
+        file = files[channel["rom_id"]]
+        key = FileKey(file["sha1_hash"], file["file_name"], file["file_size_bytes"])
+        found = db_snapshot_handler.get_channels_for_file(
+            channel["user_id"], channel["platform_id"], key
+        )
+        assert channel["id"] in [match.id for match in found]
+
+
+def test_a_snapshot_digest_matches_its_stored_save_and_states(monkeypatch, tmp_path):
+    seed(monkeypatch, tmp_path)
+
+    saves = {row["id"]: row for row in rows("saves")}
+    states = {row["id"]: row for row in rows("states")}
+    banks: dict[int, dict[str, dict[str, str]]] = {}
+    for bank in rows("snapshot_states"):
+        cores = banks.setdefault(bank["snapshot_id"], {})
+        content = states[bank["state_id"]]["content_hash"]
+        cores.setdefault(bank["core"], {})[bank["slot"]] = content
+    for snapshot in rows("snapshots"):
+        save = saves[snapshot["save_id"]]
+        entry = SaveEntry(save["content_hash"], save["shape"], save["format"])
+        assert snapshot["digest"] == snapshot_digest(
+            entry, banks.get(snapshot["id"], {})
+        )
 
 
 def test_files_can_be_left_out(monkeypatch, tmp_path):

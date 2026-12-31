@@ -55,7 +55,7 @@ def games_by_id(conn: Connection) -> dict[int, Any]:
             select(
                 roms.c.id, roms.c.name, roms.c.missing_from_fs, platforms.c.slug
             ).join_from(roms, platforms, roms.c.platform_id == platforms.c.id)
-        )
+        ).all()
     }
 
 
@@ -72,7 +72,9 @@ def label_assets(
         dict(r)
         for r in conn.execute(
             select(source).where(source.c.user_id.in_(users)).order_by(source.c.id)
-        ).mappings()
+        )
+        .mappings()
+        .all()
     ]
     games = games_by_id(conn)
     names: list[str] = []
@@ -136,14 +138,14 @@ def game_files(conn: Connection, library: Path | None, first_rom_id: int) -> Non
     tracks = table("track_meta")
     numbers = {
         row.rom_file_id: row.track
-        for row in conn.execute(select(tracks.c.rom_file_id, tracks.c.track))
+        for row in conn.execute(select(tracks.c.rom_file_id, tracks.c.track)).all()
     }
     sounds: dict[bytes, Path] = {}
     for row in conn.execute(
         select(files.c.id, files.c.rom_id, files.c.file_path, files.c.file_name).where(
             files.c.rom_id >= first_rom_id
         )
-    ):
+    ).all():
         game = games[row.rom_id]
         if game.missing_from_fs:
             continue

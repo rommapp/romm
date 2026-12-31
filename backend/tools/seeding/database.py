@@ -1,10 +1,20 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import Connection, Table, func, insert, select
+from sqlalchemy import (
+    Connection,
+    Integer,
+    Table,
+    cast,
+    func,
+    insert,
+    select,
+    text,
+)
+from sqlalchemy.dialects.postgresql import REGCLASS
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import ConnectionPoolEntry
 from tools.seeding.problems import step
@@ -63,24 +73,25 @@ def pin_utc_listener(
     return listener
 
 
-def advance_sequences(conn: Connection, models: Iterable[type[BaseModel]]) -> None:
+def advance_sequences(conn: Connection) -> None:
     """Move each PostgreSQL id sequence past the explicit ids inserted here."""
-    # Unlike AUTO_INCREMENT, a sequence ignores explicit ids. The sequence's own
-    # last value keeps this from moving it back past ids the app already drew.
-    from sqlalchemy import text
-
-    for model in models:
-        t = model.__tablename__
-        # nosec B608 - table names come from the script's own models, not user input
-        conn.execute(
-            text(
-                "SELECT setval(s.seq, GREATEST("  # nosec B608
-                f"(SELECT COALESCE(MAX(id), 0) FROM {t}),"
-                " COALESCE(pg_sequence_last_value(s.seq), 0)) + 1, false)"
-                f" FROM (SELECT CAST(pg_get_serial_sequence('{t}', 'id') AS regclass)"
-                " AS seq) AS s"
-            )
+    # Unlike AUTO_INCREMENT, a sequence ignores explicit ids. Only one that is
+    # behind its rows moves, so none goes back past ids the app already drew.
+    for model_table in BaseModel.metadata.tables.values():
+        column = model_table.columns.get("id")
+        if column is None or not isinstance(column.type, Integer):
+            continue
+        sequence = conn.scalar(
+            select(func.pg_get_serial_sequence(model_table.name, "id"))
         )
+        if not sequence:
+            continue
+        last, called = conn.execute(
+            text(f"SELECT last_value, is_called FROM {sequence}")  # nosec B608
+        ).one()
+        highest = conn.scalar(select(func.max(column))) or 0
+        if highest >= last + called:
+            conn.execute(select(func.setval(cast(sequence, REGCLASS), highest)))
 
 
 # The tables this script populates. roms_metadata and sibling_roms are views.

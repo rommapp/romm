@@ -6,6 +6,7 @@ from tools.seeding.chance import Ids, rand_hex, rand_past
 from tools.seeding.library.roms import Game
 
 from handler.filesystem import fs_asset_handler
+from models.assets import SaveFormat, SaveShape
 from models.base import compute_file_name_parts
 from models.user import User
 
@@ -63,6 +64,8 @@ def save_rows(
                 "emulator": emu,
                 "slot": rng.choice(["1", "2", "3", "auto", None]),
                 "content_hash": rand_hex(rng, 16),
+                "shape": SaveShape.SINGLE,
+                "format": SaveFormat.NATIVE,
                 "origin_device_id": dev,
                 "is_public": rng.random() < 0.1,
                 "missing_from_fs": False,

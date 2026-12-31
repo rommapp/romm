@@ -7,9 +7,10 @@ from typing import Any, NamedTuple
 from sqlalchemy import Connection, select, update
 from tools.seeding.database import Insert, next_id, table
 from tools.seeding.files import label, seed_name, slug, write_new
+from tools.seeding.saves.shared import game_file_keys, save_entry
 
 from handler.filesystem import fs_asset_handler
-from islands.snapshots.content.manifest import SaveEntry, snapshot_digest
+from islands.snapshots.content.manifest import snapshot_digest
 from models.assets import SaveFormat, SaveShape
 from models.base import compute_file_name_parts
 from models.snapshot import SnapshotKind
@@ -33,7 +34,7 @@ KEEPER = "Trusted the keeper"
 SPEEDRUN = "Speedrun: swim past the bridge"
 
 # fmt: off
-STORY = (
+ADMIN_PLAYTHROUGH = (
     Moment("start",   None,      MAIN,       "A storm hits the harbor"),
     Moment("harbor",  "start",   MAIN,       "Found the lighthouse key"),
     Moment("skip",    "start",   SPEEDRUN,   "Jumped off the pier"),
@@ -61,6 +62,7 @@ def branching_story(
     conn: Connection,
     insert: Insert,
     user_id: int,
+    playthrough: tuple[Moment, ...],
     first_rom_id: int,
     assets: Path | None,
     now: datetime,
@@ -72,9 +74,6 @@ def branching_story(
             roms.c.id,
             roms.c.name,
             roms.c.platform_id,
-            roms.c.fs_name,
-            roms.c.fs_size_bytes,
-            roms.c.sha1_hash,
             platforms.c.slug,
         )
         .join_from(roms, platforms, roms.c.platform_id == platforms.c.id)
@@ -88,17 +87,19 @@ def branching_story(
     if not game:
         return None
 
+    file_key = game_file_keys(conn)[game.id]
+
     devices_table = table("devices")
     devices = list(
         conn.scalars(
             select(devices_table.c.id)
             .where(devices_table.c.user_id == user_id)
             .order_by(devices_table.c.id)
-        )
+        ).all()
     )
     channels = {
         name: uuid.uuid5(uuid.NAMESPACE_URL, f"romm-seed/{user_id}/{game.id}/{name}")
-        for name in dict.fromkeys(moment.channel for moment in STORY)
+        for name in dict.fromkeys(moment.channel for moment in playthrough)
     }
     insert(
         conn,
@@ -109,9 +110,7 @@ def branching_story(
                 "user_id": user_id,
                 "rom_id": game.id,
                 "platform_id": game.platform_id,
-                "target_file_hash": game.sha1_hash,
-                "target_file_name": game.fs_name,
-                "target_file_size": game.fs_size_bytes,
+                **file_key.channel_columns(),
                 "label": name,
                 "is_public": name == SPEEDRUN,
                 "is_hardcore": False,
@@ -123,8 +122,8 @@ def branching_story(
     save_id, snapshot_id = next_id(conn, "saves"), next_id(conn, "snapshots")
     placed: dict[str, int] = {}
     current: dict[str, int] = {}
-    for index, moment in enumerate(STORY):
-        when = now - timedelta(hours=len(STORY) - index)
+    for index, moment in enumerate(playthrough):
+        when = now - timedelta(hours=len(playthrough) - index)
         device = devices[index % len(devices)] if devices else None
         file_name = seed_name(
             "save",
@@ -164,6 +163,8 @@ def branching_story(
             "file_size_bytes": len(content),
             "emulator": "retroarch",
             "content_hash": content_hash,
+            "shape": SaveShape.SINGLE,
+            "format": SaveFormat.NATIVE,
             "origin_device_id": device,
             "is_public": False,
             "missing_from_fs": False,
@@ -171,7 +172,6 @@ def branching_story(
             "updated_at": when,
         }
         insert(conn, saves, [save])
-        entry = SaveEntry(content_hash, SaveShape.SINGLE, SaveFormat.NATIVE)
         insert(
             conn,
             table("snapshots"),
@@ -188,8 +188,8 @@ def branching_story(
                     "kind": moment.kind,
                     "is_public": False,
                     "save_id": save_id,
-                    "digest": snapshot_digest(entry, {}),
-                    "rom_sha1": game.sha1_hash,
+                    "digest": snapshot_digest(save_entry(save), {}),
+                    "rom_sha1": file_key.sha1,
                     "is_hardcore": False,
                     "emulator": "retroarch",
                     "origin_device_id": device,
@@ -213,7 +213,7 @@ def branching_story(
             .where(channels_table.c.id == channels[name])
             .values(current_snapshot_id=snapshot)
         )
-    parents = [moment.parent for moment in STORY if moment.parent]
+    parents = [moment.parent for moment in playthrough if moment.parent]
     insert(
         conn,
         table("snapshot_pins"),
