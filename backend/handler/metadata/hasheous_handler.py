@@ -25,13 +25,13 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import BaseRom, MetadataHandler
-from .hero import heroes_enabled
 from .igdb_handler import (
     IGDB_AGE_RATINGS,
     IGDBMetadata,
     IGDBMetadataPlatform,
     pick_hero_url,
 )
+from .media import heroes_enabled
 
 
 class HasheousMetadata(TypedDict):

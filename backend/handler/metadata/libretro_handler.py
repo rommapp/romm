@@ -7,13 +7,13 @@ from typing import Final, NotRequired, TypedDict
 from adapters.services.libretro_thumbnails import LibretroThumbnailsService
 from adapters.services.libretro_thumbnails_types import LibretroArtType
 from config.config_manager import MetadataMediaType
-from config.config_manager import config_manager as cm
 from logger.logger import log
 from utils.arcade_platforms import MAME_SHORTNAME_PLATFORMS
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import MetadataHandler, mame_title
+from .media import get_preferred_media_types
 
 _PAREN_TAG_PATTERN = re.compile(r"\([^)]*\)")
 # Characters libretro replaces with `_` in its art filenames.
@@ -25,12 +25,6 @@ _GATED_ART_TYPES: list[tuple[LibretroArtType, MetadataMediaType]] = [
     (LibretroArtType.TITLE_SCREEN, MetadataMediaType.TITLE_SCREEN),
     (LibretroArtType.LOGO, MetadataMediaType.LOGO),
 ]
-
-
-def get_preferred_media_types() -> list[MetadataMediaType]:
-    """Get preferred media types from config."""
-    config = cm.get_config()
-    return [MetadataMediaType(media) for media in config.SCAN_MEDIA]
 
 
 class LibretroPlatform(TypedDict):

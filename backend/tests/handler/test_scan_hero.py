@@ -13,7 +13,7 @@ async def test_hasheous_igdb_metadata_brings_its_own_hero(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(
-        "handler.metadata.hero.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         lambda: [MetadataMediaType.HERO],
     )
     platform = add_n64_platform(hasheous_id=4)

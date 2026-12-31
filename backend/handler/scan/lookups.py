@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from adapters.services.screenscraper import ScreenScraperRateLimitError
+from config.config_manager import MetadataMediaType
 from config.config_manager import config_manager as cm
 from handler.database import db_platform_handler, db_rom_handler
 from handler.filesystem import fs_rom_handler
@@ -40,13 +41,13 @@ from handler.metadata.flashpoint_handler import FlashpointRom
 from handler.metadata.gamelist_handler import GamelistRom
 from handler.metadata.gog_handler import GogRom
 from handler.metadata.hasheous_handler import HasheousRom
-from handler.metadata.hero import record_hero_path
 from handler.metadata.hltb_handler import HLTBRom
 from handler.metadata.ifdb_handler import IfdbRom
 from handler.metadata.igdb_handler import IGDBRom
-from handler.metadata.launchbox_handler.media import populate_rom_specific_paths
+from handler.metadata.launchbox_handler.media import record_launchbox_media_paths
 from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.libretro_handler import LibretroRom
+from handler.metadata.media import record_media_paths
 from handler.metadata.moby_handler import MobyGamesRom
 from handler.metadata.playmatch_handler import (
     PLAYMATCH_SUPPORTED_SOURCES,
@@ -583,7 +584,7 @@ class RomLookups:
 
             metadata = launchbox_rom.get("launchbox_metadata")
             if metadata:
-                populate_rom_specific_paths(metadata, self.rom)
+                record_launchbox_media_paths(self.rom, metadata)
 
             return launchbox_rom
 
@@ -609,7 +610,9 @@ class RomLookups:
             if MetadataSource.HASHEOUS not in self.inconclusive_sources:
                 self.attempted_sources.add(MetadataSource.HASHEOUS)
             matched_rom = await meta_hasheous_handler.get_igdb_game(hasheous_rom)
-            record_hero_path(self.rom, matched_rom.get("igdb_metadata"))
+            record_media_paths(
+                self.rom, matched_rom.get("igdb_metadata"), (MetadataMediaType.HERO,)
+            )
             return matched_rom
 
         return HasheousRom(hasheous_id=None, igdb_id=None, tgdb_id=None)

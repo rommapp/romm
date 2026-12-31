@@ -14,7 +14,7 @@ from handler.metadata.launchbox_handler.media import (
     _get_screenshots,
     build_launchbox_metadata,
     build_rom,
-    populate_rom_specific_paths,
+    record_launchbox_media_paths,
 )
 from handler.metadata.launchbox_handler.types import LaunchboxMetadata, MediaRequest
 
@@ -335,9 +335,9 @@ class TestRomMedia:
         rom = MagicMock(platform_id=1, id=2)
 
         with patch(
-            "handler.metadata.launchbox_handler.media.get_preferred_media_types",
+            "handler.metadata.media.get_preferred_media_types",
             return_value=[MetadataMediaType.VIDEO],
         ):
-            populate_rom_specific_paths(metadata, rom)
+            record_launchbox_media_paths(rom, metadata)
 
         assert (metadata.get("video_path") or "").endswith("/video.mp4")

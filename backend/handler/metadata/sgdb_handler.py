@@ -14,11 +14,12 @@ from adapters.services.steamgriddb_types import (
     SGDBType,
 )
 from config import STEAMGRIDDB_API_KEY
+from config.config_manager import MetadataMediaType
 from logger.logger import log
 from models.rom import Rom
 
 from .base_handler import CoverResource, CoverResult, MetadataHandler
-from .hero import HeroMedia, hero_path, heroes_enabled
+from .media import HeroMedia, heroes_enabled, record_media_paths
 
 
 class SGDBMetadata(HeroMedia):
@@ -237,7 +238,9 @@ class SGDBBaseHandler(MetadataHandler):
         for hero in heroes:
             # Locked heroes serve a DMCA takedown placeholder, as locked grids do.
             if hero["url"] and not hero.get("lock"):
-                return SGDBMetadata(hero_url=hero["url"], hero_path=hero_path(rom))
+                metadata = SGDBMetadata(hero_url=hero["url"])
+                record_media_paths(rom, metadata, (MetadataMediaType.HERO,))
+                return metadata
         return SGDBMetadata()
 
     async def _get_game_covers(

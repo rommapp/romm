@@ -258,7 +258,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/box2d",
             ),
         ):
@@ -304,7 +304,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/box2d",
             ),
         ):
@@ -366,7 +366,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
             ),
         ):
@@ -385,7 +385,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
             ),
         ):
@@ -403,7 +403,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
             ),
         ):
@@ -422,7 +422,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
             ),
         ):
@@ -472,7 +472,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/miximage",
             ),
         ):
@@ -494,7 +494,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/miximage_v2",
             ),
         ):
@@ -516,7 +516,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/miximage",
             ),
         ):
@@ -533,7 +533,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/miximage_v2",
             ),
         ):
@@ -550,7 +550,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
             ),
         ):
@@ -585,7 +585,7 @@ class TestExtractMediaFromSsGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
             ),
         ):
@@ -836,7 +836,7 @@ class TestBuildSSGame:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/media",
             ),
         ):
@@ -988,7 +988,7 @@ class TestExtractMediaSensitiveKeyStripping:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/box2d",
             ),
         ):
@@ -1033,7 +1033,7 @@ class TestExtractMediaSensitiveKeyStripping:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/box2d",
             ),
         ):
@@ -1234,7 +1234,7 @@ class TestAddSsAuthToUrl:
         with (
             patch("handler.metadata.ss_handler.cm.get_config", return_value=config),
             patch(
-                "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+                "handler.metadata.media.fs_resource_handler.get_media_resources_path",
                 return_value="roms/1/100/box2d",
             ),
         ):

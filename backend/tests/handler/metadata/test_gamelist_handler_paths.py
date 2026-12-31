@@ -18,9 +18,8 @@ from handler.metadata.gamelist_handler import (
     GamelistHandler,
     GamelistMetadata,
     _is_directory_entry,
-    get_preferred_media_types,
-    populate_rom_specific_paths,
 )
+from handler.metadata.media import record_media_paths
 from models.permission import PermEntity
 from models.platform import Platform
 from models.rom import Rom
@@ -82,6 +81,8 @@ def _metadata() -> GamelistMetadata:
 
 def test_every_preferred_media_type_gets_its_stored_path():
     metadata = _metadata()
+    # The box front is kept as a cover only.
+    metadata["box2d_url"] = "file:///media/box2d.png"
     metadata["box2d_back_url"] = "file:///media/box2d_back.png"
     metadata["box3d_url"] = "file:///media/box3d.png"
     metadata["fanart_url"] = "file:///media/fanart.png"
@@ -94,11 +95,12 @@ def test_every_preferred_media_type_gets_its_stored_path():
     rom = Rom(id=7, platform_id=3)
 
     with patch(
-        "handler.metadata.gamelist_handler.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         return_value=list(MetadataMediaType),
     ):
-        paths = populate_rom_specific_paths(metadata, rom)
+        record_media_paths(rom, metadata, gamelist_handler._STORED_MEDIA_TYPES)
 
+    paths = {k: v for k, v in metadata.items() if k.endswith("_path")}
     assert paths == {
         "box2d_back_path": "roms/3/7/box2d_back/box2d_back.png",
         "box3d_path": "roms/3/7/box3d/box3d.png",
@@ -110,10 +112,6 @@ def test_every_preferred_media_type_gets_its_stored_path():
         "title_screen_path": "roms/3/7/title_screen/title_screen.png",
         "video_path": "roms/3/7/video/video.mp4",
     }
-
-
-def test_preferred_media_types_come_from_the_config():
-    assert all(isinstance(m, MetadataMediaType) for m in get_preferred_media_types())
 
 
 def test_a_path_outside_the_library_is_not_a_directory(library: Path):
@@ -175,9 +173,14 @@ class TestHandler:
         handler = GamelistHandler()
         rom = Rom(id=7, platform_id=platform.id, fs_path="")
 
-        with patch(
-            "handler.metadata.gamelist_handler.get_preferred_media_types",
-            return_value=[MetadataMediaType.MANUAL, MetadataMediaType.FANART],
+        wanted = [MetadataMediaType.MANUAL, MetadataMediaType.FANART]
+        with (
+            patch.object(
+                gamelist_handler, "get_preferred_media_types", return_value=wanted
+            ),
+            patch(
+                "handler.metadata.media.get_preferred_media_types", return_value=wanted
+            ),
         ):
             matched = await handler.get_rom("zelda.zip", platform, rom)
 
@@ -261,7 +264,7 @@ class TestMediaOfOtherRoms:
             self.MEDIA.format(tag="game", entry=entry, path=path),
         )
         with patch(
-            "handler.metadata.gamelist_handler.get_preferred_media_types",
+            "handler.metadata.media.get_preferred_media_types",
             return_value=list(MetadataMediaType),
         ):
             matched = await GamelistHandler().get_rom(rom.fs_name, platform, rom)

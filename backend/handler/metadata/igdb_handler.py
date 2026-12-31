@@ -22,6 +22,7 @@ from adapters.services.igdb_types import (
     mark_list_expanded,
 )
 from config import IGDB_CLIENT_ID, IGDB_CLIENT_SECRET, IS_PYTEST_RUN
+from config.config_manager import MetadataMediaType
 from handler.filesystem.base_handler import preferred_region_codes
 from handler.redis_handler import async_cache
 from logger.logger import log
@@ -38,7 +39,7 @@ from .base_handler import (
     provider_tag_regex,
     tag_id_from_filename,
 )
-from .hero import HeroMedia, record_hero_path
+from .media import HeroMedia, record_media_paths
 
 PS1_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PSX]["id"]
 PS2_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PS2]["id"]
@@ -957,7 +958,9 @@ class IGDBHandler(MetadataHandler):
         igdb_rom = build_igdb_rom(
             self, res, get_igdb_preferred_locales(rom=rom), platform_igdb_id
         )
-        record_hero_path(rom, igdb_rom.get("igdb_metadata"))
+        record_media_paths(
+            rom, igdb_rom.get("igdb_metadata"), (MetadataMediaType.HERO,)
+        )
         return igdb_rom
 
     async def get_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom:
@@ -975,7 +978,9 @@ class IGDBHandler(MetadataHandler):
         igdb_rom = build_igdb_rom(
             self, roms[0], get_igdb_preferred_locales(rom=rom), None
         )
-        record_hero_path(rom, igdb_rom.get("igdb_metadata"))
+        record_media_paths(
+            rom, igdb_rom.get("igdb_metadata"), (MetadataMediaType.HERO,)
+        )
         return igdb_rom
 
     async def get_matched_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom | None:

@@ -1035,7 +1035,7 @@ async def test_get_rom_by_id_records_the_logo_when_logos_are_wanted(
     handler, _ = _handler()
 
     with patch(
-        "handler.metadata.ss_handler.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         return_value=media_types,
     ):
         rom = await handler.get_rom_by_id(ROM, 1207658934)
@@ -1054,7 +1054,7 @@ async def test_get_matched_rom_by_id_records_no_logo_path():
     handler, _ = _handler()
 
     with patch(
-        "handler.metadata.ss_handler.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         return_value=[MetadataMediaType.LOGO],
     ):
         rom = await handler.get_matched_rom_by_id(1207658934, "win")

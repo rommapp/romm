@@ -30,6 +30,7 @@ from .base_handler import (
     store_cover_resource,
     tag_id_from_filename,
 )
+from .media import record_media_paths
 
 # The Witcher 3, whose publisher owns GOG, so the product will not go away.
 GOG_HEARTBEAT_PRODUCT_ID: Final[int] = 1207664663
@@ -279,18 +280,6 @@ def _related_game(game: GogGame) -> RelatedGame:
         type="dlc",
         cover_url=box_art["href"] if box_art else "",
     )
-
-
-def _record_logo_path(rom: Rom, metadata: GogMetadata) -> None:
-    """Point the metadata at the rom's logo file, which the scan then downloads."""
-    from handler.filesystem import fs_resource_handler
-    from handler.metadata.ss_handler import get_preferred_media_types
-
-    if MetadataMediaType.LOGO in get_preferred_media_types():
-        folder = fs_resource_handler.get_media_resources_path(
-            rom.platform_id, rom.id, MetadataMediaType.LOGO
-        )
-        metadata["logo_path"] = f"{folder}/logo.png"
 
 
 def _depth(rom_file: RomFile) -> int:
@@ -619,8 +608,8 @@ class GogHandler(MetadataHandler):
         dlcs = await self._dlcs(game, release) if rom else []
         if dlcs:
             metadata["dlcs"] = dlcs
-        if rom and metadata.get("logo_url"):
-            _record_logo_path(rom, metadata)
+        if rom:
+            record_media_paths(rom, metadata, (MetadataMediaType.LOGO,))
         return gog_rom
 
     async def _dlcs(

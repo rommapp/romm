@@ -38,6 +38,7 @@ from handler.metadata.ifdb_handler import IfdbRom
 from handler.metadata.igdb_handler import IGDBRom
 from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.libretro_handler import LibretroRom
+from handler.metadata.media import get_preferred_media_types
 from handler.metadata.moby_handler import MobyGamesRom
 from handler.metadata.platform_names import resolve_platform_name
 from handler.metadata.pouet_handler import PouetRom
@@ -46,7 +47,6 @@ from handler.metadata.sgdb_handler import SGDBRom
 from handler.metadata.ss_handler import (
     SSRom,
     add_ss_auth_to_url,
-    get_preferred_media_types,
 )
 from handler.metadata.steam_handler import SteamRom
 from handler.scan.audience import ScanAudience
