@@ -1233,14 +1233,16 @@ def test_the_gog_identity_keys_revision_groups_a_platforms_copies(
 def test_the_demoscene_identity_keys_revision_groups_a_platforms_copies(
     platform: Platform, other_platform: Platform, field: str, provider: int
 ):
-    """0180 groups ROMs sharing a demoscene id on one platform, and only there."""
+    """0180 groups ROMs sharing a demoscene id, but not a 0, on one platform only."""
     migration = _load_migration(IDENTITY_TRIGGERS_REVISION)
     ids: dict[str, Any] = {field: 63}
     party = make_rom(platform, "Second Reality (party)", igdb_id=10, **ids)
     final = make_rom(platform, "Second Reality (final)", **ids)
     igdb_only = make_rom(platform, "Second Reality", igdb_id=10)
     elsewhere = make_rom(other_platform, "Second Reality", **ids)
-    ours = {party.id, final.id, igdb_only.id, elsewhere.id}
+    zero_ids: dict[str, Any] = {field: 0}
+    blanks = [make_rom(platform, f"Unmatched {n}", **zero_ids) for n in range(2)]
+    ours = {party.id, final.id, igdb_only.id, elsewhere.id, *(r.id for r in blanks)}
 
     def keyed_roms(connection: sa.Connection) -> set[int]:
         return set(

@@ -176,6 +176,10 @@ def upgrade() -> None:
     connection = op.get_bind()
     pg = is_postgresql(connection)
 
+    # A 0 id means no match, so it must not group the ROMs that hold one.
+    for _, column in NEW_PROVIDERS:
+        op.execute(f"UPDATE roms SET {column} = NULL WHERE {column} = 0")  # nosec B608
+
     # Before the backfill, so a ROM written between the two still gets its key.
     _install_triggers(pg, PROVIDERS_AFTER)
 

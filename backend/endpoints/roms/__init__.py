@@ -2218,8 +2218,9 @@ def _parse_match_id(field: str, value: str | None) -> int | str | None:
     if field in _STRING_MATCH_ID_FIELDS:
         return (value or "").strip() or None
     if field in _SCENE_MATCH_ID_FIELDS:
-        return scene_id_or_none(value, field.removesuffix("_id"))
-    parsed = int_or_none(value)
+        parsed = scene_id_or_none(value, field.removesuffix("_id"))
+    else:
+        parsed = int_or_none(value)
     # No provider issues a zero or negative id, so one clears the match.
     return parsed if parsed is not None and parsed > 0 else None
 

@@ -4284,6 +4284,18 @@ class TestUpdateRomProviderRefetch:
         assert getattr(refreshed, metadata_field)["marker"] == id_field
         assert refreshed.summary == f"from {id_field}"
 
+    @pytest.mark.parametrize("id_field", ["demozoo_id", "pouet_id", "csdb_id"])
+    def test_a_zero_scene_id_is_no_match(
+        self, client: TestClient, access_token: str, rom: Rom, id_field: str
+    ):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={id_field: "0"},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()[id_field] is None
+
     @pytest.mark.parametrize(
         ("id_field", "handler", "form_value", "stored_id"), REFETCH_CASES
     )
