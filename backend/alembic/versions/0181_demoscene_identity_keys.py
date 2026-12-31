@@ -180,7 +180,8 @@ def upgrade() -> None:
     for _, column in NEW_PROVIDERS:
         op.execute(f"UPDATE roms SET {column} = NULL WHERE {column} = 0")  # nosec B608
 
-    # Before the backfill, so a ROM written between the two still gets its key.
+    # The triggers go in before the backfill, so a ROM written between the two steps
+    # still gets its key.
     _install_triggers(pg, PROVIDERS_AFTER)
 
     for code, column in NEW_PROVIDERS:

@@ -1234,7 +1234,7 @@ def test_the_gog_identity_keys_revision_groups_a_platforms_copies(
 def test_the_demoscene_identity_keys_revision_groups_a_platforms_copies(
     platform: Platform, other_platform: Platform, field: str, provider: int
 ):
-    """0181 groups ROMs sharing a demoscene id, but not a 0, on one platform only."""
+    """0181 groups the ROMs of one platform that share a demoscene id other than 0."""
     migration = _load_migration(IDENTITY_TRIGGERS_REVISION)
     ids: dict[str, Any] = {field: 63}
     party = make_rom(platform, "Second Reality (party)", igdb_id=10, **ids)
