@@ -157,7 +157,7 @@ const gridStyle = computed(() => ({
 const titleSkeletonGapStyle = { gap: `${LIST_TITLE_SKELETON_GAP_PX}px` };
 
 /** The panel's fields after the file name, in the order it lays them out:
- *  the size beside the name, then two rows of three. */
+ *  the size beside the name, two rows of three, then playtime. */
 const detailFields = computed(() => {
   const item = rom.value;
   if (!item) return [];
@@ -169,6 +169,7 @@ const detailFields = computed(() => {
     { label: labelOf("average_rating"), value: ratingValue(item) },
     { label: labelOf("languages"), value: listValue(item.languages) },
     { label: labelOf("regions"), value: listValue(item.regions) },
+    { label: labelOf("play_time_ms"), value: playtimeValue(item) },
   ];
 });
 
@@ -278,7 +279,7 @@ function lengthValue(item: SimpleRom): string {
 
 function playtimeValue(item: SimpleRom): string {
   const ms = item.rom_user?.play_time_ms ?? 0;
-  return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "-";
+  return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "—";
 }
 
 function navigateTo(item: SimpleRom, currentTarget: HTMLElement | null) {
@@ -936,7 +937,7 @@ function onRowPointerDown(e: PointerEvent) {
   text-overflow: ellipsis;
 }
 .game-list-row__field--wide {
-  grid-column: 1 / -1;
+  grid-column: span 2;
 }
 /* Loops sideways when it overflows, so a long name reads whole in one line. */
 .game-list-row__field--filename {

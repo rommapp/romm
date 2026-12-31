@@ -4,7 +4,7 @@ import { ref } from "vue";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import storeGallerySelection from "@/app/stores/gallerySelection";
 import GameListRow from "./GameListRow.vue";
-import { rom } from "./listRowFixture";
+import { ROM_USER, rom } from "./listRowFixture";
 
 vi.mock("vue-i18n");
 
@@ -97,6 +97,29 @@ describe("list row on phones and tablets", () => {
     expect(fields).toContain("9.1");
     expect(fields).toContain("USA");
     expect(fields).toContain("en");
+  });
+
+  it("shows playtime in the open panel", () => {
+    const wrapper = mountRow({
+      rom: rom({ rom_user: { ...ROM_USER, play_time_ms: 7_200_000 } }),
+      expandable: true,
+      expanded: true,
+    });
+
+    const fields = wrapper
+      .findAll(".game-list-row__field-value")
+      .map((el) => el.text());
+    expect(fields).toContain("2h");
+  });
+
+  it("marks an unplayed game like any other empty value", () => {
+    const wrapper = mountRow({ expandable: true, expanded: true });
+
+    const fields = wrapper
+      .findAll(".game-list-row__field-value")
+      .map((el) => el.text());
+    expect(fields).not.toContain("-");
+    expect(fields.at(-1)).toBe("—");
   });
 });
 
