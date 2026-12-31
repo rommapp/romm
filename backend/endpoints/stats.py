@@ -28,7 +28,7 @@ def stats(
         ),
     ] = False,
 ) -> StatsReturn:
-    """Get library statistics, counting only what the caller can see. Playtime covers only the caller's own sessions."""
+    """Get library statistics for visible ROMs, with playtime from only the caller's own sessions."""
 
     visibility = get_rom_visibility_filter(request)
     play_time = db_stats_handler.get_play_time_by_platform(request.user.id, visibility)
