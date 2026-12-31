@@ -1,27 +1,39 @@
 import random
 from datetime import datetime
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from tools.seeding.chance import Ids, rand_past
 
 from models.user import Role
 
 CHILD_AGE_LIMIT: Final = 10
+
+
+class Persona(NamedTuple):
+    role: Role
+    about: str
+    age_limit: int | None = None
+    hide_unrated: bool | None = None
+
+
 PERSONAS: Final = {
-    "parent": "admin, sees every ROM",
-    "child": f"age limit {CHILD_AGE_LIMIT}, unrated ROMs hidden",
+    "parent": Persona(Role.ADMIN, "admin, sees every ROM"),
+    "child": Persona(
+        Role.USER,
+        f"age limit {CHILD_AGE_LIMIT}, unrated ROMs hidden",
+        age_limit=CHILD_AGE_LIMIT,
+        hide_unrated=True,
+    ),
+    "regular": Persona(Role.USER, "years of play, mostly on five games"),
 }
 
 
 def persona_rows(ids: Ids, pw_hash: str, now: datetime) -> list[dict[str, Any]]:
-    """A parent admin and a child limited by age, to check visibility by hand."""
+    """One account for each kind of person worth logging in as by hand."""
     rows = []
-    for persona, role, age_limit, hide_unrated in (
-        ("parent", Role.ADMIN, None, None),
-        ("child", Role.USER, CHILD_AGE_LIMIT, True),
-    ):
+    for name, persona in PERSONAS.items():
         uid = ids.take("users")
-        username = f"{persona}_{uid}"
+        username = f"{name}_{uid}"
         rows.append(
             {
                 "id": uid,
@@ -29,15 +41,15 @@ def persona_rows(ids: Ids, pw_hash: str, now: datetime) -> list[dict[str, Any]]:
                 "hashed_password": pw_hash,
                 "email": f"{username}@example.com",
                 "enabled": True,
-                "role": role,
+                "role": persona.role,
                 "avatar_path": "",
                 "last_login": now,
                 "last_active": now,
                 "ra_username": "",
                 "ra_progression": {},
                 "ui_settings": {"theme": "dark", "uiVersion": "v2"},
-                "age_limit": age_limit,
-                "hide_unrated_roms": hide_unrated,
+                "age_limit": persona.age_limit,
+                "hide_unrated_roms": persona.hide_unrated,
                 "created_at": now,
                 "updated_at": now,
             }

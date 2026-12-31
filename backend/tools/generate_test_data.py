@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from redis.exceptions import RedisError  # noqa: E402
 from sqlalchemy import event, func, select  # noqa: E402
 from sqlalchemy.exc import OperationalError, SQLAlchemyError  # noqa: E402
-from tools.seeding import preflight  # noqa: E402
+from tools.seeding import marker, preflight  # noqa: E402
 from tools.seeding.chance import Ids  # noqa: E402
 from tools.seeding.cli import parse_args  # noqa: E402
 from tools.seeding.database import (  # noqa: E402
@@ -96,6 +96,8 @@ from tools.seeding.users.notes import note_rows  # noqa: E402
 from tools.seeding.users.play import (  # noqa: E402
     play_session_rows,
     players_of,
+    record_plays,
+    regular_session_rows,
     rom_user_row,
 )
 
@@ -156,6 +158,7 @@ class Run:
     ids: Ids
     counts: dict[str, int]
     postgresql: bool
+    rom_users: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -226,11 +229,29 @@ def _explain(exc: Exception) -> str:
     )
 
 
+def _check() -> int:
+    print(f"Database: {sync_engine.url.render_as_string(hide_password=True)}")
+    preflight.database()
+    with sync_engine.connect() as conn:
+        facts = marker.latest(conn)
+    if facts is None:
+        print("No seed is recorded here.")
+        return 1
+    run = f"--seed {facts['seed']} --roms {facts['roms']}"
+    if not facts["finished"]:
+        print(f"The last seed ({run}) did not finish. Run it again with --wipe.")
+        return 1
+    print(f"The last seed ({run}) finished.")
+    return 0
+
+
 def main() -> int:
     args = parse_args()
     pin_utc = pin_utc_listener(is_postgresql(sync_engine))
     event.listen(sync_engine, "connect", pin_utc)
     try:
+        if args.check:
+            return _check()
         print(_plan(args), flush=True)
         with step("checking the setup"):
             preflight.check(args)
@@ -348,7 +369,6 @@ def _write_batch(run: Run, batch: Batch) -> None:
             bulk_insert(conn, Rom, batch.roms, chunk=100)
             bulk_insert(conn, RomFile, batch.files)
             bulk_insert(conn, TrackMeta, batch.tracks)
-            bulk_insert(conn, RomUser, batch.rom_users)
             bulk_insert(conn, Save, batch.saves)
             bulk_insert(conn, State, batch.states)
             bulk_insert(conn, Screenshot, batch.screenshots)
@@ -360,7 +380,7 @@ def _write_batch(run: Run, batch: Batch) -> None:
     run.counts["roms"] += len(batch.roms)
     run.counts["rom_files"] += len(batch.files)
     run.counts["track_meta"] += len(batch.tracks)
-    run.counts["rom_user"] += len(batch.rom_users)
+    run.rom_users += batch.rom_users
     run.counts["saves"] += len(batch.saves)
     run.counts["states"] += len(batch.states)
     run.counts["screenshots"] += len(batch.screenshots)
@@ -376,8 +396,25 @@ def _seed_social(run: Run, people: People, rom_ids: range) -> None:
     smart = smart_collection_rows(rng, ids, args.collections, people.ids, rom_ids, now)
     syncs = sync_session_rows(rng, ids, people.devices, now)
     plays = play_session_rows(
-        rng, ids, args.play_sessions, people.ids, people.devices, rom_ids, now
+        rng,
+        ids,
+        args.play_sessions,
+        people.ids,
+        people.devices,
+        rom_ids,
+        now,
     )
+    for persona in people.personas:
+        if persona["username"].startswith("regular_"):
+            plays += regular_session_rows(
+                random.Random(f"regular {args.seed}"),  # nosec B311 - fake data
+                ids,
+                persona["id"],
+                args.regular_sessions,
+                rom_ids,
+                now,
+            )
+    record_plays(ids, run.rom_users, plays)
 
     if not args.dry_run:
         with sync_engine.begin() as conn:
@@ -385,6 +422,7 @@ def _seed_social(run: Run, people: People, rom_ids: range) -> None:
             bulk_insert(conn, CollectionRom, members)
             bulk_insert(conn, SmartCollection, smart)
             bulk_insert(conn, SyncSession, syncs)
+            bulk_insert(conn, RomUser, run.rom_users)
             bulk_insert(conn, PlaySession, plays)
             if run.postgresql:
                 advance_sequences(conn)
@@ -393,6 +431,7 @@ def _seed_social(run: Run, people: People, rom_ids: range) -> None:
     run.counts["smart_collections"] = len(smart)
     run.counts["sync_sessions"] = len(syncs)
     run.counts["play_sessions"] = len(plays)
+    run.counts["rom_user"] = len(run.rom_users)
 
 
 def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> int:
@@ -414,6 +453,10 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
     postgresql = is_postgresql(sync_engine)
     with step("reading the existing rows" + (" and wiping" if args.wipe else "")):
         starts = _first_ids(args, postgresql)
+    facts = {"seed": args.seed, "roms": args.roms}
+    if not args.dry_run:
+        with step("marking the seed as started"), sync_engine.begin() as conn:
+            marker_id = marker.start(conn, facts)
     counts = {name: 0 for name in ID_TABLES}
     counts.update(
         {"devices": 0, "collections_roms": 0, "device_save_sync": 0, "track_meta": 0}
@@ -497,6 +540,10 @@ def _seed(args: argparse.Namespace, image_pool: ProcessPoolExecutor | None) -> i
                 file=sys.stderr,
             )
 
+    if not args.dry_run:
+        with step("marking the seed as finished"), sync_engine.begin() as conn:
+            marker.finish(conn, marker_id, facts)
+
     _report(run, people, time.time() - t0, images_written)
     return 0
 
@@ -515,7 +562,9 @@ def _report(run: Run, people: People, elapsed: float, images_written: int) -> No
             "and the password passed via --password (default: 'password')."
         )
         for row in people.personas:
-            print(f"  {row['username']}: {PERSONAS[row['username'].split('_')[0]]}")
+            print(
+                f"  {row['username']}: {PERSONAS[row['username'].split('_')[0]].about}"
+            )
     print(f"\nWhat was seeded and how to use it: {DOCS}")
 
 

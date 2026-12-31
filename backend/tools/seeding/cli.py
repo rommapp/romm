@@ -65,6 +65,12 @@ def build_parser() -> Parser:
         help="Play sessions (default: 1000)",
     )
     size.add_argument(
+        "--regular-sessions",
+        type=int,
+        default=500,
+        help="Play sessions of the regular persona, over 5 years (default: 500)",
+    )
+    size.add_argument(
         "--soundtrack-share",
         type=float,
         default=0.08,
@@ -153,6 +159,11 @@ def build_parser() -> Parser:
         "--dry-run", action="store_true", help="Build everything, write nothing"
     )
     run.add_argument(
+        "--check",
+        action="store_true",
+        help="Say whether the last seed finished, and write nothing",
+    )
+    run.add_argument(
         "--seed",
         type=int,
         default=1337,
@@ -181,6 +192,7 @@ def parse_args() -> argparse.Namespace:
         "users": 1,
         "collections": 0,
         "play_sessions": 0,
+        "regular_sessions": 0,
         "tracks_per_soundtrack": 3,
         "batch_size": 1,
         "image_limit": 0,

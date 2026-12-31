@@ -216,7 +216,7 @@ Seeding gives developers and agents a library to build, test and benchmark again
 - Browse a gallery that's lumpy like a real one: odd cover shapes (`--image-fidelity 2`), a few giant platforms and a long tail.
 - Poke through saves, states, save channels and memory cards (all fake, so don't try to boot one).
 - Listen to test soundtracks, including a Mario Kart themed Amen Break.
-- See what an age-limited user sees (`child_N`).
+- Log in as a kind of person: an admin (`parent_N`), an age-limited user (`child_N`) or someone with years of play (`regular_N`).
 - Stress queries and scans, and turn up `--roms` when you want it big.
 
 The seeder writes to the database and folders your `.env` names, and `--wipe` empties tables, so point them at something you can throw away. Seriously, it is intended to be for testing, so don't point it at anything with a name and face.
@@ -230,6 +230,8 @@ uv run tools/generate_test_data.py --wipe --roms 500
 ```
 
 `--help` is the complete reference. Log in as `admin_1` with the password `password`.
+
+A seed that was cut off leaves a partial library. `--check` says whether the last one finished. To benchmark a long play history, pass `--regular-sessions 100000`.
 
 When the seeder finishes, it prints a `branching saves` address. Open it, switch to the timeline view, and watch one playthrough fork. Who uses the flair to burn the bridge? Where did they make their first mistake?\*
 
