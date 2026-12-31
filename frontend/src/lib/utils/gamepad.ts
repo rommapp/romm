@@ -31,10 +31,7 @@ export function readRightStick(): { x: number; y: number } {
   return { x, y };
 }
 
-/**
- * Whether a key is the pad moving up or down. A closed popup field leaves it
- * unclaimed, or the pad could never move past the field.
- */
+/** Whether a key is the pad's up or down, which a closed popup field must leave unclaimed. */
 export function isPadVerticalMove(evt: KeyboardEvent): boolean {
   return (
     useInputModality().modality.value === "pad" &&

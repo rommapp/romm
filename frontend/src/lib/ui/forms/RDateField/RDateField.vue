@@ -431,9 +431,8 @@ function focusDayCell() {
 }
 
 // ── Field-level keyboard wiring ────────────────────────────────
-// On the closed field: Space / Enter / ArrowDown opens the popup, except that
-// a pad's down moves on to the next control. Tab behaves natively (moves to
-// next focusable). When open, the escape stack owns Escape.
+// A pad's down moves on to the next control instead of opening the popup. Once
+// it is open, the escape stack owns Escape.
 function onFieldKeydown(evt: KeyboardEvent) {
   if (props.disabled) return;
   if (isOpen.value || isPadVerticalMove(evt)) return;
