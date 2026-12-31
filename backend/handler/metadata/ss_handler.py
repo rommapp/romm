@@ -399,7 +399,8 @@ _SSMediaUrlKey = Literal[
     "video_normalized_url",
 ]
 
-# The field each ScreenScraper media type fills. Physical media is kept per disc.
+# The field each ScreenScraper media type fills.
+# `support-2D` is absent because physical media is kept per disc.
 _SS_MEDIA_URL_KEYS: Final[dict[str, _SSMediaUrlKey]] = {
     "bezel-16-9": "bezel_url",
     "box-2D": "box2d_url",

@@ -34,12 +34,13 @@ def record_media_paths(
     metadata: Mapping[str, object] | None,
     media_types: Iterable[MetadataMediaType],
 ) -> None:
-    """Set the path each wanted media file is stored at, beside its URL.
+    """Record where each media file the config asks for is stored, beside its URL.
 
     Args:
-        metadata: The provider's metadata, updated in place. Each `<type>_url`
-            gets a `<type>_path`, the same for every provider.
-        media_types: The types this provider's files are stored for.
+        metadata: The provider's metadata, updated in place with a
+            `<type>_path` for each `<type>_url` to download. The path
+            is the same whichever provider the file comes from.
+        media_types: The media types to store for this provider.
     """
     if not metadata:
         return

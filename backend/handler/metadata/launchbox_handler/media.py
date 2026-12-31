@@ -695,7 +695,7 @@ def build_launchbox_metadata(
 
 
 def record_launchbox_media_paths(rom: "Rom", metadata: LaunchboxMetadata) -> None:
-    """Set the path each wanted media file is stored at, beside its URL."""
+    """Record where each media file the config asks for is stored, beside its URL."""
     record_media_paths(
         rom, metadata, (*(art.media_type for art in BOX_ART), MetadataMediaType.VIDEO)
     )
