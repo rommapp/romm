@@ -167,7 +167,7 @@ def build_parser() -> Parser:
         "--seed",
         type=int,
         default=1337,
-        help="Same number, same library (default: 1337)",
+        help="The same number makes the same library (default: 1337)",
     )
     run.add_argument(
         "--password",
