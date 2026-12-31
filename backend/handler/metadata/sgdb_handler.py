@@ -269,12 +269,12 @@ class SGDBBaseHandler(MetadataHandler):
                 # Locked grids serve a DMCA takedown placeholder instead of the artwork.
                 if not cover.get("lock"):
                     game_covers.append(cover)
-        except (httpx2.HTTPStatusError, json.JSONDecodeError) as exc:
+        except (httpx2.HTTPError, TimeoutError, json.JSONDecodeError) as exc:
             # Without a usable cover yet, an unfinished list can't say there is none.
             if not any(cover["url"] for cover in game_covers):
                 raise
             log.warning(
-                f"Listed only some SteamGridDB covers for '{game_name}', since a later page failed: {exc}"
+                f"Listed only some SteamGridDB covers for '{game_name}', since a later page failed: {exc!r}"
             )
         if not game_covers:
             return CoverResult(name=game_name, resources=[])

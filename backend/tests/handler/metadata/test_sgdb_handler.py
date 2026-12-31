@@ -1,4 +1,5 @@
 import http
+import json
 from collections.abc import AsyncIterator, Collection
 from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, patch
@@ -141,20 +142,46 @@ class TestUnfinishedCoverList:
         return SGDBBaseHandler()
 
     @staticmethod
-    def _pages(first_page_grid: dict[str, Any]) -> AsyncMock:
+    def _pages(
+        first_page_grid: dict[str, Any], failure: Exception | None = None
+    ) -> AsyncMock:
         first_page = {"page": 0, "total": 75, "limit": 50}
-        failure = status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
+        failure = failure or status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
         return AsyncMock(
             side_effect=[{**first_page, "data": [first_page_grid] * 50}, failure]
         )
 
-    async def test_keeps_the_covers_already_listed(self, handler: SGDBBaseHandler):
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            status_error(http.HTTPStatus.TOO_MANY_REQUESTS),
+            TimeoutError(),
+            httpx2.ConnectError("down"),
+            json.JSONDecodeError("not JSON", "", 0),
+        ],
+        ids=["error-status", "timeout", "disconnected", "not-json"],
+    )
+    async def test_keeps_the_covers_already_listed(
+        self, handler: SGDBBaseHandler, failure: Exception
+    ):
         with patch.object(
-            handler.sgdb_service, "get_grids_for_game", self._pages(_make_grid())
+            handler.sgdb_service,
+            "get_grids_for_game",
+            self._pages(_make_grid(), failure),
         ):
             result = await handler._get_game_covers(game_id=1, game_name="Doom")
 
         assert len(result["resources"]) == 50
+
+    async def test_a_rejected_api_key_on_a_later_page_is_raised(
+        self, handler: SGDBBaseHandler
+    ):
+        pages = self._pages(_make_grid(), HTTPException(status_code=401))
+        with (
+            patch.object(handler.sgdb_service, "get_grids_for_game", pages),
+            pytest.raises(HTTPException),
+        ):
+            await handler._get_game_covers(game_id=1, game_name="Doom")
 
     @pytest.mark.parametrize("unusable", [{"lock": True}, {"url": ""}])
     async def test_without_a_usable_cover_a_scan_lookup_fails(
