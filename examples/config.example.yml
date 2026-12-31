@@ -159,7 +159,7 @@
 #       - en
 #       - fr
 #   # Media assets to download
-#   # Only used by Screenscraper and ES-DE gamelist.xml, unless noted
+#   # Each type is only available from some providers
 #   media:
 #     # Used as alternative cover art
 #     - box2d  # Normal cover art (always enabled)
@@ -172,7 +172,7 @@
 #     # Shown in the artwork gallery
 #     - title_screen  # Title screen
 #     - fanart  # User uploaded artwork
-#     - hero  # Wide banner from SteamGridDB, or from IGDB if SteamGridDB has none
+#     - hero  # Wide banner from SteamGridDB or IGDB
 #     # Bezel displayed around the emulatorjs window
 #     - bezel
 #     # Manual in PDF format
