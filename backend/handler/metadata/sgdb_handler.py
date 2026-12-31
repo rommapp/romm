@@ -107,7 +107,7 @@ class SGDBBaseHandler(MetadataHandler):
 
         covers: list[CoverResult] = []
         for game, result in zip(games, results, strict=True):
-            # A rejected API key fails every game, so it is reported instead.
+            # A rejected API key fails every game, so it is raised, not skipped.
             if isinstance(result, Exception) and not isinstance(result, HTTPException):
                 log.warning(
                     f"Failed to fetch SteamGridDB covers for '{game['name']}': {result}"
@@ -270,7 +270,7 @@ class SGDBBaseHandler(MetadataHandler):
                 if not cover.get("lock"):
                     game_covers.append(cover)
         except (httpx2.HTTPError, TimeoutError, json.JSONDecodeError) as exc:
-            # Without a usable cover yet, an unfinished list can't say there is none.
+            # With no usable cover so far, the missing pages could still hold one.
             if not any(cover["url"] for cover in game_covers):
                 raise
             log.warning(
