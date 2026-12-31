@@ -31,7 +31,7 @@ class PlaySession(BaseModel):
             "start_time",
             unique=True,
         ),
-        Index("ix_play_sessions_user_rom", "user_id", "rom_id"),
+        Index("ix_play_sessions_user_rom_duration", "user_id", "rom_id", "duration_ms"),
         Index("ix_play_sessions_user_time", "user_id", "start_time"),
         {"extend_existing": True},
     )

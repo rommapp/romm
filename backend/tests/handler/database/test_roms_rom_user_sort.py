@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from tests.factories import make_play_session, make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
@@ -572,7 +572,7 @@ class TestGroupedRepresentativeVisibility:
 
 
 class TestPlayTimeSort:
-    """`play_time_ms` is summed from play sessions, not stored on `rom_user`."""
+    """`play_time_ms` on `rom_user` follows the user's play sessions."""
 
     @pytest.fixture
     def played(
@@ -642,6 +642,26 @@ class TestPlayTimeSort:
                 ).with_only_columns(Rom.id)
                 with sync_session.begin() as session:
                     assert list(session.scalars(ids)) == expected
+
+    def test_the_stored_total_follows_added_and_deleted_sessions(
+        self, admin_user: User, played: dict[str, Rom]
+    ):
+        rom_id = played["long"].id
+
+        def stored_total() -> int | None:
+            with sync_session.begin() as session:
+                return session.scalar(
+                    select(RomUser.play_time_ms).filter_by(
+                        rom_id=rom_id, user_id=admin_user.id
+                    )
+                )
+
+        assert stored_total() == 7_000
+        first = db_play_session_handler.get_sessions(admin_user.id, rom_id=rom_id)[0]
+        assert db_play_session_handler.delete_session(
+            first.id, admin_user.id, UNRESTRICTED
+        )
+        assert stored_total() == 7_000 - first.duration_ms
 
     def test_each_user_reads_their_own_total(
         self, admin_user: User, viewer_user: User, played: dict[str, Rom]
