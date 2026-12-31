@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from tools import seed_images
-from tools.seed_images import (
+from tools.seeding.images import art as seed_images
+from tools.seeding.images.art import (
     CORNER_COLOURS,
     COVER_SIZES,
     GUIDE_BLACK,
