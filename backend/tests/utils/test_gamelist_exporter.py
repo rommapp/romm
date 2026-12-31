@@ -1286,6 +1286,64 @@ async def test_overwrite_replaces_screenshots(
     assert exported.read_bytes() == b"new screenshot"
 
 
+async def test_overwrite_removes_an_old_export_in_another_format(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, roms = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    old_export = platform_dir / "covers/Super Mario World (USA).png"
+    old_export.parent.mkdir(parents=True)
+    old_export.write_bytes(b"old cover")
+    _change_cover(exported_library, b"a jpg cover")
+    sync_platform_overrides(platform)
+    assert _box_front_override(roms[0]) is not None
+
+    await _export(platform)
+
+    assert not old_export.exists()
+    assert (platform_dir / EXPORTED_COVER).read_bytes() == b"a jpg cover"
+    assert _box_front_override(roms[0]) is None
+
+
+async def test_overwrite_keeps_the_export_when_the_old_name_differs_by_case(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    old_export = platform_dir / "covers/Super Mario World (USA).JPG"
+    old_export.parent.mkdir(parents=True)
+    old_export.write_bytes(b"old cover")
+    _change_cover(exported_library, b"a jpg cover")
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    # A case-insensitive disk holds both names as one file.
+    assert (platform_dir / EXPORTED_COVER).read_bytes() == b"a jpg cover"
+
+
+async def test_overwrite_keeps_another_format_a_rom_sharing_its_name_points_at(
+    platform_with_roms, exported_library, overwrite
+):
+    platform, _ = platform_with_roms
+    platform_dir = exported_library.platform_dir(platform)
+    make_rom(
+        platform,
+        "Super Mario World",
+        fs_stem="Super Mario World (USA)",
+        fs_extension="smc",
+    )
+    shared = platform_dir / "covers/Super Mario World (USA).png"
+    shared.parent.mkdir(parents=True)
+    shared.write_bytes(b"mine")
+    _change_cover(exported_library, b"a jpg cover")
+    sync_platform_overrides(platform)
+
+    await _export(platform)
+
+    assert shared.read_bytes() == b"mine"
+
+
 async def test_overwrite_keeps_the_upload_of_a_missing_rom_sharing_its_name(
     platform_with_roms, exported_library, overwrite
 ):

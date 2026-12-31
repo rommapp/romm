@@ -192,6 +192,27 @@ class GamelistExporter:
 
         return assets
 
+    def _superseded_files(
+        self, rom: Rom, asset_refs: dict[str, str], platform_dir: Path
+    ) -> set[Path]:
+        """The folder files whose export now sits beside them in another format.
+
+        ES-DE and RomM would still pick such a file by its extension.
+        """
+        superseded: set[Path] = set()
+        for override in rom.media_overrides:
+            ref = asset_refs.get(override.media_type.value)
+            if override.uploaded or ref is None:
+                continue
+            old = fs_platform_handler.base_path / override.file_path
+            exported = platform_dir / ref
+            if old.with_suffix("") != exported.with_suffix("") or not old.exists():
+                continue
+            # A case-insensitive disk can hold both names as one file.
+            if not old.samefile(exported):
+                superseded.add(old)
+        return superseded
+
     def _build_asset_refs(
         self,
         rom: Rom,
@@ -407,6 +428,8 @@ class GamelistExporter:
             if overwrite
             else None
         )
+        referenced_files: set[Path] = set()
+        superseded_files: set[Path] = set()
 
         count = 0
         for rom in roms:
@@ -423,6 +446,11 @@ class GamelistExporter:
                 rel_folder=rel_folder,
                 kept_files=kept_files,
             )
+            if overwrite and platform_dir is not None:
+                referenced_files |= {platform_dir / ref for ref in asset_refs.values()}
+                superseded_files |= self._superseded_files(
+                    rom, asset_refs, platform_dir
+                )
 
             game_element = self._create_game_element(
                 rom,
@@ -441,6 +469,12 @@ class GamelistExporter:
                 merge_existing_game(game_element, existing_game)
             root.append(game_element)
             count += 1
+
+        for path in superseded_files - referenced_files - (kept_files or set()):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as e:
+                log.warning(f"Failed to remove old export {path}: {e}")
 
         # A replaced file is a copy of RomM's own art, so its override is cleared.
         if overwrite:
