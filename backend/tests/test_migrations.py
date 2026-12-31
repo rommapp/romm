@@ -259,7 +259,7 @@ def _replay(connection: sa.Connection, filename: str) -> None:
 FACET_TRIGGERS_REVISION = "0175_ifdb_metadata.py"
 
 # The last revision to define the `rom_identity_keys` triggers.
-IDENTITY_TRIGGERS_REVISION = "0180_demoscene_identity_keys.py"
+IDENTITY_TRIGGERS_REVISION = "0181_demoscene_identity_keys.py"
 
 
 # None of these is touched by a later revision, so replaying one over the
@@ -1234,7 +1234,7 @@ def test_the_gog_identity_keys_revision_groups_a_platforms_copies(
 def test_the_demoscene_identity_keys_revision_groups_a_platforms_copies(
     platform: Platform, other_platform: Platform, field: str, provider: int
 ):
-    """0180 groups ROMs sharing a demoscene id, but not a 0, on one platform only."""
+    """0181 groups ROMs sharing a demoscene id, but not a 0, on one platform only."""
     migration = _load_migration(IDENTITY_TRIGGERS_REVISION)
     ids: dict[str, Any] = {field: 63}
     party = make_rom(platform, "Second Reality (party)", igdb_id=10, **ids)

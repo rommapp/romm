@@ -1,7 +1,7 @@
 """Group ROMs that share a Demozoo, Pouët or CSDb id on a platform as versions of one game
 
-Revision ID: 0180_demoscene_identity_keys
-Revises: 0179_drop_rom_user_note_columns
+Revision ID: 0181_demoscene_identity_keys
+Revises: 0180_sgdb_metadata
 Create Date: 2026-12-30 00:00:00.000000
 
 """
@@ -15,8 +15,8 @@ from utils.database import is_postgresql
 from utils.sibling_groups import sibling_groups
 
 # revision identifiers, used by Alembic.
-revision = "0180_demoscene_identity_keys"
-down_revision = "0179_drop_rom_user_note_columns"
+revision = "0181_demoscene_identity_keys"
+down_revision = "0180_sgdb_metadata"
 branch_labels = None
 depends_on = None
 
