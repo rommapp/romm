@@ -441,30 +441,6 @@ class TestSteamGridDBServiceUnit:
         assert mock_get.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_iter_grids_for_game_keeps_the_pages_before_a_failed_one(
-        self, service
-    ):
-        first_page = {
-            "page": 0,
-            "total": 75,
-            "limit": 50,
-            "data": [{"id": i} for i in range(50)],
-        }
-        failure = status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
-
-        with patch.object(
-            service, "get_grids_for_game", side_effect=[first_page, failure]
-        ):
-            grids = [grid async for grid in service.iter_grids_for_game(123)]
-        assert len(grids) == 50
-
-        with (
-            patch.object(service, "get_grids_for_game", side_effect=failure),
-            pytest.raises(httpx2.HTTPStatusError),
-        ):
-            [grid async for grid in service.iter_grids_for_game(123)]
-
-    @pytest.mark.asyncio
     async def test_iter_grids_for_game_empty_results(self, service):
         """Test iter_grids_for_game with no results."""
         mock_response = {"page": 0, "total": 0, "limit": 50, "data": []}

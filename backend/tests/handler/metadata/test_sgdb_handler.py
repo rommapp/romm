@@ -1,9 +1,12 @@
+import http
 from collections.abc import AsyncIterator, Collection
 from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, patch
 
+import httpx2
 import pytest
 from fastapi import HTTPException
+from tests.adapters.services.scripted_server import status_error
 
 from adapters.services.steamgriddb import SteamGridDBService
 from adapters.services.steamgriddb_types import (
@@ -122,6 +125,50 @@ class TestGetGameCoversMapping:
             result = await handler._get_game_covers(game_id=1, game_name="Test Game")
 
         assert result == CoverResult(name="Test Game", resources=[])
+
+
+class TestUnfinishedCoverList:
+    """A cover list that a failed page cuts short."""
+
+    @pytest.fixture
+    def handler(self, monkeypatch: pytest.MonkeyPatch) -> SGDBBaseHandler:
+        monkeypatch.setattr(sgdb_handler, "STEAMGRIDDB_API_KEY", "key")
+        return SGDBBaseHandler()
+
+    @staticmethod
+    def _pages(first_page_grid: dict[str, Any]) -> AsyncMock:
+        first_page = {"page": 0, "total": 75, "limit": 50}
+        failure = status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
+        return AsyncMock(
+            side_effect=[{**first_page, "data": [first_page_grid] * 50}, failure]
+        )
+
+    async def test_keeps_the_covers_already_listed(self, handler: SGDBBaseHandler):
+        with patch.object(
+            handler.sgdb_service, "get_grids_for_game", self._pages(_make_grid())
+        ):
+            result = await handler._get_game_covers(game_id=1, game_name="Doom")
+
+        assert len(result["resources"]) == 50
+
+    @pytest.mark.parametrize("unusable", [{"lock": True}, {"url": ""}])
+    async def test_without_a_usable_cover_a_scan_lookup_fails(
+        self, handler: SGDBBaseHandler, unusable: dict[str, Any]
+    ):
+        with (
+            patch.object(
+                handler.sgdb_service,
+                "search_games",
+                AsyncMock(return_value=[_game(1, "Doom")]),
+            ),
+            patch.object(
+                handler.sgdb_service,
+                "get_grids_for_game",
+                self._pages(_make_grid(**unusable)),
+            ),
+            pytest.raises(httpx2.HTTPStatusError),
+        ):
+            await handler.get_details_by_names(["Doom"])
 
 
 class TestGetDetailsContentFilters:

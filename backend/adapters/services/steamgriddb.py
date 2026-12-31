@@ -165,25 +165,19 @@ class SteamGridDBService:
         offset = 0
 
         for page_number in itertools.count(start=0):
-            try:
-                response = await self.get_grids_for_game(
-                    game_id,
-                    styles=styles,
-                    dimensions=dimensions,
-                    mimes=mimes,
-                    types=types,
-                    any_of_tags=any_of_tags,
-                    is_nsfw=is_nsfw,
-                    is_humor=is_humor,
-                    is_epilepsy=is_epilepsy,
-                    limit=page_size,
-                    page_number=page_number,
-                )
-            except (httpx2.HTTPStatusError, json.JSONDecodeError):
-                # The pages already listed are still good without the later ones.
-                if page_number == 0:
-                    raise
-                break
+            response = await self.get_grids_for_game(
+                game_id,
+                styles=styles,
+                dimensions=dimensions,
+                mimes=mimes,
+                types=types,
+                any_of_tags=any_of_tags,
+                is_nsfw=is_nsfw,
+                is_humor=is_humor,
+                is_epilepsy=is_epilepsy,
+                limit=page_size,
+                page_number=page_number,
+            )
             results = response["data"]
             for result in results:
                 yield result

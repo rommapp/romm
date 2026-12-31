@@ -1,10 +1,17 @@
 import asyncio
+import json
 from typing import Final, Literal, NotRequired, TypedDict
 
+import httpx2
 from fastapi import HTTPException
 
 from adapters.services.steamgriddb import SteamGridDBService
-from adapters.services.steamgriddb_types import SGDBDimension, SGDBGame, SGDBType
+from adapters.services.steamgriddb_types import (
+    SGDBDimension,
+    SGDBGame,
+    SGDBGrid,
+    SGDBType,
+)
 from config import STEAMGRIDDB_API_KEY
 from logger.logger import log
 
@@ -175,8 +182,8 @@ class SGDBBaseHandler(MetadataHandler):
         is_humor: bool | Literal["any"] | None = None,
         is_epilepsy: bool | Literal["any"] | None = None,
     ) -> CoverResult:
-        game_covers = [
-            cover
+        game_covers: list[SGDBGrid] = []
+        try:
             async for cover in self.sgdb_service.iter_grids_for_game(
                 game_id=game_id,
                 dimensions=dimensions,
@@ -184,10 +191,17 @@ class SGDBBaseHandler(MetadataHandler):
                 is_nsfw=is_nsfw,
                 is_humor=is_humor,
                 is_epilepsy=is_epilepsy,
+            ):
+                # Locked grids serve a DMCA takedown placeholder instead of the artwork.
+                if not cover.get("lock"):
+                    game_covers.append(cover)
+        except (httpx2.HTTPStatusError, json.JSONDecodeError) as exc:
+            # Without a usable cover yet, an unfinished list can't say there is none.
+            if not any(cover["url"] for cover in game_covers):
+                raise
+            log.warning(
+                f"Listed only some SteamGridDB covers for '{game_name}', since a later page failed: {exc}"
             )
-            # Locked grids serve a DMCA takedown placeholder instead of the artwork.
-            if not cover.get("lock")
-        ]
         if not game_covers:
             return CoverResult(name=game_name, resources=[])
 
