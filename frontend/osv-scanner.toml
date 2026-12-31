@@ -1,9 +1,3 @@
-# Reached through workbox-build and js-beautify.
-[[IgnoredVulns]]
-id = "GHSA-w4g8-mp59-hhc3"
-effectiveUntil = 2027-01-15
-reason = "Dev-only callers never pass a custom childrenIgnored. Fixed in glob 15.0.14, which min-release-age holds until 2027-01-01."
-
 # openapi-typescript-codegen, run by `npm run generate` and `generate:branch`.
 [[IgnoredVulns]]
 id = "GHSA-3pr5-x7xf-mg4g"
