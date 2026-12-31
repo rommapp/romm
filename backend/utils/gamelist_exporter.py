@@ -206,8 +206,8 @@ class GamelistExporter:
         For local exports, returns relative paths like ``./covers/<rom>.jpg``,
         mirroring ``rel_folder`` so two identically named roms keep their own media,
         and, if ``platform_dir`` is provided, copies the source files into place.
-        A file already there is kept, unless ``kept_files`` is given and lacks it. Each
-        placed file joins ``kept_files``, so a rom sharing its name doesn't replace it.
+        Without ``kept_files``, files already there are kept. With it, only the files it
+        lists are, and each placed file is added so a rom sharing its name keeps it.
 
         For non-local exports, returns absolute URLs built from ``request.base_url``.
         """

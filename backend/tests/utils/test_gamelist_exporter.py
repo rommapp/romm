@@ -1161,6 +1161,17 @@ def _change_cover(library: IsolatedFilesystem, content: bytes) -> None:
     library.write_resource(COVER, content)
 
 
+def _make_twin(platform: Platform, cover: str) -> Rom:
+    """A second rom whose exported media files take the same names."""
+    return make_rom(
+        platform,
+        "Super Mario World",
+        fs_stem="Super Mario World (USA)",
+        fs_extension="smc",
+        path_cover_l=cover,
+    )
+
+
 def _box_front_override(rom: Rom) -> RomMediaOverride | None:
     return db_rom_media_override_handler.get_override(rom.id, MetadataMediaType.BOX2D)
 
@@ -1207,13 +1218,7 @@ async def test_overwrite_keeps_an_upload_even_for_a_rom_sharing_its_name(
 ):
     platform, roms = platform_with_roms
     _change_cover(exported_library, b"scraped cover")
-    twin = make_rom(
-        platform,
-        "Super Mario World",
-        fs_stem="Super Mario World (USA)",
-        fs_extension="smc",
-        path_cover_l=COVER,
-    )
+    twin = _make_twin(platform, COVER)
     await store_override(
         platform, roms[0], MetadataMediaType.BOX2D, io.BytesIO(b"mine"), "mine.jpg"
     )
@@ -1233,13 +1238,7 @@ async def test_overwrite_lets_the_first_of_two_roms_sharing_a_name_keep_the_file
     platform, _ = platform_with_roms
     _change_cover(exported_library, b"first cover")
     exported_library.write_resource("snes/covers/twin.jpg", b"the twin's cover")
-    make_rom(
-        platform,
-        "Super Mario World",
-        fs_stem="Super Mario World (USA)",
-        fs_extension="smc",
-        path_cover_l="snes/covers/twin.jpg",
-    )
+    _make_twin(platform, "snes/covers/twin.jpg")
 
     await _export(platform)
     exported = exported_library.platform_dir(platform) / EXPORTED_COVER
@@ -1296,13 +1295,7 @@ async def test_overwrite_keeps_the_upload_of_a_missing_rom_sharing_its_name(
         platform, roms[0], MetadataMediaType.BOX2D, io.BytesIO(b"mine"), "mine.jpg"
     )
     db_rom_handler.update_rom(roms[0].id, {"missing_from_fs": True})
-    make_rom(
-        platform,
-        "Super Mario World",
-        fs_stem="Super Mario World (USA)",
-        fs_extension="smc",
-        path_cover_l=COVER,
-    )
+    _make_twin(platform, COVER)
     sync_platform_overrides(platform)
 
     await _export(platform)

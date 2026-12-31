@@ -255,8 +255,8 @@ def sync_platform_overrides(
             file_path=folder_file.path,
             file_size_bytes=folder_file.size_bytes,
             last_modified=folder_file.last_modified,
-            # Moving a library or a rom can change an upload's mtime or path, which
-            # doesn't make it a file the user dropped in.
+            # Moving a library or a rom can change an upload's mtime or path, so
+            # it stays an upload while its size is the same.
             uploaded=(
                 recorded is not None
                 and recorded.uploaded
