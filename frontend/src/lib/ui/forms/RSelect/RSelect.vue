@@ -41,6 +41,7 @@ import { useInputModality } from "@/lib/composables/useInputModality";
 import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
 import { TONE_MAP } from "@/lib/style/tokenMaps";
 import { focusFromInput, shouldAutofocusSearch } from "@/lib/utils/autofocus";
+import { isPadVerticalMove } from "@/lib/utils/gamepad";
 import RDivider from "../../primitives/RDivider/RDivider.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RProgressCircular from "../../primitives/RProgressCircular/RProgressCircular.vue";
@@ -873,6 +874,7 @@ function scrollActiveIntoView() {
 
 function onActivatorKey(evt: KeyboardEvent) {
   if (props.disabled || props.readonly) return;
+  if (!isOpen.value && isPadVerticalMove(evt)) return;
   // Within a typing burst a space continues the query ("game boy").
   if (evt.key === " " && typeBuffer && !props.searchable) {
     evt.preventDefault();

@@ -25,6 +25,7 @@ There are no `/console/*` routes: the universal input system replaced console mo
 Handlers coordinate through `preventDefault`. **Claim a key you handle; leave alone a key you don't.**
 
 - Arrow keys a widget uses itself (a listbox, a slider, a grid moving inside its bounds) must be claimed, or `useSpatialNav` moves focus too. A grid leaves the key unclaimed at its edge so spatial nav carries focus to the next region.
+- A closed popup field (`RSelect`, `RDateField`, `RComboboxField`) opens on a keyboard's ArrowDown but leaves the pad's up and down unclaimed (`isPadVerticalMove`), or the pad could never move past it. On a pad, A opens the first two and focus opens the combobox.
 - Escape: claim it only while your surface is the one Escape belongs to (an open panel, an active selection, or a blocking dialog that ignores the key). An unclaimed Escape from pad B navigates back, so an idle widget that claims it traps the user on the page.
 - `isPadEvent(e)` tells a synthetic pad key from a real one, for the rare handler that must differ (caret stepping).
 

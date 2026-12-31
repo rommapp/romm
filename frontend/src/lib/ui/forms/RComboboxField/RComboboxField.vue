@@ -33,6 +33,7 @@ import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
 import RIcon from "@/lib/ui/primitives/RIcon/RIcon.vue";
 import RTag from "@/lib/ui/primitives/RTag/RTag.vue";
 import { focusFromInput } from "@/lib/utils/autofocus";
+import { isPadVerticalMove } from "@/lib/utils/gamepad";
 import { useRFormRegistration } from "../RForm/context";
 
 defineOptions({ inheritAttrs: false });
@@ -248,6 +249,7 @@ function onInput(e: Event) {
 }
 
 function onKeyDown(e: KeyboardEvent) {
+  if (!panelOpen.value && isPadVerticalMove(e)) return;
   switch (e.key) {
     case "Enter": {
       e.preventDefault();

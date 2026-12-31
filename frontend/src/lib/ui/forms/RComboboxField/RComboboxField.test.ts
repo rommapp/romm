@@ -1,6 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
+import { useInputModality } from "@/lib/composables/useInputModality";
 import {
   type EscapableEntry,
   popEscapable,
@@ -207,6 +208,43 @@ describe("RComboboxField combobox semantics", () => {
 
     expect(input.attributes("role")).toBeUndefined();
     expect(input.attributes("aria-expanded")).toBeUndefined();
+    wrapper.unmount();
+  });
+});
+
+describe("RComboboxField closed, by arrow key", () => {
+  const { setModality } = useInputModality();
+
+  afterEach(() => {
+    setModality("mouse");
+    document.body.innerHTML = "";
+  });
+
+  function pressDown(el: Element): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    });
+    el.dispatchEvent(event);
+    return event;
+  }
+
+  it.each([
+    ["key", true],
+    ["pad", false],
+  ] as const)("on %s input, opens: %s", async (modality, opens) => {
+    setModality(modality);
+    const wrapper = mount(RComboboxField, {
+      props: { modelValue: [], items: ["rpg", "racing"] },
+      attachTo: document.body,
+    });
+    const field = wrapper.get("input");
+
+    expect(pressDown(field.element).defaultPrevented).toBe(opens);
+    await nextTick();
+
+    expect(field.attributes("aria-expanded")).toBe(String(opens));
     wrapper.unmount();
   });
 });
