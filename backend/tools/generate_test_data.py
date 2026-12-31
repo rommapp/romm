@@ -132,23 +132,23 @@ from models.sync_session import SyncSession  # noqa: E402
 from models.user import User  # noqa: E402
 from utils.database import is_postgresql  # noqa: E402
 
-ID_TABLES = (
-    "platforms",
-    "users",
-    "firmware",
-    "roms",
-    "rom_files",
-    "saves",
-    "states",
-    "screenshots",
-    "rom_notes",
-    "rom_user",
-    "collections",
-    "smart_collections",
-    "sync_sessions",
-    "play_sessions",
-    "client_tokens",
-)
+ID_TABLES = {
+    "platforms": Platform,
+    "users": User,
+    "firmware": Firmware,
+    "roms": Rom,
+    "rom_files": RomFile,
+    "saves": Save,
+    "states": State,
+    "screenshots": Screenshot,
+    "rom_notes": RomNote,
+    "rom_user": RomUser,
+    "collections": Collection,
+    "smart_collections": SmartCollection,
+    "sync_sessions": SyncSession,
+    "play_sessions": PlaySession,
+    "client_tokens": ClientToken,
+}
 
 
 @dataclass
