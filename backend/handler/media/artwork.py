@@ -55,7 +55,7 @@ ARTWORK_SLOTS: Final[dict[str, tuple[ProviderMedia, ...]]] = {
     "video_normalized": _chain((_SS, _T.VIDEO_NORMALIZED)),
 }
 
-# A slot nothing fills shows the file of this earlier slot, which keeps its own.
+# When nothing fills a slot, it shows the same file as the earlier slot named here.
 SLOT_FALLBACKS: Final[dict[str, str]] = {"hero": "fanart"}
 
 # Per-disc art listed after the slot, from these sources only.

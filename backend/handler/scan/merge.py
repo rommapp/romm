@@ -304,7 +304,7 @@ def build_metadata_handlers(
 
 def metadata_column(source: MetadataSource) -> str | None:
     """The rom column holding the source's metadata, or None when it stores none."""
-    # SteamGridDB's rule names no column, since its id alone is a match.
+    # SteamGridDB's rule names no column, since its id alone counts as a match.
     if source == MetadataSource.SGDB:
         return "sgdb_metadata"
     rule = RESCAN_RULES.get(source)
@@ -655,7 +655,7 @@ def apply_sgdb_match(
     if "sgdb_metadata" in sgdb_rom:
         rom_attrs["sgdb_metadata"] = sgdb_rom["sgdb_metadata"]
     else:
-        # The hero request failed, so the same game keeps what it had.
+        # The hero request failed, so keep the stored hero if the game is the same.
         same_game = rom.sgdb_id == sgdb_rom["sgdb_id"]
         rom_attrs["sgdb_metadata"] = (rom.sgdb_metadata or {}) if same_game else {}
 

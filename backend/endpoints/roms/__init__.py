@@ -2292,7 +2292,7 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
 
 
 async def _refetch_sgdb(rom: Rom, sgdb_id: Any) -> Mapping[str, object]:
-    # Its cover is left out, since the edit posts the one the user picked.
+    # The match's cover is left out, since the edit posts the one the user picked.
     metadata = await meta_sgdb_handler.get_metadata(rom, sgdb_id)
     return {"sgdb_id": sgdb_id, "sgdb_metadata": metadata or {}}
 

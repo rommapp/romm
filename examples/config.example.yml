@@ -172,7 +172,7 @@
 #     # Shown in the artwork gallery
 #     - title_screen  # Title screen
 #     - fanart  # User uploaded artwork
-#     - hero  # Wide banner artwork from SteamGridDB, or IGDB when it has none (falls back to fanart)
+#     - hero  # Wide banner from SteamGridDB, or from IGDB if SteamGridDB has none (falls back to fanart)
 #     # Bezel displayed around the emulatorjs window
 #     - bezel
 #     # Manual in PDF format

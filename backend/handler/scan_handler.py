@@ -591,7 +591,7 @@ async def scan_rom(
         MetadataSource.SGDB, sgdb_result, SGDBRom(sgdb_id=None)
     )
 
-    # Resolving this late means missing the reset above, so clear its match here.
+    # SteamGridDB resolves after the reset above, so clear its match here.
     if is_complete_rescan and MetadataSource.SGDB in lookups.attempted_sources:
         rom_attrs.update({"sgdb_id": None, "sgdb_metadata": {}})
 

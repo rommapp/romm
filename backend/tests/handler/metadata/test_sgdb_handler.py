@@ -507,7 +507,7 @@ class TestHeroes:
             "sgdb_metadata": BEST_HERO,
         }
 
-        # Another of the ROM's names that does find a cover still comes first.
+        # A match with a cover, found by another of the ROM's names, still comes first.
         fake.games[8] = _game(8, "Opposing Force")
         fake.searches["opposing force"] = [fake.games[8]]
         fake.grids[8] = [_make_grid(url="https://g/other.png")]

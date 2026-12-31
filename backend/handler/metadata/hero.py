@@ -1,4 +1,4 @@
-"""The wide hero banner a provider's metadata records, stored like any other scraped media."""
+"""The wide hero banner recorded in a provider's metadata and stored like other scraped media."""
 
 from typing import NotRequired, TypedDict
 

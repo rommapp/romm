@@ -47,7 +47,7 @@ class SGDBBaseHandler(MetadataHandler):
 
         Args:
             sgdb_id: The SteamGridDB game ID.
-            rom: The ROM the match is for, or None to leave its hero out.
+            rom: The ROM being matched. If left out, no hero is fetched.
         """
         if not self.is_enabled():
             return SGDBRom(sgdb_id=None)
@@ -110,7 +110,7 @@ class SGDBBaseHandler(MetadataHandler):
 
         Args:
             game_names: The names to search, in order.
-            rom: The ROM the match is for, or None to leave its hero out.
+            rom: The ROM being matched. If left out, no hero is fetched.
         """
         if not self.is_enabled():
             return SGDBRom(sgdb_id=None)
@@ -197,15 +197,16 @@ class SGDBBaseHandler(MetadataHandler):
         return result
 
     async def get_metadata(self, rom: Rom, sgdb_id: int) -> SGDBMetadata | None:
-        """The metadata to store for a match: its best hero, when heroes are downloaded.
+        """Get the metadata to store for a match, which holds the game's best hero.
 
         Returns:
-            The metadata, empty when the game has no hero, or None when the request failed.
+            The metadata, or None when the request failed. It is empty when heroes are
+            turned off or the game has none.
         """
         if not self.is_enabled() or not heroes_enabled():
             return SGDBMetadata()
 
-        # A failed hero request must not cost the match and cover already found.
+        # If the hero request fails, the match and cover already found are kept.
         try:
             heroes = await self.sgdb_service.get_heroes_for_game(
                 sgdb_id,
