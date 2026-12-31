@@ -30,6 +30,7 @@ from islands.snapshots.db import db_snapshot_handler
 from islands.snapshots.legacy.slots import sync_file
 from models.assets import Save, SaveShape
 from models.rom import Rom, RomFile
+from utils.disc_sets import loaded_file
 
 # Units that travel as an archive, which no core reads as its save file.
 _ARCHIVED_SHAPES: Final = frozenset({SaveShape.MULTI, SaveShape.FOLDER})
@@ -103,9 +104,12 @@ def _stored_game(
 def _content_file_name(
     rom: Rom, rom_file: RomFile | None, rom_files: Sequence[RomFile]
 ) -> str:
-    """`rom_file`'s name, or else that of the file the ROM's channels key to."""
+    """The name of the file an emulator loads for `rom_file`, or else for the file
+    the ROM's channels key to."""
     content_file = rom_file or sync_file(rom_files)
-    return content_file.file_name if content_file else rom.fs_name
+    if content_file is None:
+        return rom.fs_name
+    return loaded_file(content_file, rom_files).file_name
 
 
 def _channel_file(save: Save) -> RomFile | None:

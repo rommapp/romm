@@ -54,7 +54,12 @@ DISC_TAG_REGEX = re.compile(
 
 def disc_number(file: RomFile) -> int | None:
     """The disc a file's name claims to be (A counts as 1), or None."""
-    match = DISC_TAG_REGEX.search(file.file_name)
+    return disc_number_in(file.file_name)
+
+
+def disc_number_in(name: str) -> int | None:
+    """The number in a name's disc tag (A counts as 1), or None."""
+    match = DISC_TAG_REGEX.search(name)
     if not match:
         return None
     number, letter = match.groups()
@@ -179,14 +184,19 @@ def listing_playlist(disc: Path) -> str | None:
     return None
 
 
+def is_playlist(file: RomFile) -> bool:
+    """Whether the file is an .m3u playlist."""
+    return file.file_extension.lower() == "m3u"
+
+
 def has_playlist(files: Iterable[RomFile]) -> bool:
     """Whether any of the files is an .m3u playlist."""
-    return any(f.file_extension.lower() == "m3u" for f in files)
+    return any(is_playlist(f) for f in files)
 
 
 def _never_a_disc(file: RomFile) -> bool:
     return (
-        file.file_extension.lower() == "m3u"
+        is_playlist(file)
         or file.category in NON_DISC_CATEGORIES
         or is_patch_file_name(file.file_name)
     )

@@ -36,7 +36,7 @@ from adapters.services.sigil_restore import (
     restore_per_game,
 )
 from models.platform import Platform
-from models.rom import Rom
+from models.rom import Rom, RomFile
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 SEGACD_BLOCK = 64
@@ -743,6 +743,66 @@ async def test_a_sega_cart_save_restores_in_the_cores_form(
     assert restored == {"Game.srm": ram + padding}
 
 
+def pizza_boy_game(**cart_ram: int) -> SigilGame:
+    """A scanned Genesis game, read back from its stored columns."""
+    rom = Rom(
+        id=1,
+        fs_name="Game.md",
+        fs_path="genesis/roms",
+        platform=Platform(name="Genesis", slug=UPS.GENESIS, fs_slug="genesis"),
+    )
+    file = RomFile(
+        file_name="Game.md", file_path="genesis/roms", sigil_features=0, **cart_ram
+    )
+    game = SigilService.stored_game(rom, [file])
+    assert game is not None
+    return game
+
+
+@pytest.mark.asyncio
+async def test_a_genesis_save_is_packed_for_pizza_boy(binding):
+    game = pizza_boy_game(
+        genesis_ram_type=0xF820, genesis_ram_start=0x200001, genesis_ram_end=0x203FFF
+    )
+    ram = bytes(i % 251 for i in range(8 * 1024))
+    unit = b"".join(bytes([0xFF, byte]) for byte in ram)
+
+    restored = await restore_per_game(
+        unit, game, target("pizzaboysc_standalone", "Game.md")
+    )
+
+    assert restored == {"Game.sav": ram}
+
+
+@pytest.mark.asyncio
+async def test_a_genesis_save_for_pizza_boy_needs_the_carts_save_ram(binding):
+    with pytest.raises(SigilRefusal) as excinfo:
+        await restore_per_game(
+            b"\xff\x42" * (8 * 1024),
+            pizza_boy_game(),
+            target("pizzaboysc_standalone", "Game.md"),
+        )
+
+    assert excinfo.value.code is RefusalCode.INVALID_ARG
+    assert "recalculating its hashes" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_a_cart_pizza_boy_saves_another_way_is_unsupported(binding):
+    eeprom = pizza_boy_game(
+        genesis_ram_type=0xE840, genesis_ram_start=0x200001, genesis_ram_end=0x200001
+    )
+
+    with pytest.raises(SigilRefusal) as excinfo:
+        await restore_per_game(
+            b"\xff\x42" * (8 * 1024),
+            eeprom,
+            target("pizzaboysc_standalone", "Game.md"),
+        )
+
+    assert excinfo.value.code is RefusalCode.UNSUPPORTED_FORMAT
+
+
 @pytest.mark.asyncio
 async def test_a_segacd_volume_of_another_region_is_refused(binding, tmp_path: Path):
     game = lunar(binding)
@@ -959,9 +1019,42 @@ async def test_an_xbox_360_save_restores_under_the_profile_asked(binding):
     assert excinfo.value.code is RefusalCode.NO_TARGET
 
 
+@pytest.mark.asyncio
+async def test_a_ps4_save_restores_under_the_user_asked(binding):
+    """The save folder is the one the game names, which can be another release's id."""
+    game = rom_game(binding, UPS.PS4, "CUSA03173", "CUSA00207")
+    reload_zipfile()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("CUSA00207/SPRJ0005/userdata0000", b"save")
+    unit = out.getvalue()
+    player_one = RestoreTarget(
+        core="shadps4", options={}, profile="1000", content_path="eboot.bin"
+    )
+
+    restored = await restore_per_game(unit, game, player_one)
+
+    assert restored == {
+        "home/1000/savedata/CUSA00207/SPRJ0005/userdata0000": b"save",
+    }
+    for profile, code in (
+        (None, RefusalCode.NO_TARGET),
+        ("player1", RefusalCode.INVALID_ARG),
+    ):
+        with pytest.raises(SigilRefusal) as excinfo:
+            await restore_per_game(unit, game, replace(player_one, profile=profile))
+        assert excinfo.value.code is code
+
+
 @pytest.mark.parametrize(
     ("platform", "core"),
-    [("n64", "gopher64"), ("dreamcast", "redream"), ("xbox", "xbased")],
+    [
+        ("n64", "gopher64"),
+        ("dreamcast", "redream"),
+        ("xbox", "xbased"),
+        ("genesis", "pizzaboysc_standalone"),
+        ("ps4", "shadps4"),
+    ],
 )
 def test_layouts_list_the_standalone_emulator(binding, platform: str, core: str):
     assert core in {row.id for row in restore_layouts(platform)}

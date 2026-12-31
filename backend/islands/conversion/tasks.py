@@ -318,6 +318,24 @@ async def _move_to_outputs(rom: Rom, replaced: dict[Path, Path]) -> int:
     )
 
 
+def _move_channels_back(
+    rom: Rom, published: list[tuple[Path, Path, list[Path], RomFile]]
+) -> None:
+    """Move channels keyed to an output, whose row still exists, to its original."""
+    validate = fs_rom_handler.cached_path_validator()
+    originals = {final: rom_file for _, final, _, rom_file in published}
+    db_snapshot_handler.move_to_replacements(
+        rom.id,
+        {
+            FileKey.of_file(file): (FileKey.of_file(original),)
+            for file in db_rom_handler.rom_files_for_rom_id(rom.id)
+            if (original := originals.get(validate(file.full_path)))
+        },
+        {},
+        {},
+    )
+
+
 async def _restore(
     rom: Rom,
     published: list[tuple[Path, Path, list[Path], RomFile]],
@@ -342,6 +360,13 @@ async def _restore(
             final.unlink(missing_ok=True)
         except OSError as exc:
             log.warning(f"Could not remove {final}: {exc}")
+    # A refresh with the outputs on disk can move a set's channels onto one of them.
+    try:
+        _move_channels_back(rom, published)
+    except Exception as exc:
+        log.warning(
+            f"Could not move the save channels of {hl(rom.fs_name)} back: {exc}"
+        )
     try:
         if refreshed := db_rom_handler.get_rom(rom.id):
             await refresh_rom_files(refreshed)

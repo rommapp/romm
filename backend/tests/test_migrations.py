@@ -789,8 +789,11 @@ def test_the_save_channels_revision_reverses_and_replays():
     assert after == before
 
 
-def test_the_sigil_save_keys_revision_reverses_and_replays():
-    migration = _load_migration("0176_sigil_save_keys.py")
+@pytest.mark.parametrize(
+    "revision", ["0176_sigil_save_keys.py", "0182_sigil_cart_and_disc_fields.py"]
+)
+def test_a_sigil_column_revision_reverses_and_replays(revision: str):
+    migration = _load_migration(revision)
 
     with sync_engine.begin() as connection:
         before = _schema_of(connection, "rom_files")

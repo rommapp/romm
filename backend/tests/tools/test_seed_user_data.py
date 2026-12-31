@@ -474,8 +474,8 @@ def test_every_channel_is_found_by_its_game_file(monkeypatch, tmp_path):
     for channel in rows("channels"):
         file = files[channel["rom_id"]]
         key = FileKey(file["sha1_hash"], file["file_name"], file["file_size_bytes"])
-        found = db_snapshot_handler.get_channels_for_file(
-            channel["user_id"], channel["platform_id"], key
+        found = db_snapshot_handler.get_channels_for_files(
+            channel["user_id"], channel["platform_id"], [key]
         )
         assert channel["id"] in [match.id for match in found]
 

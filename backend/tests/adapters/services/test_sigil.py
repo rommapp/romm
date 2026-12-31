@@ -19,6 +19,12 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 
 N64_SHA256 = "5C" * 32
 XBOX_SIGNATURE_KEY = "00112233445566778899AABBCCDDEEFF"
+# Shining Force has 8 KiB of 8-bit RAM on the odd addresses.
+CART_RAM: dict[str, Any] = {
+    "genesis_ram_type": 0xF820,
+    "genesis_ram_start": 0x200001,
+    "genesis_ram_end": 0x203FFF,
+}
 
 
 class FakeSigilError(Exception):
@@ -74,6 +80,11 @@ def make_result(
     n64_gopher64_name: str = "",
     xbox_signature_key: str = "",
     header_title: str = "",
+    genesis_ram_type: int = 0,
+    genesis_ram_start: int = 0,
+    genesis_ram_end: int = 0,
+    disc_number: int = 0,
+    disc_count: int = 0,
 ) -> types.SimpleNamespace:
     return types.SimpleNamespace(
         title_id=title_id,
@@ -90,6 +101,11 @@ def make_result(
         n64_gopher64_name=n64_gopher64_name,
         xbox_signature_key=xbox_signature_key,
         header_title=header_title,
+        genesis_ram_type=genesis_ram_type,
+        genesis_ram_start=genesis_ram_start,
+        genesis_ram_end=genesis_ram_end,
+        disc_number=disc_number,
+        disc_count=disc_count,
     )
 
 
@@ -186,6 +202,59 @@ class TestSigilService:
 
         assert result is not None
         assert result.file_columns()["header_title"] == "STREET FIGHTER ALPHA3"
+
+    @pytest.mark.asyncio
+    async def test_stores_a_genesis_carts_save_ram(
+        self, service: SigilService, monkeypatch
+    ):
+        extract = Mock(return_value=make_result(title_id="", save_id="", **CART_RAM))
+        monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
+
+        result = await service.extract_title_id(UPS.GENESIS, "/roms/genesis/Game.md")
+
+        assert result is not None
+        columns = result.file_columns()
+        assert {column: columns[column] for column in CART_RAM} == CART_RAM
+        assert extract.call_args.kwargs["platform"] == "genesis"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("number", "count", "stored"),
+        [(2, 3, (2, 3)), (1, 0, (1, None)), (0, 0, (None, None))],
+        ids=["number and count", "number alone", "neither"],
+    )
+    async def test_stores_the_disc_number_a_header_gives(
+        self,
+        service: SigilService,
+        monkeypatch,
+        number: int,
+        count: int,
+        stored: tuple[int | None, int | None],
+    ):
+        extract = Mock(return_value=make_result(disc_number=number, disc_count=count))
+        monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
+
+        result = await service.extract_title_id(UPS.DC, "/roms/dc/Game.gdi")
+
+        assert result is not None
+        columns = result.file_columns()
+        assert (columns["disc_number"], columns["disc_count"]) == stored
+
+    @pytest.mark.asyncio
+    async def test_a_playlist_has_no_disc_number(
+        self, service: SigilService, monkeypatch, tmp_path: Path
+    ):
+        (tmp_path / "Game (Disc 1).chd").write_bytes(b"disc")
+        playlist = tmp_path / "Game.m3u"
+        playlist.write_text("Game (Disc 1).chd\n")
+        extract = Mock(return_value=make_result(disc_number=1, disc_count=2))
+        monkeypatch.setattr(sigil_adapter, "sigil", make_fake_sigil(extract))
+
+        result = await service.extract_title_id(UPS.DC, str(playlist))
+
+        assert result is not None
+        columns = result.file_columns()
+        assert (columns["disc_number"], columns["disc_count"]) == (None, None)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("slug", "sigil_slug"), [(UPS.GB, "gb"), (UPS.GBC, "gbc")])
@@ -470,15 +539,6 @@ def make_disc(
     )
 
 
-NO_N64 = {
-    "n64_header": "",
-    "n64_md5": "",
-    "n64_md5_n64": "",
-    "n64_sha256": "",
-    "n64_gopher64_name": "",
-}
-
-
 def persisted_kwargs(**kwargs: object) -> dict[str, object]:
     return kwargs
 
@@ -512,9 +572,6 @@ class TestStoredGame:
             "save_id": "SLUS-00892",
             "features": 1,
             "raw_serial": "SLUS_008.92",
-            "xbox_signature_key": "",
-            "header_title": "",
-            **NO_N64,
         }
         assert game.game_ids == (
             "SLUS-00892",
@@ -534,10 +591,6 @@ class TestStoredGame:
             "title_id": "SLUS-00892",
             "save_id": "",
             "features": 0,
-            "raw_serial": "",
-            "xbox_signature_key": "",
-            "header_title": "",
-            **NO_N64,
         }
         assert game.game_ids == ("SLUS-00892",)
 
@@ -585,9 +638,6 @@ class TestStoredGame:
             "title_id": "NTEA",
             "save_id": "NTEA",
             "features": 0,
-            "raw_serial": "",
-            "xbox_signature_key": "",
-            "header_title": "",
             **n64,
         }
 
@@ -744,6 +794,32 @@ class TestStoredGameAgainstTheBinding:
         assert isinstance(game.result, binding.SigilResult)
         assert (game.result.raw_serial, game.result.has_rtc) == ("SLUS_008.92", True)
 
+    def test_a_numbered_disc_rebuilds_a_real_sigil_result(self):
+        binding = pytest.importorskip("sigil")
+        files = [
+            make_disc("Game.gdi", "T-8111N", features=0, disc_number=1, disc_count=2)
+        ]
+
+        game = SigilService.stored_game(make_rom(UPS.DC, "T-8111N", "T-8111N"), files)
+
+        assert game is not None
+        assert game.result == binding.SigilResult.persisted(
+            "dreamcast", "T-8111N", "T-8111N", 0
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_genesis_carts_header_gives_its_save_ram(self, tmp_path: Path):
+        pytest.importorskip("sigil")
+        cart = tmp_path / "Game.md"
+        cart.write_bytes(genesis_cart(**CART_RAM))
+
+        result = await SigilService().extract_title_id(UPS.GENESIS, str(cart))
+
+        assert result is not None
+        assert result.title_id == ""
+        columns = result.file_columns()
+        assert {column: columns[column] for column in CART_RAM} == CART_RAM
+
     @pytest.mark.asyncio
     async def test_a_file_without_a_title_id_is_routine(
         self, tmp_path: Path, monkeypatch
@@ -803,7 +879,7 @@ class TestStoredGameAgainstTheBinding:
             tmp_path / "Game.zip",
             {
                 "app/PCSE00640/eboot.bin": bytes(64 * 1024),
-                "app/PCSE00640/sce_sys/param.sfo": vita_param_sfo("PCSE00640"),
+                "app/PCSE00640/sce_sys/param.sfo": param_sfo(TITLE_ID="PCSE00640"),
             },
         )
 
@@ -813,6 +889,23 @@ class TestStoredGameAgainstTheBinding:
         assert (result.title_id, result.save_target, result.usage) == (
             "PCSE00640",
             "PCSE00640",
+            "folder-exact",
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_ps4_game_reads_the_folder_its_saves_are_in(self, tmp_path: Path):
+        pytest.importorskip("sigil")
+        sfo = tmp_path / "param.sfo"
+        sfo.write_bytes(
+            param_sfo(TITLE_ID="CUSA03173", INSTALL_DIR_SAVEDATA="CUSA00207")
+        )
+
+        result = await SigilService().extract_title_id(UPS.PS4, str(sfo))
+
+        assert result is not None
+        assert (result.title_id, result.save_target, result.usage) == (
+            "CUSA03173",
+            "CUSA00207",
             "folder-exact",
         )
 
@@ -857,16 +950,21 @@ def write_zip(path: Path, members: dict[str, bytes]) -> Path:
     return path
 
 
-def vita_param_sfo(title_id: str) -> bytes:
-    """A PARAM.SFO holding only TITLE_ID."""
-    key = b"TITLE_ID\0"
-    value = title_id.encode() + b"\0"
-    key_table_offset = 20 + 16
+def param_sfo(**values: str) -> bytes:
+    """A PARAM.SFO holding `values`, whose keys it lists in order."""
+    keys = data = entries = b""
+    for key in sorted(values):
+        value = values[key].encode() + b"\0"
+        entries += struct.pack(
+            "<HHIII", len(keys), 0x0204, len(value), len(value), len(data)
+        )
+        keys += key.encode() + b"\0"
+        data += value
+    keys_at = 20 + len(entries)
     header = b"\0PSF" + struct.pack(
-        "<IIII", 0x0101, key_table_offset, key_table_offset + len(key), 1
+        "<IIII", 0x0101, keys_at, keys_at + len(keys), len(values)
     )
-    entry = struct.pack("<HHIII", 0, 0x0204, len(value), len(value), 0)
-    return header + entry + key + value
+    return header + entries + keys + data
 
 
 def game_boy_cart(cart_type: int) -> bytes:
@@ -877,6 +975,18 @@ def game_boy_cart(cart_type: int) -> bytes:
     for byte in rom[0x134:0x14D]:
         checksum = (checksum - byte - 1) & 0xFF
     rom[0x14D] = checksum
+    return bytes(rom)
+
+
+def genesis_cart(
+    genesis_ram_type: int, genesis_ram_start: int, genesis_ram_end: int
+) -> bytes:
+    """A Genesis ROM whose header describes this save RAM."""
+    rom = bytearray(1024)
+    rom[0x100:0x110] = b"SEGA GENESIS    "
+    rom[0x1B0:0x1BC] = struct.pack(
+        ">2sHII", b"RA", genesis_ram_type, genesis_ram_start, genesis_ram_end
+    )
     return bytes(rom)
 
 

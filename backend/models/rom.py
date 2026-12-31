@@ -417,6 +417,7 @@ class QuickScanFile(NamedTuple):
     title_id: str | None
     converto_read_at: datetime | None
     n64_sha256: str | None
+    sigil_features: int | None
 
 
 # Document-category files (manuals, walkthroughs) share one substrate: a
@@ -613,6 +614,19 @@ class RomFile(BaseModel):
         String(128),
         default=None,
         doc="The game's name in a Sega disc header, which tells apart games sharing a title id",
+    )
+    # A Genesis cart's save RAM as its header gives it, which Pizza Boy's saves
+    # depend on. The addresses are unsigned 32-bit, which Integer can't hold.
+    genesis_ram_type: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    genesis_ram_start: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    genesis_ram_end: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    disc_number: Mapped[int | None] = mapped_column(
+        default=None,
+        doc="Which disc of its set the file is, from 1, as the disc's own header says",
+    )
+    disc_count: Mapped[int | None] = mapped_column(
+        default=None,
+        doc="How many discs the set has, as the disc's own header says",
     )
     playlist_title_ids: Mapped[list[str] | None] = mapped_column(
         CustomJSON(),

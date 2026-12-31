@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from adapters.services.sigil import SigilGame
+from adapters.services.sigil import SigilGame, SigilService
 from adapters.services.sigil_restore import (
     RefusalCode,
     SigilRefusal,
@@ -86,6 +86,20 @@ async def test_a_refusal_about_the_target_passes(
     check_restore.side_effect = refusal
 
     await check(rom_on("n64"))
+
+
+@pytest.mark.asyncio
+async def test_a_pizza_boy_save_passes_before_the_roms_header_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    pytest.importorskip("sigil")
+    rom = rom_on("genesis")
+    game = SigilService.stored_game(rom, [])
+    monkeypatch.setattr(restore, "_stored_game", lambda rom: (game, []))
+
+    await check_native_unit(
+        rom, None, "pizzaboysc_standalone", b"\xff\x42" * 0x2000, "Game.sav"
+    )
 
 
 @pytest.mark.asyncio

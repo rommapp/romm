@@ -74,6 +74,7 @@ from islands.snapshots.queries import (
     link_channels_to_keys,
     link_channels_to_new_roms,
     move_channels,
+    move_channels_to_disc_one,
 )
 from logger.logger import log
 from models.assets import Save, Screenshot, State
@@ -1093,7 +1094,9 @@ class DBRomsHandler(DBBaseHandler):
             file_keys[rom.id] = [FileKey.of_file(row) for row in rows]
         session.flush()
 
-        link_channels_to_new_roms(session, roms[0].platform_id, file_keys)
+        if link_channels_to_new_roms(session, roms[0].platform_id, file_keys):
+            for rom, saved in stored:
+                move_channels_to_disc_one(session, rom.id, saved or [])
         # Fills the relationships of the rows above, which the session already holds.
         session.scalars(
             select(Rom)
@@ -3852,6 +3855,7 @@ class DBRomsHandler(DBBaseHandler):
             link_channels_to_keys(
                 session, rom_id, platform_id, [FileKey.of_file(f) for f in saved]
             )
+            move_channels_to_disc_one(session, rom_id, saved)
         return SyncedRomFiles(files=saved, orphaned_cover_paths=orphaned_cover_paths)
 
     @begin_session

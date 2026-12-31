@@ -7,13 +7,12 @@ from islands.snapshots.content.file_key import FileKey
 from models.assets import AUTOSAVE_SLOT, Save
 from models.channel import DEFAULT_CHANNEL_LABEL
 from models.rom import RomFile, RomFileCategory
-from utils.m3u import DESCRIPTOR_EXTENSIONS
+from utils.disc_sets import LOADER_EXTENSIONS, save_root
+from utils.m3u import is_playlist
 from utils.uploads import DATETIME_TAG_PATTERN
 
 # The slot names clients have used for the save a game makes on its own.
 DEFAULT_SLOTS: Final = frozenset({AUTOSAVE_SLOT, "default"})
-# The file an emulator loads from a multi-file disc set, ahead of its tracks.
-LOADER_EXTENSIONS: Final = DESCRIPTOR_EXTENSIONS | {"toc"}
 # Slots some clients used to file states as saves; they map to no channel.
 STATE_SLOT_PREFIX: Final = "state_"
 
@@ -58,14 +57,21 @@ def channel_files(files: Iterable[RomFile]) -> list[RomFile]:
 
 
 def sync_file(files: Iterable[RomFile]) -> RomFile | None:
-    """The file a ROM's channels key to: the one an emulator loads, such as a
-    `.cue`, or else the first by name."""
+    """The file a ROM's channels key to: disc 1 of a set, or else the file an
+    emulator loads, such as a `.cue`, or else the first by name."""
     games = sorted(channel_files(files), key=lambda f: f.file_name.lower())
     loaders = [
         f for f in games if f.file_name.rsplit(".", 1)[-1].lower() in LOADER_EXTENSIONS
     ]
     candidates = loaders or games
-    return candidates[0] if candidates else None
+    if not candidates:
+        return None
+    chosen = save_root(candidates[0], games)
+    if is_playlist(chosen):
+        # Nothing says which disc the playlist is for.
+        discs = [f for f in candidates if not is_playlist(f)]
+        return save_root(discs[0], games) if discs else chosen
+    return chosen
 
 
 def sync_key(files: Iterable[RomFile]) -> FileKey | None:

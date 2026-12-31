@@ -100,7 +100,8 @@ class ChannelSchema(BaseModel):
     owner_username: str
     current_snapshot_id: int | None
     rom_id: int | None
-    # The ROM file the channel is keyed to today, when the library still has it.
+    # The ROM file the channel belongs to, disc 1 for any file of a set, when the
+    # library still has it.
     rom_file_id: int | None
     created_at: UTCDatetime
     updated_at: UTCDatetime

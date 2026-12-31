@@ -366,24 +366,34 @@ async def test_a_serial_read_off_a_reused_row_is_persisted(
 
 
 @pytest.mark.parametrize(
-    "column",
-    ["n64_sha256", "n64_gopher64_name", "xbox_signature_key", "header_title"],
+    ("column", "value"),
+    [
+        ("n64_sha256", "0011AABB"),
+        ("n64_gopher64_name", "0011AABB"),
+        ("xbox_signature_key", "0011AABB"),
+        ("header_title", "0011AABB"),
+        ("genesis_ram_type", 0xF820),
+        ("genesis_ram_start", 0x200001),
+        ("genesis_ram_end", 0xFFFFFFFF),
+        ("disc_number", 1),
+        ("disc_count", 2),
+    ],
 )
 async def test_a_sigil_value_read_off_a_reused_row_is_persisted(
-    platform, admin_user, library, column: str
+    platform, admin_user, library, column: str, value: str | int
 ):
     rom = _folder_rom(platform, admin_user, library, {"game.bin": b"game"})
 
     async def read_key(*_args, **_kwargs) -> ParsedRomFiles:
         parsed = _unchanged_parse(rom, RomIdentity())
-        setattr(parsed.rom_files[0], column, "0011AABB")
+        setattr(parsed.rom_files[0], column, value)
         return parsed
 
     with patch.object(fs_rom_handler, "get_rom_files", read_key):
         result = await refresh_rom_files(rom)
 
     assert result.updated_files == 1
-    assert getattr(_files_by_name(rom.id)["game.bin"], column) == "0011AABB"
+    assert getattr(_files_by_name(rom.id)["game.bin"], column) == value
 
 
 async def test_a_read_that_confirms_a_reused_rows_title_id_is_persisted(
@@ -843,18 +853,69 @@ async def test_a_file_sigil_would_read_is_not_unchanged(
         extract_title_id.assert_not_awaited()
 
 
-async def test_an_n64_file_sigil_has_read_is_unchanged_without_a_title_id(
-    library, mocker, extract_title_id
+@pytest.mark.parametrize(
+    ("slug", "read"),
+    [
+        ("n64", {"n64_sha256": "digest"}),
+        # A cart whose header describes no save RAM.
+        ("genesis", {"sigil_features": 0}),
+    ],
+)
+async def test_a_cart_sigil_has_read_is_unchanged_without_a_title_id(
+    library, mocker, extract_title_id, slug: str, read: dict[str, str | int]
 ):
     mocker.patch.object(SigilService, "is_enabled", return_value=True)
-    rom = _flat_rom(make_platform("n64"), library)
-    assert not await _is_unchanged(rom, "n64")
-    _set_file(rom, "Game.bin", n64_sha256="digest")
+    rom = _flat_rom(make_platform(slug), library)
+    assert not await _is_unchanged(rom, slug)
+    _set_file(rom, "Game.bin", **read)
 
-    assert await _is_unchanged(rom, "n64")
+    assert await _is_unchanged(rom, slug)
 
     await _assert_refresh_writes_nothing(rom, mocker)
     extract_title_id.assert_not_awaited()
+
+
+async def test_a_ps4_folder_is_read_from_the_games_own_param_sfo(
+    admin_user, library, extract_title_id
+):
+    rom = _folder_rom(
+        make_platform("ps4"),
+        admin_user,
+        library,
+        {
+            "dlc/sce_sys/param.sfo": b"dlc",
+            "eboot.bin": b"elf",
+            "sce_sys/icon0.png": b"png",
+            "sce_sys/param.sfo": b"game",
+            "update/sce_sys/param.sfo": b"update",
+        },
+    )
+    extract_title_id.return_value = SigilExtractionResult(
+        title_id="CUSA03173", save_target="CUSA00207", usage="folder-exact"
+    )
+
+    await refresh_rom_files(rom)
+
+    extract_title_id.assert_awaited_once_with(
+        "ps4", str(library.resolve() / rom.fs_path / FOLDER / "sce_sys/param.sfo")
+    )
+    stored = _reload(rom.id)
+    assert (stored.title_id, stored.save_target) == ("CUSA03173", "CUSA00207")
+
+
+@pytest.mark.parametrize(
+    ("file_name", "is_read"), [("Game.zar", True), ("Game.pkg", False)]
+)
+async def test_a_quick_scan_reads_only_ps4_files_that_can_hold_an_id(
+    library, mocker, extract_title_id, file_name: str, is_read: bool
+):
+    mocker.patch.object(SigilService, "is_enabled", return_value=True)
+    rom = _flat_rom(make_platform("ps4"), library, file_name)
+
+    assert await _is_unchanged(rom, "ps4") is not is_read
+
+    await refresh_rom_files(_reload(rom.id))
+    assert extract_title_id.await_count == is_read
 
 
 async def test_a_file_rom_converto_has_not_read_is_not_unchanged(

@@ -72,12 +72,14 @@ from utils.archives import (
     read_tar_archive_files,
     read_zip_archive_files,
 )
+from utils.disc_sets import disc_one_title_id
 from utils.filesystem import (
     ARCHIVE_FORMAT_BY_SUFFIX,
     COMPRESSED_FILE_SUFFIXES,
     iter_files,
 )
 from utils.hashing import crc32_to_hex
+from utils.m3u import BASE_GAME_CATEGORIES, is_playlist
 from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.psn import CONTENT_ID_REGEX, read_pkg_content_id, read_rap_key
 from utils.release_types import TRANSLATION_TAG
@@ -436,6 +438,16 @@ def _may_hold_title_id(path: Path, category: RomFileCategory | None) -> bool:
     )
 
 
+def _may_hold_ps4_id(path: Path, category: RomFileCategory | None) -> bool:
+    """Whether sigil can read a PS4 game's id from this file.
+
+    An update or DLC has a param.sfo of its own, which can lack the game's save folder.
+    """
+    return category in BASE_GAME_CATEGORIES and (
+        path.name.lower() == "param.sfo" or path.suffix.lower() == ".zar"
+    )
+
+
 def _converto_may_read(
     path: Path,
     category: RomFileCategory | None,
@@ -453,11 +465,18 @@ class FileReadRules:
     """What a scan reads out of one platform's files."""
 
     cnfg: Config
+    platform_slug: str
     hashes: bool
     title_ids: bool
     sigil: bool
     converto: bool
     is_switch: bool
+
+    def _is_read_without_id(self, row: RomFile | QuickScanFile) -> bool:
+        """Whether sigil has already read this cart, so a missing title id is no reason to retry."""
+        return bool(row.n64_sha256) or (
+            self.platform_slug == UPS.GENESIS and row.sigil_features is not None
+        )
 
     def is_sigil_source(
         self,
@@ -470,7 +489,8 @@ class FileReadRules:
         return (
             self.sigil
             and _may_hold_title_id(path, category)
-            and not row.n64_sha256
+            and (self.platform_slug != UPS.PS4 or _may_hold_ps4_id(path, category))
+            and not self._is_read_without_id(row)
             and not (
                 self.is_switch
                 and switch.is_extracted_content(path.relative_to(rom_dir))
@@ -529,16 +549,21 @@ def _rom_level_identity(
     extractions: list[SigilExtractionResult],
     rom_files: list[RomFile],
     stored: RomIdentity,
+    disc_one_id: str | None = None,
 ) -> RomIdentity:
-    """The rom's identity: sigil's extraction (holding rom-converto's id where it read one), else rom-converto's file ids."""
+    """The rom's identity: sigil's extraction (holding rom-converto's id where it read one), else rom-converto's file ids.
+
+    Args:
+        disc_one_id: the title id of a set's disc 1, which names the game and its saves.
+    """
     is_switch = platform_slug in SWITCH_PLATFORM_SLUGS
     if extractions:
-        # Off Switch every disc of a set is read, and disc 1 names the game.
         chosen = next(
             (
                 e
                 for e in extractions
-                if is_switch and switch.is_base_title_id(e.title_id)
+                if (is_switch and switch.is_base_title_id(e.title_id))
+                or (disc_one_id and e.title_id == disc_one_id)
             ),
             extractions[0],
         )
@@ -873,6 +898,7 @@ class FSRomsHandler(FSHandler):
         """What to read out of a platform's files under this config."""
         return FileReadRules(
             cnfg=cnfg,
+            platform_slug=platform_slug,
             # Some platforms have no hash database to match against.
             hashes=calculate_hashes and platform_slug not in NON_HASHABLE_PLATFORMS,
             title_ids=extract_title_ids,
@@ -1403,15 +1429,17 @@ class FSRomsHandler(FSHandler):
             and rules.keeps_identity(rom, (s.rom_file for s in title_id_sources))
         )
         if not reuse_title_ids:
-            # A ROM is identified by its first disc. Switch reads every file for
-            # its content type; elsewhere only the rest of the first disc's set.
+            # Switch reads every file for its content type. Elsewhere only playlists
+            # and the first disc's set are read.
             first_disc: _TitleIdSource | None = None
             for source in sorted(title_id_sources, key=_TitleIdSource.order):
+                playlist = is_playlist(source.rom_file)
                 if first_disc is not None and not (
-                    is_switch or source.is_disc_of_set(first_disc)
+                    is_switch or playlist or source.is_disc_of_set(first_disc)
                 ):
                     continue
-                if await _extract_title_id(source) and first_disc is None:
+                read = await _extract_title_id(source)
+                if read and first_disc is None and not playlist:
                     first_disc = source
         # Only sigil settles a Switch file's content type, so a reused row keeps
         # the stored one unless this pass read a new one.
@@ -1458,6 +1486,11 @@ class FSRomsHandler(FSHandler):
                     sigil_extractions,
                     rom_files if rules.converto and rules.title_ids else [],
                     RomIdentity.from_rom(rom),
+                    (
+                        disc_one_title_id(sigil_extractions[0].title_id, rom_files)
+                        if sigil_extractions and not is_switch
+                        else None
+                    ),
                 )
             ),
             embed_candidates=embed_candidates,
