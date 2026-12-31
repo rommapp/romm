@@ -7,7 +7,7 @@ from tools.seeding.chance import Ids, rand_hex
 from tools.seeding.files import label, write_new
 
 from config.config_manager import config_manager as cm
-from models.base import compute_file_name_parts
+from models.base import with_file_name_parts
 
 
 def firmware_rows(
@@ -18,15 +18,11 @@ def firmware_rows(
         for _ in range(rng.randint(0, 4)):
             fid = ids.take("firmware")
             fname = f"{p['slug']}_bios_{rand_hex(rng, 2)}.bin"
-            parts = compute_file_name_parts(fname)
             rows.append(
                 {
                     "id": fid,
                     "platform_id": p["id"],
-                    "file_name": fname,
-                    "file_name_no_tags": parts.no_tags,
-                    "file_name_no_ext": parts.no_ext,
-                    "file_extension": parts.extension,
+                    **with_file_name_parts({"file_name": fname}),
                     "file_path": cm.get_config().firmware_structure.firmware_dir(
                         p["slug"]
                     ),

@@ -19,7 +19,7 @@ def collection_rows(
         cid = ids.take("collections")
         owner = rng.choice(user_ids)
         sample_n = rng.randint(10, min(500, len(rom_ids)))
-        members = rng.sample(list(rom_ids), k=sample_n)
+        members = rng.sample(rom_ids, k=sample_n)
         created = rand_past(rng, now)
         rows.append(
             {
@@ -60,7 +60,7 @@ def smart_collection_rows(
     for _ in range(max(1, count // 8)):
         sid = ids.take("smart_collections")
         sample_n = rng.randint(5, min(200, len(rom_ids)))
-        members = rng.sample(list(rom_ids), k=sample_n)
+        members = rng.sample(rom_ids, k=sample_n)
         genre = rng.choice(GENRES)
         rows.append(
             {

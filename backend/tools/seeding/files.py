@@ -1,4 +1,3 @@
-import hashlib
 import os
 import re
 from collections.abc import Callable
@@ -11,7 +10,8 @@ from tools.seeding.database import table
 from tools.seeding.images.art import picture
 from tools.seeding.library.tunes import track_audio
 
-from models.base import compute_file_name_parts
+from models.base import with_file_name_parts
+from utils.memory_cards import content_hash_of_bytes
 
 MARKER = "ROMM SEED FILE. Not a real file. Safe to delete."
 PREFIX = "SEED"
@@ -47,14 +47,14 @@ def write_shared(path: Path, content: bytes, written: dict[bytes, Path]) -> None
     write_new(path, content)
 
 
-def games_by_id(conn: Connection) -> dict[int, Any]:
+def games_by_id(conn: Connection, first_rom_id: int = 0) -> dict[int, Any]:
     roms, platforms = table("roms"), table("platforms")
     return {
         r.id: r
         for r in conn.execute(
-            select(
-                roms.c.id, roms.c.name, roms.c.missing_from_fs, platforms.c.slug
-            ).join_from(roms, platforms, roms.c.platform_id == platforms.c.id)
+            select(roms.c.id, roms.c.name, roms.c.missing_from_fs, platforms.c.slug)
+            .join_from(roms, platforms, roms.c.platform_id == platforms.c.id)
+            .where(roms.c.id >= first_rom_id)
         ).all()
     }
 
@@ -108,19 +108,15 @@ def label_assets(
 
     renames: list[dict[str, Any]] = []
     for row, file_name, content in zip(rows, names, contents, strict=True):
-        parts = compute_file_name_parts(file_name)
-        changes: dict[str, Any] = {
-            "file_name": file_name,
-            "file_name_no_tags": parts.no_tags,
-            "file_name_no_ext": parts.no_ext,
-            "file_extension": parts.extension,
-            "file_size_bytes": len(content),
-            "updated_at": row["updated_at"],
-        }
+        changes = with_file_name_parts(
+            {
+                "file_name": file_name,
+                "file_size_bytes": len(content),
+                "updated_at": row["updated_at"],
+            }
+        )
         if "content_hash" in source.c:
-            changes["content_hash"] = hashlib.md5(
-                content, usedforsecurity=False
-            ).hexdigest()
+            changes["content_hash"] = content_hash_of_bytes(content)
         renames.append({"row_id": row["id"], **changes})
         row.update(changes)
         if assets:
@@ -134,7 +130,7 @@ def game_files(conn: Connection, library: Path | None, first_rom_id: int) -> Non
     if not library:
         return
     files = table("rom_files")
-    games = games_by_id(conn)
+    games = games_by_id(conn, first_rom_id)
     tracks = table("track_meta")
     numbers = {
         row.rom_file_id: row.track

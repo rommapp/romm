@@ -10,7 +10,11 @@ def similar_roms(conn: Connection, insert: Insert, rom_ids: list[int]) -> None:
     known = table("rom_similarity")
     pairs -= {
         (row.rom_id, row.related_rom_id)
-        for row in conn.execute(select(known.c.rom_id, known.c.related_rom_id)).all()
+        for row in conn.execute(
+            select(known.c.rom_id, known.c.related_rom_id).where(
+                known.c.rom_id.in_(rom_ids[:200])
+            )
+        ).all()
     }
     insert(
         conn,

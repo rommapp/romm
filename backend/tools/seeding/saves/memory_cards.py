@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from pathlib import Path
 
@@ -7,9 +6,10 @@ from tools.seeding.database import Insert, next_id, table
 from tools.seeding.files import PREFIX, label, seed_name, write_new
 
 from handler.filesystem import fs_asset_handler
-from models.base import compute_file_name_parts
+from models.base import with_file_name_parts
 from models.container_adoption import AdoptionOutcome
 from models.user import User
+from utils.memory_cards import content_hash_of_bytes
 
 CARD_EMULATORS = ("pcsx2", "dolphin")
 
@@ -52,20 +52,14 @@ def memory_cards(
                     user_id=user_id,
                     emulator=emulator,
                 )
-                parts = compute_file_name_parts(name)
                 versions.append(
                     {
                         "id": version_id,
                         "memory_card_id": card_id,
-                        "file_name": name,
-                        "file_name_no_tags": parts.no_tags,
-                        "file_name_no_ext": parts.no_ext,
-                        "file_extension": parts.extension,
+                        **with_file_name_parts({"file_name": name}),
                         "file_path": folder,
                         "file_size_bytes": len(content),
-                        "content_hash": hashlib.md5(
-                            content, usedforsecurity=False
-                        ).hexdigest(),
+                        "content_hash": content_hash_of_bytes(content),
                         "missing_from_fs": False,
                     }
                 )

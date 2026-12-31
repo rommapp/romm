@@ -7,7 +7,7 @@ from tools.seeding.library.roms import Game
 
 from handler.filesystem import fs_asset_handler
 from models.assets import SaveFormat, SaveShape
-from models.base import compute_file_name_parts
+from models.base import with_file_name_parts
 from models.user import User
 
 EMULATORS = [
@@ -46,17 +46,13 @@ def save_rows(
         sid = ids.take("saves")
         emu = rng.choice(EMULATORS)
         name = f"{game.facts['title']}.{rng.choice(SAVE_EXTENSIONS)}"
-        parts = compute_file_name_parts(name)
         dev = rng.choice(devices) if devices else None
         saves.append(
             {
                 "id": sid,
                 "rom_id": game.id,
                 "user_id": user_id,
-                "file_name": name,
-                "file_name_no_tags": parts.no_tags,
-                "file_name_no_ext": parts.no_ext,
-                "file_extension": parts.extension,
+                **with_file_name_parts({"file_name": name}),
                 "file_path": fs_asset_handler.build_saves_file_path(
                     User(id=user_id), slug, game.id, emu
                 ),

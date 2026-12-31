@@ -41,7 +41,7 @@ from typing import Any
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from redis.exceptions import RedisError  # noqa: E402
-from sqlalchemy import event, func, select  # noqa: E402
+from sqlalchemy import event  # noqa: E402
 from sqlalchemy.exc import OperationalError, SQLAlchemyError  # noqa: E402
 from tools.seeding import marker, preflight  # noqa: E402
 from tools.seeding.chance import Ids  # noqa: E402
@@ -50,6 +50,7 @@ from tools.seeding.database import (  # noqa: E402
     advance_sequences,
     analyze,
     bulk_insert,
+    next_id,
     pin_utc_listener,
     wipe,
 )
@@ -131,23 +132,23 @@ from models.sync_session import SyncSession  # noqa: E402
 from models.user import User  # noqa: E402
 from utils.database import is_postgresql  # noqa: E402
 
-ID_TABLES = {
-    "platforms": Platform,
-    "users": User,
-    "firmware": Firmware,
-    "roms": Rom,
-    "rom_files": RomFile,
-    "saves": Save,
-    "states": State,
-    "screenshots": Screenshot,
-    "rom_notes": RomNote,
-    "rom_user": RomUser,
-    "collections": Collection,
-    "smart_collections": SmartCollection,
-    "sync_sessions": SyncSession,
-    "play_sessions": PlaySession,
-    "client_tokens": ClientToken,
-}
+ID_TABLES = (
+    "platforms",
+    "users",
+    "firmware",
+    "roms",
+    "rom_files",
+    "saves",
+    "states",
+    "screenshots",
+    "rom_notes",
+    "rom_user",
+    "collections",
+    "smart_collections",
+    "sync_sessions",
+    "play_sessions",
+    "client_tokens",
+)
 
 
 @dataclass
@@ -288,9 +289,8 @@ def _first_ids(args: argparse.Namespace, postgresql: bool) -> dict[str, int]:
         if args.wipe:
             wipe(conn, postgresql)
             conn.commit()
-        for name, model in ID_TABLES.items():
-            current = conn.execute(select(func.max(model.__table__.c.id))).scalar()
-            starts[name] = (current or 0) + 1
+        for name in ID_TABLES:
+            starts[name] = next_id(conn, name)
     return starts
 
 

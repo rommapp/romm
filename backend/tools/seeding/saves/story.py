@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -12,9 +11,10 @@ from tools.seeding.saves.shared import game_file_keys, save_entry
 from handler.filesystem import fs_asset_handler
 from islands.snapshots.content.manifest import snapshot_digest
 from models.assets import SaveFormat, SaveShape
-from models.base import compute_file_name_parts
+from models.base import with_file_name_parts
 from models.snapshot import SnapshotKind
 from models.user import User
+from utils.memory_cards import content_hash_of_bytes
 
 
 class Moment(NamedTuple):
@@ -135,7 +135,6 @@ def branching_story(
             slug(game.name or ""),
             slug(moment.choice),
         )
-        parts = compute_file_name_parts(file_name)
         content = label(
             file=file_name,
             kind="save",
@@ -146,7 +145,7 @@ def branching_story(
             user_id=user_id,
             choice=moment.choice,
         )
-        content_hash = hashlib.md5(content, usedforsecurity=False).hexdigest()
+        content_hash = content_hash_of_bytes(content)
         folder = fs_asset_handler.build_saves_file_path(
             User(id=user_id), game.slug, game.id, "retroarch"
         )
@@ -155,10 +154,7 @@ def branching_story(
             "rom_id": game.id,
             "user_id": user_id,
             "channel_id": channels[moment.channel],
-            "file_name": file_name,
-            "file_name_no_tags": parts.no_tags,
-            "file_name_no_ext": parts.no_ext,
-            "file_extension": parts.extension,
+            **with_file_name_parts({"file_name": file_name}),
             "file_path": folder,
             "file_size_bytes": len(content),
             "emulator": "retroarch",

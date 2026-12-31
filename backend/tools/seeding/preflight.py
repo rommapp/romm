@@ -4,10 +4,10 @@ from pathlib import Path
 
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
+from tools.seeding.database import table
 from tools.seeding.problems import SeedError
 
 from handler.database.base_handler import sync_engine
-from models.base import BaseModel
 
 ALEMBIC_FOLDER = Path(__file__).resolve().parents[2] / "alembic"
 
@@ -34,7 +34,7 @@ def database() -> None:
 
 
 def unused_devices(device_ids: list[str], seed: int) -> None:
-    devices = BaseModel.metadata.tables["devices"]
+    devices = table("devices")
     with sync_engine.connect() as conn:
         taken = conn.scalar(
             select(devices.c.id).where(devices.c.id.in_(device_ids)).limit(1)

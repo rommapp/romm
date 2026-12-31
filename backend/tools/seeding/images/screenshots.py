@@ -5,7 +5,7 @@ from tools.seeding.chance import Ids, rand_hex
 from tools.seeding.library.roms import Game
 
 from handler.filesystem import fs_asset_handler
-from models.base import compute_file_name_parts
+from models.base import with_file_name_parts
 from models.user import User
 
 
@@ -19,16 +19,12 @@ def screenshot_rows(
     for _ in range(rng.randint(1, 5)):
         scid = ids.take("screenshots")
         name = f"{game.facts['title']}-{rand_hex(rng, 3)}.png"
-        parts = compute_file_name_parts(name)
         rows.append(
             {
                 "id": scid,
                 "rom_id": game.id,
                 "user_id": user_id,
-                "file_name": name,
-                "file_name_no_tags": parts.no_tags,
-                "file_name_no_ext": parts.no_ext,
-                "file_extension": parts.extension,
+                **with_file_name_parts({"file_name": name}),
                 "file_path": fs_asset_handler.build_screenshots_file_path(
                     User(id=user_id), slug, game.id
                 ),
