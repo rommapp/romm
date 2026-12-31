@@ -192,8 +192,8 @@
 #       # Select a media type from the list above (eg. box2d, screenshot, etc.)
 #       thumbnail: box2d # Use as the <thumbnail> tag in the exported gamelist.xml
 #       image: screenshot  # Use as the <image> tag in the exported gamelist.xml
-#       # Replace exported media files that differ from RomM's, including files you put there
-#       # yourself. Artwork uploaded in RomM is kept.
+#       # Replace exported media files that differ from the current artwork, including files
+#       # you put there yourself, but keep artwork uploaded in the web UI.
 #       overwrite: false
 #   pegasus:
 #     export: false # Whether to export metadata.pegasus.txt for Pegasus (merged into an existing file)
