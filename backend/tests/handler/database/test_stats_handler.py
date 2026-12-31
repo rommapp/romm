@@ -8,7 +8,7 @@ through the normal handler and assert the breakdowns read the mirrored values.
 
 from tests.factories import make_platform, make_rom
 
-from handler.auth.rom_visibility import RomVisibilityFilter
+from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_stats_handler
 
 
@@ -20,7 +20,7 @@ class TestRegionBreakdown:
         make_rom(platform_a, "a2", regions=["USA"])
         make_rom(platform_b, "b1", regions=["Europe"])
 
-        breakdown = db_stats_handler.get_region_breakdown_by_platform()
+        breakdown = db_stats_handler.get_region_breakdown_by_platform(UNRESTRICTED)
 
         assert breakdown[platform_a.id] == [
             {"region": "USA", "count": 2},
@@ -32,7 +32,7 @@ class TestRegionBreakdown:
         platform = make_platform("platform_empty")
         make_rom(platform, "no_region", regions=[])
 
-        breakdown = db_stats_handler.get_region_breakdown_by_platform()
+        breakdown = db_stats_handler.get_region_breakdown_by_platform(UNRESTRICTED)
 
         assert platform.id not in breakdown
 
@@ -85,7 +85,7 @@ class TestMetadataCoverage:
         make_rom(platform_a, "a2", igdb_id=3)
         make_rom(platform_b, "b1", moby_id=5)
 
-        coverage = db_stats_handler.get_metadata_coverage_by_platform()
+        coverage = db_stats_handler.get_metadata_coverage_by_platform(UNRESTRICTED)
 
         assert {"source": "igdb", "matched": 2} in coverage[platform_a.id]
         assert {"source": "ss", "matched": 1} in coverage[platform_a.id]
@@ -96,7 +96,7 @@ class TestMetadataCoverage:
         platform = make_platform("platform_a")
         make_rom(platform, "a1", flashpoint_id="abc", libretro_id="snes")
 
-        coverage = db_stats_handler.get_metadata_coverage_by_platform()
+        coverage = db_stats_handler.get_metadata_coverage_by_platform(UNRESTRICTED)
 
         assert {"source": "flashpoint", "matched": 1} in coverage[platform.id]
         assert {"source": "libretro", "matched": 1} in coverage[platform.id]
@@ -107,7 +107,7 @@ class TestMetadataCoverage:
         make_rom(platform, "a1", igdb_id=0, libretro_id="")
         make_rom(platform, "a2", ss_id=4)
 
-        coverage = db_stats_handler.get_metadata_coverage_by_platform()
+        coverage = db_stats_handler.get_metadata_coverage_by_platform(UNRESTRICTED)
 
         assert coverage[platform.id] == [{"source": "ss", "matched": 1}]
 
@@ -115,7 +115,7 @@ class TestMetadataCoverage:
         platform = make_platform("platform_a")
         make_rom(platform, "a1", igdb_id=1)
 
-        coverage = db_stats_handler.get_metadata_coverage_by_platform()
+        coverage = db_stats_handler.get_metadata_coverage_by_platform(UNRESTRICTED)
 
         sources = {item["source"] for item in coverage[platform.id]}
         assert sources == {"igdb"}
