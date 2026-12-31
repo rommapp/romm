@@ -33,9 +33,10 @@ def finish(conn: Connection, marker_id: int, facts: dict[str, Any]) -> None:
 
 def latest(conn: Connection) -> dict[str, Any] | None:
     events = table("audit_events")
-    return conn.scalar(
+    facts: dict[str, Any] | None = conn.scalar(
         select(events.c.data)
         .where(events.c.actor_name == ACTOR)
         .order_by(events.c.id.desc())
         .limit(1)
     )
+    return facts
