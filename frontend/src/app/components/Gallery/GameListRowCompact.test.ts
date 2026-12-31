@@ -4,7 +4,7 @@ import { ref } from "vue";
 import storeGalleryRoms from "@/app/stores/galleryRoms";
 import storeGallerySelection from "@/app/stores/gallerySelection";
 import GameListRow from "./GameListRow.vue";
-import { ROM_USER, rom } from "./listRowFixture";
+import { ROM_USER, rom, SIBLING } from "./listRowFixture";
 
 vi.mock("vue-i18n");
 
@@ -169,5 +169,62 @@ describe("list row selection", () => {
     expect(row.get("a.game-list-row__name").attributes("href")).toBe(
       `/rom/${rom().id}`,
     );
+  });
+});
+
+describe("list row playtime", () => {
+  const HOUR_MS = 3_600_000;
+  const played = {
+    fs_name_no_ext: "Game (Korea)",
+    rom_user: { ...ROM_USER, play_time_ms: HOUR_MS },
+    sibling_roms: [
+      {
+        ...SIBLING,
+        fs_name_no_ext: "Game (Korea) (Rev 2)",
+        play_time_ms: 9 * HOUR_MS,
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    smAndDown.value = false;
+  });
+
+  async function mountPlayed(gallery: boolean) {
+    const wrapper = mount(GameListRow, {
+      props: gallery ? { position: 0 } : { rom: rom(played) },
+      global: {
+        stubs: {
+          GameActionButton: true,
+          GameCard: true,
+          PlatformIcon: true,
+          SiblingBadge: true,
+          RTooltip: { template: "<div class='tip'><slot /></div>" },
+        },
+      },
+    });
+    if (gallery) storeGalleryRoms().byPosition.set(0, rom(played));
+    await flushPromises();
+    return wrapper;
+  }
+
+  it("totals a grouped game's versions and lists each one", async () => {
+    const wrapper = await mountPlayed(true);
+
+    const cell = wrapper
+      .get(".game-list-row__versions")
+      .element.closest("[role='gridcell']");
+    expect(cell?.textContent?.trim()).toMatch(/^10h/);
+    expect(
+      wrapper.findAll(".game-list-row__versions span").map((el) => el.text()),
+    ).toEqual(["Game (Korea)", "1h", "Game (Korea) (Rev 2)", "9h"]);
+  });
+
+  it("shows one version's playtime where games aren't grouped", async () => {
+    const wrapper = await mountPlayed(false);
+
+    expect(wrapper.find(".game-list-row__versions").exists()).toBe(false);
+    expect(wrapper.text()).toContain("1h");
+    expect(wrapper.text()).not.toContain("10h");
   });
 });

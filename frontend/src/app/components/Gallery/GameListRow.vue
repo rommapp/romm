@@ -23,6 +23,7 @@ import PlatformIcon from "@/app/components/shared/PlatformIcon.vue";
 import { useBackgroundArtPreview } from "@/app/composables/useBackgroundArt";
 import { useGallerySelectionInput } from "@/app/composables/useGallerySelectionInput";
 import { useStaggeredEntrance } from "@/app/composables/useStaggeredEntrance";
+import { useUISettings } from "@/app/composables/useUISettings";
 import { useViewTransition } from "@/app/composables/useViewTransition";
 import storeCollections from "@/app/stores/collections";
 import storeGalleryRoms, { type SimpleRom } from "@/app/stores/galleryRoms";
@@ -109,6 +110,7 @@ const collectionsStore = storeCollections();
 const { morphTransition } = useViewTransition();
 const bgArt = useBackgroundArtPreview();
 const { locale, t } = useI18n();
+const { groupRoms } = useUISettings();
 
 const columns = computed(() => getListColumns(props.showPlatformColumn));
 const listSkeletonColumns = columns;
@@ -169,7 +171,7 @@ const detailFields = computed(() => {
     { label: labelOf("average_rating"), value: ratingValue(item) },
     { label: labelOf("languages"), value: listValue(item.languages) },
     { label: labelOf("regions"), value: listValue(item.regions) },
-    { label: labelOf("play_time_ms"), value: playtimeValue(item) },
+    { label: labelOf("play_time_ms"), value: playtimeValue(playtimeMs.value) },
   ];
 });
 
@@ -277,8 +279,37 @@ function lengthValue(item: SimpleRom): string {
   );
 }
 
-function playtimeValue(item: SimpleRom): string {
-  const ms = item.rom_user?.play_time_ms ?? 0;
+/** Each version of a grouped game with the user's playtime, for the cell's
+ *  tooltip. Empty when the row stands for a single version. */
+const versionPlaytimes = computed(() => {
+  const item = rom.value;
+  // Scan events leave `sibling_roms` out.
+  const siblings = item?.sibling_roms ?? [];
+  if (!item || isStatic.value || !groupRoms.value || siblings.length === 0) {
+    return [];
+  }
+  return [
+    {
+      id: item.id,
+      label: item.fs_name_no_ext,
+      ms: item.rom_user?.play_time_ms ?? 0,
+    },
+    ...siblings.map((s) => ({
+      id: s.id,
+      label: s.fs_name_no_ext,
+      ms: s.play_time_ms,
+    })),
+  ];
+});
+
+/** A grouped game counts every version, as its sort does. */
+const playtimeMs = computed(() =>
+  versionPlaytimes.value.length > 0
+    ? versionPlaytimes.value.reduce((total, version) => total + version.ms, 0)
+    : (rom.value?.rom_user?.play_time_ms ?? 0),
+);
+
+function playtimeValue(ms: number): string {
   return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "—";
 }
 
@@ -646,7 +677,33 @@ function onRowPointerDown(e: PointerEvent) {
           class="game-list-row__cell"
           :class="cellModifiers('play_time_ms')"
         >
-          {{ playtimeValue(rom) }}
+          <!-- The row's name link covers a plain cell, so the time is a link of
+               its own: hovering it opens the tooltip, clicking it the game. -->
+          <a
+            v-if="versionPlaytimes.length > 0 && playtimeMs > 0"
+            :href="`/rom/${rom.id}`"
+            class="game-list-row__playtime"
+            tabindex="-1"
+            @click="onRowClick"
+            @contextmenu="selectionInput.handleContextMenu"
+          >
+            {{ playtimeValue(playtimeMs) }}
+            <RTooltip
+              activator="parent"
+              location="top"
+              max-width="min(80vw, 480px)"
+            >
+              <div class="game-list-row__versions">
+                <template v-for="version in versionPlaytimes" :key="version.id">
+                  <span>{{ version.label }}</span>
+                  <span class="game-list-row__version-time">{{
+                    playtimeValue(version.ms)
+                  }}</span>
+                </template>
+              </div>
+            </RTooltip>
+          </a>
+          <template v-else>{{ playtimeValue(playtimeMs) }}</template>
         </div>
 
         <div
@@ -936,6 +993,20 @@ function onRowPointerDown(e: PointerEvent) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.game-list-row__playtime {
+  color: inherit;
+  text-decoration: underline dotted var(--r-color-fg-muted);
+  text-underline-offset: 3px;
+}
+.game-list-row__versions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--r-space-1) var(--r-space-4);
+}
+.game-list-row__version-time {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 .game-list-row__field--wide {
   grid-column: span 2;
 }
@@ -1078,6 +1149,7 @@ html[data-input="pad"] .game-list-row:has(.game-list-row__name:focus-visible) {
 .game-list-row__check,
 .game-list-row__badges,
 .game-list-row__providers,
+.game-list-row__playtime,
 .game-list-row__actions,
 .game-list-row__detail {
   position: relative;
