@@ -81,6 +81,8 @@ def _metadata() -> GamelistMetadata:
 
 def test_every_preferred_media_type_gets_its_stored_path():
     metadata = _metadata()
+    # The box front is kept as a cover only.
+    metadata["box2d_url"] = "file:///media/box2d.png"
     metadata["box2d_back_url"] = "file:///media/box2d_back.png"
     metadata["box3d_url"] = "file:///media/box3d.png"
     metadata["fanart_url"] = "file:///media/fanart.png"
@@ -91,9 +93,6 @@ def test_every_preferred_media_type_gets_its_stored_path():
     metadata["title_screen_url"] = "file:///media/title_screen.png"
     metadata["video_url"] = "file:///media/video.mp4"
     rom = Rom(id=7, platform_id=3)
-
-    # The box front is kept as a cover only.
-    metadata["box2d_url"] = "file:///media/box2d.png"
 
     with patch(
         "handler.metadata.media.get_preferred_media_types",
