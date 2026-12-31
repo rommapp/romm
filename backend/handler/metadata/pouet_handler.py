@@ -37,6 +37,7 @@ from .demozoo_handler import (
 
 POUET_TAG_REGEX = provider_tag_regex("pouet")
 POUET_WHICH_RE = re.compile(r"which=(\d+)", re.IGNORECASE)
+_RELEASE_CODE_RE = re.compile(r"^[a-z]+(?:-[a-z]+)*-\d[\w.]*\s*:", re.IGNORECASE)
 _TRAILING_LABEL_RE = re.compile(r"\s*[\[(][^\[\]()]*[\])]\s*$")
 POUET_API_PROD: Final[str] = "https://api.pouet.net/v1/prod/"
 POUET_PROD_PAGE: Final[str] = "https://www.pouet.net/prod.php?which={id}"
@@ -353,7 +354,7 @@ class PouetHandler(MetadataHandler):
         titles = (
             title
             for full in (name, unlabelled)
-            for title in (full, full.partition(":")[2])
+            for title in (full, _RELEASE_CODE_RE.sub("", full))
         )
         return bool(wanted) and wanted in map(self._normalize_title, titles)
 

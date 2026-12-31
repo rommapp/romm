@@ -415,11 +415,13 @@ class TestGetRom:
             ("kkrieger.zip", ".kkrieger [beta]", True),
             ("fr-041 debris.zip", "fr-041: debris.", True),
             ("debris.zip", "fr-041: debris.", True),
+            ("rausch-o-mat.zip", "fr-minus-03.2: rausch-o-mat", True),
             ("The Popular Demo.zip", "fr-025: the.popular.demo", True),
             ("Crystal Dream 2.zip", "Crystal Dream 2", True),
             ("krieger.zip", ".kkrieger [beta]", False),
             ("Crystal Dream.zip", "Crystal Dream 2", False),
             ("Popular.zip", "fr-025: the.popular.demo", False),
+            ("Afterparty.zip", "Demo: Afterparty", False),
             ("SotA.zip", "", False),
         ],
     )
