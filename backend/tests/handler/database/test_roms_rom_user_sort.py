@@ -587,7 +587,7 @@ class TestPlayTimeSort:
         make_play_session(roms["short"], admin_user, 5_000)
         make_play_session(roms["long"], admin_user, 3_000)
         make_play_session(roms["long"], admin_user, 4_000)
-        # Another user's time counts for nobody else.
+        # Another user's sessions don't count toward the caller's total.
         db_rom_handler.add_rom_user(roms["never"].id, viewer_user.id)
         make_play_session(roms["never"], viewer_user, 60_000)
         return roms

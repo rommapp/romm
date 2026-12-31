@@ -2032,7 +2032,7 @@ class RomUser(BaseModel):
     rom_id: Mapped[int] = mapped_column(ForeignKey("roms.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
-    # Deferred, as most loads of a row never read it; a schema load opts in via `undefer`.
+    # Deferred because most loads never read it. A query that needs it uses `undefer`.
     play_time_ms: Mapped[int] = column_property(
         select(func.coalesce(func.sum(PlaySession.duration_ms), 0))
         .where(PlaySession.user_id == user_id, PlaySession.rom_id == rom_id)

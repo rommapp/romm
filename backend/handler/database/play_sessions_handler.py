@@ -22,8 +22,8 @@ class DBPlaySessionsHandler(DBBaseHandler):
     ) -> list[PlaySession]:
         session.add_all(play_sessions)
         session.flush()
-        # New sessions move the playtime sort even when they are too old to
-        # touch the `rom_user` row.
+        # New sessions change the playtime order even when they are too old to
+        # update `rom_user`.
         for user_id in {play_session.user_id for play_session in play_sessions}:
             queue_user_cache_bumps(session, user_id, sort_keys=True)
         return play_sessions

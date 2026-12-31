@@ -381,7 +381,7 @@ def test_play_session_writes_refresh_the_play_time_index(
     played_rom: Rom,
     second_rom: Rom,
 ):
-    """Sessions too old to move `last_played` still reorder the index, as does a delete."""
+    """Adding a session too old to move `last_played`, or deleting it, reorders the index."""
 
     def index() -> list[int]:
         page = _get_roms(

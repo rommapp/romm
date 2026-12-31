@@ -736,7 +736,7 @@ class _GallerySortKey(NamedTuple):
     # Nullable keys get the NULLS LAST treatment; an indexed Rom column is
     # sorted as-is.
     nullable: bool = False
-    # The per-ROM sums `column` comes from, which `_join_sort_totals` joins.
+    # The subquery of per-ROM sums that `column` belongs to, if it has one.
     totals: Subquery | None = None
 
 
@@ -772,7 +772,7 @@ def _zero_unset_folded(column: Any) -> Any:
 
 
 def _play_time_sort_key(user_id: int) -> _GallerySortKey:
-    """The user's playtime, summed once for every ROM instead of once per row."""
+    """Build the sort key for a user's playtime, summing all their sessions in one subquery."""
     play_time = func.sum(PlaySession.duration_ms)
     totals = (
         select(PlaySession.rom_id, play_time.label(RomUser.play_time_ms.key))
@@ -790,7 +790,7 @@ def _play_time_sort_key(user_id: int) -> _GallerySortKey:
 def _join_sort_totals[S: Select[*tuple[Any, ...]]](
     query: S, sort_key: _GallerySortKey
 ) -> S:
-    """Join the sums a sort key reads onto a query that already joins `RomUser`."""
+    """Join a sort key's per-ROM sums to a query that already joins `RomUser`."""
     if sort_key.totals is None:
         return query
     return query.outerjoin(sort_key.totals, sort_key.totals.c.rom_id == RomUser.rom_id)
