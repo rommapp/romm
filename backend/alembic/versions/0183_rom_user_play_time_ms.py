@@ -125,4 +125,4 @@ def downgrade() -> None:
     else:
         for name in MYSQL_TRIGGERS:
             op.execute(f"DROP TRIGGER IF EXISTS {name}")
-    op.drop_column("rom_user", "play_time_ms")
+    op.drop_column("rom_user", "play_time_ms", if_exists=True)
