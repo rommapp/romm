@@ -37,6 +37,7 @@ from .demozoo_handler import (
 
 POUET_TAG_REGEX = provider_tag_regex("pouet")
 POUET_WHICH_RE = re.compile(r"which=(\d+)", re.IGNORECASE)
+_TRAILING_LABEL_RE = re.compile(r"\s*[\[(][^\[\]()]*[\])]\s*$")
 POUET_API_PROD: Final[str] = "https://api.pouet.net/v1/prod/"
 POUET_PROD_PAGE: Final[str] = "https://www.pouet.net/prod.php?which={id}"
 POUET_SEARCH_URL: Final[str] = "https://www.pouet.net/search.php"
@@ -291,9 +292,6 @@ def production_to_rom(prod: dict[str, Any]) -> PouetRom:
 
 
 class PouetHandler(MetadataHandler):
-    def __init__(self) -> None:
-        self.min_similarity_score: Final = 0.88
-
     @classmethod
     def is_enabled(cls) -> bool:
         return POUET_API_ENABLED
@@ -343,6 +341,22 @@ class PouetHandler(MetadataHandler):
             log.warning("Pouët title search failed: %s", exc)
             raise unavailable("Pouët API") from exc
 
+    def _normalize_title(self, title: str) -> str:
+        # Twice, since a leading article in "the.product" only shows once the dots go.
+        return self.normalize_search_term(self.normalize_search_term(title))
+
+    def _is_title_of(self, search_term: str, name: str) -> bool:
+        """Whether `search_term` is a production's whole title, give or take its
+        release code ("fr-041: debris.") and trailing label (".kkrieger [beta]")."""
+        wanted = self._normalize_title(search_term)
+        unlabelled = _TRAILING_LABEL_RE.sub("", name)
+        titles = (
+            title
+            for full in (name, unlabelled)
+            for title in (full, full.partition(":")[2])
+        )
+        return bool(wanted) and wanted in map(self._normalize_title, titles)
+
     async def get_rom(self, fs_name: str, platform_slug: str) -> PouetRom:
         """Tag first; otherwise unique-title 302. No HTML list parse."""
         from handler.filesystem import fs_rom_handler
@@ -362,5 +376,11 @@ class PouetHandler(MetadataHandler):
         if not found:
             log.debug("No unique Pouët title for '%s'", search_term)
             return PouetRom(pouet_id=None)
+        rom = await self.get_rom_by_id(found)
+        name = rom.get("name") or ""
+        # The search matches substrings, so "krieger" alone redirects to .kkrieger.
+        if rom.get("pouet_id") and not self._is_title_of(search_term, name):
+            log.debug("Pouët title '%s' is not '%s'", name, search_term)
+            return PouetRom(pouet_id=None)
         log.debug("Pouët exact title '%s' -> %s", search_term, found)
-        return await self.get_rom_by_id(found)
+        return rom

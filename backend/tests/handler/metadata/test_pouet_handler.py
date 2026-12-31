@@ -409,6 +409,37 @@ class TestGetRom:
         assert await handler.get_rom("SotA.lha", "amiga") == {"pouet_id": None}
         assert len(stub.requests) == 1
 
+    @pytest.mark.parametrize(
+        ("fs_name", "name", "matches"),
+        [
+            ("kkrieger.zip", ".kkrieger [beta]", True),
+            ("fr-041 debris.zip", "fr-041: debris.", True),
+            ("debris.zip", "fr-041: debris.", True),
+            ("The Popular Demo.zip", "fr-025: the.popular.demo", True),
+            ("Crystal Dream 2.zip", "Crystal Dream 2", True),
+            ("krieger.zip", ".kkrieger [beta]", False),
+            ("Crystal Dream.zip", "Crystal Dream 2", False),
+            ("Popular.zip", "fr-025: the.popular.demo", False),
+            ("SotA.zip", "", False),
+        ],
+    )
+    async def test_a_redirect_needs_the_whole_title(
+        self,
+        pouet: tuple[PouetHandler, PouetStub],
+        fs_name: str,
+        name: str,
+        matches: bool,
+    ):
+        handler, stub = pouet
+        stub.replies = [
+            httpx2.Response(302, headers={"Location": "prod.php?which=99"}),
+            _prod(name=name),
+        ]
+
+        result = await handler.get_rom(fs_name, "win")
+
+        assert result["pouet_id"] == (99 if matches else None)
+
 
 class TestProductionToRom:
     def test_lists_party_placings_credits_and_platforms(self):
