@@ -59,6 +59,7 @@ class SteamGridDBService:
             The decoded reply, or None when SteamGridDB has nothing for the request.
 
         Raises:
+            HTTPException: A 401 when SteamGridDB rejects the API key.
             httpx2.HTTPStatusError: SteamGridDB failed to answer, such as when rate limited.
             json.JSONDecodeError: The reply is not JSON.
         """
