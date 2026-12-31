@@ -2,6 +2,7 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { useInputModality } from "@/lib/composables/useInputModality";
+import { pressKey } from "@/lib/test-utils/pressKey";
 import {
   type EscapableEntry,
   popEscapable,
@@ -448,6 +449,48 @@ describe("RSelect searchable without search autofocus", () => {
         .getElementById(field.attributes("aria-activedescendant") ?? "")
         ?.textContent?.trim(),
     ).toBe("Banana");
+    wrapper.unmount();
+  });
+});
+
+describe("RSelect closed, by arrow key", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    ["keyboard", true],
+    ["pad", false],
+  ] as const)("on %s input, opens: %s", async (input, opens) => {
+    const wrapper = mount(RSelect, {
+      props: { items: ["a", "b"], modelValue: null },
+      attachTo: document.body,
+    });
+    const field = wrapper.get(".r-select__field");
+
+    const event = pressKey(field.element, "ArrowDown", {
+      pad: input === "pad",
+    });
+
+    expect(event.defaultPrevented).toBe(opens);
+    await nextTick();
+
+    expect(field.attributes("aria-expanded")).toBe(String(opens));
+    wrapper.unmount();
+  });
+
+  it("keeps the pad's arrows while the list is open", async () => {
+    const wrapper = mount(RSelect, {
+      props: { items: ["a", "b"], modelValue: null },
+      attachTo: document.body,
+    });
+    const field = wrapper.get(".r-select__field");
+
+    await field.trigger("click");
+
+    expect(
+      pressKey(field.element, "ArrowDown", { pad: true }).defaultPrevented,
+    ).toBe(true);
     wrapper.unmount();
   });
 });

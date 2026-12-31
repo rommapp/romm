@@ -10,6 +10,7 @@ import {
 } from "vitest";
 import { nextTick } from "vue";
 import { useInputModality } from "@/lib/composables/useInputModality";
+import { pressKey } from "@/lib/test-utils/pressKey";
 import {
   type EscapableEntry,
   popEscapable,
@@ -276,6 +277,33 @@ describe("RDateField inside an overlay", () => {
     );
     await nextTick();
     expect(document.querySelector(".r-date-cal")).toBeNull();
+    wrapper.unmount();
+  });
+});
+
+describe("RDateField closed, by arrow key", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it.each([
+    ["keyboard", true],
+    ["pad", false],
+  ] as const)("on %s input, opens: %s", async (input, opens) => {
+    const wrapper = mount(RDateField, {
+      props: { modelValue: null },
+      attachTo: document.body,
+    });
+    const field = wrapper.get("input");
+
+    const event = pressKey(field.element, "ArrowDown", {
+      pad: input === "pad",
+    });
+
+    expect(event.defaultPrevented).toBe(opens);
+    await nextTick();
+
+    expect(field.attributes("aria-expanded")).toBe(String(opens));
     wrapper.unmount();
   });
 });

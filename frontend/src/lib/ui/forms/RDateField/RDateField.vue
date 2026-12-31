@@ -27,6 +27,7 @@ import { computed, nextTick, ref, useId, watch } from "vue";
 import { useChromeLabels } from "@/lib/a11y/chromeLabels";
 import { usePopoverDismiss } from "@/lib/composables/usePopoverDismiss";
 import { focusFromInput } from "@/lib/utils/autofocus";
+import { isPadVerticalMove } from "@/lib/utils/gamepad";
 import RButton from "../../primitives/RButton/RButton.vue";
 import RIcon from "../../primitives/RIcon/RIcon.vue";
 import RTextField from "../RTextField/RTextField.vue";
@@ -430,12 +431,11 @@ function focusDayCell() {
 }
 
 // ── Field-level keyboard wiring ────────────────────────────────
-// On the closed field: Space / Enter / ArrowDown opens the popup. Tab
-// behaves natively (moves to next focusable). When open, the escape stack
-// owns Escape.
+// A pad's down moves on to the next control instead of opening the popup. Once
+// it is open, the escape stack owns Escape.
 function onFieldKeydown(evt: KeyboardEvent) {
   if (props.disabled) return;
-  if (isOpen.value) return;
+  if (isOpen.value || isPadVerticalMove(evt)) return;
   if (evt.key === " " || evt.key === "Enter" || evt.key === "ArrowDown") {
     evt.preventDefault();
     open();

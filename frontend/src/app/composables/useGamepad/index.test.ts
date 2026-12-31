@@ -15,11 +15,11 @@ import {
   popEscapable,
   pushEscapable,
 } from "@/lib/ui/overlays/RDialog/escapeStack";
+import { isPadEvent } from "@/lib/utils/gamepad";
 import { buttonsHolding, gamepadFixture } from "@/lib/utils/gamepad.fixtures";
 import {
   AXIS_THRESHOLD,
   EXIT_CHORD_HOLD_MS,
-  isPadEvent,
   PAD_BUTTON,
   useGamepad,
 } from "./index";
