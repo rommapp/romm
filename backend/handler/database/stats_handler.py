@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from decorators.database import INJECTED_SESSION, begin_session
 from endpoints.responses.stats import MetadataCoverageItem, RegionBreakdownItem
-from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
+from handler.auth.rom_visibility import RomVisibilityFilter
 from models.assets import RomAsset, Save, Screenshot, State
 from models.play_session import PlaySession
 from models.rom import (
@@ -23,7 +23,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_platforms_count(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> int:
         """Get the number of platforms with any roms."""
@@ -37,7 +37,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_roms_count(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> int:
         query = select(func.count()).select_from(Rom).where(*visibility.clauses())
@@ -56,7 +56,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_saves_count(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> int:
         return self._asset_count(session, Save, visibility)
@@ -64,7 +64,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_states_count(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> int:
         return self._asset_count(session, State, visibility)
@@ -72,7 +72,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_screenshots_count(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> int:
         return self._asset_count(session, Screenshot, visibility)
@@ -80,7 +80,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_total_filesize(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> int:
         """Get the total filesize of all roms in the database, in bytes."""
@@ -109,7 +109,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_metadata_coverage_by_platform(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> dict[int, list[MetadataCoverageItem]]:
         """Get the count of ROMs matched per metadata source, grouped by platform.
@@ -143,7 +143,7 @@ class DBStatsHandler(DBBaseHandler):
     @begin_session
     def get_region_breakdown_by_platform(
         self,
-        visibility: RomVisibilityFilter = UNRESTRICTED,
+        visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> dict[int, list[RegionBreakdownItem]]:
         """Get the count of ROMs per region, grouped by platform.

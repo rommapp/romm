@@ -54,6 +54,7 @@ from exceptions.fs_exceptions import PlatformAlreadyExistsException
 from handler.auth.base_handler import reset_link_base_url
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions, get_rom_visibility_filter
+from handler.auth.rom_visibility import UNRESTRICTED
 from handler.database import (
     db_platform_handler,
     db_stats_handler,
@@ -422,7 +423,7 @@ async def get_setup_library_info(request: Request) -> SetupLibraryResponse:
     # instance can show what RomM already sees on disk. Once the database
     # holds ROMs that hint is dead weight, and building it walks every
     # platform directory: tens of seconds on a large library.
-    if db_stats_handler.get_roms_count() > 0:
+    if db_stats_handler.get_roms_count(UNRESTRICTED) > 0:
         return {
             "library_ready": library_ready,
             "library_structure": config.default_structure_pattern,
