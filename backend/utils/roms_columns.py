@@ -856,8 +856,7 @@ PLAIN_COLUMNS: list[sa.Column[Any]] = [
     sa.Column("ifdb_id", sa.String(length=IFDB_ID_MAX_LENGTH)),
     sa.Column(IFDB_METADATA_COLUMN, CustomJSON()),
     sa.Column(GENRE_SOURCE_COLUMN, sa.String(length=GENRE_SOURCE_MAX_LENGTH)),
-    sa.Column("path_hero", sa.Text()),
-    sa.Column("url_hero", sa.Text()),
+    sa.Column("sgdb_metadata", CustomJSON()),
 ]
 
 

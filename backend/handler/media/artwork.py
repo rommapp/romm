@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final, Literal
 from urllib.parse import quote
@@ -27,6 +27,7 @@ def _chain(
 
 _SS, _GL, _LB = MetadataSource.SS, MetadataSource.GAMELIST, MetadataSource.LAUNCHBOX
 _GOG = MetadataSource.GOG
+_SGDB, _IGDB = MetadataSource.SGDB, MetadataSource.IGDB
 _T = MetadataMediaType
 
 # Each artwork slot shows its media folder override, or otherwise its first candidate
@@ -37,6 +38,7 @@ ARTWORK_SLOTS: Final[dict[str, tuple[ProviderMedia, ...]]] = {
     "marquee": _chain((_SS, _T.MARQUEE), (_GL, _T.MARQUEE)),
     "bezel": _chain((_SS, _T.BEZEL)),
     "fanart": _chain((_SS, _T.FANART), (_GL, _T.FANART)),
+    "hero": _chain((_SGDB, _T.HERO), (_IGDB, _T.HERO)),
     "box3d": _chain((_SS, _T.BOX3D), (_GL, _T.BOX3D), (_LB, _T.BOX3D)),
     "box2d": _chain((_SS, _T.BOX2D), (_LB, _T.BOX2D)),
     "box2d_back": _chain(
@@ -52,6 +54,9 @@ ARTWORK_SLOTS: Final[dict[str, tuple[ProviderMedia, ...]]] = {
     ),
     "video_normalized": _chain((_SS, _T.VIDEO_NORMALIZED)),
 }
+
+# A slot nothing fills shows the file of this earlier slot, which keeps its own.
+SLOT_FALLBACKS: Final[dict[str, str]] = {"hero": "fanart"}
 
 # Per-disc art listed after the slot, from these sources only.
 EXTRA_DISC_SOURCES: Final[dict[str, tuple[MetadataSource, ...]]] = {
@@ -112,7 +117,7 @@ def pick_artwork(rom: Rom) -> list[ArtworkPick]:
 
     A slot shows its media folder override, or otherwise its first candidate with a
     recorded path, whether or not the file is still on disk. A path an earlier
-    slot shows is not repeated.
+    slot shows is not repeated, except by a slot in ``SLOT_FALLBACKS``.
     """
     metadata = provider_metadata(rom)
     by_type = {o.media_type.value: o for o in rom.media_overrides}
@@ -150,6 +155,10 @@ def pick_artwork(rom: Rom) -> list[ArtworkPick]:
                     )
                 )
                 break
+        if fallback := SLOT_FALLBACKS.get(slot):
+            shown = {pick.slot: pick for pick in picks}
+            if slot not in shown and fallback in shown:
+                picks.append(replace(shown[fallback], slot=slot))
         for source in EXTRA_DISC_SOURCES.get(slot, ()):
             for extra in metadata[source].get(f"{slot}_extra_discs") or []:
                 if extra.get("path") and extra.get("disc"):

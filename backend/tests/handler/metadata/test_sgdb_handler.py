@@ -21,6 +21,7 @@ from config.config_manager import MetadataMediaType
 from handler.metadata import sgdb_handler
 from handler.metadata.base_handler import CoverResult
 from handler.metadata.sgdb_handler import SGDBBaseHandler
+from models.rom import Rom
 
 
 def _make_grid(**overrides):
@@ -448,6 +449,13 @@ class TestGetDetailsByNames:
         assert await handler.get_details_by_names(["Doom"]) == {"sgdb_id": None}
 
 
+HERO_ROM = Rom(id=5, platform_id=2)
+BEST_HERO = {
+    "hero_url": "https://h/best.png",
+    "hero_path": "roms/2/5/hero/hero.png",
+}
+
+
 class TestHeroes:
     @pytest.fixture
     def media_types(self, monkeypatch: pytest.MonkeyPatch) -> list[MetadataMediaType]:
@@ -459,7 +467,9 @@ class TestHeroes:
 
     @pytest.fixture
     def matched(
-        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]
+        self,
+        sgdb: tuple[SGDBBaseHandler, FakeSGDB],
+        media_types: list[MetadataMediaType],
     ) -> tuple[SGDBBaseHandler, FakeSGDB]:
         _, fake = sgdb
         fake.games[7] = _game(7, "Half-Life")
@@ -473,41 +483,40 @@ class TestHeroes:
         return sgdb
 
     async def test_both_lookups_take_the_first_safe_unlocked_hero(
-        self,
-        matched: tuple[SGDBBaseHandler, FakeSGDB],
-        media_types: list[MetadataMediaType],
+        self, matched: tuple[SGDBBaseHandler, FakeSGDB]
     ):
         handler, fake = matched
         expected = {
             "sgdb_id": 7,
             "url_cover": "https://g/cover.png",
-            "url_hero": "https://h/best.png",
+            "sgdb_metadata": BEST_HERO,
         }
 
-        assert await handler.get_rom_by_id(7) == expected
-        assert await handler.get_details_by_names(["Half-Life"]) == expected
+        assert await handler.get_rom_by_id(7, HERO_ROM) == expected
+        assert await handler.get_details_by_names(["Half-Life"], HERO_ROM) == expected
         assert fake.hero_queries == [SAFE_STATIC, SAFE_STATIC]
 
     async def test_a_game_without_covers_still_gives_its_hero(
-        self,
-        matched: tuple[SGDBBaseHandler, FakeSGDB],
-        media_types: list[MetadataMediaType],
+        self, matched: tuple[SGDBBaseHandler, FakeSGDB]
     ):
         handler, fake = matched
         fake.grids.clear()
 
-        assert await handler.get_details_by_names(["Half-Life"]) == {
+        assert await handler.get_details_by_names(["Half-Life"], HERO_ROM) == {
             "sgdb_id": 7,
-            "url_hero": "https://h/best.png",
+            "sgdb_metadata": BEST_HERO,
         }
 
         # Another of the ROM's names that does find a cover still comes first.
         fake.games[8] = _game(8, "Opposing Force")
         fake.searches["opposing force"] = [fake.games[8]]
         fake.grids[8] = [_make_grid(url="https://g/other.png")]
-        assert await handler.get_details_by_names(["Half-Life", "Opposing Force"]) == {
+        assert await handler.get_details_by_names(
+            ["Half-Life", "Opposing Force"], HERO_ROM
+        ) == {
             "sgdb_id": 8,
             "url_cover": "https://g/other.png",
+            "sgdb_metadata": {},
         }
 
     async def test_heroes_are_not_requested_unless_enabled(
@@ -518,26 +527,20 @@ class TestHeroes:
         handler, fake = matched
         media_types.clear()
 
-        assert "url_hero" not in await handler.get_rom_by_id(7)
+        assert (await handler.get_rom_by_id(7, HERO_ROM)).get("sgdb_metadata") == {}
         assert fake.hero_queries == []
 
-    async def test_a_game_without_heroes_keeps_its_cover(
-        self,
-        matched: tuple[SGDBBaseHandler, FakeSGDB],
-        media_types: list[MetadataMediaType],
+    async def test_a_match_candidate_costs_no_hero_request(
+        self, matched: tuple[SGDBBaseHandler, FakeSGDB]
     ):
         handler, fake = matched
-        fake.heroes.clear()
 
-        assert await handler.get_rom_by_id(7) == {
-            "sgdb_id": 7,
-            "url_cover": "https://g/cover.png",
-        }
+        assert "sgdb_metadata" not in await handler.get_details_by_names(["Half-Life"])
+        assert fake.hero_queries == []
 
     async def test_a_failed_hero_request_keeps_the_match_and_cover(
         self,
         matched: tuple[SGDBBaseHandler, FakeSGDB],
-        media_types: list[MetadataMediaType],
         monkeypatch: pytest.MonkeyPatch,
     ):
         handler, fake = matched
@@ -546,8 +549,8 @@ class TestHeroes:
         )
         expected = {"sgdb_id": 7, "url_cover": "https://g/cover.png"}
 
-        assert await handler.get_rom_by_id(7) == expected
-        assert await handler.get_details_by_names(["Half-Life"]) == expected
+        assert await handler.get_rom_by_id(7, HERO_ROM) == expected
+        assert await handler.get_details_by_names(["Half-Life"], HERO_ROM) == expected
 
 
 async def test_heroes_are_requested_with_the_content_filters(

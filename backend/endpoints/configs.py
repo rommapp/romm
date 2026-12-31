@@ -106,7 +106,7 @@ class ExclusionPayload(BaseModel):
 class ScanSettingsPayload(BaseModel):
     """Full replacement of the scan.* config section.
 
-    The four artwork override lists (cover/screenshot/manual/hero) are optional:
+    The three artwork override lists (cover/screenshot/manual) are optional:
     a null value clears the override so that field falls back to
     `artwork_priority`.
     """
@@ -116,7 +116,6 @@ class ScanSettingsPayload(BaseModel):
     cover_priority: ValueList[str] | None = None
     screenshot_priority: ValueList[str] | None = None
     manual_priority: ValueList[str] | None = None
-    hero_priority: ValueList[str] | None = None
     region_priority: ValueList[ConfigText]
     language_priority: ValueList[ConfigText]
     media: ValueList[MetadataMediaType]
@@ -131,7 +130,6 @@ class ScanSettingsPayload(BaseModel):
         "cover_priority",
         "screenshot_priority",
         "manual_priority",
-        "hero_priority",
     )
     @classmethod
     def validate_sources(cls, value: list[str] | None) -> list[str] | None:
@@ -456,7 +454,6 @@ async def update_scan_settings(request: Request, payload: ScanSettingsPayload) -
                 "cover": payload.cover_priority,
                 "screenshot": payload.screenshot_priority,
                 "manual": payload.manual_priority,
-                "hero": payload.hero_priority,
             },
             region_priority=payload.region_priority,
             language_priority=payload.language_priority,

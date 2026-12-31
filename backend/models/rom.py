@@ -91,6 +91,7 @@ PROVIDER_METADATA_COLUMNS: Final = (
     "igdb_metadata",
     "moby_metadata",
     "ss_metadata",
+    "sgdb_metadata",
     "ra_metadata",
     "launchbox_metadata",
     "hasheous_metadata",
@@ -1195,6 +1196,9 @@ class Rom(BaseModel):
     ss_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
+    sgdb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
     ra_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
@@ -1302,11 +1306,6 @@ class Rom(BaseModel):
     path_manual: Mapped[str | None] = mapped_column(Text().evaluates_none(), default="")
     url_manual: Mapped[str | None] = mapped_column(
         Text, default="", doc="URL to manual stored in ScreenScraper"
-    )
-
-    path_hero: Mapped[str | None] = mapped_column(Text, default="")
-    url_hero: Mapped[str | None] = mapped_column(
-        Text, default="", doc="URL to wide hero artwork on SteamGridDB or IGDB"
     )
 
     path_screenshots: Mapped[list[str] | None] = mapped_column(CustomJSON(), default=[])

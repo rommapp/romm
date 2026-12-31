@@ -624,7 +624,7 @@ class RomLookups:
             return SGDBRom(sgdb_id=None)
 
         if sgdb_id := self.stored_id(MetadataSource.SGDB):
-            return await meta_sgdb_handler.get_rom_by_id(sgdb_id)
+            return await meta_sgdb_handler.get_rom_by_id(sgdb_id, self.rom)
 
         if playmatch_rom["sgdb_id"] is not None:
             log.debug(
@@ -632,7 +632,9 @@ class RomLookups:
                 f"{hl(str(playmatch_rom['sgdb_id']), color=BLUE)} {emoji.EMOJI_ALIEN_MONSTER}",
                 extra=LOGGER_MODULE_NAME,
             )
-            return await meta_sgdb_handler.get_rom_by_id(playmatch_rom["sgdb_id"])
+            return await meta_sgdb_handler.get_rom_by_id(
+                playmatch_rom["sgdb_id"], self.rom
+            )
 
         fs_name = str(self.rom_attrs["fs_name"])
         file_names_no_tags = [
@@ -647,7 +649,7 @@ class RomLookups:
                 name for name in [*provider_names, *file_names_no_tags] if name
             )
         )
-        return await meta_sgdb_handler.get_details_by_names(valid_names)
+        return await meta_sgdb_handler.get_details_by_names(valid_names, self.rom)
 
 
 # The sources whose matched names SteamGridDB searches by, in order.

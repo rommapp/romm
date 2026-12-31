@@ -121,6 +121,7 @@ from handler.metadata import (
     meta_playmatch_handler,
     meta_pouet_handler,
     meta_ra_handler,
+    meta_sgdb_handler,
     meta_ss_handler,
     meta_steam_handler,
     meta_upc_handler,
@@ -2190,7 +2191,6 @@ async def create_physical_rom(
                 upc=form_data.upc,
                 url_cover="",
                 url_manual="",
-                url_hero="",
                 url_screenshots=[],
             )
         )
@@ -2224,7 +2224,6 @@ async def create_physical_rom(
             previous_url_cover=rom.url_cover,
             previous_url_manual=rom.url_manual,
             previous_url_screenshots=rom.url_screenshots,
-            previous_url_hero=rom.url_hero,
             metadata_sources=metadata_sources,
         )
         db_snapshot_handler.link_channels_to_physical_rom(added_rom)
@@ -2291,6 +2290,12 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
+async def _refetch_sgdb(rom: Rom, sgdb_id: Any) -> Mapping[str, object]:
+    # Its cover is left out, since the edit posts the one the user picked.
+    metadata = await meta_sgdb_handler.get_metadata(rom, sgdb_id)
+    return {"sgdb_id": sgdb_id, "sgdb_metadata": metadata or {}}
+
+
 @dataclass(frozen=True)
 class _MatchRefetch:
     """How an edit that changes one provider's id pulls that provider's metadata."""
@@ -2304,6 +2309,9 @@ class _MatchRefetch:
 
     @property
     def metadata_field(self) -> str | None:
+        # Its rule names no column, since a scan counts the id alone as a match.
+        if self.source == MetadataSource.SGDB:
+            return "sgdb_metadata"
         return RESCAN_RULES[self.source].metadata_field
 
 
@@ -2322,6 +2330,7 @@ _MATCH_REFETCHES: Final = (
         MetadataSource.MOBY, lambda _rom, i: meta_moby_handler.get_rom_by_id(i)
     ),
     _MatchRefetch(MetadataSource.SS, _refetch_ss),
+    _MatchRefetch(MetadataSource.SGDB, _refetch_sgdb),
     _MatchRefetch(
         MetadataSource.STEAM, lambda _rom, i: meta_steam_handler.get_rom_by_id(i)
     ),
@@ -2530,8 +2539,6 @@ async def update_rom(
                 "path_cover_l": "",
                 "url_cover": "",
                 "url_manual": "",
-                "url_hero": "",
-                "path_hero": "",
                 # A scan reads a manual left with no url as an upload and keeps it.
                 "path_manual": (
                     ""
@@ -2776,17 +2783,6 @@ async def update_rom(
     except ValidationError as e:
         log.error(f"Invalid manual URL in update_rom: {str(e)}")
         raise HTTPException(status_code=400, detail=str(e)) from e
-
-    # A new IGDB match brings its own hero or leaves the rom without one. A new
-    # SteamGridDB id isn't looked up here, so its hero arrives with the next scan.
-    if _match_changed(rom, cleaned_data, "igdb_id"):
-        cleaned_data.update(
-            await fs_resource_handler.replace_matched_hero(
-                rom, cleaned_data.get("url_hero") or ""
-            )
-        )
-    else:
-        cleaned_data.pop("url_hero", None)
 
     if not rematch:
         edited |= {

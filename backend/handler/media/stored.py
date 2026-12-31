@@ -61,7 +61,6 @@ def _romm_candidates(rom: Rom) -> list[MediaCandidate]:
         ("cover_large", rom.path_cover_l, None),
         ("cover_small", rom.path_cover_s, None),
         (MetadataMediaType.MANUAL.value, rom.path_manual, None),
-        (MetadataMediaType.HERO.value, rom.path_hero, None),
     ]
     slots += [
         (MetadataMediaType.SCREENSHOT.value, path, i)

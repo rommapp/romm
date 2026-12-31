@@ -148,9 +148,6 @@
 #       - igdb
 #     manual: # Game manuals only
 #       - launchbox
-#     hero: # Wide hero artwork only (SteamGridDB and IGDB have it)
-#       - igdb
-#       - sgdb
 #     region: # Used by IGDB, ScreenScraper and LaunchBox for regional variants (quote "no" for Norway)
 #       - us
 #       - wor
@@ -175,7 +172,7 @@
 #     # Shown in the artwork gallery
 #     - title_screen  # Title screen
 #     - fanart  # User uploaded artwork
-#     - hero  # Wide banner artwork (SteamGridDB and IGDB)
+#     - hero  # Wide banner artwork from SteamGridDB, or IGDB when it has none (falls back to fanart)
 #     # Bezel displayed around the emulatorjs window
 #     - bezel
 #     # Manual in PDF format

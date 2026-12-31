@@ -207,8 +207,6 @@ interface ScanForm {
   screenshot: string[];
   manualEnabled: boolean;
   manual: string[];
-  heroEnabled: boolean;
-  hero: string[];
   region: string[];
   language: string[];
   media: string[];
@@ -231,8 +229,6 @@ function configToForm(cfg: Config): ScanForm {
     ],
     manualEnabled: "url_manual" in overrides,
     manual: [...(overrides.url_manual ?? cfg.SCAN_ARTWORK_PRIORITY ?? [])],
-    heroEnabled: "url_hero" in overrides,
-    hero: [...(overrides.url_hero ?? cfg.SCAN_ARTWORK_PRIORITY ?? [])],
     region: [...(cfg.SCAN_REGION_PRIORITY ?? [])],
     language: [...(cfg.SCAN_LANGUAGE_PRIORITY ?? [])],
     media: [...(cfg.SCAN_MEDIA ?? [])],
@@ -252,7 +248,6 @@ function formToPayload(f: ScanForm): ScanSettingsPayload {
     cover_priority: f.coverEnabled ? f.cover : null,
     screenshot_priority: f.screenshotEnabled ? f.screenshot : null,
     manual_priority: f.manualEnabled ? f.manual : null,
-    hero_priority: f.heroEnabled ? f.hero : null,
     region_priority: f.region,
     language_priority: f.language,
     media: f.media as MetadataMediaType[],
@@ -428,17 +423,6 @@ useUnloadGuard(hasPendingEdits);
         <ScanPriorityList
           v-if="form.manualEnabled"
           v-model="form.manual"
-          :sources="ARTWORK_SOURCES"
-          :disabled="!canEdit"
-        />
-        <SettingsToggleRow
-          v-model="form.heroEnabled"
-          :title="t('settings.scan-override-hero')"
-          :disabled="!canEdit"
-        />
-        <ScanPriorityList
-          v-if="form.heroEnabled"
-          v-model="form.hero"
           :sources="ARTWORK_SOURCES"
           :disabled="!canEdit"
         />

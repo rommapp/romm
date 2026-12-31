@@ -17,7 +17,6 @@ from pydantic import (
     model_validator,
 )
 
-from config import FRONTEND_RESOURCES_PATH
 from endpoints.responses.assets import (
     HIDDEN_ASSET_ANNOTATIONS,
     HIDDEN_STATE_FIELDS,
@@ -42,6 +41,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxMetadata
 from handler.metadata.moby_handler import MobyMetadata
 from handler.metadata.pouet_handler import PouetMetadata
 from handler.metadata.ra_handler import RAMetadata
+from handler.metadata.sgdb_handler import SGDBMetadata
 from handler.metadata.ss_handler import SSMetadata
 from handler.metadata.steam_handler import SteamMetadata
 from handler.scan.sources import SCAN_CLAIMS_KEY
@@ -117,6 +117,11 @@ RomMobyMetadata = TypedDict(  # type: ignore[misc]
 RomSSMetadata = TypedDict(  # type: ignore[misc]
     "RomSSMetadata",
     {k: NotRequired[v] for k, v in get_type_hints(SSMetadata).items()},
+    total=False,
+)
+RomSGDBMetadata = TypedDict(  # type: ignore[misc]
+    "RomSGDBMetadata",
+    {k: NotRequired[v] for k, v in get_type_hints(SGDBMetadata).items()},
     total=False,
 )
 RomRAMetadata = TypedDict(  # type: ignore[misc]
@@ -215,6 +220,7 @@ _METADATA_NAME_LIST_KEYS: Final = {
     "igdb_metadata": _name_list_keys(RomIGDBMetadata),
     "moby_metadata": _name_list_keys(RomMobyMetadata),
     "ss_metadata": _name_list_keys(RomSSMetadata),
+    "sgdb_metadata": _name_list_keys(RomSGDBMetadata),
     "launchbox_metadata": _name_list_keys(RomLaunchboxMetadata),
     "hasheous_metadata": _name_list_keys(RomHasheousMetadata),
     "flashpoint_metadata": _name_list_keys(RomFlashpointMetadata),
@@ -505,6 +511,8 @@ class RomSchema(BaseModel):
     """The raw MobyGames metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     ss_metadata: RomSSMetadata | None
     """The raw ScreenScraper metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
+    sgdb_metadata: RomSGDBMetadata | None
+    """The SteamGridDB hero banner. An empty object when there is none, and null when `with_provider_metadata` is false."""
     launchbox_metadata: RomLaunchboxMetadata | None
     """The raw LaunchBox metadata. An empty object when there is no match, and null when `with_provider_metadata` is false."""
     hasheous_metadata: RomHasheousMetadata | None
@@ -737,7 +745,7 @@ class RomMediaSchema(BaseModel):
     type: str
     """The kind of media: a `MetadataMediaType` value, `cover_large` or `cover_small`, or `image` or `video` for a library file."""
     source: str
-    """Where the file came from: a metadata source (`ss`, `gamelist` or `launchbox`), `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom."""
+    """Where the file came from: a metadata source such as `ss` or `sgdb`, `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom."""
     path: str
     """The server path the file is served from."""
     size_bytes: int = Field(json_schema_extra={"format": "int64"})
@@ -767,7 +775,7 @@ class RomMediaSetSchema(BaseModel):
 
 class RomArtworkSchema(BaseModel):
     slot: str
-    """The slot the file fills: `cover`, `hero` for wide banner artwork, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
+    """The slot the file fills: `cover`, `hero` for a wide banner (the `fanart` file when no provider has one), a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
     url: str
     """The URL to load the file from, versioned so a changed file isn't served from cache."""
     is_video: bool = False
@@ -796,13 +804,6 @@ class RomArtworkSchema(BaseModel):
             or db_rom.url_cover
         ):
             artwork.append(cls(slot="cover", url=cover))
-        if db_rom.path_hero:
-            artwork.append(
-                cls(
-                    slot="hero",
-                    url=f"{FRONTEND_RESOURCES_PATH}/{db_rom.path_hero}?ts={quote(str(db_rom.updated_at))}",
-                )
-            )
         artwork += [
             cls(
                 slot=pick.slot,

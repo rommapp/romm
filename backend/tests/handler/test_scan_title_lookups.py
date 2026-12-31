@@ -1,6 +1,6 @@
 """How a scan looks up a file named by all of a game's titles."""
 
-from unittest.mock import AsyncMock, call, patch
+from unittest.mock import ANY, AsyncMock, call, patch
 
 from tests.factories import make_platform
 from tests.handler.scan_stubs import add_rom, run_scan
@@ -113,5 +113,5 @@ async def test_steamgriddb_searches_each_title_once():
         )
 
     sgdb_lookup.assert_awaited_once_with(
-        ["Aero Fighters 2", "Sonic Wings 2 ~ Aero Fighters 2", "Sonic Wings 2"]
+        ["Aero Fighters 2", "Sonic Wings 2 ~ Aero Fighters 2", "Sonic Wings 2"], ANY
     )

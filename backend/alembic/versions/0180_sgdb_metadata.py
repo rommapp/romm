@@ -1,6 +1,6 @@
-"""Wide hero artwork: each ROM's source URL and stored file
+"""Metadata of each ROM's SteamGridDB match
 
-Revision ID: 0180_rom_hero_artwork
+Revision ID: 0180_sgdb_metadata
 Revises: 0179_drop_rom_user_note_columns
 Create Date: 2026-12-30 00:00:00.000000
 
@@ -12,21 +12,18 @@ from utils.database import column_names
 from utils.roms_columns import ensure_roms_columns
 
 # revision identifiers, used by Alembic.
-revision = "0180_rom_hero_artwork"
+revision = "0180_sgdb_metadata"
 down_revision = "0179_drop_rom_user_note_columns"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    # An earlier revision's `ensure_roms_columns` may have added the columns already.
+    # An earlier revision's `ensure_roms_columns` may have added the column already.
     ensure_roms_columns(op.get_bind())
 
 
 def downgrade() -> None:
     # MySQL has no DROP COLUMN IF EXISTS.
-    present = column_names(op.get_bind(), "roms")
-    with op.batch_alter_table("roms", schema=None) as batch_op:
-        for column in ("url_hero", "path_hero"):
-            if column in present:
-                batch_op.drop_column(column)
+    if "sgdb_metadata" in column_names(op.get_bind(), "roms"):
+        op.drop_column("roms", "sgdb_metadata")

@@ -452,7 +452,6 @@
   "scan-metadata-priority": "Metadata priority",
   "scan-metadata-priority-desc": "Order the metadata providers used during scans. Providers are tried from top to bottom; disabled ones are skipped.",
   "scan-override-cover": "Override cover art priority",
-  "scan-override-hero": "Override hero banner priority",
   "scan-override-manual": "Override manual priority",
   "scan-override-screenshot": "Override screenshot priority",
   "scan-pegasus": "Pegasus export",

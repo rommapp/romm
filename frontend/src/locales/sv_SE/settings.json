@@ -452,7 +452,6 @@
   "scan-metadata-priority": "Metadataprioritet",
   "scan-metadata-priority-desc": "Ordna metadatakällorna som används vid genomsökningar. Källorna provas uppifrån och ned. Inaktiverade källor hoppas över.",
   "scan-override-cover": "Åsidosätt prioriteten för omslag",
-  "scan-override-hero": "Åsidosätt prioriteten för breda banners",
   "scan-override-manual": "Åsidosätt prioriteten för manualer",
   "scan-override-screenshot": "Åsidosätt prioriteten för skärmbilder",
   "scan-pegasus": "Pegasus-export",

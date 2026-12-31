@@ -39,6 +39,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.moby_handler import MobyGamesHandler, MobyGamesRom
 from handler.metadata.pouet_handler import PouetHandler
 from handler.metadata.ra_handler import RAGameRom, RAHandler
+from handler.metadata.sgdb_handler import SGDBBaseHandler
 from handler.metadata.ss_handler import (
     ScreenScraperExhaustedError,
     SSHandler,
@@ -1716,63 +1717,37 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
 
 
 @pytest.mark.parametrize(
-    ("igdb_id", "fetched_hero", "expected"),
+    ("sgdb_id", "fetched", "expected"),
     [
-        pytest.param(
-            MOCK_IGDB_ID, "", ("https://old/hero.png", "old"), id="same-match"
-        ),
-        pytest.param(
-            MOCK_IGDB_ID + 1,
-            "https://new/hero.png",
-            ("https://new/hero.png", "new"),
-            id="new-match",
-        ),
-        pytest.param(MOCK_IGDB_ID + 1, "", ("", ""), id="new-match-without-a-hero"),
+        pytest.param("7", None, {"hero_url": "old"}, id="same-match"),
+        pytest.param("8", {"hero_url": "new"}, {"hero_url": "new"}, id="new-match"),
+        pytest.param("8", None, {}, id="new-match-request-failed"),
+        pytest.param("", None, {}, id="cleared-match"),
     ],
 )
-def test_update_rom_takes_the_hero_of_a_new_igdb_match(
+def test_update_rom_takes_the_hero_of_a_new_steamgriddb_match(
     client: TestClient,
     access_token: str,
     rom: Rom,
-    igdb_id: int,
-    fetched_hero: str,
-    expected: tuple[str, str],
+    sgdb_id: str,
+    fetched: dict[str, str] | None,
+    expected: dict[str, str],
 ):
     db_rom_handler.update_rom(
-        rom.id,
-        {
-            "igdb_id": MOCK_IGDB_ID,
-            "url_hero": "https://old/hero.png",
-            "path_hero": "old",
-        },
+        rom.id, {"sgdb_id": 7, "sgdb_metadata": {"hero_url": "old"}}
     )
 
-    with (
-        patch.object(
-            IGDBHandler,
-            "get_rom_by_id",
-            return_value=IGDBRom(igdb_id=igdb_id, url_hero=fetched_hero),
-        ),
-        patch.object(FSResourcesHandler, "store_media_file", return_value=True),
-        patch.object(FSResourcesHandler, "file_exists", return_value=True),
-        patch.object(
-            FSResourcesHandler, "get_media_resources_path", return_value="hero"
-        ),
-        patch.object(FSResourcesHandler, "remove_hero") as remove_hero,
-    ):
+    with patch.object(SGDBBaseHandler, "get_metadata", return_value=fetched):
         response = client.put(
             f"/api/roms/{rom.id}",
             headers={"Authorization": f"Bearer {access_token}"},
-            data={"igdb_id": str(igdb_id)},
+            data={"sgdb_id": sgdb_id},
         )
     assert response.status_code == status.HTTP_200_OK
 
     stored = db_rom_handler.get_rom(rom.id)
     assert stored is not None
-    url, path = expected
-    assert stored.url_hero == url
-    assert stored.path_hero == ("hero/hero.png" if path == "new" else path)
-    assert remove_hero.await_count == (0 if path == "old" else 1)
+    assert stored.sgdb_metadata == expected
 
 
 @patch.object(FSRomsHandler, "rename_fs_rom")

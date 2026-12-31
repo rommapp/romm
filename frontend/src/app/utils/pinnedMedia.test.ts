@@ -191,6 +191,17 @@ describe("romArtworkItems", () => {
     ]);
   });
 
+  it("lists the hero only when it isn't the fan art again", () => {
+    const fanart = { slot: "fanart", url: "/fanart.png" };
+    const slots = (heroUrl: string) =>
+      romArtworkItems(
+        romWithArtwork([fanart, { slot: "hero", url: heroUrl }]),
+      ).map((item) => item.key);
+
+    expect(slots("/hero.png")).toEqual(["artwork:fanart", "artwork:hero"]);
+    expect(slots("/fanart.png")).toEqual(["artwork:fanart"]);
+  });
+
   it("labels physical media by disc only when later discs have art", () => {
     const disc1 = { slot: "physical", url: "/d1.png", disc: 1 };
     const disc2 = { slot: "physical_disc2", url: "/d2.png", disc: 2 };

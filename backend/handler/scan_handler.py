@@ -2,7 +2,6 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict
 
-from config.config_manager import MetadataMediaType
 from config.config_manager import config_manager as cm
 from endpoints.responses.rom import SimpleRomSchema
 from handler.database import db_platform_handler, db_rom_handler
@@ -592,18 +591,12 @@ async def scan_rom(
         MetadataSource.SGDB, sgdb_result, SGDBRom(sgdb_id=None)
     )
 
-    # Resolving this late means missing the reset above, so clear its id here.
+    # Resolving this late means missing the reset above, so clear its match here.
     if is_complete_rescan and MetadataSource.SGDB in lookups.attempted_sources:
-        rom_attrs["sgdb_id"] = None
+        rom_attrs.update({"sgdb_id": None, "sgdb_metadata": {}})
 
     if sgdb_handler_rom.get("sgdb_id"):
-        apply_sgdb_match(
-            rom_attrs,
-            rom,
-            sgdb_handler_rom,
-            metadata_handlers,
-            keep_hero=not is_complete_rescan,
-        )
+        apply_sgdb_match(rom_attrs, rom, sgdb_handler_rom, metadata_handlers)
 
     # Providers like libretro match without supplying a name. A new rom keeps the
     # name it was created with, which for a physical game is what the user typed.
@@ -626,6 +619,8 @@ MEDIA_PROVIDERS: Final[tuple[tuple[str, str, Callable[[str], str] | None], ...]]
     ("gamelist_metadata", MetadataSource.GAMELIST, None),
     ("launchbox_metadata", MetadataSource.LAUNCHBOX, None),
     ("gog_metadata", MetadataSource.GOG, None),
+    ("sgdb_metadata", MetadataSource.SGDB, None),
+    ("igdb_metadata", MetadataSource.IGDB, None),
 )
 
 
@@ -635,7 +630,6 @@ async def has_resources(rom: Rom) -> bool:
         rom.url_cover
         or rom.url_manual
         or rom.url_screenshots
-        or rom.url_hero
         or any(getattr(rom, column) for column in PROVIDER_METADATA_COLUMNS)
     ) or await fs_resource_handler.directory_exists(rom.fs_resources_path)
 
@@ -645,11 +639,10 @@ async def download_rom_resources(
     previous_url_cover: str | None,
     previous_url_manual: str | None,
     previous_url_screenshots: list[str] | None,
-    previous_url_hero: str | None,
     metadata_sources: list[str],
     previous_media: Mapping[str, dict[str, Any] | None] | None = None,
 ) -> None:
-    """Download and persist cover, manual, screenshots, hero and provider media for a rom.
+    """Download and persist cover, manual, screenshots and provider media for a rom.
 
     Shared by the scan socket flow and the manual physical-game endpoint. Only
     re-downloads when the source URL changed, then stores the resulting paths.
@@ -725,16 +718,6 @@ async def download_rom_resources(
                 overwrite=screenshots_changed,
                 url_screenshots=[add_ss_auth_to_url(u) for u in url_screenshots],
             ),
-            fs_resource_handler.get_hero(
-                rom=added_rom,
-                overwrite=added_rom.url_hero != previous_url_hero,
-                # Turning heroes off stops the downloads and keeps what is stored.
-                url_hero=(
-                    added_rom.url_hero
-                    if MetadataMediaType.HERO in preferred_media_types
-                    else None
-                ),
-            ),
         ),
         store_provider_media(),
         fs_resource_handler.store_ra_badges(achievements),
@@ -747,28 +730,17 @@ async def download_rom_resources(
 
     updates: dict[str, Any] = dict(media_updates)
     if not isinstance(paths, BaseException):
-        (
-            (path_cover_s, path_cover_l),
-            path_manual,
-            path_screenshots,
-            (path_hero, hero_stored),
-        ) = paths
+        (path_cover_s, path_cover_l), path_manual, path_screenshots = paths
         added_rom.path_cover_s = path_cover_s
         added_rom.path_cover_l = path_cover_l
         added_rom.path_screenshots = path_screenshots
         added_rom.path_manual = path_manual
-        added_rom.path_hero = path_hero
         updates.update(
             path_cover_s=path_cover_s,
             path_cover_l=path_cover_l,
             path_screenshots=path_screenshots,
             path_manual=path_manual,
-            path_hero=path_hero,
         )
-        # The kept file isn't this url's, so forgetting the url makes the next scan retry.
-        if path_hero and not hero_stored:
-            added_rom.url_hero = None
-            updates["url_hero"] = None
     if updates:
         db_rom_handler.update_rom(added_rom.id, updates)
     if url_screenshots and not isinstance(paths, BaseException):

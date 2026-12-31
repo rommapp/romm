@@ -452,7 +452,6 @@
   "scan-metadata-priority": "Prioridad de metadatos",
   "scan-metadata-priority-desc": "Ordena los proveedores de metadatos usados durante los escaneos. Los proveedores se prueban de arriba a abajo; los desactivados se omiten.",
   "scan-override-cover": "Anular la prioridad de carátulas",
-  "scan-override-hero": "Anular la prioridad de banners panorámicos",
   "scan-override-manual": "Anular la prioridad de manuales",
   "scan-override-screenshot": "Anular la prioridad de capturas",
   "scan-pegasus": "Exportación de Pegasus",

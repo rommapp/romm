@@ -452,7 +452,6 @@
   "scan-metadata-priority": "Metadaten-Priorität",
   "scan-metadata-priority-desc": "Lege die Reihenfolge der bei Scans verwendeten Metadaten-Anbieter fest. Anbieter werden von oben nach unten ausprobiert; deaktivierte werden übersprungen.",
   "scan-override-cover": "Priorität für Coverbilder überschreiben",
-  "scan-override-hero": "Priorität für breite Banner überschreiben",
   "scan-override-manual": "Priorität für Handbücher überschreiben",
   "scan-override-screenshot": "Priorität für Screenshots überschreiben",
   "scan-pegasus": "Pegasus-Export",

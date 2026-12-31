@@ -34,7 +34,7 @@ from logger.logger import log
 from models.platform import Platform
 from models.rom import PROVIDER_METADATA_COLUMNS, LockableField, Rom, RomIdentity
 
-ARTWORK_FIELDS: Final = ("url_cover", "url_screenshots", "url_manual", "url_hero")
+ARTWORK_FIELDS: Final = ("url_cover", "url_screenshots", "url_manual")
 
 
 def hash_source_tags(
@@ -158,7 +158,6 @@ def seed_rom_attrs(
                 "path_cover_l": rom.path_cover_l,
                 "path_screenshots": rom.path_screenshots,
                 "path_manual": rom.path_manual,
-                "path_hero": rom.path_hero,
             }
         )
 
@@ -177,7 +176,6 @@ def seed_rom_attrs(
                 "url_cover": rom.url_cover,
                 "url_screenshots": rom.url_screenshots,
                 "url_manual": rom.url_manual,
-                "url_hero": rom.url_hero,
                 "igdb_id": rom.igdb_id,
                 "moby_id": rom.moby_id,
                 "ss_id": rom.ss_id,
@@ -315,13 +313,17 @@ def reset_rematched_sources(
     for source, fields in metadata_handlers.items():
         if source in attempted_sources or source not in metadata_sources:
             rom_attrs[fields["id_field"]] = None
-            if fields["metadata_field"]:
-                rom_attrs[fields["metadata_field"]] = {}
+            # SteamGridDB's rule names no column, since its id alone is a match.
+            column = (
+                "sgdb_metadata"
+                if source == MetadataSource.SGDB
+                else fields["metadata_field"]
+            )
+            if column:
+                rom_attrs[column] = {}
 
     # Clear the asset urls so the sources that match now can replace the files.
-    rom_attrs.update(
-        {"url_cover": "", "url_screenshots": [], "url_manual": "", "url_hero": ""}
-    )
+    rom_attrs.update({"url_cover": "", "url_screenshots": [], "url_manual": ""})
 
 
 def resolve_scene_lock(
@@ -607,9 +609,6 @@ def keep_base_fields(rom_attrs: dict[str, Any], rom: Rom) -> None:
                 if rom.url_manual or rom.path_manual
                 else rom_attrs.get("url_manual") or None
             ),
-            # Nothing records which source gave the hero, so a refresh keeps it
-            # rather than let a lower-ranked source replace it.
-            "url_hero": rom.url_hero or rom_attrs.get("url_hero") or None,
             "url_screenshots": rom_attrs.get("url_screenshots") or [],
         }
     )
@@ -631,33 +630,28 @@ def apply_sgdb_match(
     rom: Rom,
     sgdb_rom: SGDBRom,
     metadata_handlers: dict[MetadataSource, dict[str, Any]],
-    *,
-    keep_hero: bool,
 ) -> None:
-    """Record the SteamGridDB id, and each artwork of its that outranks the rest.
-
-    Args:
-        keep_hero: Whether a stored hero stays, as `keep_base_fields` leaves it.
-    """
+    """Record the SteamGridDB id and metadata, and its cover when it outranks the rest."""
     rom_attrs["sgdb_id"] = sgdb_rom["sgdb_id"]
+    if "sgdb_metadata" in sgdb_rom:
+        rom_attrs["sgdb_metadata"] = sgdb_rom["sgdb_metadata"]
+    else:
+        # The hero request failed, so the same game keeps what it had.
+        same_game = rom.sgdb_id == sgdb_rom["sgdb_id"]
+        rom_attrs["sgdb_metadata"] = (rom.sgdb_metadata or {}) if same_game else {}
 
-    for field, url in (
-        ("url_cover", sgdb_rom.get("url_cover")),
-        ("url_hero", sgdb_rom.get("url_hero")),
-    ):
-        # Never over a locked field, and only when SGDB outranks every other source
-        # that already produced one under the field's priority.
-        if not url or rom.is_field_locked(field):
-            continue
-        if field == "url_hero" and keep_hero and rom.url_hero:
-            continue
-        sources = [
-            name
-            for name, fields in metadata_handlers.items()
-            if fields["handler"].get(field)
-        ]
-        ranked = get_priority_ordered_metadata_sources(
-            sources + [MetadataSource.SGDB], field
-        )
-        if ranked[0] == MetadataSource.SGDB:
-            rom_attrs[field] = url
+    # Never over a locked cover, and only when SGDB outranks every other source
+    # that already produced one under the cover priority.
+    sgdb_cover = sgdb_rom.get("url_cover")
+    if not sgdb_cover or rom.is_field_locked("url_cover"):
+        return
+    cover_sources = [
+        name
+        for name, fields in metadata_handlers.items()
+        if fields["handler"].get("url_cover")
+    ]
+    ranked = get_priority_ordered_metadata_sources(
+        cover_sources + [MetadataSource.SGDB], "url_cover"
+    )
+    if ranked[0] == MetadataSource.SGDB:
+        rom_attrs["url_cover"] = sgdb_cover

@@ -46,6 +46,7 @@ from handler.metadata.igdb_handler import (
     get_igdb_preferred_locales,
 )
 from handler.redis_handler import as_text, async_cache
+from models.rom import Rom
 from utils.arcade_platforms import ARCADE_PLATFORMS
 from utils.context import ctx_httpx_client
 from utils.platform_slugs import UniversalPlatformSlug as UPS
@@ -1707,24 +1708,22 @@ class TestAlternativeNames:
 
 
 class TestHero:
+    KEY_ART = "https://images.igdb.com/igdb/image/upload/t_1080p/key_art.jpg"
+
     @staticmethod
-    def _hero(artworks: list[Any]) -> str:
+    def _game(artworks: list[Any]) -> Game:
         game = _make_game(1, "Sonic")
         game["artworks"] = artworks
-        return build_igdb_rom(IGDBHandler(), game, [], GENESIS_IGDB_ID)["url_hero"]
+        return game
 
     @staticmethod
     def _artwork(name: str, width: int, height: int, **extra: Any) -> dict[str, Any]:
         url = f"//images.igdb.com/igdb/image/upload/t_thumb/{name}.jpg"
         return {"id": 1, "url": url, "width": width, "height": height, **extra}
 
-    @pytest.fixture(autouse=True)
-    def media_types(self, monkeypatch: pytest.MonkeyPatch) -> list[MetadataMediaType]:
-        enabled = [MetadataMediaType.HERO]
-        monkeypatch.setattr(
-            "handler.metadata.ss_handler.get_preferred_media_types", lambda: enabled
-        )
-        return enabled
+    def _hero(self, artworks: list[Any]) -> str | None:
+        rom = build_igdb_rom(IGDBHandler(), self._game(artworks), [], GENESIS_IGDB_ID)
+        return rom["igdb_metadata"].get("hero_url")
 
     def test_takes_the_first_wide_opaque_artwork(self):
         hero = self._hero(
@@ -1736,15 +1735,34 @@ class TestHero:
             ]
         )
 
-        assert hero == ("https://images.igdb.com/igdb/image/upload/t_1080p/key_art.jpg")
+        assert hero == self.KEY_ART
 
     def test_a_game_without_a_wide_artwork_has_no_hero(self):
-        assert self._hero([self._artwork("poster", 1080, 1920)]) == ""
-        assert self._hero([]) == ""
+        assert self._hero([self._artwork("poster", 1080, 1920)]) is None
+        assert self._hero([]) is None
 
-    def test_no_hero_is_offered_unless_enabled(
-        self, media_types: list[MetadataMediaType]
+    @pytest.mark.parametrize(
+        ("media_types", "path"),
+        [([MetadataMediaType.HERO], "roms/2/5/hero/hero.png"), ([], None)],
+        ids=["enabled", "disabled"],
+    )
+    async def test_a_match_is_given_a_file_only_when_heroes_are_downloaded(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        media_types: list[MetadataMediaType],
+        path: str | None,
     ):
-        media_types.clear()
+        monkeypatch.setattr(
+            "handler.metadata.ss_handler.get_preferred_media_types", lambda: media_types
+        )
+        monkeypatch.setattr(IGDBHandler, "is_enabled", lambda *_: True)
+        handler = IGDBHandler()
+        game = self._game([self._artwork("key_art", 1920, 1080)])
+        monkeypatch.setattr(
+            handler.igdb_service, "list_games", AsyncMock(return_value=[game])
+        )
 
-        assert self._hero([self._artwork("key_art", 1920, 1080)]) == ""
+        rom = await handler.get_rom_by_id(Rom(id=5, platform_id=2), 1)
+
+        assert rom["igdb_metadata"].get("hero_url") == self.KEY_ART
+        assert rom["igdb_metadata"].get("hero_path") == path

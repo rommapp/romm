@@ -22,7 +22,6 @@ from adapters.services.igdb_types import (
     mark_list_expanded,
 )
 from config import IGDB_CLIENT_ID, IGDB_CLIENT_SECRET, IS_PYTEST_RUN
-from config.config_manager import MetadataMediaType
 from handler.filesystem.base_handler import preferred_region_codes
 from handler.redis_handler import async_cache
 from logger.logger import log
@@ -39,6 +38,7 @@ from .base_handler import (
     provider_tag_regex,
     tag_id_from_filename,
 )
+from .hero import HeroMedia, hero_path, heroes_enabled
 
 PS1_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PSX]["id"]
 PS2_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PS2]["id"]
@@ -116,7 +116,7 @@ class IGDBMetadataMultiplayerMode(TypedDict):
     platform: IGDBMetadataPlatform
 
 
-class IGDBMetadata(TypedDict):
+class IGDBMetadata(HeroMedia):
     total_rating: str | None
     # 9/10 from a thousand > 10/10 from one
     total_rating_count: int | None
@@ -512,15 +512,10 @@ def extract_localized_data(
     return default_name, default_cover
 
 
-def _pick_hero_url(handler: MetadataHandler, rom: Game) -> str:
-    """The game's first artwork that suits a wide banner, or "" when it has none."""
-    from handler.metadata.ss_handler import get_preferred_media_types
-
+def _pick_hero_url(handler: MetadataHandler, rom: Game) -> str | None:
+    """The game's first artwork that suits a wide banner."""
     artworks = rom.get("artworks", [])
     assert mark_list_expanded(artworks)
-    if MetadataMediaType.HERO not in get_preferred_media_types():
-        return ""
-
     for artwork in artworks:
         # Transparent artworks are mostly logos, and portrait ones are posters.
         is_wide = artwork.get("width", 0) > artwork.get("height", 0)
@@ -528,7 +523,15 @@ def _pick_hero_url(handler: MetadataHandler, rom: Game) -> str:
             return handler.normalize_cover_url(artwork["url"]).replace(
                 "t_thumb", "t_1080p"
             )
-    return ""
+    return None
+
+
+def _record_hero_path(rom: Rom, igdb_rom: "IGDBRom") -> "IGDBRom":
+    """Point the metadata at the rom's hero file, which the scan then downloads."""
+    metadata = igdb_rom.get("igdb_metadata")
+    if metadata and metadata.get("hero_url") and heroes_enabled():
+        metadata["hero_path"] = hero_path(rom)
+    return igdb_rom
 
 
 def build_igdb_rom(
@@ -553,6 +556,10 @@ def build_igdb_rom(
 
     localized_name, localized_cover = extract_localized_data(rom, preferred_locales)
 
+    metadata = extract_metadata_from_igdb_rom(handler, rom, platform_igdb_id)
+    if hero_url := _pick_hero_url(handler, rom):
+        metadata["hero_url"] = hero_url
+
     return IGDBRom(
         igdb_id=rom["id"],
         slug=rom.get("slug", ""),
@@ -565,8 +572,7 @@ def build_igdb_rom(
             handler.normalize_cover_url(s.get("url", "")).replace("t_thumb", "t_720p")
             for s in rom_screenshots
         ],
-        url_hero=_pick_hero_url(handler, rom),
-        igdb_metadata=extract_metadata_from_igdb_rom(handler, rom, platform_igdb_id),
+        igdb_metadata=metadata,
     )
 
 
@@ -954,8 +960,11 @@ class IGDBHandler(MetadataHandler):
         if not res:
             return fallback_rom
 
-        return build_igdb_rom(
-            self, res, get_igdb_preferred_locales(rom=rom), platform_igdb_id
+        return _record_hero_path(
+            rom,
+            build_igdb_rom(
+                self, res, get_igdb_preferred_locales(rom=rom), platform_igdb_id
+            ),
         )
 
     async def get_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom:
@@ -970,7 +979,10 @@ class IGDBHandler(MetadataHandler):
         if not roms:
             return IGDBRom(igdb_id=None)
 
-        return build_igdb_rom(self, roms[0], get_igdb_preferred_locales(rom=rom), None)
+        return _record_hero_path(
+            rom,
+            build_igdb_rom(self, roms[0], get_igdb_preferred_locales(rom=rom), None),
+        )
 
     async def get_matched_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom | None:
         if not self.is_enabled():

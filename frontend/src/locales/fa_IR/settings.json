@@ -452,7 +452,6 @@
   "scan-metadata-priority": "اولویت فراداده",
   "scan-metadata-priority-desc": "ترتیب تأمین‌کنندگان فراداده هنگام اسکن را تعیین کنید. منابع از بالا به پایین بررسی می‌شوند و منابع غیرفعال نادیده گرفته می‌شوند.",
   "scan-override-cover": "تعیین اولویت اختصاصی کاور",
-  "scan-override-hero": "تعیین اولویت اختصاصی بنر عریض",
   "scan-override-manual": "تعیین اولویت اختصاصی دفترچه راهنما",
   "scan-override-screenshot": "تعیین اولویت اختصاصی تصاویر بازی",
   "scan-pegasus": "خروجی Pegasus",
