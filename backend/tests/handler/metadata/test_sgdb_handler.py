@@ -3,6 +3,7 @@ from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from adapters.services.steamgriddb import SteamGridDBService
 from adapters.services.steamgriddb_types import (
@@ -333,6 +334,28 @@ class TestGetDetails:
             ("Half-Life", 1),
             ("Half-Life 2", 0),
         ]
+
+    async def test_a_game_whose_covers_fail_is_left_out(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB], monkeypatch: pytest.MonkeyPatch
+    ):
+        handler, fake = sgdb
+        fake.searches["half"] = [_game(1, "Half-Life"), _game(2, "Half-Life 2")]
+        found = CoverResult(name="Half-Life 2", resources=[])
+        covers = AsyncMock(side_effect=[RuntimeError("down"), found])
+        monkeypatch.setattr(handler, "_get_game_covers", covers)
+
+        assert await handler.get_details("half") == [found]
+
+    async def test_a_rejected_api_key_is_reported(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB], monkeypatch: pytest.MonkeyPatch
+    ):
+        handler, fake = sgdb
+        fake.searches["half"] = [_game(1, "Half-Life")]
+        covers = AsyncMock(side_effect=HTTPException(status_code=401))
+        monkeypatch.setattr(handler, "_get_game_covers", covers)
+
+        with pytest.raises(HTTPException):
+            await handler.get_details("half")
 
     async def test_nothing_found_is_empty(self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]):
         handler, _ = sgdb

@@ -50,6 +50,15 @@ class SteamGridDBService:
     async def _request[T](
         self, url: str, tp: type[T], request_timeout: int = 120
     ) -> T | None:
+        """Send a request to the API.
+
+        Returns:
+            The decoded reply, or None when SteamGridDB has nothing for the request.
+
+        Raises:
+            httpx2.HTTPStatusError: SteamGridDB failed to answer, such as when rate limited.
+            json.JSONDecodeError: The reply is not JSON.
+        """
         # /api/v2/<resource>/<lookup>/<id or term>: the id or term is left out.
         source = "SteamGridDB " + "/".join(yarl.URL(url).parts[3:5])
         log.debug(
@@ -72,14 +81,15 @@ class SteamGridDBService:
             if status_code == http.HTTPStatus.UNAUTHORIZED:
                 log.warning("Invalid API key or unauthorized access.")
                 raise SGDBInvalidAPIKeyException from exc
-            log.error(exc)
-            return None
+            if status_code in (http.HTTPStatus.NOT_FOUND, http.HTTPStatus.BAD_REQUEST):
+                return None
+            raise
         except json.decoder.JSONDecodeError as exc:
             log.error(
                 "Failed to decode JSON response from SteamGridDB: %s",
                 str(exc),
             )
-            return None
+            raise
 
     async def get_grids_for_game(
         self,
@@ -155,19 +165,25 @@ class SteamGridDBService:
         offset = 0
 
         for page_number in itertools.count(start=0):
-            response = await self.get_grids_for_game(
-                game_id,
-                styles=styles,
-                dimensions=dimensions,
-                mimes=mimes,
-                types=types,
-                any_of_tags=any_of_tags,
-                is_nsfw=is_nsfw,
-                is_humor=is_humor,
-                is_epilepsy=is_epilepsy,
-                limit=page_size,
-                page_number=page_number,
-            )
+            try:
+                response = await self.get_grids_for_game(
+                    game_id,
+                    styles=styles,
+                    dimensions=dimensions,
+                    mimes=mimes,
+                    types=types,
+                    any_of_tags=any_of_tags,
+                    is_nsfw=is_nsfw,
+                    is_humor=is_humor,
+                    is_epilepsy=is_epilepsy,
+                    limit=page_size,
+                    page_number=page_number,
+                )
+            except (httpx2.HTTPStatusError, json.JSONDecodeError):
+                # The pages already listed are still good without the later ones.
+                if page_number == 0:
+                    raise
+                break
             results = response["data"]
             for result in results:
                 yield result

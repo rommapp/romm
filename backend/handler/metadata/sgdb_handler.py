@@ -1,6 +1,8 @@
 import asyncio
 from typing import Final, Literal, NotRequired, TypedDict
 
+from fastapi import HTTPException
+
 from adapters.services.steamgriddb import SteamGridDBService
 from adapters.services.steamgriddb_types import SGDBDimension, SGDBGame, SGDBType
 from config import STEAMGRIDDB_API_KEY
@@ -84,9 +86,20 @@ class SGDBBaseHandler(MetadataHandler):
             )
             for game in games
         ]
-        results = await asyncio.gather(*tasks)
+        results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        return list(filter(None, results))
+        covers: list[CoverResult] = []
+        for game, result in zip(games, results, strict=True):
+            # A rejected API key fails every game, so it is reported instead.
+            if isinstance(result, Exception) and not isinstance(result, HTTPException):
+                log.warning(
+                    f"Failed to fetch SteamGridDB covers for '{game['name']}': {result}"
+                )
+                continue
+            if isinstance(result, BaseException):
+                raise result
+            covers.append(result)
+        return covers
 
     async def get_details_by_names(self, game_names: list[str]) -> SGDBRom:
         """Get ROM details by candidate game names, raising when the lookup fails."""
