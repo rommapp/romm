@@ -278,7 +278,7 @@ function lengthValue(item: SimpleRom): string {
 
 function playtimeValue(item: SimpleRom): string {
   const ms = item.rom_user?.play_time_ms ?? 0;
-  return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "—";
+  return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "-";
 }
 
 function navigateTo(item: SimpleRom, currentTarget: HTMLElement | null) {
