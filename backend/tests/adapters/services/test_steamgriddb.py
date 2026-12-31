@@ -111,11 +111,36 @@ class TestSteamGridDBServiceUnit:
             assert exc_info.value.status_code == status.HTTP_401_UNAUTHORIZED
 
     @pytest.mark.asyncio
-    async def test_request_other_client_error(self, service):
-        """Test handling of other client errors."""
+    @pytest.mark.parametrize(
+        "status_code",
+        [http.HTTPStatus.TOO_MANY_REQUESTS, http.HTTPStatus.SERVICE_UNAVAILABLE],
+    )
+    async def test_a_failed_request_is_not_an_empty_answer(
+        self, service, status_code: http.HTTPStatus
+    ):
+        session = AsyncMock()
+        session.request.side_effect = status_error(status_code)
+        context = MagicMock()
+        context.get.return_value = session
+
+        with patch("adapters.services.provider_http.ctx_httpx_client", context):
+            for lookup in (
+                service.search_games("doom"),
+                service.get_game_by_id(1),
+                service.get_grids_for_game(1),
+            ):
+                with pytest.raises(httpx2.HTTPStatusError):
+                    await lookup
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "status_code", [http.HTTPStatus.BAD_REQUEST, http.HTTPStatus.NOT_FOUND]
+    )
+    async def test_request_with_nothing_to_find(
+        self, service, status_code: http.HTTPStatus
+    ):
         mock_session = AsyncMock()
-        client_error = status_error(http.HTTPStatus.BAD_REQUEST)
-        mock_session.request.side_effect = client_error
+        mock_session.request.side_effect = status_error(status_code)
 
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
@@ -139,12 +164,11 @@ class TestSteamGridDBServiceUnit:
         mock_context = MagicMock()
         mock_context.get.return_value = mock_session
 
-        with patch("adapters.services.provider_http.ctx_httpx_client", mock_context):
-            result = await service._request(
-                "https://steamgriddb.com/api/v2/search/test", object
-            )
-
-        assert result is None
+        with (
+            patch("adapters.services.provider_http.ctx_httpx_client", mock_context),
+            pytest.raises(json.JSONDecodeError),
+        ):
+            await service._request("https://steamgriddb.com/api/v2/search/test", object)
 
     @pytest.mark.asyncio
     async def test_get_grids_for_game_basic(self, service):

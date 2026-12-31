@@ -53,6 +53,16 @@ class SteamGridDBService:
     async def _request[T](
         self, url: str, tp: type[T], request_timeout: int = 120
     ) -> T | None:
+        """Send a request to the API.
+
+        Returns:
+            The decoded reply, or None when SteamGridDB has nothing for the request.
+
+        Raises:
+            HTTPException: A 401 when SteamGridDB rejects the API key.
+            httpx2.HTTPStatusError: SteamGridDB answered with an error, such as a rate limit.
+            json.JSONDecodeError: The reply is not JSON.
+        """
         # /api/v2/<resource>/<lookup>/<id or term>: the id or term is left out.
         source = "SteamGridDB " + "/".join(yarl.URL(url).parts[3:5])
         log.debug(
@@ -75,14 +85,15 @@ class SteamGridDBService:
             if status_code == http.HTTPStatus.UNAUTHORIZED:
                 log.warning("Invalid API key or unauthorized access.")
                 raise SGDBInvalidAPIKeyException from exc
-            log.error(exc)
-            return None
+            if status_code in (http.HTTPStatus.NOT_FOUND, http.HTTPStatus.BAD_REQUEST):
+                return None
+            raise
         except json.decoder.JSONDecodeError as exc:
             log.error(
                 "Failed to decode JSON response from SteamGridDB: %s",
                 str(exc),
             )
-            return None
+            raise
 
     async def get_grids_for_game(
         self,
@@ -188,13 +199,10 @@ class SteamGridDBService:
         is_nsfw: bool | Literal["any"] | None = None,
         is_humor: bool | Literal["any"] | None = None,
         is_epilepsy: bool | Literal["any"] | None = None,
-    ) -> list[SGDBHero] | None:
+    ) -> list[SGDBHero]:
         """Retrieve the first page of heroes by game ID, best scored first.
 
         Reference: https://www.steamgriddb.com/api/v2#tag/HEROES/operation/getHeroesByGameId
-
-        Returns:
-            The heroes, or None when the request failed.
         """
         params: dict[str, str] = {}
         if dimensions:
@@ -211,7 +219,7 @@ class SteamGridDBService:
 
         url = self.url.joinpath("heroes/game", str(game_id)).with_query(params)
         response = await self._request(str(url), SGDBHeroList)
-        return response["data"] if response else None
+        return response["data"] if response else []
 
     async def search_games(self, term: str) -> list[SGDBGame]:
         """Search for games by name.

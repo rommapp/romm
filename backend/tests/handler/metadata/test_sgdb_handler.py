@@ -1,9 +1,14 @@
+import http
+import json
 from collections.abc import AsyncIterator, Collection
 from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, patch
 
+import httpx2
 import pytest
 import yarl
+from fastapi import HTTPException
+from tests.adapters.services.scripted_server import status_error
 
 from adapters.services.steamgriddb import SteamGridDBService
 from adapters.services.steamgriddb_types import (
@@ -128,6 +133,76 @@ class TestGetGameCoversMapping:
         assert result == CoverResult(name="Test Game", resources=[])
 
 
+class TestUnfinishedCoverList:
+    """A cover list that a failed page cuts short."""
+
+    @pytest.fixture
+    def handler(self, monkeypatch: pytest.MonkeyPatch) -> SGDBBaseHandler:
+        monkeypatch.setattr(sgdb_handler, "STEAMGRIDDB_API_KEY", "key")
+        return SGDBBaseHandler()
+
+    @staticmethod
+    def _pages(
+        first_page_grid: dict[str, Any], failure: Exception | None = None
+    ) -> AsyncMock:
+        first_page = {"page": 0, "total": 75, "limit": 50}
+        failure = failure or status_error(http.HTTPStatus.TOO_MANY_REQUESTS)
+        return AsyncMock(
+            side_effect=[{**first_page, "data": [first_page_grid] * 50}, failure]
+        )
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            status_error(http.HTTPStatus.TOO_MANY_REQUESTS),
+            TimeoutError(),
+            httpx2.ConnectError("down"),
+            json.JSONDecodeError("not JSON", "", 0),
+        ],
+        ids=["error-status", "timeout", "disconnected", "not-json"],
+    )
+    async def test_keeps_the_covers_already_listed(
+        self, handler: SGDBBaseHandler, failure: Exception
+    ):
+        with patch.object(
+            handler.sgdb_service,
+            "get_grids_for_game",
+            self._pages(_make_grid(), failure),
+        ):
+            result = await handler._get_game_covers(game_id=1, game_name="Doom")
+
+        assert len(result["resources"]) == 50
+
+    async def test_a_rejected_api_key_on_a_later_page_is_raised(
+        self, handler: SGDBBaseHandler
+    ):
+        pages = self._pages(_make_grid(), HTTPException(status_code=401))
+        with (
+            patch.object(handler.sgdb_service, "get_grids_for_game", pages),
+            pytest.raises(HTTPException),
+        ):
+            await handler._get_game_covers(game_id=1, game_name="Doom")
+
+    @pytest.mark.parametrize("unusable", [{"lock": True}, {"url": ""}])
+    async def test_without_a_usable_cover_a_scan_lookup_fails(
+        self, handler: SGDBBaseHandler, unusable: dict[str, Any]
+    ):
+        with (
+            patch.object(
+                handler.sgdb_service,
+                "search_games",
+                AsyncMock(return_value=[_game(1, "Doom")]),
+            ),
+            patch.object(
+                handler.sgdb_service,
+                "get_grids_for_game",
+                self._pages(_make_grid(**unusable)),
+            ),
+            pytest.raises(httpx2.HTTPStatusError),
+        ):
+            await handler.get_details_by_names(["Doom"])
+
+
 class TestGetDetailsContentFilters:
     @pytest.mark.asyncio
     async def test_requests_all_content_variants(self):
@@ -242,7 +317,7 @@ class FakeSGDB(SteamGridDBService):
         is_nsfw: bool | Literal["any"] | None = None,
         is_humor: bool | Literal["any"] | None = None,
         is_epilepsy: bool | Literal["any"] | None = None,
-    ) -> list[SGDBHero] | None:
+    ) -> list[SGDBHero]:
         self.hero_queries.append(
             {
                 "types": types,
@@ -360,6 +435,28 @@ class TestGetDetails:
             ("Half-Life", 1),
             ("Half-Life 2", 0),
         ]
+
+    async def test_a_game_whose_covers_fail_is_left_out(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB], monkeypatch: pytest.MonkeyPatch
+    ):
+        handler, fake = sgdb
+        fake.searches["half"] = [_game(1, "Half-Life"), _game(2, "Half-Life 2")]
+        found = CoverResult(name="Half-Life 2", resources=[])
+        covers = AsyncMock(side_effect=[RuntimeError("down"), found])
+        monkeypatch.setattr(handler, "_get_game_covers", covers)
+
+        assert await handler.get_details("half") == [found]
+
+    async def test_a_rejected_api_key_is_reported(
+        self, sgdb: tuple[SGDBBaseHandler, FakeSGDB], monkeypatch: pytest.MonkeyPatch
+    ):
+        handler, fake = sgdb
+        fake.searches["half"] = [_game(1, "Half-Life")]
+        covers = AsyncMock(side_effect=HTTPException(status_code=401))
+        monkeypatch.setattr(handler, "_get_game_covers", covers)
+
+        with pytest.raises(HTTPException):
+            await handler.get_details("half")
 
     async def test_nothing_found_is_empty(self, sgdb: tuple[SGDBBaseHandler, FakeSGDB]):
         handler, _ = sgdb
@@ -540,8 +637,11 @@ class TestHeroes:
 
     @pytest.mark.parametrize(
         "request_mock",
-        [AsyncMock(side_effect=TimeoutError), AsyncMock(return_value=None)],
-        ids=["raised", "error-status"],
+        [
+            AsyncMock(side_effect=TimeoutError),
+            AsyncMock(side_effect=status_error(http.HTTPStatus.TOO_MANY_REQUESTS)),
+        ],
+        ids=["timeout", "error-status"],
     )
     async def test_a_failed_hero_request_keeps_the_match_and_cover(
         self,
@@ -570,19 +670,21 @@ class TestHeroes:
     ):
         handler, fake = matched
         fake.grids.clear()
-        monkeypatch.setattr(fake, "get_heroes_for_game", AsyncMock(return_value=None))
+        monkeypatch.setattr(
+            fake, "get_heroes_for_game", AsyncMock(side_effect=TimeoutError)
+        )
         rom = Rom(id=5, platform_id=2, sgdb_id=stored_id)
 
         assert await handler.get_details_by_names(["Half-Life"], rom) == expected
 
 
-async def test_a_failed_request_is_not_an_empty_hero_list(
+async def test_a_game_steamgriddb_has_nothing_for_has_no_heroes(
     monkeypatch: pytest.MonkeyPatch,
 ):
     service = SteamGridDBService()
     monkeypatch.setattr(service, "_request", AsyncMock(return_value=None))
 
-    assert await service.get_heroes_for_game(7) is None
+    assert await service.get_heroes_for_game(7) == []
 
 
 async def test_heroes_are_requested_with_the_content_filters(
