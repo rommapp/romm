@@ -22,6 +22,8 @@ def _rom() -> Rom:
         gamelist_metadata={"video_path": "roms/1/7/video/video.mp4"},
         launchbox_metadata=None,
         gog_metadata=None,
+        sgdb_metadata=None,
+        igdb_metadata=None,
         ra_metadata={
             "achievements": [
                 {
@@ -143,9 +145,9 @@ async def test_stale_media_is_compared_across_providers_before_any_stores(
     )
 
     resources.remove_stale_media.assert_awaited_once_with(
-        [previous_ss, None, None, None],
-        [rom.ss_metadata, rom.gamelist_metadata, None, None],
-        [[], [], (), ()],
+        [previous_ss, None, None, None, None, None],
+        [rom.ss_metadata, rom.gamelist_metadata, None, None, None, None],
+        [[], [], (), (), (), ()],
     )
     assert calls == ["remove", "store", "store"]
 
@@ -172,9 +174,9 @@ async def test_a_provider_outside_the_scan_still_counts_toward_stale_media(
 
     current = resources.remove_stale_media.await_args
     assert current is not None
-    assert current.args[1] == [rom.ss_metadata, rom.gamelist_metadata, None, None]
+    assert current.args[1][:2] == [rom.ss_metadata, rom.gamelist_metadata]
     # Its claims count, but it fetches nothing again.
-    assert current.args[2] == [[], (), (), ()]
+    assert current.args[2] == [[], (), (), (), (), ()]
 
 
 @pytest.mark.asyncio

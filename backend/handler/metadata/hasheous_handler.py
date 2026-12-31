@@ -25,10 +25,12 @@ from utils.platform_slugs import UniversalPlatformSlug as UPS
 from utils.platform_slugs import fill_duplicate_slugs
 
 from .base_handler import BaseRom, MetadataHandler
+from .hero import heroes_enabled
 from .igdb_handler import (
     IGDB_AGE_RATINGS,
     IGDBMetadata,
     IGDBMetadataPlatform,
+    pick_hero_url,
 )
 
 
@@ -162,6 +164,12 @@ def _involved_company_names(rom: dict[str, Any], role: str) -> list[str]:
     return pydash.compact(
         pydash.map_([c for c in involved if c.get(role)], "company.name")
     )
+
+
+# The linked records the IGDB proxy returns in full instead of as ids.
+IGDB_GAME_COLUMNS: Final = (
+    "age_ratings, alternative_names, collections, cover, dlcs, expanded_games, franchise, franchises, game_localizations, game_modes, genres, involved_companies, platforms, ports, remakes, screenshots, similar_games, videos"
+)
 
 
 def extract_metadata_from_igdb_rom(rom: dict[str, Any]) -> IGDBMetadata:
@@ -514,11 +522,15 @@ class HasheousHandler(MetadataHandler):
             log.info("No IGDB ID provided for Hasheous IGDB game lookup.")
             return hasheous_rom
 
+        columns = IGDB_GAME_COLUMNS
+        # The proxy looks each artwork up separately, so ask only when one is used.
+        if heroes_enabled():
+            columns += ", artworks"
         igdb_game = await self._request(
             self.proxy_igdb_game_endpoint,
             params={
                 "Id": igdb_id,
-                "expandColumns": "age_ratings, alternative_names, collections, cover, dlcs, expanded_games, franchise, franchises, game_localizations, game_modes, genres, involved_companies, platforms, ports, remakes, screenshots, similar_games, videos",
+                "expandColumns": columns,
             },
             method="GET",
         )
@@ -526,6 +538,14 @@ class HasheousHandler(MetadataHandler):
         if not igdb_game:
             log.debug(f"No Hasheous game found for IGDB ID {igdb_id}.")
             return hasheous_rom
+
+        metadata = extract_metadata_from_igdb_rom(igdb_game)
+        # Artworks that weren't asked for come back as bare ids.
+        artworks = igdb_game.get("artworks")
+        if isinstance(artworks, dict) and (
+            hero_url := pick_hero_url(self, artworks.values())
+        ):
+            metadata["hero_url"] = hero_url
 
         return HasheousRom(
             {
@@ -544,7 +564,7 @@ class HasheousHandler(MetadataHandler):
                     for s in pydash.get(igdb_game, "screenshots", {}).values()
                 ]
                 or hasheous_rom.get("url_screenshots", []),
-                "igdb_metadata": extract_metadata_from_igdb_rom(igdb_game),
+                "igdb_metadata": metadata,
             }
         )
 

@@ -176,8 +176,10 @@ class RescanRule:
 
     Args:
         id_field: the rom column holding the source's match id.
-        metadata_field: the column an unmatched scan must find filled, or None
-            when the id alone counts as a match.
+        metadata_field: the column holding the source's metadata, or None when
+            it stores none.
+        metadata_optional: whether the id alone counts as a match, so an
+            unmatched scan doesn't retry a rom whose metadata is empty.
         platform_supported: whether the source covers the platform at all.
         unmatched_supported: an extra platform check an unmatched scan makes.
         on_hashes: whether a hash scan consults the source.
@@ -188,6 +190,13 @@ class RescanRule:
     platform_supported: Callable[[Platform], Any] = _always
     unmatched_supported: Callable[[Platform], Any] = _always
     on_hashes: bool = False
+    metadata_optional: bool = False
+
+    def lacks_metadata(self, rom: Rom) -> bool:
+        """Whether the rom is missing metadata that a match needs."""
+        if self.metadata_field is None or self.metadata_optional:
+            return False
+        return not getattr(rom, self.metadata_field)
 
 
 RESCAN_RULES: Final[Mapping[MetadataSource, RescanRule]] = {
@@ -228,7 +237,7 @@ RESCAN_RULES: Final[Mapping[MetadataSource, RescanRule]] = {
         unmatched_supported=lambda p: p.slug in HASHEOUS_PLATFORM_LIST,
         on_hashes=True,
     ),
-    MetadataSource.SGDB: RescanRule("sgdb_id", None),
+    MetadataSource.SGDB: RescanRule("sgdb_id", "sgdb_metadata", metadata_optional=True),
     MetadataSource.FLASHPOINT: RescanRule(
         "flashpoint_id",
         "flashpoint_metadata",
@@ -292,9 +301,7 @@ def should_consult(
     if scan_type == ScanType.UPDATE:
         return bool(match_id)
     if scan_type == ScanType.UNMATCHED:
-        unmatched = not match_id or (
-            rule.metadata_field is not None and not getattr(rom, rule.metadata_field)
-        )
+        unmatched = not match_id or rule.lacks_metadata(rom)
         return bool(unmatched and rule.unmatched_supported(platform))
     return False
 
@@ -308,11 +315,7 @@ def stored_match_id(source: MetadataSource, *, scan_type: ScanType, rom: Rom) ->
         return None
     if scan_type == ScanType.UPDATE:
         return match_id
-    if (
-        scan_type == ScanType.UNMATCHED
-        and rule.metadata_field is not None
-        and not getattr(rom, rule.metadata_field)
-    ):
+    if scan_type == ScanType.UNMATCHED and rule.lacks_metadata(rom):
         return match_id
     return None
 

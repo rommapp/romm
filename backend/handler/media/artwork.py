@@ -27,6 +27,7 @@ def _chain(
 
 _SS, _GL, _LB = MetadataSource.SS, MetadataSource.GAMELIST, MetadataSource.LAUNCHBOX
 _GOG = MetadataSource.GOG
+_SGDB, _IGDB = MetadataSource.SGDB, MetadataSource.IGDB
 _T = MetadataMediaType
 
 # Each artwork slot shows its media folder override, or otherwise its first candidate
@@ -37,6 +38,7 @@ ARTWORK_SLOTS: Final[dict[str, tuple[ProviderMedia, ...]]] = {
     "marquee": _chain((_SS, _T.MARQUEE), (_GL, _T.MARQUEE)),
     "bezel": _chain((_SS, _T.BEZEL)),
     "fanart": _chain((_SS, _T.FANART), (_GL, _T.FANART)),
+    "hero": _chain((_SGDB, _T.HERO), (_IGDB, _T.HERO)),
     "box3d": _chain((_SS, _T.BOX3D), (_GL, _T.BOX3D), (_LB, _T.BOX3D)),
     "box2d": _chain((_SS, _T.BOX2D), (_LB, _T.BOX2D)),
     "box2d_back": _chain(

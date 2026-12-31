@@ -274,3 +274,17 @@ async def test_a_complete_rescan_falls_back_to_the_cartridge_only_without_a_cove
         )
 
     assert saved.url_cover == url_cover
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [[MetadataSource.IGDB, MetadataSource.SGDB], [MetadataSource.IGDB]],
+    ids=["missed", "deselected"],
+)
+async def test_a_dropped_steamgriddb_match_takes_its_metadata_along(sources: list[str]):
+    saved = await _rescan(
+        sources, igdb_result=MATCH, sgdb_metadata={"hero_url": "https://h/old.png"}
+    )
+
+    assert saved.sgdb_id is None
+    assert saved.sgdb_metadata == {}

@@ -40,6 +40,7 @@ from handler.metadata.flashpoint_handler import FlashpointRom
 from handler.metadata.gamelist_handler import GamelistRom
 from handler.metadata.gog_handler import GogRom
 from handler.metadata.hasheous_handler import HasheousRom
+from handler.metadata.hero import record_hero_path
 from handler.metadata.hltb_handler import HLTBRom
 from handler.metadata.ifdb_handler import IfdbRom
 from handler.metadata.igdb_handler import IGDBRom
@@ -607,7 +608,9 @@ class RomLookups:
             # that never answered leaves a complete rescan nothing to redo.
             if MetadataSource.HASHEOUS not in self.inconclusive_sources:
                 self.attempted_sources.add(MetadataSource.HASHEOUS)
-            return await meta_hasheous_handler.get_igdb_game(hasheous_rom)
+            matched_rom = await meta_hasheous_handler.get_igdb_game(hasheous_rom)
+            record_hero_path(self.rom, matched_rom.get("igdb_metadata"))
+            return matched_rom
 
         return HasheousRom(hasheous_id=None, igdb_id=None, tgdb_id=None)
 
@@ -624,7 +627,7 @@ class RomLookups:
             return SGDBRom(sgdb_id=None)
 
         if sgdb_id := self.stored_id(MetadataSource.SGDB):
-            return await meta_sgdb_handler.get_rom_by_id(sgdb_id)
+            return await meta_sgdb_handler.get_rom_by_id(sgdb_id, self.rom)
 
         if playmatch_rom["sgdb_id"] is not None:
             log.debug(
@@ -632,7 +635,9 @@ class RomLookups:
                 f"{hl(str(playmatch_rom['sgdb_id']), color=BLUE)} {emoji.EMOJI_ALIEN_MONSTER}",
                 extra=LOGGER_MODULE_NAME,
             )
-            return await meta_sgdb_handler.get_rom_by_id(playmatch_rom["sgdb_id"])
+            return await meta_sgdb_handler.get_rom_by_id(
+                playmatch_rom["sgdb_id"], self.rom
+            )
 
         fs_name = str(self.rom_attrs["fs_name"])
         file_names_no_tags = [
@@ -647,7 +652,7 @@ class RomLookups:
                 name for name in [*provider_names, *file_names_no_tags] if name
             )
         )
-        return await meta_sgdb_handler.get_details_by_names(valid_names)
+        return await meta_sgdb_handler.get_details_by_names(valid_names, self.rom)
 
 
 # The sources whose matched names SteamGridDB searches by, in order.

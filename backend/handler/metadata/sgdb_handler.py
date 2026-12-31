@@ -10,17 +10,25 @@ from adapters.services.steamgriddb_types import (
     SGDBDimension,
     SGDBGame,
     SGDBGrid,
+    SGDBHeroDimension,
     SGDBType,
 )
 from config import STEAMGRIDDB_API_KEY
 from logger.logger import log
+from models.rom import Rom
 
 from .base_handler import CoverResource, CoverResult, MetadataHandler
+from .hero import HeroMedia, hero_path, heroes_enabled
+
+
+class SGDBMetadata(HeroMedia):
+    pass
 
 
 class SGDBRom(TypedDict):
     sgdb_id: int | None
     url_cover: NotRequired[str]
+    sgdb_metadata: NotRequired[SGDBMetadata]
 
 
 class SGDBBaseHandler(MetadataHandler):
@@ -38,8 +46,13 @@ class SGDBBaseHandler(MetadataHandler):
 
         return await self._heartbeat("SteamGridDB API", probe)
 
-    async def get_rom_by_id(self, sgdb_id: int) -> SGDBRom:
-        """Get ROM details by SteamGridDB ID."""
+    async def get_rom_by_id(self, sgdb_id: int, rom: Rom | None = None) -> SGDBRom:
+        """Get ROM details by SteamGridDB ID.
+
+        Args:
+            sgdb_id: The SteamGridDB game ID.
+            rom: The ROM being matched. If left out, no hero is fetched.
+        """
         if not self.is_enabled():
             return SGDBRom(sgdb_id=None)
 
@@ -62,10 +75,7 @@ class SGDBBaseHandler(MetadataHandler):
                 (res for res in game_details["resources"] if res["url"]), None
             )
 
-            result = SGDBRom(sgdb_id=game["id"])
-            if first_resource:
-                result["url_cover"] = first_resource["url"]
-            return result
+            return await self._build_match(game["id"], first_resource, rom)
         except Exception as e:
             log.warning(f"Failed to fetch ROM by SteamGridDB ID {sgdb_id}: {e}")
             raise
@@ -108,11 +118,20 @@ class SGDBBaseHandler(MetadataHandler):
             covers.append(result)
         return covers
 
-    async def get_details_by_names(self, game_names: list[str]) -> SGDBRom:
-        """Get ROM details by candidate game names, raising when the lookup fails."""
+    async def get_details_by_names(
+        self, game_names: list[str], rom: Rom | None = None
+    ) -> SGDBRom:
+        """Get ROM details by candidate game names, raising when the lookup fails.
+
+        Args:
+            game_names: The names to search, in order.
+            rom: The ROM being matched. If left out, no hero is fetched.
+        """
         if not self.is_enabled():
             return SGDBRom(sgdb_id=None)
 
+        # A match with a hero but no cover, used when no other name finds a cover.
+        hero_only: SGDBRom | None = None
         try:
             for game_name in game_names:
                 search_term = self.normalize_search_term(
@@ -137,9 +156,10 @@ class SGDBBaseHandler(MetadataHandler):
                     min_similarity_score=self.min_similarity_score,
                 )
                 if best_match:
+                    matched_game = games_by_name[best_match]
                     game_details = await self._get_game_covers(
-                        game_id=games_by_name[best_match]["id"],
-                        game_name=games_by_name[best_match]["name"],
+                        game_id=matched_game["id"],
+                        game_name=matched_game["name"],
                         types=(SGDBType.STATIC,),
                         is_nsfw=False,
                         is_humor=False,
@@ -149,22 +169,76 @@ class SGDBBaseHandler(MetadataHandler):
                     first_resource = next(
                         (res for res in game_details["resources"] if res["url"]), None
                     )
+                    if not first_resource and hero_only:
+                        continue
+
+                    result = await self._build_match(
+                        matched_game["id"], first_resource, rom
+                    )
                     if first_resource:
                         log.debug(
                             f"Found match for '{search_term}' -> '{best_match}' (score: {best_score:.3f})"
                         )
-                        return SGDBRom(
-                            sgdb_id=games_by_name[best_match]["id"],
-                            url_cover=first_resource["url"],
-                        )
+                        return result
+                    # The stored match stands when its hero request failed.
+                    hero_failed = (
+                        rom is not None
+                        and "sgdb_metadata" not in result
+                        and rom.sgdb_id == result["sgdb_id"]
+                    )
+                    if result.get("sgdb_metadata") or hero_failed:
+                        hero_only = result
         except Exception as e:
             log.error(
                 f"Failed to fetch SteamGridDB details for '{', '.join(game_names)}': {e}"
             )
             raise
 
+        if hero_only:
+            return hero_only
+
         log.debug(f"No good match found for '{', '.join(game_names)}' on SteamGridDB")
         return SGDBRom(sgdb_id=None)
+
+    async def _build_match(
+        self, sgdb_id: int, cover: CoverResource | None, rom: Rom | None
+    ) -> SGDBRom:
+        """The match for a game, with its cover and the ROM's hero when there are any."""
+        result = SGDBRom(sgdb_id=sgdb_id)
+        if cover:
+            result["url_cover"] = cover["url"]
+        if rom and (metadata := await self.get_metadata(rom, sgdb_id)) is not None:
+            result["sgdb_metadata"] = metadata
+        return result
+
+    async def get_metadata(self, rom: Rom, sgdb_id: int) -> SGDBMetadata | None:
+        """Get the metadata to store for a match, which holds the game's best hero.
+
+        Returns:
+            The metadata, or None when the request failed. It is empty when heroes are
+            turned off or the game has none.
+        """
+        if not self.is_enabled() or not heroes_enabled():
+            return SGDBMetadata()
+
+        # If the hero request fails, the match and cover already found are kept.
+        try:
+            heroes = await self.sgdb_service.get_heroes_for_game(
+                sgdb_id,
+                dimensions=tuple(SGDBHeroDimension),
+                types=(SGDBType.STATIC,),
+                is_nsfw=False,
+                is_humor=False,
+                is_epilepsy=False,
+            )
+        except Exception as e:
+            log.warning(f"Failed to fetch SteamGridDB heroes for game {sgdb_id}: {e}")
+            return None
+        for hero in heroes:
+            # Locked heroes serve a DMCA takedown placeholder, as locked grids do.
+            if hero["url"] and not hero.get("lock"):
+                return SGDBMetadata(hero_url=hero["url"], hero_path=hero_path(rom))
+        return SGDBMetadata()
 
     async def _get_game_covers(
         self,

@@ -91,6 +91,7 @@ PROVIDER_METADATA_COLUMNS: Final = (
     "igdb_metadata",
     "moby_metadata",
     "ss_metadata",
+    "sgdb_metadata",
     "ra_metadata",
     "launchbox_metadata",
     "hasheous_metadata",
@@ -1193,6 +1194,9 @@ class Rom(BaseModel):
         CustomJSON(), default=dict
     )
     ss_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        CustomJSON(), default=dict
+    )
+    sgdb_metadata: Mapped[dict[str, Any] | None] = mapped_column(
         CustomJSON(), default=dict
     )
     ra_metadata: Mapped[dict[str, Any] | None] = mapped_column(

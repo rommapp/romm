@@ -121,6 +121,7 @@ from handler.metadata import (
     meta_playmatch_handler,
     meta_pouet_handler,
     meta_ra_handler,
+    meta_sgdb_handler,
     meta_ss_handler,
     meta_steam_handler,
     meta_upc_handler,
@@ -2289,6 +2290,12 @@ async def _refetch_ss(rom: Rom, ss_id: Any) -> Mapping[str, object]:
         return exc.fallback
 
 
+async def _refetch_sgdb(rom: Rom, sgdb_id: Any) -> Mapping[str, object]:
+    # The match's cover is left out, since the edit posts the one the user picked.
+    metadata = await meta_sgdb_handler.get_metadata(rom, sgdb_id)
+    return {"sgdb_id": sgdb_id, "sgdb_metadata": metadata or {}}
+
+
 @dataclass(frozen=True)
 class _MatchRefetch:
     """How an edit that changes one provider's id pulls that provider's metadata."""
@@ -2320,6 +2327,7 @@ _MATCH_REFETCHES: Final = (
         MetadataSource.MOBY, lambda _rom, i: meta_moby_handler.get_rom_by_id(i)
     ),
     _MatchRefetch(MetadataSource.SS, _refetch_ss),
+    _MatchRefetch(MetadataSource.SGDB, _refetch_sgdb),
     _MatchRefetch(
         MetadataSource.STEAM, lambda _rom, i: meta_steam_handler.get_rom_by_id(i)
     ),
@@ -2545,6 +2553,11 @@ async def update_rom(
                 if field in _LOCKED_COLUMNS
                 for column in _LOCKED_COLUMNS[LockableField(field)]
             },
+        )
+
+        # A file left at a provider's path would pass for the next match's media.
+        await refresh_provider_media(
+            rom, {column: {} for column, *_ in MEDIA_PROVIDERS}
         )
 
         refreshed = db_rom_handler.get_rom(id)

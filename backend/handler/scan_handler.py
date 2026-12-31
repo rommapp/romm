@@ -526,9 +526,7 @@ async def scan_rom(
     metadata_handlers = build_metadata_handlers(handler_roms)
 
     if is_complete_rescan:
-        reset_rematched_sources(
-            rom_attrs, metadata_handlers, lookups.attempted_sources, metadata_sources
-        )
+        reset_rematched_sources(rom_attrs, lookups.attempted_sources, metadata_sources)
 
     apply_sources, scene_locked = resolve_scene_lock(rom_attrs, metadata_handlers)
 
@@ -591,9 +589,9 @@ async def scan_rom(
         MetadataSource.SGDB, sgdb_result, SGDBRom(sgdb_id=None)
     )
 
-    # Resolving this late means missing the reset above, so clear its id here.
+    # SteamGridDB resolves after the reset above, so clear its match here.
     if is_complete_rescan and MetadataSource.SGDB in lookups.attempted_sources:
-        rom_attrs["sgdb_id"] = None
+        rom_attrs.update({"sgdb_id": None, "sgdb_metadata": {}})
 
     if sgdb_handler_rom.get("sgdb_id"):
         apply_sgdb_match(rom_attrs, rom, sgdb_handler_rom, metadata_handlers)
@@ -619,6 +617,8 @@ MEDIA_PROVIDERS: Final[tuple[tuple[str, str, Callable[[str], str] | None], ...]]
     ("gamelist_metadata", MetadataSource.GAMELIST, None),
     ("launchbox_metadata", MetadataSource.LAUNCHBOX, None),
     ("gog_metadata", MetadataSource.GOG, None),
+    ("sgdb_metadata", MetadataSource.SGDB, None),
+    ("igdb_metadata", MetadataSource.IGDB, None),
 )
 
 

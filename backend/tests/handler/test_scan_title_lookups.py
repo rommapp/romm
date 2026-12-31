@@ -113,5 +113,5 @@ async def test_steamgriddb_searches_each_title_once():
         )
 
     sgdb_lookup.assert_awaited_once_with(
-        ["Aero Fighters 2", "Sonic Wings 2 ~ Aero Fighters 2", "Sonic Wings 2"]
+        ["Aero Fighters 2", "Sonic Wings 2 ~ Aero Fighters 2", "Sonic Wings 2"], rom
     )

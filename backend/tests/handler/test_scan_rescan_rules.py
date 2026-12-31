@@ -70,6 +70,9 @@ def _consults(
 
 ALL_SOURCES = list(RESCAN_RULES)
 
+# A match on these is complete without metadata.
+ID_ONLY_SOURCES = {MetadataSource.SGDB, MetadataSource.LIBRETRO}
+
 
 def test_every_scanned_source_has_a_rule():
     """TheGamesDB is read off Hasheous and Playmatch has its own gate."""
@@ -87,7 +90,7 @@ EXPECTED_COLUMNS: dict[MetadataSource, tuple[str, str | None]] = {
     MetadataSource.RA: ("ra_id", "ra_metadata"),
     MetadataSource.LAUNCHBOX: ("launchbox_id", "launchbox_metadata"),
     MetadataSource.HASHEOUS: ("hasheous_id", "hasheous_metadata"),
-    MetadataSource.SGDB: ("sgdb_id", None),
+    MetadataSource.SGDB: ("sgdb_id", "sgdb_metadata"),
     MetadataSource.FLASHPOINT: ("flashpoint_id", "flashpoint_metadata"),
     MetadataSource.HLTB: ("hltb_id", "hltb_metadata"),
     MetadataSource.DEMOZOO: ("demozoo_id", "demozoo_metadata"),
@@ -164,12 +167,19 @@ def test_an_unmatched_scan_skips_a_full_match(source: MetadataSource):
 
 @pytest.mark.parametrize(
     "source",
-    [s for s in ALL_SOURCES if RESCAN_RULES[s].metadata_field is not None],
+    [s for s in ALL_SOURCES if s not in ID_ONLY_SOURCES],
 )
 def test_an_unmatched_scan_retries_an_id_without_metadata(source: MetadataSource):
     rule = RESCAN_RULES[source]
     rom = _rom(_platform(source), **{rule.id_field: 1})
     assert _consults(source, ScanType.UNMATCHED, rom)
+
+
+@pytest.mark.parametrize("source", sorted(ID_ONLY_SOURCES))
+def test_an_unmatched_scan_leaves_an_id_only_match_alone(source: MetadataSource):
+    rom = _rom(_platform(source), **{RESCAN_RULES[source].id_field: 7})
+    assert not _consults(source, ScanType.UNMATCHED, rom)
+    assert stored_match_id(source, scan_type=ScanType.UNMATCHED, rom=rom) is None
 
 
 @pytest.mark.parametrize(
@@ -289,7 +299,7 @@ def test_a_rematching_scan_ignores_the_stored_id(
 
 @pytest.mark.parametrize(
     "source",
-    [s for s in ALL_SOURCES if RESCAN_RULES[s].metadata_field is not None],
+    [s for s in ALL_SOURCES if s not in ID_ONLY_SOURCES],
 )
 def test_an_unmatched_scan_refetches_an_id_missing_its_metadata(
     source: MetadataSource,

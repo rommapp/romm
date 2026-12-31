@@ -23,6 +23,7 @@ import type { RomMetadataSchema } from './RomMetadataSchema';
 import type { RomMobyMetadata } from './RomMobyMetadata';
 import type { RomPouetMetadata } from './RomPouetMetadata';
 import type { RomRAMetadata } from './RomRAMetadata';
+import type { RomSGDBMetadata } from './RomSGDBMetadata';
 import type { RomSSMetadata } from './RomSSMetadata';
 import type { RomSteamMetadata } from './RomSteamMetadata';
 import type { RomUserSchema } from './RomUserSchema';
@@ -150,6 +151,10 @@ export type DetailedRomSchema = {
      * The raw ScreenScraper metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
     ss_metadata: (RomSSMetadata | null);
+    /**
+     * The SteamGridDB hero banner. An empty object when there is none, and null when `with_provider_metadata` is false.
+     */
+    sgdb_metadata: (RomSGDBMetadata | null);
     /**
      * The raw LaunchBox metadata. An empty object when there is no match, and null when `with_provider_metadata` is false.
      */
