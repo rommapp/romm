@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final, NotRequired, TypedDict, cast
 
 import httpx2
@@ -38,7 +38,7 @@ from .base_handler import (
     provider_tag_regex,
     tag_id_from_filename,
 )
-from .hero import HeroMedia, hero_path, heroes_enabled
+from .hero import HeroMedia, record_hero_path
 
 PS1_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PSX]["id"]
 PS2_IGDB_ID: Final = IGDB_PLATFORM_LIST[UPS.PS2]["id"]
@@ -512,10 +512,10 @@ def extract_localized_data(
     return default_name, default_cover
 
 
-def _pick_hero_url(handler: MetadataHandler, rom: Game) -> str | None:
-    """The game's first artwork that suits a wide banner."""
-    artworks = rom.get("artworks", [])
-    assert mark_list_expanded(artworks)
+def pick_hero_url(
+    handler: MetadataHandler, artworks: Iterable[Mapping[str, Any]]
+) -> str | None:
+    """The first of a game's artworks that suits a wide banner."""
     for artwork in artworks:
         # Transparent artworks are mostly logos, and portrait ones are posters.
         is_wide = artwork.get("width", 0) > artwork.get("height", 0)
@@ -524,14 +524,6 @@ def _pick_hero_url(handler: MetadataHandler, rom: Game) -> str | None:
                 "t_thumb", "t_1080p"
             )
     return None
-
-
-def _record_hero_path(rom: Rom, igdb_rom: "IGDBRom") -> "IGDBRom":
-    """Point the metadata at the rom's hero file, which the scan then downloads."""
-    metadata = igdb_rom.get("igdb_metadata")
-    if metadata and metadata.get("hero_url") and heroes_enabled():
-        metadata["hero_path"] = hero_path(rom)
-    return igdb_rom
 
 
 def build_igdb_rom(
@@ -557,7 +549,9 @@ def build_igdb_rom(
     localized_name, localized_cover = extract_localized_data(rom, preferred_locales)
 
     metadata = extract_metadata_from_igdb_rom(handler, rom, platform_igdb_id)
-    if hero_url := _pick_hero_url(handler, rom):
+    artworks = rom.get("artworks", [])
+    assert mark_list_expanded(artworks)
+    if hero_url := pick_hero_url(handler, artworks):
         metadata["hero_url"] = hero_url
 
     return IGDBRom(
@@ -960,12 +954,11 @@ class IGDBHandler(MetadataHandler):
         if not res:
             return fallback_rom
 
-        return _record_hero_path(
-            rom,
-            build_igdb_rom(
-                self, res, get_igdb_preferred_locales(rom=rom), platform_igdb_id
-            ),
+        igdb_rom = build_igdb_rom(
+            self, res, get_igdb_preferred_locales(rom=rom), platform_igdb_id
         )
+        record_hero_path(rom, igdb_rom.get("igdb_metadata"))
+        return igdb_rom
 
     async def get_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom:
         if not self.is_enabled():
@@ -979,10 +972,11 @@ class IGDBHandler(MetadataHandler):
         if not roms:
             return IGDBRom(igdb_id=None)
 
-        return _record_hero_path(
-            rom,
-            build_igdb_rom(self, roms[0], get_igdb_preferred_locales(rom=rom), None),
+        igdb_rom = build_igdb_rom(
+            self, roms[0], get_igdb_preferred_locales(rom=rom), None
         )
+        record_hero_path(rom, igdb_rom.get("igdb_metadata"))
+        return igdb_rom
 
     async def get_matched_rom_by_id(self, rom: Rom, igdb_id: int) -> IGDBRom | None:
         if not self.is_enabled():

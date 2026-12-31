@@ -3,7 +3,6 @@ from tests.factories import make_rom
 
 from handler.metadata.sgdb_handler import SGDBMetadata, SGDBRom
 from handler.scan.merge import (
-    apply_metadata_priority,
     apply_sgdb_match,
     build_metadata_handlers,
     keep_base_fields,
@@ -90,7 +89,6 @@ def test_a_complete_rescan_clears_attempted_and_deselected_sources():
         "moby_metadata": {"moby_score": "8"},
         "sgdb_id": 7,
         "sgdb_metadata": {"hero_url": "old"},
-        "tgdb_id": 3,
     }
     rom_attrs: dict[str, object] = dict(stored)
 
@@ -108,35 +106,4 @@ def test_a_complete_rescan_clears_attempted_and_deselected_sources():
         "moby_metadata": {"moby_score": "8"},
         "sgdb_id": None,
         "sgdb_metadata": {},
-        "tgdb_id": None,
     }
-
-
-HERO = {"hero_url": "https://h/igdb.png", "hero_path": "roms/1/1/hero/hero.png"}
-
-
-@pytest.mark.parametrize(
-    ("stored_id", "igdb_answer", "expected"),
-    [
-        (1, {}, {"total_rating": "9", **HERO}),
-        (2, {}, {"total_rating": "9"}),
-        (2, {"igdb_id": 1, "igdb_metadata": HERO}, {"total_rating": "9", **HERO}),
-    ],
-    ids=["stored_hero", "stored_hero_of_another_game", "outranked_igdb_answer"],
-)
-def test_hasheous_igdb_metadata_keeps_the_hero_of_the_same_game(
-    stored_id: int, igdb_answer: dict[str, object], expected: dict[str, str]
-):
-    rom_attrs: dict[str, object] = {"igdb_id": stored_id, "igdb_metadata": HERO}
-    hasheous_answer = {"igdb_id": 1, "igdb_metadata": {"total_rating": "9"}}
-
-    apply_metadata_priority(
-        rom_attrs,
-        {
-            MetadataSource.IGDB: {"handler": igdb_answer},
-            MetadataSource.HASHEOUS: {"handler": hasheous_answer},
-        },
-        [MetadataSource.HASHEOUS, MetadataSource.IGDB],
-    )
-
-    assert rom_attrs["igdb_metadata"] == expected

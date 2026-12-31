@@ -24,3 +24,9 @@ def hero_path(rom: Rom) -> str:
         rom.platform_id, rom.id, MetadataMediaType.HERO
     )
     return f"{folder}/hero.png"
+
+
+def record_hero_path(rom: Rom, metadata: HeroMedia | None) -> None:
+    """Point the metadata at the rom's hero file, which the scan then downloads."""
+    if metadata and metadata.get("hero_url") and heroes_enabled():
+        metadata["hero_path"] = hero_path(rom)
