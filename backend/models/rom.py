@@ -312,6 +312,8 @@ class RomMediaOverride:
     file_size_bytes: int
     # The file's mtime, so a scan can tell a replaced file from the recorded one.
     last_modified: float
+    # True when the file was uploaded in RomM, false when a scan found it in the folder.
+    uploaded: bool
 
     @property
     def url(self) -> str:
@@ -329,6 +331,8 @@ class RomMediaOverride:
             file_path=entry["file_path"],
             file_size_bytes=entry["file_size_bytes"],
             last_modified=entry["last_modified"],
+            # An entry without the key could be an upload, so it's treated as one.
+            uploaded=entry.get("uploaded", True),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -336,6 +340,7 @@ class RomMediaOverride:
             "file_path": self.file_path,
             "file_size_bytes": self.file_size_bytes,
             "last_modified": self.last_modified,
+            "uploaded": self.uploaded,
         }
 
 

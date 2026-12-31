@@ -438,6 +438,8 @@
   "scan-gamelist-export": "Exportera gamelist.xml efter genomsökning",
   "scan-gamelist-export-desc": "Skriv en fil med namnet gamelist.xml för ES-DE, Batocera och RetroBAT när en genomsökning är klar.",
   "scan-gamelist-image": "Bildmedium",
+  "scan-gamelist-overwrite": "Ersätt exporterade medier som har ändrats",
+  "scan-gamelist-overwrite-desc": "Ersätter exporterade filer som skiljer sig från bilderna i RomM, även filer som du själv har lagt där. Bilder som laddats upp i RomM behålls.",
   "scan-gamelist-thumbnail": "Miniatyrbildsmedium",
   "scan-language-placeholder": "Lägg till en språkkod, till exempel en eller fr",
   "scan-language-priority": "Språkprioritet",

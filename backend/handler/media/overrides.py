@@ -245,7 +245,15 @@ def sync_platform_overrides(
     changes: dict[int, dict[MetadataMediaType, RomMediaOverride | None]] = {}
     for (rom_id, media_type), folder_file in changed.items():
         rom = roms.get(rom_id)
-        if rom is None or is_copy_of_held_art(rom, folder_file):
+        recorded = existing.get((rom_id, media_type))
+        # Moving a library or a rom can change an upload's mtime or path, so
+        # it stays an upload while its size is the same.
+        uploaded = (
+            recorded is not None
+            and recorded.uploaded
+            and recorded.file_size_bytes == folder_file.size_bytes
+        )
+        if rom is None or (not uploaded and is_copy_of_held_art(rom, folder_file)):
             found.pop((rom_id, media_type))
             continue
         changes.setdefault(rom_id, {})[media_type] = RomMediaOverride(
@@ -254,6 +262,7 @@ def sync_platform_overrides(
             file_path=folder_file.path,
             file_size_bytes=folder_file.size_bytes,
             last_modified=folder_file.last_modified,
+            uploaded=uploaded,
         )
     for rom_id, media_type in existing.keys() - found.keys():
         changes.setdefault(rom_id, {})[media_type] = None
@@ -319,6 +328,7 @@ async def store_override(
         file_path=target,
         file_size_bytes=st.st_size,
         last_modified=st.st_mtime,
+        uploaded=True,
     )
     db_rom_media_override_handler.set_overrides({rom.id: {media_type: override}})
     log.info(

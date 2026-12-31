@@ -52,6 +52,7 @@ const defaultConfig = {
   GAMELIST_AUTO_EXPORT_ON_SCAN: false,
   GAMELIST_MEDIA_THUMBNAIL: "box2d",
   GAMELIST_MEDIA_IMAGE: "screenshot",
+  GAMELIST_MEDIA_OVERWRITE: false,
   PEGASUS_AUTO_EXPORT_ON_SCAN: false,
   CONVERTO: {
     download_conversion_enabled: false,

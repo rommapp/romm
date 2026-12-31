@@ -401,6 +401,7 @@ class TestCollectAssets:
             file_path="snes/covers/Game.png",
             file_size_bytes=1,
             last_modified=1700000000.0,
+            uploaded=True,
         )
 
         rom = _mock_rom(

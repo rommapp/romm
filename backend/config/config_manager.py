@@ -572,6 +572,7 @@ class Config:
     SCAN_MEDIA: list[str]
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
     GAMELIST_MEDIA_IMAGE: MetadataMediaType
+    GAMELIST_MEDIA_OVERWRITE: bool
     STREAMING_ENABLED: bool
     STREAMING_CONTAINERS: list[StreamingContainer]
     CONVERTO: ConvertoConfig
@@ -920,6 +921,9 @@ class ConfigManager:
                 "scan.gamelist.media.image",
                 MetadataMediaType.SCREENSHOT,
             ),
+            GAMELIST_MEDIA_OVERWRITE=self._raw_value(
+                "scan.gamelist.media.overwrite", False
+            ),
             PEGASUS_AUTO_EXPORT_ON_SCAN=self._raw_value("scan.pegasus.export", False),
             STREAMING_ENABLED=self._raw_value("streaming.enabled", False),
             STREAMING_CONTAINERS=self._raw_value("streaming.containers", []),
@@ -1177,6 +1181,12 @@ class ConfigManager:
 
         if not isinstance(self.config.GAMELIST_AUTO_EXPORT_ON_SCAN, bool):
             log.critical("Invalid config.yml: scan.gamelist.export must be a boolean")
+            sys.exit(3)
+
+        if not isinstance(self.config.GAMELIST_MEDIA_OVERWRITE, bool):
+            log.critical(
+                "Invalid config.yml: scan.gamelist.media.overwrite must be a boolean"
+            )
             sys.exit(3)
 
         if not isinstance(self.config.PEGASUS_AUTO_EXPORT_ON_SCAN, bool):
@@ -1577,6 +1587,7 @@ class ConfigManager:
                     "media": {
                         "thumbnail": str(self.config.GAMELIST_MEDIA_THUMBNAIL),
                         "image": str(self.config.GAMELIST_MEDIA_IMAGE),
+                        "overwrite": self.config.GAMELIST_MEDIA_OVERWRITE,
                     },
                 },
                 "pegasus": {
@@ -1695,6 +1706,7 @@ class ConfigManager:
         gamelist_export: bool,
         gamelist_thumbnail: str,
         gamelist_image: str,
+        gamelist_overwrite: bool,
         pegasus_export: bool,
     ) -> None:
         """Replace the whole scan.* section and persist it to config.yml.
@@ -1718,6 +1730,7 @@ class ConfigManager:
         self.config.GAMELIST_AUTO_EXPORT_ON_SCAN = gamelist_export
         self.config.GAMELIST_MEDIA_THUMBNAIL = MetadataMediaType(gamelist_thumbnail)
         self.config.GAMELIST_MEDIA_IMAGE = MetadataMediaType(gamelist_image)
+        self.config.GAMELIST_MEDIA_OVERWRITE = gamelist_overwrite
         self.config.PEGASUS_AUTO_EXPORT_ON_SCAN = pegasus_export
         self._update_config_file()
 

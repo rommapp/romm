@@ -438,6 +438,8 @@
   "scan-gamelist-export": "Xuất gamelist.xml sau khi quét",
   "scan-gamelist-export-desc": "Ghi tệp gamelist.xml cho ES-DE, Batocera và RetroBAT khi quét xong.",
   "scan-gamelist-image": "Ảnh media",
+  "scan-gamelist-overwrite": "Thay thế media đã xuất khi có thay đổi",
+  "scan-gamelist-overwrite-desc": "Thay thế các tệp đã xuất khác với hình ảnh trong RomM, kể cả các tệp bạn tự đặt vào đó. Hình ảnh đã tải lên trong RomM được giữ lại.",
   "scan-gamelist-thumbnail": "Ảnh thu nhỏ",
   "scan-language-placeholder": "Thêm mã ngôn ngữ (ví dụ en, fr)",
   "scan-language-priority": "Ưu tiên ngôn ngữ",

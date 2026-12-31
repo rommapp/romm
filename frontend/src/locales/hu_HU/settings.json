@@ -438,6 +438,8 @@
   "scan-gamelist-export": "gamelist.xml exportálása szkennelés után",
   "scan-gamelist-export-desc": "gamelist.xml fájl írása az ES-DE, Batocera és RetroBAT számára a szkennelés befejeztével.",
   "scan-gamelist-image": "Kép média",
+  "scan-gamelist-overwrite": "Megváltozott exportált média cseréje",
+  "scan-gamelist-overwrite-desc": "Lecseréli azokat az exportált fájlokat, amelyek eltérnek a RomM képeitől, beleértve a saját kezűleg odahelyezett fájlokat is. A RomM-ban feltöltött képek megmaradnak.",
   "scan-gamelist-thumbnail": "Bélyegkép média",
   "scan-language-placeholder": "Nyelvi kód hozzáadása (pl. en, fr)",
   "scan-language-priority": "Nyelv prioritás",

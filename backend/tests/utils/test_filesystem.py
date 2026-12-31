@@ -213,6 +213,89 @@ class TestPlaceExportAsset:
         assert place_export_asset(source, dest)
         assert dest.read_bytes() == b"old"
 
+    def test_overwrite_replaces_a_different_dest(self, tmp_path):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"new cover")
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"old")
+
+        assert place_export_asset(source, dest, overwrite=True)
+        assert dest.read_bytes() == b"new cover"
+
+    def test_overwrite_leaves_the_old_source_of_a_hard_link_alone(self, tmp_path):
+        old_source = tmp_path / "old.png"
+        old_source.write_bytes(b"old")
+        dest = tmp_path / "dest.png"
+        os.link(old_source, dest)
+        source = tmp_path / "source.png"
+        source.write_bytes(b"new cover")
+
+        assert place_export_asset(source, dest, overwrite=True)
+        assert dest.read_bytes() == b"new cover"
+        assert old_source.read_bytes() == b"old"
+
+    @pytest.mark.parametrize("hard_link", [True, False])
+    def test_overwrite_does_not_rewrite_an_identical_dest(self, tmp_path, hard_link):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"same")
+        dest = tmp_path / "dest.png"
+        if hard_link:
+            os.link(source, dest)
+        else:
+            dest.write_bytes(b"same")
+            os.utime(dest, (1_700_000_000, 1_700_000_000))
+
+        with patch("utils.filesystem.link_or_copy_file") as link_or_copy:
+            assert place_export_asset(source, dest, overwrite=True)
+
+        link_or_copy.assert_not_called()
+
+    @pytest.mark.parametrize("unit_ns", [100, 10_000_000, 2_000_000_000])
+    def test_overwrite_does_not_reread_a_copy_with_a_rounded_mtime(
+        self, tmp_path, unit_ns
+    ):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"same")
+        mtime_ns = 1_700_000_001_999_999_999
+        os.utime(source, ns=(mtime_ns, mtime_ns))
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"same")
+        rounded_ns = mtime_ns - mtime_ns % unit_ns
+        os.utime(dest, ns=(rounded_ns, rounded_ns))
+
+        with patch("filecmp._do_cmp") as read_both:
+            assert place_export_asset(source, dest, overwrite=True)
+
+        read_both.assert_not_called()
+
+    def test_overwrite_replaces_a_dest_of_the_same_size(self, tmp_path):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"new")
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"old")
+        os.utime(dest, (1_700_000_000, 1_700_000_000))
+
+        assert place_export_asset(source, dest, overwrite=True)
+        assert dest.read_bytes() == b"new"
+
+    def test_overwrite_keeps_dest_when_the_source_is_missing(self, tmp_path):
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"old")
+
+        assert place_export_asset(tmp_path / "missing.png", dest, overwrite=True)
+        assert dest.read_bytes() == b"old"
+
+    def test_overwrite_keeps_dest_when_the_copy_fails(self, tmp_path):
+        source = tmp_path / "source.png"
+        source.write_bytes(b"new cover")
+        dest = tmp_path / "dest.png"
+        dest.write_bytes(b"old")
+
+        with patch("utils.filesystem.link_or_copy_file", side_effect=OSError):
+            assert place_export_asset(source, dest, overwrite=True)
+
+        assert dest.read_bytes() == b"old"
+
     def test_missing_source_leaves_no_directory(self, tmp_path):
         dest = tmp_path / "out" / "dest.png"
 

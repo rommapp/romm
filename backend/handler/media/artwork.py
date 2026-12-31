@@ -109,15 +109,23 @@ def provider_metadata(rom: Rom) -> dict[MetadataSource, dict[str, Any]]:
     }
 
 
-def pick_artwork(rom: Rom) -> list[ArtworkPick]:
+def pick_artwork(
+    rom: Rom, overrides: Iterable[RomMediaOverride] | None = None
+) -> list[ArtworkPick]:
     """The artwork the details view shows, in display order.
 
     A slot shows its media folder override, or otherwise its first candidate with a
     recorded path, whether or not the file is still on disk. A path an earlier
     slot shows is not repeated.
+
+    Args:
+        rom: The rom whose artwork is picked.
+        overrides: The media folder overrides to show, or all of the rom's when None.
     """
+    if overrides is None:
+        overrides = rom.media_overrides
     metadata = provider_metadata(rom)
-    by_type = {o.media_type.value: o for o in rom.media_overrides}
+    by_type = {o.media_type.value: o for o in overrides}
     picks: list[ArtworkPick] = []
     seen: set[str] = set()
 
@@ -176,10 +184,17 @@ def resolved_media_urls(rom: Rom) -> dict[str, str]:
     }
 
 
-def resolved_media_files(rom: Rom) -> dict[str, Path]:
-    """The file on disk each artwork slot shows, keyed by slot, for exports."""
+def resolved_media_files(
+    rom: Rom, overrides: Iterable[RomMediaOverride] | None = None
+) -> dict[str, Path]:
+    """The file on disk each artwork slot shows, keyed by slot, for exports.
+
+    Args:
+        rom: The rom whose artwork is resolved.
+        overrides: The media folder overrides to use, or all of the rom's when None.
+    """
     files: dict[str, Path] = {}
-    for pick in pick_artwork(rom):
+    for pick in pick_artwork(rom, overrides):
         if pick.slot not in ARTWORK_SLOTS:
             continue
         try:
@@ -189,9 +204,16 @@ def resolved_media_files(rom: Rom) -> dict[str, Path]:
     return files
 
 
-def box_front_file(rom: Rom) -> Path | None:
-    """The box front exports carry: an uploaded one, or otherwise the rom's cover."""
-    for override in rom.media_overrides:
+def box_front_file(
+    rom: Rom, overrides: Iterable[RomMediaOverride] | None = None
+) -> Path | None:
+    """The box front exports carry: a media folder override, or otherwise the rom's cover.
+
+    Args:
+        rom: The rom whose box front is resolved.
+        overrides: The media folder overrides to use, or all of the rom's when None.
+    """
+    for override in rom.media_overrides if overrides is None else overrides:
         if override.media_type == MetadataMediaType.BOX2D:
             return fs_rom_handler.validate_path(override.file_path)
     if rom.path_cover_l:

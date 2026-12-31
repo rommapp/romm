@@ -46,6 +46,7 @@ class ConfigResponse(TypedDict):
     GAMELIST_AUTO_EXPORT_ON_SCAN: bool
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType
     GAMELIST_MEDIA_IMAGE: MetadataMediaType
+    GAMELIST_MEDIA_OVERWRITE: bool
     PEGASUS_AUTO_EXPORT_ON_SCAN: bool
     CONVERTO: ConvertoConfig
     # Platform slug -> the formats its library can be stored in.

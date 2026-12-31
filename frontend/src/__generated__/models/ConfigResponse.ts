@@ -44,6 +44,7 @@ export type ConfigResponse = {
     GAMELIST_AUTO_EXPORT_ON_SCAN: boolean;
     GAMELIST_MEDIA_THUMBNAIL: MetadataMediaType;
     GAMELIST_MEDIA_IMAGE: MetadataMediaType;
+    GAMELIST_MEDIA_OVERWRITE: boolean;
     PEGASUS_AUTO_EXPORT_ON_SCAN: boolean;
     CONVERTO: ConvertoConfig;
     CONVERTO_LIBRARY_TARGETS: Record<string, Array<string>>;

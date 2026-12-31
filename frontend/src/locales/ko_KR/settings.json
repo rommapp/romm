@@ -438,6 +438,8 @@
   "scan-gamelist-export": "스캔 후 gamelist.xml 내보내기",
   "scan-gamelist-export-desc": "스캔이 완료되면 ES-DE, Batocera 및 RetroBAT용 gamelist.xml 파일을 작성합니다.",
   "scan-gamelist-image": "이미지 미디어",
+  "scan-gamelist-overwrite": "변경된 내보낸 미디어 교체",
+  "scan-gamelist-overwrite-desc": "RomM의 이미지와 다른 내보낸 파일을 직접 넣어 둔 파일까지 포함하여 교체합니다. RomM에서 업로드한 이미지는 유지됩니다.",
   "scan-gamelist-thumbnail": "썸네일 미디어",
   "scan-language-placeholder": "언어 코드 추가 (예: en, fr)",
   "scan-language-priority": "언어 우선순위",

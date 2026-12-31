@@ -117,6 +117,7 @@ def test_config_loader():
     assert loader.config.SCAN_LANGUAGE_PRIORITY == ["jp", "es"]
     assert loader.config.GAMELIST_MEDIA_THUMBNAIL == "box3d"
     assert loader.config.GAMELIST_MEDIA_IMAGE == "title_screen"
+    assert loader.config.GAMELIST_MEDIA_OVERWRITE is True
     assert loader.config.STRUCTURE_TEMPLATES == {
         "default": "ROMS/{platform}/{game}",
         "firmware": "BIOS/{platform}",
@@ -192,6 +193,7 @@ def test_empty_config_loader():
     assert loader.config.SCAN_REGION_MODE == "prefer_rom_tags"
     assert loader.config.GAMELIST_MEDIA_THUMBNAIL == "box2d"
     assert loader.config.GAMELIST_MEDIA_IMAGE == "screenshot"
+    assert loader.config.GAMELIST_MEDIA_OVERWRITE is False
     assert not loader.config.CONVERTO.download_conversion_enabled
     assert loader.config.CONVERTO.scan_metadata
     assert loader.config.CONVERTO.cache_ttl_hours == 24
@@ -345,6 +347,7 @@ def test_forward_compat_unknown_values_are_tolerated():
     # Unknown thumbnail/image values fall back to their defaults.
     assert loader.config.GAMELIST_MEDIA_THUMBNAIL == "box2d"
     assert loader.config.GAMELIST_MEDIA_IMAGE == "screenshot"
+    assert loader.config.GAMELIST_MEDIA_OVERWRITE is False
     # Unknown region_mode values fall back to the default.
     assert loader.config.SCAN_REGION_MODE == "prefer_rom_tags"
 
@@ -483,6 +486,7 @@ def test_update_scan_settings_round_trip(tmp_path):
         gamelist_export=True,
         gamelist_thumbnail="box3d",
         gamelist_image="title_screen",
+        gamelist_overwrite=True,
         pegasus_export=True,
     )
 
@@ -502,7 +506,16 @@ def test_update_scan_settings_round_trip(tmp_path):
     assert reloaded.config.GAMELIST_AUTO_EXPORT_ON_SCAN is True
     assert reloaded.config.GAMELIST_MEDIA_THUMBNAIL == "box3d"
     assert reloaded.config.GAMELIST_MEDIA_IMAGE == "title_screen"
+    assert reloaded.config.GAMELIST_MEDIA_OVERWRITE is True
     assert reloaded.config.PEGASUS_AUTO_EXPORT_ON_SCAN is True
+
+
+def test_gamelist_overwrite_must_be_a_boolean(tmp_path):
+    config_file = tmp_path / "config.yml"
+    config_file.write_text("scan:\n  gamelist:\n    media:\n      overwrite: 'yes'\n")
+
+    with pytest.raises(SystemExit):
+        ConfigManager(str(config_file))
 
 
 def test_config_update_preserves_streaming_section(tmp_path):

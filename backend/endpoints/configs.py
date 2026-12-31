@@ -122,6 +122,7 @@ class ScanSettingsPayload(BaseModel):
     gamelist_export: bool
     gamelist_thumbnail: MetadataMediaType
     gamelist_image: MetadataMediaType
+    gamelist_overwrite: bool
     pegasus_export: bool
 
     @field_validator(
@@ -232,6 +233,7 @@ def get_config(request: Request) -> ConfigResponse:
         GAMELIST_AUTO_EXPORT_ON_SCAN=cfg.GAMELIST_AUTO_EXPORT_ON_SCAN,
         GAMELIST_MEDIA_THUMBNAIL=cfg.GAMELIST_MEDIA_THUMBNAIL,
         GAMELIST_MEDIA_IMAGE=cfg.GAMELIST_MEDIA_IMAGE,
+        GAMELIST_MEDIA_OVERWRITE=cfg.GAMELIST_MEDIA_OVERWRITE,
         PEGASUS_AUTO_EXPORT_ON_SCAN=cfg.PEGASUS_AUTO_EXPORT_ON_SCAN,
         CONVERTO=cfg.CONVERTO,
         CONVERTO_LIBRARY_TARGETS={
@@ -461,6 +463,7 @@ async def update_scan_settings(request: Request, payload: ScanSettingsPayload) -
             gamelist_export=payload.gamelist_export,
             gamelist_thumbnail=str(payload.gamelist_thumbnail),
             gamelist_image=str(payload.gamelist_image),
+            gamelist_overwrite=payload.gamelist_overwrite,
             pegasus_export=payload.pegasus_export,
         )
     except ConfigNotWritableException as exc:

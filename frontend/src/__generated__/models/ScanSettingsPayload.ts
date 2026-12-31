@@ -22,6 +22,7 @@ export type ScanSettingsPayload = {
     gamelist_export: boolean;
     gamelist_thumbnail: MetadataMediaType;
     gamelist_image: MetadataMediaType;
+    gamelist_overwrite: boolean;
     pegasus_export: boolean;
 };
 

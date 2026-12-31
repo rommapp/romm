@@ -1,4 +1,5 @@
 import errno
+import filecmp
 import os
 import posixpath
 import re
@@ -165,28 +166,52 @@ def path_within(path: Path, root: Path) -> str | None:
         return None
 
 
-def place_export_asset(source: Path, dest: Path) -> bool:
-    """Link or copy an exported asset to ``dest``, keeping one already there.
+# FAT rounds mtimes to two seconds, more than any other filesystem a library may use.
+_COPY_MTIME_TOLERANCE_SECONDS: Final = 2
 
-    Returns: whether ``dest`` holds the asset afterwards.
+
+def _same_file_content(source: Path, dest: Path) -> bool:
+    """Whether two files hold the same content."""
+    source_stat, dest_stat = source.stat(), dest.stat()
+    if source_stat.st_size != dest_stat.st_size:
+        return False
+    # A link or copy keeps its source's mtime, rounded to what its filesystem
+    # stores, so an unchanged export compares by stat alone.
+    if abs(source_stat.st_mtime - dest_stat.st_mtime) <= _COPY_MTIME_TOLERANCE_SECONDS:
+        return True
+    return filecmp.cmp(source, dest, shallow=False)
+
+
+def place_export_asset(source: Path, dest: Path, *, overwrite: bool = False) -> bool:
+    """Link or copy an exported asset to ``dest``.
+
+    Args:
+        source: The file to export.
+        dest: Where the export file expects it.
+        overwrite: Whether to replace a file already at ``dest`` that differs from
+            ``source``.
+    Returns:
+        Whether ``dest`` holds a file afterwards.
     """
-    if dest.exists():
+    already_placed = dest.exists()
+    if already_placed and not overwrite:
         return True
 
     # Metadata scanned before unfetched media paths were cleared can still
     # point at files that were never downloaded.
     if not source.is_file():
         log.debug(f"Skipping asset {source}: source file is missing")
-        return False
+        return already_placed
 
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        link_or_copy_file(source, dest)
+        if not (already_placed and _same_file_content(source, dest)):
+            link_or_copy_file(source, dest)
         return True
     except OSError as e:
         log.warning(f"Failed to copy {source} -> {dest}: {e}")
-        return False
+        return already_placed
 
 
 INVALID_CHARS_HYPHENS = re.compile(r"[\\/:|]")
