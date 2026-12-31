@@ -31,6 +31,7 @@ export type ListSortKey = Extract<
   | "first_release_date"
   | "average_rating"
   | "hltb_main_story"
+  | "play_time_ms"
 >;
 
 export interface ListColumn {
@@ -131,6 +132,14 @@ export function getListColumns(showPlatform: boolean): readonly ListColumn[] {
       skeletonWidth: 40,
     },
     {
+      key: "play_time_ms",
+      label: t("settings.playtime-header"),
+      sortable: true,
+      align: "end",
+      numeric: true,
+      skeletonWidth: 40,
+    },
+    {
       key: "languages",
       label: t("rom.languages"),
       sortable: false,
@@ -159,7 +168,7 @@ export function getListColumns(showPlatform: boolean): readonly ListColumn[] {
 // natural min-width (below) derive from the same numbers.
 const LIST_SELECT_TRACK_PX = parseInt(layout.listSelectWidth, 10);
 const LIST_PLATFORM_TRACK_PX = 200;
-const LIST_METRIC_TRACKS_PX = [88, 96, 96, 56, 72, 110, 110, 88];
+const LIST_METRIC_TRACKS_PX = [88, 96, 96, 56, 72, 104, 110, 110, 88];
 /** Minimum width of the title column so it stays readable when the row is
  *  scrolled horizontally on a narrow viewport (instead of collapsing to 0). */
 export const LIST_TITLE_MIN_PX = 200;

@@ -276,6 +276,11 @@ function lengthValue(item: SimpleRom): string {
   );
 }
 
+function playtimeValue(item: SimpleRom): string {
+  const ms = item.rom_user?.play_time_ms ?? 0;
+  return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "—";
+}
+
 function navigateTo(item: SimpleRom, currentTarget: HTMLElement | null) {
   const navigate = async () => {
     await router.push(`/rom/${item.id}`);
@@ -634,6 +639,13 @@ function onRowPointerDown(e: PointerEvent) {
           :class="cellModifiers('hltb_main_story')"
         >
           {{ lengthValue(rom) }}
+        </div>
+        <div
+          role="gridcell"
+          class="game-list-row__cell"
+          :class="cellModifiers('play_time_ms')"
+        >
+          {{ playtimeValue(rom) }}
         </div>
 
         <div

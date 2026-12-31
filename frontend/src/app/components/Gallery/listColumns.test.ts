@@ -36,6 +36,7 @@ describe("grid-mode sort options", () => {
       "first_release_date",
       "average_rating",
       "hltb_main_story",
+      "play_time_ms",
     ]);
   });
 

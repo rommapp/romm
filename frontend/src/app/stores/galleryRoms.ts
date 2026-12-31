@@ -53,6 +53,7 @@ const GALLERY_ORDER_KEYS = [
   "average_rating",
   "hltb_main_story",
   "last_played",
+  "play_time_ms",
 ] as const;
 
 export type GalleryOrderKey = (typeof GALLERY_ORDER_KEYS)[number];

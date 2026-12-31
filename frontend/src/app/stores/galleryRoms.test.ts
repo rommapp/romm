@@ -1071,6 +1071,7 @@ describe("orderSupportsLetters", () => {
     first_release_date: false,
     average_rating: false,
     hltb_main_story: false,
+    play_time_ms: false,
     last_played: false,
   };
 
