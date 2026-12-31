@@ -16,6 +16,7 @@ import storeGalleryRoms, {
 } from "@/app/stores/galleryRoms";
 import storeGallerySelection from "@/app/stores/gallerySelection";
 import storeRoms, { type DetailedRom, type SimpleRom } from "@/app/stores/roms";
+import { playTimeMs } from "@/app/utils/playTime";
 
 /** The value the gallery is ordered by, per sort key. Declared as a full
  * `Record` so a new `GalleryOrderKey` fails to compile until it's handled
@@ -32,7 +33,7 @@ const SORT_VALUE: Record<GalleryOrderKey, (rom: SimpleRom) => unknown> = {
   average_rating: (rom) => rom.metadatum?.average_rating,
   hltb_main_story: (rom) => rom.hltb_metadata?.main_story,
   last_played: (rom) => rom.rom_user?.last_played,
-  play_time_ms: (rom) => rom.rom_user?.play_time_ms,
+  play_time_ms: playTimeMs,
 };
 
 const replaceById = (roms: SimpleRom[], rom: SimpleRom) =>

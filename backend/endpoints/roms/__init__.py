@@ -922,6 +922,16 @@ def get_roms(
         play_times = db_play_session_handler.get_total_play_times(
             request.user.id, item_ids, session=session
         )
+        group_play_times = (
+            db_rom_handler.get_group_play_times(
+                item_ids,
+                request.user.id,
+                visibility=perms.rom_visibility,
+                session=session,
+            )
+            if filters.group_by_meta_id
+            else {}
+        )
         if with_files:
             for item in items:
                 apply_file_stats(item, files_by_rom.get(item.id, []))
@@ -946,6 +956,7 @@ def get_roms(
                 screenshot_path=screenshot_by_rom.get(item.id),
                 has_notes=item.id in rom_ids_with_notes,
                 play_time_ms=play_times.get(item.id, 0),
+                group_play_time_ms=group_play_times.get(item.id),
                 with_provider_metadata=with_provider_metadata,
             )
             for item in items

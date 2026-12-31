@@ -177,6 +177,7 @@ describe("list row playtime", () => {
   const played = {
     fs_name_no_ext: "Game (Korea)",
     rom_user: { ...ROM_USER, play_time_ms: HOUR_MS },
+    group_play_time_ms: 11 * HOUR_MS,
     sibling_roms: [
       {
         ...SIBLING,
@@ -185,6 +186,7 @@ describe("list row playtime", () => {
       },
     ],
   };
+  const ungrouped = { ...played, group_play_time_ms: null };
 
   beforeEach(() => {
     smAndDown.value = false;
@@ -192,7 +194,7 @@ describe("list row playtime", () => {
 
   async function mountPlayed(gallery: boolean) {
     const wrapper = mount(GameListRow, {
-      props: gallery ? { position: 0 } : { rom: rom(played) },
+      props: gallery ? { position: 0 } : { rom: rom(ungrouped) },
       global: {
         stubs: {
           GameActionButton: true,
@@ -208,22 +210,54 @@ describe("list row playtime", () => {
     return wrapper;
   }
 
-  it("totals a grouped game's versions and lists each one", async () => {
+  it("shows the server's total for a grouped game and lists each version", async () => {
     const wrapper = await mountPlayed(true);
 
     const cell = wrapper
-      .get(".game-list-row__versions")
+      .get(".playtime-breakdown")
       .element.closest("[role='gridcell']");
-    expect(cell?.textContent?.trim()).toMatch(/^10h/);
+    expect(cell?.textContent?.trim()).toMatch(/^11h/);
     expect(
-      wrapper.findAll(".game-list-row__versions span").map((el) => el.text()),
+      wrapper.findAll(".playtime-breakdown span").map((el) => el.text()),
     ).toEqual(["Game (Korea)", "1h", "Game (Korea) (Rev 2)", "9h"]);
+  });
+
+  it("lists each version after a tap on the phone panel's playtime", async () => {
+    smAndDown.value = true;
+    const wrapper = mount(GameListRow, {
+      attachTo: document.body,
+      props: { position: 0, expandable: true, expanded: true },
+      global: {
+        stubs: {
+          GameActionButton: true,
+          GameCard: true,
+          PlatformIcon: true,
+          SiblingBadge: true,
+        },
+      },
+    });
+    storeGalleryRoms().byPosition.set(0, rom(played));
+    await flushPromises();
+
+    const value = wrapper.get("button.game-list-row__playtime");
+    expect(value.text()).toBe("11h");
+    await value.trigger("pointerdown", { pointerType: "touch" });
+    await value.trigger("click");
+    await flushPromises();
+
+    expect(
+      Array.from(
+        document.body.querySelectorAll(".playtime-breakdown span"),
+        (el) => el.textContent?.trim(),
+      ),
+    ).toEqual(["Game (Korea)", "1h", "Game (Korea) (Rev 2)", "9h"]);
+    wrapper.unmount();
   });
 
   it("shows one version's playtime where games aren't grouped", async () => {
     const wrapper = await mountPlayed(false);
 
-    expect(wrapper.find(".game-list-row__versions").exists()).toBe(false);
+    expect(wrapper.find(".playtime-breakdown").exists()).toBe(false);
     expect(wrapper.text()).toContain("1h");
     expect(wrapper.text()).not.toContain("10h");
   });

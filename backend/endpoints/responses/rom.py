@@ -882,6 +882,8 @@ class RomArtworkSchema(BaseModel):
 class SimpleRomSchema(RomSchema):
     screenshot_path: str | None = None
     """An image of where the user left off: the screenshot of the latest save, or else the title screen, or else the first gameplay screenshot. Only set when `last_played` is true."""
+    group_play_time_ms: int | None = None
+    """The playtime of every version of the game, in milliseconds. Only set by the gallery list when versions are grouped and one was played."""
 
     @classmethod
     def from_orm_with_request(
@@ -894,11 +896,13 @@ class SimpleRomSchema(RomSchema):
         has_notes: bool | None = None,
         play_time_ms: int | None = None,
         with_provider_metadata: bool = True,
+        group_play_time_ms: int | None = None,
     ) -> SimpleRomSchema:
         db_rom = cls.populate_properties(
             db_rom, request, has_notes=has_notes, play_time_ms=play_time_ms
         )
         db_rom.screenshot_path = screenshot_path  # type: ignore[attr-defined]
+        db_rom.group_play_time_ms = group_play_time_ms  # type: ignore[attr-defined]
 
         # The list endpoint passes pre-fetched `files`/`siblings` (batched via
         # get_files_for_roms / get_siblings_for_roms, no per-row hydration).

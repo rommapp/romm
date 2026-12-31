@@ -15,6 +15,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
+import PlaytimeBreakdown from "@/app/components/Gallery/PlaytimeBreakdown.vue";
 import ProviderBadges from "@/app/components/Gallery/ProviderBadges.vue";
 import GameActionButton from "@/app/components/GameActions/GameActionButton.vue";
 import GameCard from "@/app/components/GameCard/GameCard.vue";
@@ -23,7 +24,6 @@ import PlatformIcon from "@/app/components/shared/PlatformIcon.vue";
 import { useBackgroundArtPreview } from "@/app/composables/useBackgroundArt";
 import { useGallerySelectionInput } from "@/app/composables/useGallerySelectionInput";
 import { useStaggeredEntrance } from "@/app/composables/useStaggeredEntrance";
-import { useUISettings } from "@/app/composables/useUISettings";
 import { useViewTransition } from "@/app/composables/useViewTransition";
 import storeCollections from "@/app/stores/collections";
 import storeGalleryRoms, { type SimpleRom } from "@/app/stores/galleryRoms";
@@ -31,6 +31,7 @@ import storeGallerySelection from "@/app/stores/gallerySelection";
 import storePlatforms from "@/app/stores/platforms";
 import { formatBytes, toBrowserLocale } from "@/app/utils";
 import { activeProviders } from "@/app/utils/metadataProviders";
+import { playTimeLabel, playTimeMs } from "@/app/utils/playTime";
 import {
   formatPlaytime,
   formatReleaseDate,
@@ -110,7 +111,6 @@ const collectionsStore = storeCollections();
 const { morphTransition } = useViewTransition();
 const bgArt = useBackgroundArtPreview();
 const { locale, t } = useI18n();
-const { groupRoms } = useUISettings();
 
 const columns = computed(() => getListColumns(props.showPlatformColumn));
 const listSkeletonColumns = columns;
@@ -171,7 +171,11 @@ const detailFields = computed(() => {
     { label: labelOf("average_rating"), value: ratingValue(item) },
     { label: labelOf("languages"), value: listValue(item.languages) },
     { label: labelOf("regions"), value: listValue(item.regions) },
-    { label: labelOf("play_time_ms"), value: playtimeValue(playtimeMs.value) },
+    {
+      label: labelOf("play_time_ms"),
+      value: playtimeText.value,
+      breakdown: versionPlaytimes.value.length > 0 && playtimeMs.value > 0,
+    },
   ];
 });
 
@@ -285,7 +289,12 @@ const versionPlaytimes = computed(() => {
   const item = rom.value;
   // Scan events leave `sibling_roms` out.
   const siblings = item?.sibling_roms ?? [];
-  if (!item || isStatic.value || !groupRoms.value || siblings.length === 0) {
+  if (
+    !item ||
+    isStatic.value ||
+    item.group_play_time_ms == null ||
+    siblings.length === 0
+  ) {
     return [];
   }
   return [
@@ -302,16 +311,11 @@ const versionPlaytimes = computed(() => {
   ];
 });
 
-/** A grouped game counts every version, as its sort does. */
-const playtimeMs = computed(() =>
-  versionPlaytimes.value.length > 0
-    ? versionPlaytimes.value.reduce((total, version) => total + version.ms, 0)
-    : (rom.value?.rom_user?.play_time_ms ?? 0),
-);
+const playtimeMs = computed(() => (rom.value ? playTimeMs(rom.value) : 0));
 
-function playtimeValue(ms: number): string {
-  return formatPlaytime(ms / 1000, toBrowserLocale(locale.value)) ?? "—";
-}
+const playtimeText = computed(() =>
+  playTimeLabel(playtimeMs.value, locale.value),
+);
 
 function navigateTo(item: SimpleRom, currentTarget: HTMLElement | null) {
   const navigate = async () => {
@@ -538,7 +542,17 @@ function onRowPointerDown(e: PointerEvent) {
               class="game-list-row__field"
             >
               <span class="game-list-row__field-label">{{ field.label }}</span>
-              <span class="game-list-row__field-value">{{ field.value }}</span>
+              <button
+                v-if="field.breakdown"
+                type="button"
+                class="game-list-row__field-value game-list-row__playtime game-list-row__playtime--button"
+              >
+                {{ field.value }}
+                <PlaytimeBreakdown :versions="versionPlaytimes" open-on-tap />
+              </button>
+              <span v-else class="game-list-row__field-value">{{
+                field.value
+              }}</span>
             </div>
             <div class="game-list-row__field game-list-row__field--wide">
               <span class="game-list-row__field-label">{{
@@ -687,23 +701,10 @@ function onRowPointerDown(e: PointerEvent) {
             @click="onRowClick"
             @contextmenu="selectionInput.handleContextMenu"
           >
-            {{ playtimeValue(playtimeMs) }}
-            <RTooltip
-              activator="parent"
-              location="top"
-              max-width="min(80vw, 480px)"
-            >
-              <div class="game-list-row__versions">
-                <template v-for="version in versionPlaytimes" :key="version.id">
-                  <span>{{ version.label }}</span>
-                  <span class="game-list-row__version-time">{{
-                    playtimeValue(version.ms)
-                  }}</span>
-                </template>
-              </div>
-            </RTooltip>
+            {{ playtimeText }}
+            <PlaytimeBreakdown :versions="versionPlaytimes" />
           </a>
-          <template v-else>{{ playtimeValue(playtimeMs) }}</template>
+          <template v-else>{{ playtimeText }}</template>
         </div>
 
         <div
@@ -998,14 +999,14 @@ function onRowPointerDown(e: PointerEvent) {
   text-decoration: underline dotted var(--r-color-fg-muted);
   text-underline-offset: 3px;
 }
-.game-list-row__versions {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--r-space-1) var(--r-space-4);
-}
-.game-list-row__version-time {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
+.game-list-row__playtime--button {
+  appearance: none;
+  align-self: flex-start;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
 }
 .game-list-row__field--wide {
   grid-column: span 2;

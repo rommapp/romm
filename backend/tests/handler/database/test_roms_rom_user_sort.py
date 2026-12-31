@@ -756,3 +756,43 @@ class TestPlayTimeSort:
                 assert [play_time for *_, play_time in buckets[sonic_us.id]] == [
                     expected
                 ]
+
+    def test_a_version_the_caller_may_not_see_is_never_counted(
+        self, admin_user: User, platform: Platform
+    ):
+        sonic = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        blocked = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        tails = _make_rom(platform, "Tails", region="USA", igdb_id=200)
+        for rom, duration_ms in ((sonic, 1_000), (blocked, 9_000), (tails, 5_000)):
+            db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+        visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({blocked.id}))
+
+        assert _ordered_names(
+            admin_user,
+            "play_time_ms",
+            "desc",
+            attr="fs_name_no_ext",
+            platform_ids=[platform.id],
+            group_by_meta_id=True,
+            visibility=visibility,
+        ) == ["Tails (USA)", "Sonic (USA)"]
+        assert db_rom_handler.get_group_play_times(
+            [sonic.id], admin_user.id, visibility=visibility
+        ) == {sonic.id: 1_000}
+
+    def test_a_version_the_caller_hid_still_counts(
+        self, admin_user: User, platform: Platform
+    ):
+        sonic = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        hidden = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        for rom, duration_ms in ((sonic, 1_000), (hidden, 9_000)):
+            db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+        rom_user = db_rom_handler.get_rom_user(rom_id=hidden.id, user_id=admin_user.id)
+        assert rom_user is not None
+        db_rom_handler.update_rom_user(rom_user.id, {"hidden": True})
+
+        assert db_rom_handler.get_group_play_times(
+            [sonic.id], admin_user.id, visibility=UNRESTRICTED
+        ) == {sonic.id: 10_000}

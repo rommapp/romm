@@ -124,6 +124,16 @@ describe("useRomSync", () => {
     expect(getRoms).not.toHaveBeenCalled();
   });
 
+  it("applyRomWrite compares a grouped game's total playtime", () => {
+    const gallery = seedGallery(namedRom({ group_play_time_ms: 9_000 }));
+    gallery.setOrderBy("play_time_ms");
+
+    useRomSync().applyRomWrite(namedRom({ group_play_time_ms: 12_000 }));
+
+    expect(gallery.byPosition.size).toBe(0);
+    expect(getRoms).toHaveBeenCalled();
+  });
+
   it("applyRomWrite refetches a search ranked by relevance", () => {
     const gallery = seedGallery(namedRom({ name_sort_key: "chrono trigger" }));
     gallery.setOrderBy(null);

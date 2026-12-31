@@ -16,6 +16,7 @@ from typing import cast as typing_cast
 
 from redis.exceptions import WatchError
 from sqlalchemy import (
+    BigInteger,
     ColumnExpressionArgument,
     DateTime,
     Enum,
@@ -773,15 +774,22 @@ def _sums_versions(column: Any) -> bool:
     return bool(getattr(column, "info", {}).get("sums_versions"))
 
 
-def _group_totals(column: QueryableAttribute[Any], user_id: int | None) -> Subquery:
-    """Sum a `RomUser` column over every version of each game, whatever the filters."""
+def _group_totals(
+    column: QueryableAttribute[Any],
+    user_id: int | None,
+    visibility: RomVisibilityFilter,
+) -> Select[int, int]:
+    """Sum a `RomUser` column over each game's permitted versions, whatever the filters."""
     return (
-        select(RomSiblingGroup.group_id, func.sum(column).label("total"))
+        select(
+            RomSiblingGroup.group_id,
+            cast(func.sum(column), BigInteger).label("total"),
+        )
         .join(RomUser, RomUser.rom_id == RomSiblingGroup.rom_id)
+        .join(Rom, Rom.id == RomSiblingGroup.rom_id)
         # A total of zero reads as unset.
-        .where(RomUser.user_id == user_id, column > 0)
+        .where(RomUser.user_id == user_id, column > 0, *visibility.clauses())
         .group_by(RomSiblingGroup.group_id)
-        .subquery()
     )
 
 
@@ -1339,6 +1347,33 @@ class DBRomsHandler(DBBaseHandler):
         for file in files:
             buckets[file.rom_id].append(file)
         return buckets
+
+    @begin_session
+    def get_group_play_times(
+        self,
+        rom_ids: list[int],
+        user_id: int,
+        *,
+        visibility: RomVisibilityFilter,
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Return {rom_id: playtime of all its versions} for the played groups."""
+        if not rom_ids:
+            return {}
+        wanted = select(RomSiblingGroup.group_id).where(
+            RomSiblingGroup.rom_id.in_(rom_ids)
+        )
+        totals = (
+            _group_totals(RomUser.play_time_ms, user_id, visibility)
+            .where(RomSiblingGroup.group_id.in_(wanted))
+            .subquery()
+        )
+        rows = session.execute(
+            select(RomSiblingGroup.rom_id, totals.c.total)
+            .join(totals, totals.c.group_id == RomSiblingGroup.group_id)
+            .where(RomSiblingGroup.rom_id.in_(rom_ids))
+        ).all()
+        return {rom_id: total for rom_id, total in rows}
 
     def get_siblings_for_roms(
         self,
@@ -2187,6 +2222,9 @@ class DBRomsHandler(DBBaseHandler):
             )
             # A ROM without a group is its own representative, so only grouped
             # ROMs go through the window.
+            totals = None
+            if aggregates_sort_key and _sums_versions(sort_key.column):
+                totals = _group_totals(sort_key.column, user_id, visibility).subquery()
             group_subquery = self._sibling_window(
                 query,
                 sort_key=sort_key,
@@ -2195,6 +2233,7 @@ class DBRomsHandler(DBBaseHandler):
                 rom_user_visible=rom_user_visible,
                 aggregate=aggregates_sort_key,
                 grouped_only=True,
+                totals=totals,
             )
 
             if aggregates_sort_key:
@@ -2253,6 +2292,7 @@ class DBRomsHandler(DBBaseHandler):
         aggregate: bool = False,
         carry: Sequence[Any] = (),
         grouped_only: bool = False,
+        totals: Subquery | None = None,
     ) -> Subquery:
         """Number each group's versions so its primary one is row 1.
 
@@ -2309,10 +2349,7 @@ class DBRomsHandler(DBBaseHandler):
             .label("row_num"),
             *(base_subquery.c[column.key] for column in carry),
         ]
-        totals: Subquery | None = None
-        if aggregate and _sums_versions(sort_key.column):
-            # The gallery shows the same total, so filtered-out versions count too.
-            totals = _group_totals(sort_key.column, user_id)
+        if totals is not None:
             window_columns.append(totals.c.total.label("group_sort_value"))
         elif aggregate:
             # MIN/MAX skip NULL siblings, and a filtered-out sibling's key
