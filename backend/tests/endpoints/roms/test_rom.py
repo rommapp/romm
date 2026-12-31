@@ -39,6 +39,7 @@ from handler.metadata.launchbox_handler.types import LaunchboxRom
 from handler.metadata.moby_handler import MobyGamesHandler, MobyGamesRom
 from handler.metadata.pouet_handler import PouetHandler
 from handler.metadata.ra_handler import RAGameRom, RAHandler
+from handler.metadata.sgdb_handler import SGDBBaseHandler
 from handler.metadata.ss_handler import (
     ScreenScraperExhaustedError,
     SSHandler,
@@ -1557,6 +1558,25 @@ def test_update_rom_unmatch_metadata_clears_revision_and_version(
     assert response.json()["version"] is None
 
 
+def test_unmatching_deletes_the_providers_media_files(
+    client: TestClient, access_token: str, rom: Rom
+):
+    hero = f"roms/{rom.platform_id}/{rom.id}/hero/hero.png"
+    db_rom_handler.update_rom(
+        rom.id, {"igdb_id": 1, "igdb_metadata": {"hero_path": hero}}
+    )
+
+    with patch.object(FSResourcesHandler, "_remove_media_file") as remove:
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers=bearer(access_token),
+            params={"unmatch_metadata": True},
+        )
+    assert response.status_code == status.HTTP_200_OK
+
+    remove.assert_awaited_once_with(hero)
+
+
 @patch.object(FSRomsHandler, "rename_fs_rom")
 @patch.object(IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=None))
 def test_update_rom_manual_alternative_names_are_searchable(
@@ -1713,6 +1733,40 @@ def test_update_rom_keeps_scan_claims_only_while_the_match_stands(
     assert stored.igdb_metadata is not None
     assert stored.igdb_metadata.get("scan_claims") == kept
     assert stored.igdb_metadata["youtube_video_id"] == "x"
+
+
+@pytest.mark.parametrize(
+    ("sgdb_id", "fetched", "expected"),
+    [
+        pytest.param("7", None, {"hero_url": "old"}, id="same-match"),
+        pytest.param("8", {"hero_url": "new"}, {"hero_url": "new"}, id="new-match"),
+        pytest.param("8", None, {}, id="new-match-request-failed"),
+        pytest.param("", None, {}, id="cleared-match"),
+    ],
+)
+def test_update_rom_takes_the_hero_of_a_new_steamgriddb_match(
+    client: TestClient,
+    access_token: str,
+    rom: Rom,
+    sgdb_id: str,
+    fetched: dict[str, str] | None,
+    expected: dict[str, str],
+):
+    db_rom_handler.update_rom(
+        rom.id, {"sgdb_id": 7, "sgdb_metadata": {"hero_url": "old"}}
+    )
+
+    with patch.object(SGDBBaseHandler, "get_metadata", return_value=fetched):
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={"sgdb_id": sgdb_id},
+        )
+    assert response.status_code == status.HTTP_200_OK
+
+    stored = db_rom_handler.get_rom(rom.id)
+    assert stored is not None
+    assert stored.sgdb_metadata == expected
 
 
 @patch.object(FSRomsHandler, "rename_fs_rom")
@@ -4538,6 +4592,36 @@ class TestUpdateRawMetadata:
         assert body["igdb_metadata"] is not None
         assert body["igdb_metadata"]["genres"] == ["Action"]
         assert body["igdb_metadata"]["franchises"] == ["Metroid"]
+
+    @pytest.mark.usefixtures("store_metadata_media_mock")
+    @patch.object(
+        IGDBHandler, "get_rom_by_id", return_value=IGDBRom(igdb_id=MOCK_IGDB_ID)
+    )
+    def test_update_raw_igdb_metadata_drops_a_foreign_hero(
+        self,
+        _get_rom_by_id_mock: AsyncMock,
+        client: TestClient,
+        access_token: str,
+        rom: Rom,
+    ):
+        raw_metadata = {
+            "hero_url": "file://some/library/file.bin",
+            "hero_path": f"roms/{rom.platform_id}/{rom.id + 1}/hero/hero.png",
+        }
+
+        response = client.put(
+            f"/api/roms/{rom.id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            data={
+                "igdb_id": str(MOCK_IGDB_ID),
+                "raw_igdb_metadata": json.dumps(raw_metadata),
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        stored = response.json()["igdb_metadata"]
+        assert "hero_url" not in stored
+        assert stored["hero_path"] is None
 
     @patch.object(
         MobyGamesHandler,

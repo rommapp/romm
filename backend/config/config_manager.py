@@ -365,13 +365,14 @@ class MetadataMediaType(enum.StrEnum):
     MARQUEE = "marquee"
     LOGO = "logo"
     FANART = "fanart"
+    HERO = "hero"
     VIDEO = "video"
     VIDEO_NORMALIZED = "video_normalized"
     MANUAL = "manual"
 
 
-# The kinds a file in the platform's media folders can supply for a rom. Screenshots
-# and manuals have uploads of their own, and only ScreenScraper makes a normalized video.
+# The kinds a platform's media folders can supply. Screenshots and manuals have their own
+# uploads, only ScreenScraper makes a normalized video, and heroes have no folder.
 MEDIA_FOLDER_TYPES: Final = tuple(
     media_type
     for media_type in MetadataMediaType
@@ -380,6 +381,7 @@ MEDIA_FOLDER_TYPES: Final = tuple(
         MetadataMediaType.SCREENSHOT,
         MetadataMediaType.MANUAL,
         MetadataMediaType.VIDEO_NORMALIZED,
+        MetadataMediaType.HERO,
     }
 )
 

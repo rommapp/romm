@@ -8,7 +8,7 @@ export type RomMediaSchema = {
      */
     type: string;
     /**
-     * Where the file came from: a metadata source (`ss`, `gamelist` or `launchbox`), `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom.
+     * Where the file came from: a metadata source such as `ss` or `sgdb`, `romm` for the rom's own cover, manual and screenshots, or `library` for a file next to the rom.
      */
     source: string;
     /**

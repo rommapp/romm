@@ -155,6 +155,7 @@ const syntheticRom = computed<SimpleRom>(() => ({
   igdb_metadata: null,
   moby_metadata: null,
   ss_metadata: null,
+  sgdb_metadata: null,
   launchbox_metadata: null,
   hasheous_metadata: null,
   flashpoint_metadata: null,

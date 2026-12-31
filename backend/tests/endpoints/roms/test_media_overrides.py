@@ -305,7 +305,7 @@ def test_a_rename_carries_the_media_folder_files(
     assert override is not None and override.file_path == renamed
 
 
-@pytest.mark.parametrize("kind", ["screenshot", "manual", "video_normalized"])
+@pytest.mark.parametrize("kind", ["screenshot", "manual", "video_normalized", "hero"])
 def test_a_kind_the_media_folders_dont_hold_is_refused(
     client: TestClient, access_token: str, game: Rom, kind: str
 ) -> None:

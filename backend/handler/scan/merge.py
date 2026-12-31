@@ -276,7 +276,7 @@ def build_metadata_handlers(
     handler_roms: dict[MetadataSource, Any],
 ) -> dict[MetadataSource, dict[str, Any]]:
     """Each source's answer beside the columns it fills."""
-    metadata_handlers: dict[MetadataSource, dict[str, Any]] = {
+    return {
         source: {
             "handler": handler_rom,
             "id_field": RESCAN_RULES[source].id_field,
@@ -284,37 +284,20 @@ def build_metadata_handlers(
         }
         for source, handler_rom in handler_roms.items()
     }
-    # SteamGridDB answers after the merge, so its entry starts out empty.
-    metadata_handlers.setdefault(
-        MetadataSource.SGDB,
-        {
-            "handler": {},
-            "id_field": RESCAN_RULES[MetadataSource.SGDB].id_field,
-            "metadata_field": RESCAN_RULES[MetadataSource.SGDB].metadata_field,
-        },
-    )
-    # No scan consults TheGamesDB, so it has no rule, but a rescan still resets it.
-    metadata_handlers[MetadataSource.TGDB] = {
-        "handler": {},
-        "id_field": "tgdb_id",
-        "metadata_field": None,
-    }
-    return metadata_handlers
 
 
 def reset_rematched_sources(
     rom_attrs: dict[str, Any],
-    metadata_handlers: dict[MetadataSource, dict[str, Any]],
     attempted_sources: set[MetadataSource],
     metadata_sources: list[str],
 ) -> None:
     """Clear what a complete rescan rematches, so a miss undoes the old match."""
     # The consulted sources and the deselected ones are the ones it can rematch.
-    for source, fields in metadata_handlers.items():
+    for source, rule in RESCAN_RULES.items():
         if source in attempted_sources or source not in metadata_sources:
-            rom_attrs[fields["id_field"]] = None
-            if fields["metadata_field"]:
-                rom_attrs[fields["metadata_field"]] = {}
+            rom_attrs[rule.id_field] = None
+            if rule.metadata_field:
+                rom_attrs[rule.metadata_field] = {}
 
     # Clear the asset urls so the sources that match now can replace the files.
     rom_attrs.update({"url_cover": "", "url_screenshots": [], "url_manual": ""})
@@ -625,8 +608,14 @@ def apply_sgdb_match(
     sgdb_rom: SGDBRom,
     metadata_handlers: dict[MetadataSource, dict[str, Any]],
 ) -> None:
-    """Record the SteamGridDB id, and its cover when it outranks the rest."""
+    """Record the SteamGridDB id and metadata, and its cover when it outranks the rest."""
     rom_attrs["sgdb_id"] = sgdb_rom["sgdb_id"]
+    if "sgdb_metadata" in sgdb_rom:
+        rom_attrs["sgdb_metadata"] = sgdb_rom["sgdb_metadata"]
+    else:
+        # The hero request failed, so keep the stored hero if the game is the same.
+        same_game = rom.sgdb_id == sgdb_rom["sgdb_id"]
+        rom_attrs["sgdb_metadata"] = (rom.sgdb_metadata or {}) if same_game else {}
 
     # Never over a locked cover, and only when SGDB outranks every other source
     # that already produced one under the cover priority.

@@ -279,6 +279,7 @@ export type { RomNoteUpdatePayload } from './models/RomNoteUpdatePayload';
 export type { RomPatcherDict } from './models/RomPatcherDict';
 export type { RomPouetMetadata } from './models/RomPouetMetadata';
 export type { RomRAMetadata } from './models/RomRAMetadata';
+export type { RomSGDBMetadata } from './models/RomSGDBMetadata';
 export type { RomSSMetadata } from './models/RomSSMetadata';
 export type { RomSteamMetadata } from './models/RomSteamMetadata';
 export type { RomUpdateForm } from './models/RomUpdateForm';

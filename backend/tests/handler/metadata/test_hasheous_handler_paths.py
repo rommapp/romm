@@ -285,6 +285,40 @@ class TestIgdbGame:
         ]
         assert stub.requests[0].url.params["Id"] == "427"
 
+    @pytest.mark.parametrize(
+        ("enabled", "artworks", "hero_url"),
+        [
+            (
+                True,
+                {
+                    "1": {"url": "//i/t_thumb/poster.jpg", "width": 9, "height": 16},
+                    "2": {"url": "//i/t_thumb/art.jpg", "width": 16, "height": 9},
+                },
+                "https://i/t_1080p/art.jpg",
+            ),
+            (False, [1, 2], None),
+        ],
+    )
+    async def test_asks_for_the_hero_only_when_heroes_are_downloaded(
+        self,
+        hasheous: tuple[HasheousHandler, HasheousStub],
+        monkeypatch: pytest.MonkeyPatch,
+        enabled: bool,
+        artworks: Any,
+        hero_url: str | None,
+    ):
+        handler, stub = hasheous
+        monkeypatch.setattr(hasheous_handler, "heroes_enabled", lambda: enabled)
+        stub.replies = [_json({**IGDB_GAME, "artworks": artworks})]
+
+        filled = await handler.get_igdb_game(
+            HasheousRom(hasheous_id=1, igdb_id=427, tgdb_id=None)
+        )
+
+        assert filled["igdb_metadata"].get("hero_url") == hero_url
+        columns = stub.requests[0].url.params["expandColumns"].split(", ")
+        assert ("artworks" in columns) is enabled
+
     async def test_keeps_the_rom_without_an_igdb_id_or_a_game(
         self, hasheous: tuple[HasheousHandler, HasheousStub]
     ):
