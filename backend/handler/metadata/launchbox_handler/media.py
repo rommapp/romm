@@ -4,12 +4,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from config.config_manager import MetadataMediaType
 from config.config_manager import config_manager as cm
-from handler.filesystem import fs_resource_handler, fs_rom_handler
+from handler.filesystem import fs_rom_handler
 from handler.filesystem.base_handler import (
     preferred_region_codes,
     region_name_to_provider_shortcode,
 )
-from handler.metadata.ss_handler import get_preferred_media_types
+from handler.metadata.media import record_media_paths
 from utils import safe_str_to_bool
 from utils.html_text import html_to_text
 from utils.urls import youtube_id_from_url
@@ -58,7 +58,6 @@ COVER_PRIORITY_TYPES: tuple[str, ...] = (
 class BoxArt:
     media_type: MetadataMediaType
     url_key: Literal["box2d_url", "box2d_back_url", "box2d_side_url", "box3d_url"]
-    path_key: Literal["box2d_path", "box2d_back_path", "box2d_side_path", "box3d_path"]
     # LaunchBox image types in descending preference
     image_types: tuple[str, ...]
 
@@ -69,22 +68,19 @@ BOX_ART: tuple[BoxArt, ...] = (
     BoxArt(
         MetadataMediaType.BOX2D,
         "box2d_url",
-        "box2d_path",
         ("Box - Front", "Box - Front - Reconstructed"),
     ),
     BoxArt(
         MetadataMediaType.BOX2D_BACK,
         "box2d_back_url",
-        "box2d_back_path",
         ("Box - Back", "Box - Back - Reconstructed"),
     ),
     BoxArt(
         MetadataMediaType.BOX2D_SIDE,
         "box2d_side_url",
-        "box2d_side_path",
         ("Box - Spine",),
     ),
-    BoxArt(MetadataMediaType.BOX3D, "box3d_url", "box3d_path", ("Box - 3D",)),
+    BoxArt(MetadataMediaType.BOX3D, "box3d_url", ("Box - 3D",)),
 )
 
 
@@ -698,35 +694,16 @@ def build_launchbox_metadata(
     )
 
 
-def populate_rom_specific_paths(
-    metadata: LaunchboxMetadata, rom: "Rom"
-) -> LaunchboxMetadata:
-    """Populate rom-specific media paths on a LaunchBox metadata dict.
-
-    Called after the Rom is known (in the scan pipeline) to compute the
-    destination path for the media the handler surfaced a URL for.
-    """
-    preferred_media_types = get_preferred_media_types()
-    for art in BOX_ART:
-        if art.media_type in preferred_media_types and metadata.get(art.url_key):
-            base = fs_resource_handler.get_media_resources_path(
-                rom.platform_id, rom.id, art.media_type
-            )
-            metadata[art.path_key] = f"{base}/{art.media_type.value}.png"
-
-    if (
-        MetadataMediaType.VIDEO in preferred_media_types
-        and "video_url" in metadata
-        and metadata.get("video_url")
-    ):
-        base = fs_resource_handler.get_media_resources_path(
-            rom.platform_id, rom.id, MetadataMediaType.VIDEO
-        )
-        ext = Path(metadata["video_url"]).suffix.lower()
-        if ext not in RECOGNIZED_VIDEO_EXTENSIONS:
-            ext = ".mp4"
-        metadata["video_path"] = f"{base}/video{ext}"
-    return metadata
+def record_launchbox_media_paths(rom: "Rom", metadata: LaunchboxMetadata) -> None:
+    """Set the path each wanted media file is stored at, beside its URL."""
+    record_media_paths(
+        rom, metadata, (*(art.media_type for art in BOX_ART), MetadataMediaType.VIDEO)
+    )
+    # A local video keeps its own extension.
+    if video_path := metadata.get("video_path"):
+        ext = Path(metadata.get("video_url") or "").suffix.lower()
+        if ext in RECOGNIZED_VIDEO_EXTENSIONS:
+            metadata["video_path"] = str(Path(video_path).with_suffix(ext))
 
 
 def build_rom(

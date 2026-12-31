@@ -62,7 +62,7 @@ def config() -> Iterator[Config]:
     with (
         patch("handler.metadata.ss_handler.cm.get_config", return_value=cfg),
         patch(
-            "handler.metadata.ss_handler.fs_resource_handler.get_media_resources_path",
+            "handler.metadata.media.fs_resource_handler.get_media_resources_path",
             side_effect=lambda pid, rid, mt: f"roms/{pid}/{rid}/{mt.value}",
         ),
     ):

@@ -12,10 +12,9 @@ import pydash
 from defusedxml import ElementTree as ET
 
 from config.config_manager import PLATFORM_MEDIA_DIRS, MetadataMediaType
-from config.config_manager import config_manager as cm
 from handler.database import db_permission_handler, db_rom_handler
 from handler.database.roms_handler import RomLocation
-from handler.filesystem import fs_platform_handler, fs_resource_handler
+from handler.filesystem import fs_platform_handler
 from handler.filesystem.base_handler import (
     normalize_provider_languages,
     normalize_provider_regions,
@@ -32,6 +31,7 @@ from utils.media_types import (
 )
 
 from .base_handler import BaseRom, MetadataHandler
+from .media import get_preferred_media_types, record_media_paths
 
 # https://github.com/Aloshi/EmulationStation/blob/master/GAMELISTS.md#reference
 
@@ -60,12 +60,6 @@ def _strip_alternative_emulators(xml: str) -> str:
         position = end
     kept.append(xml[position:])
     return "".join(kept)
-
-
-def get_preferred_media_types() -> list[MetadataMediaType]:
-    """Get preferred media types from config"""
-    config = cm.get_config()
-    return [MetadataMediaType(media) for media in config.SCAN_MEDIA]
 
 
 class GamelistMetadataMedia(TypedDict):
@@ -131,17 +125,18 @@ MediaUrlKey = Literal[
     "video_url",
 ]
 
-MediaPathKey = Literal[
-    "box2d_back_path",
-    "box3d_path",
-    "fanart_path",
-    "miximage_path",
-    "miximage_v2_path",
-    "physical_path",
-    "marquee_path",
-    "title_screen_path",
-    "video_path",
-]
+# The box front only feeds the cover, so it isn't stored as media of its own.
+_STORED_MEDIA_TYPES: Final = (
+    MetadataMediaType.BOX2D_BACK,
+    MetadataMediaType.BOX3D,
+    MetadataMediaType.FANART,
+    MetadataMediaType.MARQUEE,
+    MetadataMediaType.MIXIMAGE,
+    MetadataMediaType.MIXIMAGE_V2,
+    MetadataMediaType.PHYSICAL,
+    MetadataMediaType.TITLE_SCREEN,
+    MetadataMediaType.VIDEO,
+)
 
 ESDE_MEDIA_MAP: Final[dict[MediaUrlKey, str]] = {
     "image_url": PLATFORM_MEDIA_DIRS["image"],
@@ -446,74 +441,6 @@ def extract_metadata_from_gamelist_rom(
         video_path=None,
         **extract_media_from_gamelist_rom(game, platform, media_files, validate_path),
     )
-
-
-def populate_rom_specific_paths(
-    rom_metadata: GamelistMetadata, rom: Rom
-) -> dict[MediaPathKey, str]:
-    """Populate ROM-specific paths after retrieving metadata from cache"""
-    preferred_media_types = get_preferred_media_types()
-
-    # Create a copy of the metadata to avoid modifying the cached version
-    updated_metadata: dict[MediaPathKey, str] = {}
-
-    # Set paths for media types that are preferred
-    if MetadataMediaType.BOX2D_BACK in preferred_media_types and rom_metadata.get(
-        "box2d_back_url"
-    ):
-        updated_metadata["box2d_back_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BOX2D_BACK)}/box2d_back.png"
-        )
-    if MetadataMediaType.BOX3D in preferred_media_types and rom_metadata.get(
-        "box3d_url"
-    ):
-        updated_metadata["box3d_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BOX3D)}/box3d.png"
-        )
-    if MetadataMediaType.FANART in preferred_media_types and rom_metadata.get(
-        "fanart_url"
-    ):
-        updated_metadata["fanart_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.FANART)}/fanart.png"
-        )
-    if MetadataMediaType.MARQUEE in preferred_media_types and rom_metadata.get(
-        "marquee_url"
-    ):
-        updated_metadata["marquee_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.MARQUEE)}/marquee.png"
-        )
-    if MetadataMediaType.MIXIMAGE in preferred_media_types and rom_metadata.get(
-        "miximage_url"
-    ):
-        updated_metadata["miximage_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.MIXIMAGE)}/miximage.png"
-        )
-    if MetadataMediaType.MIXIMAGE_V2 in preferred_media_types and rom_metadata.get(
-        "miximage_v2_url"
-    ):
-        updated_metadata["miximage_v2_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.MIXIMAGE_V2)}/miximage_v2.png"
-        )
-    if MetadataMediaType.PHYSICAL in preferred_media_types and rom_metadata.get(
-        "physical_url"
-    ):
-        updated_metadata["physical_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.PHYSICAL)}/physical.png"
-        )
-    if MetadataMediaType.TITLE_SCREEN in preferred_media_types and rom_metadata.get(
-        "title_screen_url"
-    ):
-        updated_metadata["title_screen_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.TITLE_SCREEN)}/title_screen.png"
-        )
-    if MetadataMediaType.VIDEO in preferred_media_types and rom_metadata.get(
-        "video_url"
-    ):
-        updated_metadata["video_path"] = (
-            f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.VIDEO)}/video.mp4"
-        )
-
-    return updated_metadata
 
 
 def _path_key(path: str) -> str:
@@ -852,15 +779,9 @@ class GamelistHandler(MetadataHandler):
             if platform.id not in self._territories:
                 self._territories[platform.id] = RomTerritories(platform)
             drop_withheld_media(matched_rom, rom, self._territories[platform.id])
-            gamelist_metadata = matched_rom.get("gamelist_metadata")
-
-            # Populate ROM-specific paths using the actual rom object
-            if gamelist_metadata:
-                rom_specific_paths = populate_rom_specific_paths(gamelist_metadata, rom)
-                for path_key, path in rom_specific_paths.items():
-                    gamelist_metadata[path_key] = path
-                matched_rom["gamelist_metadata"] = gamelist_metadata
-
+            record_media_paths(
+                rom, matched_rom.get("gamelist_metadata"), _STORED_MEDIA_TYPES
+            )
             return matched_rom
 
         return GamelistRom(gamelist_id=None)

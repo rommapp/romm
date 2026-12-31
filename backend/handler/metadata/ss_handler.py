@@ -1,7 +1,7 @@
 import html
 import re
 from dataclasses import dataclass, field
-from typing import Final, NotRequired, TypedDict, cast
+from typing import Final, Literal, NotRequired, TypedDict, cast
 
 import pydash
 from fastapi import HTTPException, status
@@ -30,7 +30,6 @@ from config import (
 )
 from config.config_manager import MetadataMediaType
 from config.config_manager import config_manager as cm
-from handler.filesystem import fs_resource_handler
 from handler.filesystem.base_handler import (
     normalize_provider_languages,
     normalize_provider_regions,
@@ -55,6 +54,7 @@ from .base_handler import (
     strip_sensitive_query_params,
     tag_id_from_filename,
 )
+from .media import get_preferred_media_types, record_media_paths
 
 SENSITIVE_KEYS = {"ssid", "sspassword"}
 
@@ -218,12 +218,6 @@ def get_taxonomy_languages() -> list[str]:
     return list(dict.fromkeys(get_preferred_languages() + ["en", "fr"]))
 
 
-def get_preferred_media_types() -> list[MetadataMediaType]:
-    """Get preferred media types from config"""
-    config = cm.get_config()
-    return [MetadataMediaType(media) for media in config.SCAN_MEDIA]
-
-
 PS1_SS_ID: Final = 57
 PS2_SS_ID: Final = 58
 PSP_SS_ID: Final = 61
@@ -385,8 +379,70 @@ def _ss_disc_number(media: SSGameMedia) -> int:
     return max(safe_int(media.get("support"), default=1), 1)
 
 
+_SSMediaUrlKey = Literal[
+    "bezel_url",
+    "box2d_url",
+    "box2d_back_url",
+    "box2d_side_url",
+    "box3d_url",
+    "fanart_url",
+    "fullbox_url",
+    "logo_url",
+    "manual_url",
+    "marquee_url",
+    "miximage_url",
+    "miximage_v2_url",
+    "screenshot_url",
+    "steamgrid_url",
+    "title_screen_url",
+    "video_url",
+    "video_normalized_url",
+]
+
+# The field each ScreenScraper media type fills. Physical media is kept per disc.
+_SS_MEDIA_URL_KEYS: Final[dict[str, _SSMediaUrlKey]] = {
+    "bezel-16-9": "bezel_url",
+    "box-2D": "box2d_url",
+    "box-2D-back": "box2d_back_url",
+    "box-2D-side": "box2d_side_url",
+    "box-3D": "box3d_url",
+    "box-texture": "fullbox_url",
+    "fanart": "fanart_url",
+    "manuel": "manual_url",
+    "miximage1": "miximage_url",
+    "miximage2": "miximage_url",
+    "mixrbv1": "miximage_url",
+    "mixrbv2": "miximage_v2_url",
+    "screenmarquee": "marquee_url",
+    "ss": "screenshot_url",
+    "sstitle": "title_screen_url",
+    "steamgrid": "steamgrid_url",
+    "video": "video_url",
+    "video-normalized": "video_normalized_url",
+    "wheel": "logo_url",
+    "wheel-hd": "logo_url",
+}
+
+# Screenshots and manuals are stored with the rom's own, not as provider media.
+_STORED_MEDIA_TYPES: Final = (
+    MetadataMediaType.BEZEL,
+    MetadataMediaType.BOX2D,
+    MetadataMediaType.BOX2D_BACK,
+    MetadataMediaType.BOX2D_SIDE,
+    MetadataMediaType.BOX3D,
+    MetadataMediaType.FANART,
+    MetadataMediaType.LOGO,
+    MetadataMediaType.MARQUEE,
+    MetadataMediaType.MIXIMAGE,
+    MetadataMediaType.MIXIMAGE_V2,
+    MetadataMediaType.PHYSICAL,
+    MetadataMediaType.TITLE_SCREEN,
+    MetadataMediaType.VIDEO,
+    MetadataMediaType.VIDEO_NORMALIZED,
+)
+
+
 def extract_media_from_ss_game(rom: Rom, game: SSGame) -> SSMetadataMedia:
-    preferred_media_types = get_preferred_media_types()
     physical_urls: dict[int, str] = {}
 
     ss_media = SSMetadataMedia(
@@ -431,173 +487,41 @@ def extract_media_from_ss_game(rom: Rom, game: SSGame) -> SSMetadataMedia:
             if media.get("region", "unk") != region or media.get("parent") != "jeu":
                 continue
 
-            if media.get("type") == "box-2D-back" and not ss_media["box2d_back_url"]:
-                ss_media["box2d_back_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.BOX2D_BACK in preferred_media_types:
-                    ss_media["box2d_back_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BOX2D_BACK)}/box2d_back.png"
-                    )
-            elif media.get("type") == "bezel-16-9" and not ss_media["bezel_url"]:
-                ss_media["bezel_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.BEZEL in preferred_media_types:
-                    ss_media["bezel_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BEZEL)}/bezel.png"
-                    )
-            elif media.get("type") == "box-2D" and not ss_media["box2d_url"]:
-                ss_media["box2d_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                # Stored locally as well as feeding url_cover, so the box front
-                # stays reachable when another provider wins the cover.
-                if MetadataMediaType.BOX2D in preferred_media_types:
-                    ss_media["box2d_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BOX2D)}/box2d.png"
-                    )
-            elif media.get("type") == "fanart" and not ss_media["fanart_url"]:
-                ss_media["fanart_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.FANART in preferred_media_types:
-                    ss_media["fanart_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.FANART)}/fanart.png"
-                    )
-            elif media.get("type") == "box-texture" and not ss_media["fullbox_url"]:
-                ss_media["fullbox_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-            elif media.get("type") == "wheel-hd" and not ss_media["logo_url"]:
-                ss_media["logo_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-
-                if MetadataMediaType.LOGO in preferred_media_types:
-                    ss_media["logo_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.LOGO)}/logo.png"
-                    )
-            elif media.get("type") == "wheel" and not ss_media["logo_url"]:
-                ss_media["logo_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.LOGO in preferred_media_types:
-                    ss_media["logo_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.LOGO)}/logo.png"
-                    )
-            elif media.get("type") == "manuel" and not ss_media["manual_url"]:
-                ss_media["manual_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-            elif media.get("type") == "screenmarquee" and not ss_media["marquee_url"]:
-                ss_media["marquee_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.MARQUEE in preferred_media_types:
-                    ss_media["marquee_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.MARQUEE)}/marquee.png"
-                    )
-            elif (
-                media.get("type") == "miximage1"
-                or media.get("type") == "miximage2"
-                or media.get("type") == "mixrbv1"
-            ) and not ss_media["miximage_url"]:
-                ss_media["miximage_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.MIXIMAGE in preferred_media_types:
-                    ss_media["miximage_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.MIXIMAGE)}/miximage.png"
-                    )
-            elif media.get("type") == "mixrbv2" and not ss_media["miximage_v2_url"]:
-                ss_media["miximage_v2_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.MIXIMAGE_V2 in preferred_media_types:
-                    ss_media["miximage_v2_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.MIXIMAGE_V2)}/miximage_v2.png"
-                    )
-            elif media.get("type") == "support-2D":
+            media_type = media.get("type", "")
+            if media_type == "support-2D":
                 disc = _ss_disc_number(media)
                 if disc not in physical_urls:
                     physical_urls[disc] = strip_sensitive_query_params(
                         media["url"], SENSITIVE_KEYS
                     )
-            elif media.get("type") == "ss" and not ss_media["screenshot_url"]:
-                ss_media["screenshot_url"] = strip_sensitive_query_params(
+                continue
+            url_key = _SS_MEDIA_URL_KEYS.get(media_type)
+            if url_key and not ss_media[url_key]:
+                ss_media[url_key] = strip_sensitive_query_params(
                     media["url"], SENSITIVE_KEYS
                 )
-            elif media.get("type") == "box-2D-side" and not ss_media["box2d_side_url"]:
-                ss_media["box2d_side_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.BOX2D_SIDE in preferred_media_types:
-                    ss_media["box2d_side_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BOX2D_SIDE)}/box2d_side.png"
-                    )
-            elif media.get("type") == "steamgrid" and not ss_media["steamgrid_url"]:
-                ss_media["steamgrid_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-            elif media.get("type") == "box-3D" and not ss_media["box3d_url"]:
-                ss_media["box3d_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.BOX3D in preferred_media_types:
-                    ss_media["box3d_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.BOX3D)}/box3d.png"
-                    )
-            elif media.get("type") == "sstitle" and not ss_media["title_screen_url"]:
-                ss_media["title_screen_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.TITLE_SCREEN in preferred_media_types:
-                    ss_media["title_screen_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.TITLE_SCREEN)}/title_screen.png"
-                    )
-            elif media.get("type") == "video" and not ss_media["video_url"]:
-                ss_media["video_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.VIDEO in preferred_media_types:
-                    ss_media["video_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.VIDEO)}/video.mp4"
-                    )
-            elif (
-                media.get("type") == "video-normalized"
-                and not ss_media["video_normalized_url"]
-            ):
-                ss_media["video_normalized_url"] = strip_sensitive_query_params(
-                    media["url"], SENSITIVE_KEYS
-                )
-                if MetadataMediaType.VIDEO_NORMALIZED in preferred_media_types:
-                    ss_media["video_normalized_path"] = (
-                        f"{fs_resource_handler.get_media_resources_path(rom.platform_id, rom.id, MetadataMediaType.VIDEO_NORMALIZED)}/video-normalized.mp4"
-                    )
 
-    if physical_urls:
-        first_disc, *extra_discs = sorted(physical_urls)
-        store_physical = MetadataMediaType.PHYSICAL in preferred_media_types
-        physical_dir = fs_resource_handler.get_media_resources_path(
-            rom.platform_id, rom.id, MetadataMediaType.PHYSICAL
+    discs = sorted(physical_urls)
+    if discs:
+        ss_media["physical_url"] = physical_urls[discs[0]]
+        ss_media["physical_disc"] = discs[0]
+
+    record_media_paths(rom, ss_media, _STORED_MEDIA_TYPES)
+
+    # The later discs' art is stored beside the first one's.
+    physical_path = ss_media["physical_path"]
+    ss_media["physical_extra_discs"] = [
+        SSPhysicalDisc(
+            disc=disc,
+            url=physical_urls[disc],
+            path=(
+                f"{physical_path.removesuffix('.png')}_disc{disc}.png"
+                if physical_path
+                else None
+            ),
         )
-        ss_media["physical_url"] = physical_urls[first_disc]
-        ss_media["physical_disc"] = first_disc
-        if store_physical:
-            ss_media["physical_path"] = f"{physical_dir}/physical.png"
-        ss_media["physical_extra_discs"] = [
-            SSPhysicalDisc(
-                disc=disc,
-                url=physical_urls[disc],
-                path=(
-                    f"{physical_dir}/physical_disc{disc}.png"
-                    if store_physical
-                    else None
-                ),
-            )
-            for disc in extra_discs
-        ]
+        for disc in discs[1:]
+    ]
 
     return ss_media
 

@@ -129,7 +129,7 @@ from handler.metadata import (
 )
 from handler.metadata.launchbox_handler.media import (
     RECOGNIZED_VIDEO_EXTENSIONS,
-    populate_rom_specific_paths,
+    record_launchbox_media_paths,
 )
 from handler.metadata.ss_handler import (
     ScreenScraperExhaustedError,
@@ -2279,7 +2279,7 @@ async def _refetch_launchbox(rom: Rom, launchbox_id: Any) -> Mapping[str, object
     )
     metadata = launchbox_rom.get("launchbox_metadata")
     if launchbox_rom.get("launchbox_id") and metadata:
-        populate_rom_specific_paths(metadata, rom)
+        record_launchbox_media_paths(rom, metadata)
     return launchbox_rom
 
 

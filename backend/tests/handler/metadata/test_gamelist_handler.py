@@ -20,7 +20,6 @@ from handler.metadata.gamelist_handler import (
     extract_metadata_from_gamelist_rom,
     gamelist_path_to_filename,
     gamelist_path_to_rel_path,
-    populate_rom_specific_paths,
 )
 from models.platform import Platform
 from models.rom import Rom
@@ -600,50 +599,6 @@ def test_parse_gamelist_xml_validates_each_media_folder_once(
         f"{platform_dir}/videos": 1,
     }
     assert roms_data["Three.zip"].get("url_cover", "").endswith("/covers/Three.png")
-
-
-@pytest.mark.parametrize(
-    "url_key, media_type, expected_path_key, expected_filename",
-    [
-        (
-            "box2d_back_url",
-            MetadataMediaType.BOX2D_BACK,
-            "box2d_back_path",
-            "box2d_back.png",
-        ),
-        ("fanart_url", MetadataMediaType.FANART, "fanart_path", "fanart.png"),
-    ],
-)
-def test_populate_rom_specific_paths_records_discovered_media(
-    url_key, media_type, expected_path_key, expected_filename
-):
-    """Media the handler discovers locally must get a path recorded, otherwise
-    it is never copied into the resources directory (issue #4128)."""
-    rom = cast(Rom, SimpleNamespace(id=7, platform_id=3))
-    metadata = dict(MOCK_METADATA, **{url_key: "file:///media/asset.png"})
-
-    with patch(
-        "handler.metadata.gamelist_handler.get_preferred_media_types",
-        return_value=[media_type],
-    ):
-        paths = populate_rom_specific_paths(metadata, rom)  # type: ignore[arg-type]
-
-    assert (
-        paths[expected_path_key] == f"roms/3/7/{media_type.value}/{expected_filename}"
-    )
-
-
-def test_populate_rom_specific_paths_skips_unpreferred_media():
-    rom = cast(Rom, SimpleNamespace(id=7, platform_id=3))
-    metadata = dict(MOCK_METADATA, box2d_back_url="file:///media/back.png")
-
-    with patch(
-        "handler.metadata.gamelist_handler.get_preferred_media_types",
-        return_value=[],
-    ):
-        paths = populate_rom_specific_paths(metadata, rom)  # type: ignore[arg-type]
-
-    assert "box2d_back_path" not in paths
 
 
 class TestGamelistHandler:

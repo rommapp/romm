@@ -28,7 +28,7 @@ from handler.metadata.launchbox_handler.media import (
     _select_remote_cover,
     build_launchbox_metadata,
     build_rom,
-    populate_rom_specific_paths,
+    record_launchbox_media_paths,
     remote_media_req,
     rom_region_shortcodes,
 )
@@ -1152,7 +1152,7 @@ class TestGetVideo:
         assert _get_video(self._req("Mario.nes")) is None
 
 
-class TestPopulateRomSpecificPaths:
+class TestRecordLaunchboxMediaPaths:
     def _rom(self) -> MagicMock:
         rom = MagicMock()
         rom.platform_id = 7
@@ -1162,12 +1162,12 @@ class TestPopulateRomSpecificPaths:
     def test_no_video_url_is_noop(self):
         metadata: LaunchboxMetadata = {"first_release_date": None, "images": []}
         with patch(
-            "handler.metadata.launchbox_handler.media.get_preferred_media_types"
+            "handler.metadata.media.get_preferred_media_types"
         ) as mock_preferred:
             from config.config_manager import MetadataMediaType
 
             mock_preferred.return_value = [MetadataMediaType.VIDEO]
-            populate_rom_specific_paths(metadata, self._rom())
+            record_launchbox_media_paths(self._rom(), metadata)
         assert "video_path" not in metadata
 
     def test_video_url_populates_path(self):
@@ -1177,12 +1177,12 @@ class TestPopulateRomSpecificPaths:
             "video_url": "launchbox-file://Videos/NES/Mario.mp4",
         }
         with patch(
-            "handler.metadata.launchbox_handler.media.get_preferred_media_types"
+            "handler.metadata.media.get_preferred_media_types"
         ) as mock_preferred:
             from config.config_manager import MetadataMediaType
 
             mock_preferred.return_value = [MetadataMediaType.VIDEO]
-            populate_rom_specific_paths(metadata, self._rom())
+            record_launchbox_media_paths(self._rom(), metadata)
         path = metadata.get("video_path") or ""
         assert path.endswith("/video.mp4")
         assert "7" in path and "42" in path
@@ -1201,10 +1201,10 @@ class TestPopulateRomSpecificPaths:
                 "video_url": f"launchbox-file://Videos/NES/Mario{src_ext}",
             }
             with patch(
-                "handler.metadata.launchbox_handler.media.get_preferred_media_types"
+                "handler.metadata.media.get_preferred_media_types"
             ) as mock_preferred:
                 mock_preferred.return_value = [MetadataMediaType.VIDEO]
-                populate_rom_specific_paths(metadata, self._rom())
+                record_launchbox_media_paths(self._rom(), metadata)
             assert (metadata.get("video_path") or "").endswith(expected)
 
     def test_video_not_in_preferred_media_skips(self):
@@ -1214,10 +1214,10 @@ class TestPopulateRomSpecificPaths:
             "video_url": "launchbox-file://Videos/NES/Mario.mp4",
         }
         with patch(
-            "handler.metadata.launchbox_handler.media.get_preferred_media_types"
+            "handler.metadata.media.get_preferred_media_types"
         ) as mock_preferred:
             mock_preferred.return_value = []
-            populate_rom_specific_paths(metadata, self._rom())
+            record_launchbox_media_paths(self._rom(), metadata)
         assert "video_path" not in metadata
 
     def test_box_art_urls_populate_paths(self):
@@ -1231,14 +1231,14 @@ class TestPopulateRomSpecificPaths:
             "box3d_url": "https://images.launchbox-app.com/3d.png",
         }
         with patch(
-            "handler.metadata.launchbox_handler.media.get_preferred_media_types"
+            "handler.metadata.media.get_preferred_media_types"
         ) as mock_preferred:
             mock_preferred.return_value = [
                 MetadataMediaType.BOX2D,
                 MetadataMediaType.BOX2D_BACK,
                 MetadataMediaType.BOX2D_SIDE,
             ]
-            populate_rom_specific_paths(metadata, self._rom())
+            record_launchbox_media_paths(self._rom(), metadata)
 
         # The same paths ScreenScraper stores each face at.
         assert metadata.get("box2d_back_path") == (

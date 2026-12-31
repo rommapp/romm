@@ -3504,7 +3504,7 @@ class TestUpdateMetadataIDs:
         return_value=True,
     )
     @patch(
-        "handler.metadata.launchbox_handler.media.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         return_value=[MetadataMediaType.BOX2D_BACK],
     )
     @patch(
@@ -3677,7 +3677,7 @@ class TestUpdateMetadataIDs:
 
     @patch.object(FSResourcesHandler, "store_media_file", new_callable=AsyncMock)
     @patch(
-        "handler.metadata.launchbox_handler.media.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         return_value=[MetadataMediaType.VIDEO],
     )
     @patch(
@@ -3720,7 +3720,7 @@ class TestUpdateMetadataIDs:
             get_rom_by_id_mock.call_args.kwargs.get("platform_slug")
             == rom.platform_slug
         )
-        # populate_rom_specific_paths must have set video_path
+        # The refetch must have set video_path
         video_path = body["launchbox_metadata"].get("video_path", "")
         assert video_path.endswith("/video.mp4")
         # and the video file must have been copied into the resource store
@@ -3735,7 +3735,7 @@ class TestUpdateMetadataIDs:
     @patch.object(FSResourcesHandler, "remove_file", new_callable=AsyncMock)
     @patch.object(FSResourcesHandler, "store_media_file", new_callable=AsyncMock)
     @patch(
-        "handler.metadata.launchbox_handler.media.get_preferred_media_types",
+        "handler.metadata.media.get_preferred_media_types",
         return_value=[MetadataMediaType.BOX2D_BACK, MetadataMediaType.BOX3D],
     )
     @patch(
