@@ -443,14 +443,14 @@ class GamelistExporter:
             count += 1
 
         # A replaced file is RomM's own art now, so it no longer overrides it.
-        if overwrite and (
-            found_in_folders := [
+        if overwrite:
+            found_in_folders = [
                 rom.id
                 for rom in roms
                 if any(not o.uploaded for o in rom.media_overrides)
             ]
-        ):
-            sync_platform_overrides(platform, found_in_folders)
+            if found_in_folders:
+                sync_platform_overrides(platform, found_in_folders)
 
         root.extend(unmatched_games.values())
         root.extend(unmatched_by_rom_id.values())

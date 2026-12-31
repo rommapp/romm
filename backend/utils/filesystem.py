@@ -171,14 +171,12 @@ _COPY_MTIME_TOLERANCE_SECONDS: Final = 2
 
 
 def _same_file_content(source: Path, dest: Path) -> bool:
-    """Whether two paths are one hard-linked file, or hold the same content."""
+    """Whether two files hold the same content."""
     source_stat, dest_stat = source.stat(), dest.stat()
-    if os.path.samestat(source_stat, dest_stat):
-        return True
     if source_stat.st_size != dest_stat.st_size:
         return False
-    # A copy keeps its source's mtime, rounded to what its filesystem stores, so
-    # an unchanged export compares by stat alone.
+    # A link or copy keeps its source's mtime, rounded to what its filesystem
+    # stores, so an unchanged export compares by stat alone.
     if abs(source_stat.st_mtime - dest_stat.st_mtime) <= _COPY_MTIME_TOLERANCE_SECONDS:
         return True
     return filecmp.cmp(source, dest, shallow=False)
@@ -195,24 +193,25 @@ def place_export_asset(source: Path, dest: Path, *, overwrite: bool = False) -> 
     Returns:
         Whether ``dest`` holds a file afterwards.
     """
-    if dest.exists() and not overwrite:
+    already_placed = dest.exists()
+    if already_placed and not overwrite:
         return True
 
     # Metadata scanned before unfetched media paths were cleared can still
     # point at files that were never downloaded.
     if not source.is_file():
         log.debug(f"Skipping asset {source}: source file is missing")
-        return dest.exists()
+        return already_placed
 
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        if not (dest.exists() and _same_file_content(source, dest)):
+        if not (already_placed and _same_file_content(source, dest)):
             link_or_copy_file(source, dest)
         return True
     except OSError as e:
         log.warning(f"Failed to copy {source} -> {dest}: {e}")
-        return dest.exists()
+        return already_placed
 
 
 INVALID_CHARS_HYPHENS = re.compile(r"[\\/:|]")
