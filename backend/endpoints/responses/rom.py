@@ -775,7 +775,7 @@ class RomMediaSetSchema(BaseModel):
 
 class RomArtworkSchema(BaseModel):
     slot: str
-    """The slot the file fills: `cover`, `hero` for a wide banner (the `fanart` file when no provider has one), a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
+    """The slot the file fills: `cover`, `hero` for a wide banner, a provider slot such as `box3d`, `physical_disc2` for a later disc's art, or `file` for a library file."""
     url: str
     """The URL to load the file from, versioned so a changed file isn't served from cache."""
     is_video: bool = False

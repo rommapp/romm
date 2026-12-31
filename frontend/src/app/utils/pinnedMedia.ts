@@ -127,12 +127,9 @@ export function artworkSlotUrl(
 // The backend picks which file fills each slot; this adds labels, clip posters
 // and the YouTube embed. The Media tab's Artwork subtab lists the same items.
 export function romArtworkItems(rom: DetailedRom): MediaShelfItem[] {
-  const fanartUrl = artworkSlotUrl(rom, "fanart");
   const artwork = (rom.resolved_artwork ?? []).filter(
     (entry) =>
-      // Without a banner of its own, the hero slot repeats the fan art.
-      !(entry.slot === "hero" && entry.url === fanartUrl) &&
-      (!entry.file_name?.toLowerCase().endsWith(".jxl") || canRenderJxl()),
+      !entry.file_name?.toLowerCase().endsWith(".jxl") || canRenderJxl(),
   );
   const hasExtraDiscs = artwork.some((entry) =>
     EXTRA_DISC_SLOT.test(entry.slot),

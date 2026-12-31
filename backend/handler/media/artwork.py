@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 from urllib.parse import quote
@@ -54,9 +54,6 @@ ARTWORK_SLOTS: Final[dict[str, tuple[ProviderMedia, ...]]] = {
     ),
     "video_normalized": _chain((_SS, _T.VIDEO_NORMALIZED)),
 }
-
-# When nothing fills a slot, it shows the same file as the earlier slot named here.
-SLOT_FALLBACKS: Final[dict[str, str]] = {"hero": "fanart"}
 
 # Per-disc art listed after the slot, from these sources only.
 EXTRA_DISC_SOURCES: Final[dict[str, tuple[MetadataSource, ...]]] = {
@@ -117,7 +114,7 @@ def pick_artwork(rom: Rom) -> list[ArtworkPick]:
 
     A slot shows its media folder override, or otherwise its first candidate with a
     recorded path, whether or not the file is still on disk. A path an earlier
-    slot shows is not repeated, except by a slot in ``SLOT_FALLBACKS``.
+    slot shows is not repeated.
     """
     metadata = provider_metadata(rom)
     by_type = {o.media_type.value: o for o in rom.media_overrides}
@@ -155,10 +152,6 @@ def pick_artwork(rom: Rom) -> list[ArtworkPick]:
                     )
                 )
                 break
-        if fallback := SLOT_FALLBACKS.get(slot):
-            shown = {pick.slot: pick for pick in picks}
-            if slot not in shown and fallback in shown:
-                picks.append(replace(shown[fallback], slot=slot))
         for source in EXTRA_DISC_SOURCES.get(slot, ()):
             for extra in metadata[source].get(f"{slot}_extra_discs") or []:
                 if extra.get("path") and extra.get("disc"):

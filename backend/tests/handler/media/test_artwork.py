@@ -81,23 +81,17 @@ def test_slots_come_in_display_order_without_repeating_a_path() -> None:
     ]
 
 
-def test_the_hero_falls_back_to_the_fanart_shown() -> None:
+def test_the_hero_shows_only_a_hero_and_prefers_steamgriddb() -> None:
     fanart = ProviderMedia(MetadataSource.SS, MetadataMediaType.FANART)
-    hero = ProviderMedia(MetadataSource.IGDB, MetadataMediaType.HERO)
+    igdb = ProviderMedia(MetadataSource.IGDB, MetadataMediaType.HERO)
+    sgdb = ProviderMedia(MetadataSource.SGDB, MetadataMediaType.HERO)
 
-    def shown(rom: Rom) -> list[tuple[str, str]]:
-        return [(p.slot, p.path) for p in pick_artwork(rom)]
+    def shown(*media: ProviderMedia) -> dict[str, str]:
+        return {p.slot: p.path for p in pick_artwork(_rom(list(media)))}
 
-    assert shown(_rom([fanart])) == [("fanart", "ss/fanart"), ("hero", "ss/fanart")]
-    assert shown(_rom([fanart, hero])) == [
-        ("fanart", "ss/fanart"),
-        ("hero", "igdb/hero"),
-    ]
-
-    uploaded = _with_overrides(
-        _rom([fanart]), _override(MetadataMediaType.FANART, "f.png")
-    )
-    assert shown(uploaded) == [("fanart", "f.png"), ("hero", "f.png")]
+    assert shown(fanart) == {"fanart": "ss/fanart"}
+    assert shown(fanart, igdb) == {"fanart": "ss/fanart", "hero": "igdb/hero"}
+    assert shown(igdb, sgdb) == {"hero": "sgdb/hero"}
 
 
 def test_extra_discs_follow_their_slot_from_listed_sources_only() -> None:

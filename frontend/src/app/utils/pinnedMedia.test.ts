@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { RomFileSchema, UserScreenshotSchema } from "@/__generated__";
 import type { DetailedRom } from "@/app/stores/roms";
 import {
@@ -14,15 +14,6 @@ import {
   romFolderScreenshots,
   togglePinnedMediaKey,
 } from "./pinnedMedia";
-
-const jxl = vi.hoisted(() => ({ renders: false }));
-vi.mock("@/app/utils/imageSupport", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/app/utils/imageSupport")>()),
-  canRenderJxl: () => jxl.renders,
-}));
-afterEach(() => {
-  jxl.renders = false;
-});
 
 function makeFile(overrides: Partial<RomFileSchema>): RomFileSchema {
   return romFileFixture({
@@ -198,20 +189,6 @@ describe("romArtworkItems", () => {
       ["artwork:box3d", "Box (3D)"],
       ["file:3", "Box Art"],
     ]);
-  });
-
-  it("lists the hero only when it isn't the fan art again", () => {
-    const fanart = { slot: "fanart", url: "/fanart.png" };
-    const slots = (heroUrl: string) =>
-      romArtworkItems(
-        romWithArtwork([fanart, { slot: "hero", url: heroUrl }]),
-      ).map((item) => item.key);
-
-    expect(slots("/hero.png")).toEqual(["artwork:fanart", "artwork:hero"]);
-    expect(slots("/fanart.png")).toEqual(["artwork:fanart"]);
-
-    jxl.renders = true;
-    expect(slots("/fanart.png")).toEqual(["artwork:fanart"]);
   });
 
   it("labels physical media by disc only when later discs have art", () => {
