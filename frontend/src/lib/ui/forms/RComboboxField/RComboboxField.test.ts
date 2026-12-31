@@ -1,7 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { useInputModality } from "@/lib/composables/useInputModality";
+import { pressKey } from "@/lib/test-utils/pressKey";
 import {
   type EscapableEntry,
   popEscapable,
@@ -49,16 +49,6 @@ describe("RComboboxField inside an overlay", () => {
     popEscapable(dialog);
   });
 
-  function pressEscape(el: Element): KeyboardEvent {
-    const event = new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      cancelable: true,
-    });
-    el.dispatchEvent(event);
-    return event;
-  }
-
   it("closes its suggestions on Escape, leaving the dialog open", async () => {
     pushEscapable(dialog);
     const wrapper = mount(RComboboxField, {
@@ -70,7 +60,7 @@ describe("RComboboxField inside an overlay", () => {
     await input.trigger("focus");
     expect(document.querySelector(".r-combobox-field__panel")).not.toBeNull();
 
-    pressEscape(input.element);
+    pressKey(input.element, "Escape");
     await nextTick();
 
     expect(document.querySelector(".r-combobox-field__panel")).toBeNull();
@@ -87,7 +77,7 @@ describe("RComboboxField inside an overlay", () => {
     const input = wrapper.get("input");
 
     await input.trigger("focus");
-    pressEscape(input.element);
+    pressKey(input.element, "Escape");
 
     expect(dialog.close).toHaveBeenCalledOnce();
     wrapper.unmount();
@@ -102,7 +92,7 @@ describe("RComboboxField inside an overlay", () => {
 
     await input.setValue("zzz");
 
-    expect(pressEscape(input.element).defaultPrevented).toBe(false);
+    expect(pressKey(input.element, "Escape").defaultPrevented).toBe(false);
     wrapper.unmount();
   });
 
@@ -213,35 +203,25 @@ describe("RComboboxField combobox semantics", () => {
 });
 
 describe("RComboboxField closed, by arrow key", () => {
-  const { setModality } = useInputModality();
-
   afterEach(() => {
-    setModality("mouse");
     document.body.innerHTML = "";
   });
 
-  function pressDown(el: Element): KeyboardEvent {
-    const event = new KeyboardEvent("keydown", {
-      key: "ArrowDown",
-      bubbles: true,
-      cancelable: true,
-    });
-    el.dispatchEvent(event);
-    return event;
-  }
-
   it.each([
-    ["key", true],
+    ["keyboard", true],
     ["pad", false],
-  ] as const)("on %s input, opens: %s", async (modality, opens) => {
-    setModality(modality);
+  ] as const)("on %s input, opens: %s", async (input, opens) => {
     const wrapper = mount(RComboboxField, {
       props: { modelValue: [], items: ["rpg", "racing"] },
       attachTo: document.body,
     });
     const field = wrapper.get("input");
 
-    expect(pressDown(field.element).defaultPrevented).toBe(opens);
+    const event = pressKey(field.element, "ArrowDown", {
+      pad: input === "pad",
+    });
+
+    expect(event.defaultPrevented).toBe(opens);
     await nextTick();
 
     expect(field.attributes("aria-expanded")).toBe(String(opens));

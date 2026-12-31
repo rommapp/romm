@@ -1,4 +1,3 @@
-import { useInputModality } from "@/lib/composables/useInputModality";
 import { isEditable } from "@/lib/utils/editable";
 
 // Firefox keeps disconnected entries in getGamepads(), and their stale axes
@@ -31,12 +30,21 @@ export function readRightStick(): { x: number; y: number } {
   return { x, y };
 }
 
+const padEvents = new WeakSet<Event>();
+
+/** Flags a synthetic key event as the pad's, for `isPadEvent`. */
+export function markPadEvent(event: Event): void {
+  padEvents.add(event);
+}
+
+/** True when `event` is a key useGamepad dispatched for the pad. */
+export function isPadEvent(event: Event): boolean {
+  return padEvents.has(event);
+}
+
 /** Whether a key is the pad's up or down, which a closed popup field must leave unclaimed. */
 export function isPadVerticalMove(evt: KeyboardEvent): boolean {
-  return (
-    useInputModality().modality.value === "pad" &&
-    (evt.key === "ArrowUp" || evt.key === "ArrowDown")
-  );
+  return isPadEvent(evt) && (evt.key === "ArrowUp" || evt.key === "ArrowDown");
 }
 
 /** An open combobox's aria-activedescendant identifies the option pad A activates. */

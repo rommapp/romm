@@ -10,6 +10,7 @@ import {
 } from "vitest";
 import { nextTick } from "vue";
 import { useInputModality } from "@/lib/composables/useInputModality";
+import { pressKey } from "@/lib/test-utils/pressKey";
 import {
   type EscapableEntry,
   popEscapable,
@@ -281,35 +282,25 @@ describe("RDateField inside an overlay", () => {
 });
 
 describe("RDateField closed, by arrow key", () => {
-  const { setModality } = useInputModality();
-
   afterEach(() => {
-    setModality("mouse");
     document.body.innerHTML = "";
   });
 
-  function pressDown(el: Element): KeyboardEvent {
-    const event = new KeyboardEvent("keydown", {
-      key: "ArrowDown",
-      bubbles: true,
-      cancelable: true,
-    });
-    el.dispatchEvent(event);
-    return event;
-  }
-
   it.each([
-    ["key", true],
+    ["keyboard", true],
     ["pad", false],
-  ] as const)("on %s input, opens: %s", async (modality, opens) => {
-    setModality(modality);
+  ] as const)("on %s input, opens: %s", async (input, opens) => {
     const wrapper = mount(RDateField, {
       props: { modelValue: null },
       attachTo: document.body,
     });
     const field = wrapper.get("input");
 
-    expect(pressDown(field.element).defaultPrevented).toBe(opens);
+    const event = pressKey(field.element, "ArrowDown", {
+      pad: input === "pad",
+    });
+
+    expect(event.defaultPrevented).toBe(opens);
     await nextTick();
 
     expect(field.attributes("aria-expanded")).toBe(String(opens));

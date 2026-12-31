@@ -13,6 +13,7 @@ import { defineComponent, h, onMounted, ref } from "vue";
 import { useGridNav } from "@/app/composables/useGridNav";
 import storePlaying from "@/app/stores/playing";
 import { useInputModality } from "@/lib/composables/useInputModality";
+import { pressKey } from "@/lib/test-utils/pressKey";
 import {
   type EscapableEntry,
   popEscapable,
@@ -22,11 +23,6 @@ import { useSpatialNav } from "./index";
 
 vi.mock("vue-router", () => ({
   useRoute: () => ({ fullPath: "/rom/1" }),
-}));
-
-const padEvents = vi.hoisted(() => new WeakSet<Event>());
-vi.mock("@/app/composables/useGamepad", () => ({
-  isPadEvent: (event: Event) => padEvents.has(event),
 }));
 
 // Laid out by data attributes since jsdom has no layout engine: a top bar
@@ -77,15 +73,8 @@ describe("useSpatialNav", () => {
     return document.getElementById(id)!;
   }
 
-  function press(key: string, { pad = false } = {}): KeyboardEvent {
-    const event = new KeyboardEvent("keydown", {
-      key,
-      bubbles: true,
-      cancelable: true,
-    });
-    if (pad) padEvents.add(event);
-    document.activeElement!.dispatchEvent(event);
-    return event;
+  function press(key: string, options?: { pad?: boolean }): KeyboardEvent {
+    return pressKey(document.activeElement!, key, options);
   }
 
   // A focused text field below the page's tab, between two buttons and above

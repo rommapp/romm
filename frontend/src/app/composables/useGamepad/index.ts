@@ -46,6 +46,7 @@ import { hasOpenEscapable } from "@/lib/ui/overlays/RDialog/escapeStack.js";
 import {
   hasUsablePad,
   isUsablePad,
+  markPadEvent,
   padActivationTarget,
 } from "@/lib/utils/gamepad";
 
@@ -127,13 +128,6 @@ const BUTTON_MAP: Record<number, Binding | undefined> = {
   15: ARROWS.right,
 };
 
-const padEvents = new WeakSet<Event>();
-
-/** True when `event` is a key useGamepad dispatched for the pad. */
-export function isPadEvent(event: Event): boolean {
-  return padEvents.has(event);
-}
-
 // Other mappings don't guarantee the Back/Start indices.
 function holdsExitChord(pad: Gamepad): boolean {
   return (
@@ -155,7 +149,7 @@ function dispatchKey(binding: Binding): boolean {
   };
   const fire = (type: string) => {
     const event = new KeyboardEvent(type, init);
-    padEvents.add(event);
+    markPadEvent(event);
     return target.dispatchEvent(event);
   };
   const claimed = !fire("keydown");

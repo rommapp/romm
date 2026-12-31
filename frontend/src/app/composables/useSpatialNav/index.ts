@@ -3,7 +3,6 @@
 // The grids listen on `document`, which an event reaches before `window`.
 import { useEventListener } from "@vueuse/core";
 import { onBeforeUnmount } from "vue";
-import { isPadEvent } from "@/app/composables/useGamepad";
 import storePlaying from "@/app/stores/playing";
 import {
   ARROW_DIRECTIONS,
@@ -16,6 +15,7 @@ import {
   topEscapablePanel,
 } from "@/lib/ui/overlays/RDialog/escapeStack";
 import { focusFromInput } from "@/lib/utils/autofocus";
+import { isPadEvent } from "@/lib/utils/gamepad";
 
 // Input types whose arrow keys don't belong to the field.
 const BUTTON_LIKE_INPUTS = new Set([
