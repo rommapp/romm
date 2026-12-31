@@ -17,6 +17,7 @@ from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 from endpoints.responses.rom import RomUserSchema
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.database import db_play_session_handler, db_rom_handler
+from handler.database.base_handler import sync_session
 from handler.database.roms.rom_filters import RomFilterParams
 from models.platform import Platform
 from models.rom import Rom, RomUser, RomUserStatus
@@ -606,6 +607,41 @@ class TestPlayTimeSort:
         expected: list[str],
     ):
         assert _ordered_names(admin_user, "play_time_ms", order_dir) == expected
+
+    @pytest.mark.parametrize("grouped", [False, True])
+    def test_unplayed_and_untracked_roms_tie_as_unset(
+        self, admin_user: User, platform: Platform, grouped: bool
+    ):
+        # A zero total, and sessions without the caller's rom_user row, both read as 0.
+        zero, untracked, played = (
+            _make_rom(platform, name) for name in ("zero", "untracked", "played")
+        )
+        for rom, duration_ms in ((zero, 0), (untracked, 9_000), (played, 1_000)):
+            if rom is not untracked:
+                db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+
+        for order_dir, expected in (
+            ("asc", [played.id, zero.id, untracked.id]),
+            ("desc", [played.id, untracked.id, zero.id]),
+        ):
+            # Without the resolved sort key, `filter_roms` joins the totals itself.
+            query, sort_key = db_rom_handler.get_roms_query(
+                order_by="play_time_ms", order_dir=order_dir, user_id=admin_user.id
+            )
+            for key in (sort_key, None):
+                ids = db_rom_handler.filter_roms(
+                    query=query,
+                    filters=RomFilterParams(group_by_meta_id=grouped),
+                    sort_key=key,
+                    order_by="play_time_ms",
+                    order_dir=order_dir,
+                    user_id=admin_user.id,
+                    include_related=False,
+                    visibility=UNRESTRICTED,
+                ).with_only_columns(Rom.id)
+                with sync_session.begin() as session:
+                    assert list(session.scalars(ids)) == expected
 
     def test_each_user_reads_their_own_total(
         self, admin_user: User, viewer_user: User, played: dict[str, Rom]

@@ -2039,7 +2039,6 @@ class RomUser(BaseModel):
         .correlate_except(PlaySession)
         .scalar_subquery(),
         deferred=True,
-        info={"zero_is_unset": True},
     )
 
     rom: Mapped[Rom] = relationship(lazy="joined", back_populates="rom_users")
