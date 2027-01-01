@@ -6,21 +6,21 @@ Make the uncached request fast enough to ship by itself. A cache may then make i
 
 RomM is self-hosted. Every instance has its own library, hardware and users, and normal use works against the cache:
 
-| What someone does | What happens to the gallery cache                           |
-| ----------------- | ----------------------------------------------------------- |
-| Searches, filters | Not used. The gallery is computed live                      |
-| Changes the sort  | Misses, the first time that user opens that sort            |
-| Plays a game      | Misses on that user's play-based sorts, such as last played |
-| Edits a game      | Cleared for everyone                                        |
-| Hides a game      | Cleared for everyone                                        |
-| Scans, deletes    | Cleared for everyone                                        |
-| Upgrades RomM     | Misses, because the version is part of every key            |
+| What someone does | What happens to the gallery cache                            |
+| ----------------- | ------------------------------------------------------------ |
+| Searches, filters | Not used for the list of games, which is computed live       |
+| Changes the sort  | Misses, the first time that user opens that sort             |
+| Plays a game      | Misses on sorts by that user's own data, such as last played |
+| Edits a game      | Cleared for everyone                                         |
+| Hides a game      | Cleared for everyone                                         |
+| Scans, deletes    | Cleared for everyone                                         |
+| Upgrades RomM     | Misses, because the version is part of every key             |
 
 Entries are also per user, because hidden games, age limits and picked versions differ between users. One user's visit never warms the gallery for another.
 
-What is left is one user reopening a view they already opened, on a library nobody has touched since. That is worth having, but it is not a performance plan.
+A hit therefore needs one user to reopen the whole library, or a single platform with versions grouped, in a sort they already opened, on a library nobody has changed since.
 
-On a 100,000-game library, opening the gallery took 912 ms uncached and 171 ms cached (one development machine, January 2027). Treat the first number as the real one.
+On a 100,000-game library, opening the gallery took 912 ms with the cache off and 171 ms on a hit (one development machine, January 2027). Treat the first number as the real one.
 
 ## Before adding or widening a cache
 
@@ -46,10 +46,10 @@ if cached is None:
     snapshot.put(key, cached)
 ```
 
-How a cache keeps that promise is its own business. `ValkeyCache` uses a version counter, and callers never see it. RomM runs several processes, so a cache held in one process's memory would miss a clear made in another.
+Each cache decides how to detect a clear. `ValkeyCache` uses a version counter that callers never see. RomM runs several processes, so a cache held in one process's memory would miss a clear made in another.
 
 `gallery_cache` in `handler/cache/__init__.py` holds the gallery's filter values, letter index and ordered id list. The handler clears it through `invalidate_filter_values_cache()`.
 
 ## Measuring without it
 
-Set `gallery_cache` to `NeverHitCache()` instead of `ValkeyCache(...)`, and restart. Every lookup misses and nothing is stored. Clears do nothing either, so if you changed the library meanwhile, clear the cache after switching back.
+In `handler/cache/__init__.py`, set `gallery_cache` to `NeverHitCache()` instead of `ValkeyCache(...)`, and restart RomM. Every lookup misses and nothing is stored. Clears do nothing either, so if you changed the library while the cache was off, clear it after switching back.
