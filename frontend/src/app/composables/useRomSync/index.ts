@@ -120,7 +120,11 @@ export function useRomSync() {
     // The write can add or drop a value the filter drawer offers.
     galleryRomsStore.filterValuesStale = true;
     if (!galleryRomsStore.onGalleryView) return;
-    if (!galleryFilter.isFiltered() && !sortValueChanged(previous, rom)) return;
+    // The synced row keeps the group's total, which `rom` may lack.
+    const synced = galleryRomsStore.getRomById(rom.id) ?? rom;
+    if (!galleryFilter.isFiltered() && !sortValueChanged(previous, synced)) {
+      return;
+    }
     galleryRomsStore.invalidateWindows();
     void galleryRomsStore.fetchInitialMetadata();
   }
