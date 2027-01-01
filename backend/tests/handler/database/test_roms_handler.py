@@ -1116,14 +1116,14 @@ class TestRomFileSizeSidecarInvalidation:
     """The size-sorted rom-id and char indexes are cached under the filter
     values version, so a size recompute has to move it once it commits."""
 
-    def test_add_moves_the_version(self, rom: Rom, mocker: MockerFixture):
+    def test_add_clears_the_cache(self, rom: Rom, mocker: MockerFixture):
         clear = mocker.spy(gallery_cache, "clear")
 
         _add_rom_file(rom)
 
         clear.assert_called()
 
-    def test_delete_moves_the_version(self, rom: Rom, mocker: MockerFixture):
+    def test_delete_clears_the_cache(self, rom: Rom, mocker: MockerFixture):
         game = _add_rom_file(rom)
         clear = mocker.spy(gallery_cache, "clear")
 
@@ -1131,7 +1131,7 @@ class TestRomFileSizeSidecarInvalidation:
 
         clear.assert_called()
 
-    def test_resize_moves_the_version(self, rom: Rom, mocker: MockerFixture):
+    def test_resize_clears_the_cache(self, rom: Rom, mocker: MockerFixture):
         game = _add_rom_file(rom)
         clear = mocker.spy(gallery_cache, "clear")
 
@@ -1139,7 +1139,7 @@ class TestRomFileSizeSidecarInvalidation:
 
         clear.assert_called()
 
-    def test_rename_leaves_the_version(self, rom: Rom, mocker: MockerFixture):
+    def test_rename_keeps_the_cache(self, rom: Rom, mocker: MockerFixture):
         game = _add_rom_file(rom)
         clear = mocker.spy(gallery_cache, "clear")
 
@@ -1147,16 +1147,14 @@ class TestRomFileSizeSidecarInvalidation:
 
         clear.assert_not_called()
 
-    def test_unknown_delete_leaves_the_version(self, rom: Rom, mocker: MockerFixture):
+    def test_unknown_delete_keeps_the_cache(self, rom: Rom, mocker: MockerFixture):
         clear = mocker.spy(gallery_cache, "clear")
 
         db_rom_handler.delete_rom_file(999_999)
 
         clear.assert_not_called()
 
-    def test_rolled_back_write_leaves_the_version(
-        self, rom: Rom, mocker: MockerFixture
-    ):
+    def test_rolled_back_write_keeps_the_cache(self, rom: Rom, mocker: MockerFixture):
         clear = mocker.spy(gallery_cache, "clear")
 
         with pytest.raises(RuntimeError), sync_session.begin() as session:
@@ -1166,7 +1164,7 @@ class TestRomFileSizeSidecarInvalidation:
         clear.assert_not_called()
         assert db_rom_handler.rom_files_for_rom_id(rom.id) == []
 
-    def test_one_transaction_moves_the_version_once(
+    def test_one_transaction_clears_the_cache_once(
         self, rom: Rom, mocker: MockerFixture
     ):
         clear = mocker.spy(gallery_cache, "clear")
