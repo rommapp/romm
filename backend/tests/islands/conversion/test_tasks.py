@@ -20,6 +20,8 @@ from adapters.services.rom_converto import (
 )
 from config.config_manager import ConvertoConfig
 from config.config_manager import config_manager as cm
+from handler.cache import gallery_cache
+from handler.cache.base import CacheKey
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_session
 from handler.filesystem import fs_asset_handler, fs_rom_handler
@@ -38,6 +40,8 @@ from models.platform import Platform
 from models.rom import Rom, RomFile, RomFileCategory
 from models.user import User
 from tasks.registry import CLEANUP_CONVERSION_CACHE_SPEC
+
+GALLERY_IDS: CacheKey[list[int]] = CacheKey("conversion-test")
 
 
 @pytest.fixture
@@ -479,6 +483,50 @@ async def test_a_single_file_rom_is_replaced_and_keeps_its_id(
     assert after.fs_name == "game.chd"
     assert after.fs_extension == "chd"
     assert [f.file_name for f in after.files] == ["game.chd"]
+
+
+async def test_a_conversion_clears_the_gallery_cache(
+    library: Path, admin_user: User, converto, converted
+):
+    _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x" * 100})
+    gallery_cache.open().put_ids(GALLERY_IDS, [1, 2])
+
+    await _run()
+
+    assert gallery_cache.open().get_ids(GALLERY_IDS) is None
+
+
+async def test_a_rolled_back_conversion_clears_the_gallery_cache(
+    library: Path, admin_user: User, converto, converted, mocker
+):
+    rom = _rom(library, admin_user, make_platform("psp"), {"game.iso": b"x" * 100})
+
+    async def cache_then_fail(*_: object, **__: object) -> None:
+        gallery_cache.open().put_ids(GALLERY_IDS, [1, 2])
+        raise RuntimeError("lock timeout")
+
+    mocker.patch.object(
+        conversion_tasks, "refresh_rom_files", AsyncMock(side_effect=cache_then_fail)
+    )
+
+    stats = await _run()
+
+    assert stats["failed"] == 1
+    assert _reload(rom).fs_name == "game.iso"
+    assert gallery_cache.open().get_ids(GALLERY_IDS) is None
+
+
+async def test_a_run_that_converts_nothing_keeps_the_gallery_cache(
+    library: Path, admin_user: User, converto, converted
+):
+    _rom(library, admin_user, make_platform("psp"), {"game.chd": b"x"})
+    gallery_cache.open().put_ids(GALLERY_IDS, [1, 2])
+
+    await _run()
+
+    page = gallery_cache.open().get_ids(GALLERY_IDS)
+    assert page is not None
+    assert page.ids == [1, 2]
 
 
 async def test_a_conversion_runs_from_the_platform_firmware_dir(

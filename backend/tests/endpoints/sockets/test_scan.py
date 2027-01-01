@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, PropertyMock
 
 import pytest
 import socketio
+from pytest_mock import MockerFixture
 from rq import Worker
 from rq.exceptions import (
     AbandonedJobError,
@@ -319,6 +320,53 @@ class TestScanFailureReporting:
 
         assert update_job_meta.call_args.args[0]["scan_stats"]["scanned_roms"] == 7
         assert patched.emit.await_args.args[0] == "scan:done_ko"
+
+
+class TestScanClearsTheGalleryCache:
+    @pytest.fixture
+    def steps(self, patched: AsyncMock, mocker: MockerFixture) -> list[str]:
+        steps: list[str] = []
+        mocker.patch.object(scan_module, "redis_client")
+        mocker.patch.object(
+            db_rom_handler,
+            "invalidate_filter_values_cache",
+            side_effect=lambda: steps.append("cleared"),
+        )
+
+        async def emit(event: str, *_: object, **__: object) -> None:
+            if event.startswith("scan:done"):
+                steps.append(event)
+
+        patched.emit.side_effect = emit
+        return steps
+
+    async def test_a_finished_scan_clears_before_it_reports(self, steps: list[str]):
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        assert steps == ["cleared", "scan:done"]
+
+    async def test_a_stopped_scan_clears_before_it_reports(
+        self, steps: list[str], mocker: MockerFixture
+    ):
+        mocker.patch.object(
+            scan_module, "_identify_platform", side_effect=ScanStoppedException()
+        )
+
+        await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        assert steps == ["cleared", "scan:done"]
+
+    async def test_a_failed_scan_clears_before_it_reports(
+        self, steps: list[str], mocker: MockerFixture
+    ):
+        mocker.patch.object(
+            scan_module, "_identify_platform", side_effect=RuntimeError("boom")
+        )
+
+        with pytest.raises(RuntimeError, match="boom"):
+            await scan_platforms(platform_ids=[], metadata_sources=[])
+
+        assert steps == ["cleared", "scan:done_ko"]
 
 
 class TestScanEventsReachOnlyTheirAudience:

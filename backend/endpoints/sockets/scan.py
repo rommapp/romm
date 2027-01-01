@@ -1603,84 +1603,87 @@ async def scan_platforms(
         redis_client.delete(STOP_SCAN_FLAG)
 
     try:
-        if roms_ids:
-            log.info(f"Scanning {hl(str(total_roms))} selected roms")
-
-            for platform_id, scoped_roms in scoped_roms_by_platform.items():
-                # A user's visibility can change during a long scan.
-                audience.reload()
-                scan_stats = await _scan_selected_roms(
-                    platform=db_platforms_by_id[platform_id],
-                    roms=scoped_roms,
-                    scan_type=scan_type,
-                    roms_ids=roms_ids,
-                    metadata_sources=metadata_sources,
-                    launchbox_remote_enabled=launchbox_remote_enabled,
-                    audience=audience,
-                    scan_stats=scan_stats,
-                    scanned_rom_ids=scanned_rom_ids,
-                    rating_changes=rating_changes,
-                )
-        else:
-            if len(platform_list) == 0:
-                log.warning(
-                    f"{hl(emoji.EMOJI_WARNING, color=LIGHTYELLOW)} No platforms found, verify that the folder structure is right and the volume is mounted correctly."
-                    f"{FOLDER_STRUCT_MSG}"
-                )
-            else:
-                log.info(
-                    f"Found {hl(str(len(platform_list)))} platforms in the file system"
-                )
-
-            for platform_slug in platform_list:
-                audience.reload()
-                scan_stats = await _identify_platform(
-                    platform_slug=platform_slug,
-                    scan_type=scan_type,
-                    fs_platforms=fs_platforms,
-                    roms_ids=roms_ids,
-                    metadata_sources=metadata_sources,
-                    launchbox_remote_enabled=launchbox_remote_enabled,
-                    audience=audience,
-                    scan_stats=scan_stats,
-                    scanned_rom_ids=scanned_rom_ids,
-                    rating_changes=rating_changes,
-                )
-
-            missed_platforms = db_platform_handler.mark_missing_platforms(fs_platforms)
-            if len(missed_platforms) > 0:
-                log.warning(f"{hl('Missing')} platforms from filesystem:")
-                for p in missed_platforms:
-                    log.warning(f" - {p.slug} ({p.fs_slug})")
-
-        if MetadataSource.SS in metadata_sources:
-            log_ss_scan_summary()
-        log_sigil_scan_summary()
-
-        log.info(f"{emoji.EMOJI_CHECK_MARK} Scan completed")
-
-        # The scan may have added platforms.
-        db_platforms = db_platform_handler.get_platforms()
-        db_platforms_by_slug = {p.fs_slug: p for p in db_platforms}
-
-        # Repair any group two scan workers rewrote at once. This runs first
-        # because the cache drop and the smart collection refresh read the groups.
         try:
             if roms_ids:
-                db_rom_handler.regroup_siblings(scanned_rom_ids)
-            else:
-                db_rom_handler.rebuild_sibling_groups(
-                    [
-                        db_platforms_by_slug[slug].id
-                        for slug in platforms_to_scan
-                        if slug in db_platforms_by_slug
-                    ]
-                )
-        except Exception as e:
-            log.error(f"Couldn't rebuild the sibling groups: {e}")
+                log.info(f"Scanning {hl(str(total_roms))} selected roms")
 
-        # The library changed; drop the cached gallery sidecars.
-        db_rom_handler.invalidate_filter_values_cache()
+                for platform_id, scoped_roms in scoped_roms_by_platform.items():
+                    # A user's visibility can change during a long scan.
+                    audience.reload()
+                    scan_stats = await _scan_selected_roms(
+                        platform=db_platforms_by_id[platform_id],
+                        roms=scoped_roms,
+                        scan_type=scan_type,
+                        roms_ids=roms_ids,
+                        metadata_sources=metadata_sources,
+                        launchbox_remote_enabled=launchbox_remote_enabled,
+                        audience=audience,
+                        scan_stats=scan_stats,
+                        scanned_rom_ids=scanned_rom_ids,
+                        rating_changes=rating_changes,
+                    )
+            else:
+                if len(platform_list) == 0:
+                    log.warning(
+                        f"{hl(emoji.EMOJI_WARNING, color=LIGHTYELLOW)} No platforms found, verify that the folder structure is right and the volume is mounted correctly."
+                        f"{FOLDER_STRUCT_MSG}"
+                    )
+                else:
+                    log.info(
+                        f"Found {hl(str(len(platform_list)))} platforms in the file system"
+                    )
+
+                for platform_slug in platform_list:
+                    audience.reload()
+                    scan_stats = await _identify_platform(
+                        platform_slug=platform_slug,
+                        scan_type=scan_type,
+                        fs_platforms=fs_platforms,
+                        roms_ids=roms_ids,
+                        metadata_sources=metadata_sources,
+                        launchbox_remote_enabled=launchbox_remote_enabled,
+                        audience=audience,
+                        scan_stats=scan_stats,
+                        scanned_rom_ids=scanned_rom_ids,
+                        rating_changes=rating_changes,
+                    )
+
+                missed_platforms = db_platform_handler.mark_missing_platforms(
+                    fs_platforms
+                )
+                if len(missed_platforms) > 0:
+                    log.warning(f"{hl('Missing')} platforms from filesystem:")
+                    for p in missed_platforms:
+                        log.warning(f" - {p.slug} ({p.fs_slug})")
+
+            if MetadataSource.SS in metadata_sources:
+                log_ss_scan_summary()
+            log_sigil_scan_summary()
+
+            log.info(f"{emoji.EMOJI_CHECK_MARK} Scan completed")
+
+            # The scan may have added platforms.
+            db_platforms = db_platform_handler.get_platforms()
+            db_platforms_by_slug = {p.fs_slug: p for p in db_platforms}
+
+            # Repair any group two scan workers rewrote at once. This runs first
+            # because the cache drop and the smart collection refresh read the groups.
+            try:
+                if roms_ids:
+                    db_rom_handler.regroup_siblings(scanned_rom_ids)
+                else:
+                    db_rom_handler.rebuild_sibling_groups(
+                        [
+                            db_platforms_by_slug[slug].id
+                            for slug in platforms_to_scan
+                            if slug in db_platforms_by_slug
+                        ]
+                    )
+            except Exception as e:
+                log.error(f"Couldn't rebuild the sibling groups: {e}")
+        finally:
+            # The library changed; drop the cached gallery sidecars.
+            db_rom_handler.invalidate_filter_values_cache()
 
         # Smart collection membership is derived from the library, and is no
         # longer recomputed while serving a gallery page. A scan scoped to a
