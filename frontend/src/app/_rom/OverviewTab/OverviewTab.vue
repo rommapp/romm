@@ -2,7 +2,8 @@
 // OverviewTab: single landing surface for everything that doesn't get
 // its own tab. Top to bottom:
 //   1. Summary paragraph
-//   2. Last-played row (TODO: move into a SaveData tab once it lands)
+//   2. Last-played and playtime rows, both for this version only (TODO:
+//      move into a SaveData tab once it lands)
 //   3. Quick facts: PlayerCountBadge + AgeRatingBadges (game-level
 //      characteristics, rendered as semantic badges rather than chips)
 //   4. RomM Collections: the user's personal collections this ROM
@@ -45,6 +46,7 @@ import storeCollections from "@/app/stores/collections";
 import type { DetailedRom } from "@/app/stores/roms";
 import { collectionCoverList } from "@/app/utils/collectionCovers";
 import { resolvePinnedMedia } from "@/app/utils/pinnedMedia";
+import { playTimeLabel } from "@/app/utils/playTime";
 import { RButton, RIcon, RSegmentedControl } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -117,7 +119,13 @@ const hasHltb = computed(() => {
 // route, and carry the "smart" kind so the tile shows its flash badge.
 // Falls back to a bare entry if the store is empty (e.g. deep-link before
 // the AppLayout fetch resolves).
-const { t } = useI18n();
+const { t, locale } = useI18n();
+
+const playtime = computed(() => {
+  const ms = props.rom.rom_user?.play_time_ms ?? 0;
+  return ms > 0 ? playTimeLabel(ms, locale.value) : null;
+});
+
 const collectionsStore = storeCollections();
 
 const pinnedMedia = computed(() => resolvePinnedMedia(props.rom));
@@ -229,6 +237,7 @@ const coverSource = computed(() => {
         revision ||
         version ||
         lastPlayed ||
+        playtime ||
         hasQuickFacts ||
         userCollectionTiles.length
       "
@@ -247,6 +256,13 @@ const coverSource = computed(() => {
       <div v-if="lastPlayed" class="overview-tab__row">
         <div class="overview-tab__label">{{ t("rom.last-played") }}</div>
         <div class="overview-tab__field">{{ lastPlayed }}</div>
+      </div>
+
+      <div v-if="playtime" class="overview-tab__row">
+        <div class="overview-tab__label">
+          {{ t("settings.playtime-header") }}
+        </div>
+        <div class="overview-tab__field">{{ playtime }}</div>
       </div>
 
       <div v-if="playerCount" class="overview-tab__row">

@@ -340,6 +340,16 @@ function filterValuesScope(
   };
 }
 
+/** Keep a grouped row's total, which single-ROM responses leave out. */
+function withGroupPlayTime(rom: SimpleRom, cached: SimpleRom): SimpleRom {
+  if (rom.group_play_time_ms != null || cached.group_play_time_ms == null) {
+    return rom;
+  }
+  const added =
+    (rom.rom_user?.play_time_ms ?? 0) - (cached.rom_user?.play_time_ms ?? 0);
+  return { ...rom, group_play_time_ms: cached.group_play_time_ms + added };
+}
+
 export default defineStore("v2GalleryRoms", {
   state: () => defaults(),
 
@@ -1037,7 +1047,7 @@ export default defineStore("v2GalleryRoms", {
     update(rom: SimpleRom) {
       for (const [pos, existing] of this.byPosition) {
         if (existing.id === rom.id) {
-          this.byPosition.set(pos, rom);
+          this.byPosition.set(pos, withGroupPlayTime(rom, existing));
           return;
         }
       }
