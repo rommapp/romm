@@ -40,13 +40,16 @@ from endpoints.roms import (
     build_unscoped_filter_values_cache_key,
     build_unscoped_sidecar_cache_key,
 )
-from handler.database import db_rom_handler
+from handler.cache.metered import MeteredCache
+from handler.cache.never_hit import NeverHitCache
+from handler.database import db_rom_handler, roms_handler
+from handler.database.roms.rom_filters import RomFiltersDict
 from handler.database.roms_handler import (
-    _char_index_redis_key,
+    _char_index_cache_key,
+    _filter_values_cache_key,
     _filter_values_cache_keys_key,
     _filter_values_cache_version,
-    _filter_values_redis_key,
-    _rom_id_index_redis_key,
+    _rom_id_index_cache_key,
     _store_versioned_cache,
     _store_versioned_id_list,
 )
@@ -57,7 +60,7 @@ from models.user import User
 
 # A recognisable filter-value payload: if the endpoint answers with this, it
 # read the shared cache entry rather than recomputing over the library.
-SENTINEL_FILTER_VALUES: dict[str, Any] = {
+SENTINEL_FILTER_VALUES: RomFiltersDict = {
     "genres": ["Sentinel Genre"],
     "franchises": [],
     "collections": [],
@@ -104,16 +107,16 @@ def _filter_values_key(user_id: int) -> str:
 
 def _seed_filter_values(user_id: int) -> str:
     version = _filter_values_cache_version()
-    redis_key = _filter_values_redis_key(_filter_values_key(user_id), version)
-    _store_versioned_cache(redis_key, version, SENTINEL_FILTER_VALUES)
-    return redis_key
+    key = _filter_values_cache_key(_filter_values_key(user_id), version)
+    _store_versioned_cache(key, version, SENTINEL_FILTER_VALUES)
+    return key.key
 
 
 def _seed_rom_id_index(cache_key: str, ids: list[int]) -> str:
     version = _filter_values_cache_version()
-    redis_key = _rom_id_index_redis_key(cache_key, version)
-    _store_versioned_id_list(redis_key, version, ids)
-    return redis_key
+    key = _rom_id_index_cache_key(cache_key, version)
+    _store_versioned_id_list(key, version, ids)
+    return key.key
 
 
 def _get_roms(client: TestClient, access_token: str, **params: Any) -> dict[str, Any]:
@@ -154,7 +157,7 @@ def test_row_filter_writes_unscoped_filter_values_cache(
 ):
     """A row-filtered request also warms the shared entry for everyone else."""
     version = _filter_values_cache_version()
-    redis_key = _filter_values_redis_key(_filter_values_key(admin_user.id), version)
+    redis_key = _filter_values_cache_key(_filter_values_key(admin_user.id), version).key
     assert sync_cache.get(redis_key) is None
 
     _get_filter_values(client, access_token, missing=True)
@@ -215,9 +218,9 @@ def test_row_filter_does_not_read_unscoped_char_index_cache(
     """The char index covers filtered rows, so the shared entry does not apply."""
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _char_index_redis_key(_unscoped_key(admin_user.id), version),
+        _char_index_cache_key(_unscoped_key(admin_user.id), version),
         version,
-        [["Z", 41]],
+        [("Z", 41)],
     )
 
     body = _get_roms(client, access_token, missing=True)
@@ -253,9 +256,9 @@ def test_unfiltered_request_still_reads_unscoped_char_index_cache(
     """The unscoped scan keeps its memoisation (the case the key was built for)."""
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _char_index_redis_key(_unscoped_key(admin_user.id), version),
+        _char_index_cache_key(_unscoped_key(admin_user.id), version),
         version,
-        [["Z", 41]],
+        [("Z", 41)],
     )
 
     body = _get_roms(client, access_token, with_rom_id_index=False)
@@ -271,7 +274,7 @@ def test_unfiltered_index_request_reads_unscoped_letters_beside_ids(
     _seed_rom_id_index(cache_key, [rom.id])
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _char_index_redis_key(cache_key, version), version, [["Z", 41]]
+        _char_index_cache_key(cache_key, version), version, [("Z", 41)]
     )
 
     body = _get_roms(client, access_token, group_by_meta_id=True)
@@ -522,9 +525,9 @@ def test_grouped_page_miss_stays_live_and_writes_nothing(
 ):
     """Only the index request builds the cached list; a page miss runs live."""
     version = _filter_values_cache_version()
-    redis_key = _rom_id_index_redis_key(
+    redis_key = _rom_id_index_cache_key(
         _unscoped_key(admin_user.id, group=True), version
-    )
+    ).key
 
     body = _get_roms(client, access_token, **GROUPED_PAGE, with_total=True)
 
@@ -549,7 +552,7 @@ def test_grouped_platform_index_shares_the_page_key(
     _seed_rom_id_index(page_key, [second_rom.id, rom.id])
     version = _filter_values_cache_version()
     _store_versioned_cache(
-        _char_index_redis_key(page_key, version), version, [["Z", 41]]
+        _char_index_cache_key(page_key, version), version, [("Z", 41)]
     )
 
     body = _get_roms(
@@ -674,3 +677,45 @@ def test_ungrouped_page_does_not_read_the_cached_index(
     body = _get_roms(client, access_token, with_rom_id_index=False)
 
     assert _page_ids(body) == [rom.id]
+
+
+def test_the_gallery_is_served_live_with_the_cache_off(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    rom: Rom,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _seed_rom_id_index(_unscoped_key(admin_user.id, group=True), [424242])
+    _seed_filter_values(admin_user.id)
+    cache_off = MeteredCache(NeverHitCache(), name="gallery")
+    monkeypatch.setattr(roms_handler, "gallery_cache", cache_off)
+
+    index = _get_roms(client, access_token, group_by_meta_id=True)
+    page = _get_roms(client, access_token, **GROUPED_PAGE, with_total=True)
+    filter_values = _get_filter_values(client, access_token)
+
+    assert index["rom_id_index"] == _page_ids(index) == [rom.id]
+    assert index["char_index"] == {"t": 0}
+    assert _page_ids(page) == [rom.id]
+    assert page["total"] == 1
+    assert filter_values["genres"] == []
+    assert cache_off.stats.hits == 0
+    assert cache_off.stats.misses > 0
+
+
+def test_a_change_made_with_the_cache_off_still_clears_it(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    rom: Rom,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    redis_key = _seed_rom_id_index(_unscoped_key(admin_user.id), [424242])
+
+    with monkeypatch.context() as cache_off:
+        cache_off.setattr(roms_handler, "gallery_cache", NeverHitCache())
+        _put_props(client, access_token, rom.id, body={"hidden": True})
+
+    assert not sync_cache.exists(redis_key)
+    assert _get_roms(client, access_token)["rom_id_index"] != [424242]

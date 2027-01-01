@@ -8,12 +8,13 @@ from tests.conftest import engine
 from tests.factories import make_rom
 
 from handler.auth.rom_visibility import UNRESTRICTED
+from handler.cache import gallery_cache
 from handler.database import db_rom_handler
 from handler.database.roms.rom_filters import RomFilterParams
 from handler.database.roms_handler import (
-    _char_index_redis_key,
+    _char_index_cache_key,
     _filter_values_cache_version,
-    _rom_id_index_redis_key,
+    _rom_id_index_cache_key,
     _store_versioned_cache,
     _store_versioned_id_list,
 )
@@ -194,8 +195,8 @@ def test_search_relevance_has_no_letters(platform: Platform) -> None:
 
 def test_a_full_cache_hit_builds_no_statement(rom: Rom) -> None:
     version = _filter_values_cache_version()
-    _store_versioned_id_list(_rom_id_index_redis_key("hit", version), version, [7])
-    _store_versioned_cache(_char_index_redis_key("hit", version), version, [["q", 0]])
+    _store_versioned_id_list(_rom_id_index_cache_key("hit", version), version, [7])
+    _store_versioned_cache(_char_index_cache_key("hit", version), version, [("q", 0)])
 
     with mock.patch.object(db_rom_handler, "_gallery_index_rows") as rows:
         ids, letters = _index(RomFilterParams(group_by_meta_id=True), cache_key="hit")
@@ -203,6 +204,32 @@ def test_a_full_cache_hit_builds_no_statement(rom: Rom) -> None:
     rows.assert_not_called()
     assert ids == [7]
     assert dict(letters) == {"q": 0}
+
+
+def test_cached_letters_alone_read_no_id_list(rom: Rom) -> None:
+    version = _filter_values_cache_version()
+    _store_versioned_cache(
+        _char_index_cache_key("letters", version), version, [("q", 0)]
+    )
+
+    with mock.patch.object(gallery_cache, "get_ids") as get_ids:
+        ids, letters = _index(RomFilterParams(), cache_key="letters", with_ids=False)
+
+    get_ids.assert_not_called()
+    assert ids == []
+    assert dict(letters) == {"q": 0}
+
+
+def test_cached_letters_without_their_id_list_are_rebuilt(rom: Rom) -> None:
+    version = _filter_values_cache_version()
+    _store_versioned_cache(
+        _char_index_cache_key("orphan", version), version, [("q", 0)]
+    )
+
+    ids, letters = _index(RomFilterParams(), cache_key="orphan")
+
+    assert ids == [rom.id]
+    assert letters == [("t", 0)]
 
 
 @pytest.mark.parametrize("grouped", [True, False])
@@ -229,7 +256,7 @@ def test_letters_follow_a_cached_id_list(platform: Platform) -> None:
     )
     version = _filter_values_cache_version()
     _store_versioned_id_list(
-        _rom_id_index_redis_key("follow", version), version, [second.id, first.id]
+        _rom_id_index_cache_key("follow", version), version, [second.id, first.id]
     )
 
     ids, letters = _index(RomFilterParams(group_by_meta_id=True), cache_key="follow")
