@@ -16,38 +16,24 @@ class CacheKey[ValueT]:
 
 
 @dataclass(frozen=True)
-class Version:
-    namespace: str
-    value: str
-
-
-@dataclass(frozen=True)
 class IdPage:
     ids: list[int]
     total: int
 
 
-class Cache(Protocol):
+class Snapshot(Protocol):
     def get[T](self, key: CacheKey[T]) -> T | None: ...
 
-    def put[T](
-        self,
-        key: CacheKey[T],
-        value: T,
-        *,
-        ttl: int,
-        version: Version | None = None,
-    ) -> None: ...
+    def put[T](self, key: CacheKey[T], value: T) -> None: ...
 
     def get_ids(
         self, key: CacheKey[list[int]], offset: int = 0, limit: int | None = None
     ) -> IdPage | None: ...
 
-    def put_ids(
-        self,
-        key: CacheKey[list[int]],
-        ids: Sequence[int],
-        *,
-        ttl: int,
-        version: Version | None = None,
-    ) -> None: ...
+    def put_ids(self, key: CacheKey[list[int]], ids: Sequence[int]) -> None: ...
+
+
+class Cache(Protocol):
+    def open(self) -> Snapshot: ...
+
+    def clear(self) -> None: ...

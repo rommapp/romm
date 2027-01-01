@@ -59,7 +59,7 @@ from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
 from handler.cache import gallery_cache
-from handler.cache.base import CacheKey, Version
+from handler.cache.base import CacheKey, Snapshot
 from handler.database.roms.rom_filters import (
     NO_STATUS,
     ROM_FILTER_SPECS,
@@ -405,9 +405,6 @@ _ROM_USER_STATUS_NAMES = frozenset(
 
 # Cached gallery sidecars (filter values, letter index, id list) so they
 # aren't recomputed on every gallery request
-ROM_FILTERS_CACHE_NAMESPACE = "filter_values"
-ROM_FILTERS_CACHE_VERSION_KEY = f"{ROM_FILTERS_CACHE_NAMESPACE}:ver"
-ROM_FILTERS_CACHE_TTL = 60 * 60 * 24 * 7  # 7 days
 ROM_FILTERS_CACHE_SCHEMA_VERSION = get_version().replace(".", "_")
 
 # Columns copied from a scanned (transient) RomFile onto its database row.
@@ -556,14 +553,6 @@ def _cache_version(key: str) -> str:
     return _cache_value_to_str(sync_cache.get(key)) or "0"
 
 
-def _filter_values_cache_version() -> str:
-    return _cache_version(ROM_FILTERS_CACHE_VERSION_KEY)
-
-
-def _filter_values_cache_keys_key(version: str) -> str:
-    return f"{ROM_FILTERS_CACHE_NAMESPACE}:keys:v{version}"
-
-
 def _user_sort_version_key(user_id: int) -> str:
     return f"sidecar:user_ver:{user_id}"
 
@@ -583,19 +572,19 @@ def user_sibling_cache_version(user_id: int) -> str:
     return _cache_version(_user_sibling_version_key(user_id))
 
 
-def _sidecar_key(prefix: str, cache_key: str, version: str) -> str:
+def _sidecar_key(prefix: str, cache_key: str) -> str:
     """Every gallery sidecar key shares this shape, so none can omit the schema version."""
-    return f"{prefix}:{ROM_FILTERS_CACHE_SCHEMA_VERSION}:{cache_key}:v{version}"
+    return f"{prefix}:{ROM_FILTERS_CACHE_SCHEMA_VERSION}:{cache_key}"
 
 
-def _filter_values_cache_key(cache_key: str, version: str) -> CacheKey[RomFiltersDict]:
-    return CacheKey(_sidecar_key("filter_values", cache_key, version))
+def _filter_values_cache_key(cache_key: str) -> CacheKey[RomFiltersDict]:
+    return CacheKey(_sidecar_key("filter_values", cache_key))
 
 
 def _char_index_cache_key(
-    cache_key: str, version: str, utc_offset_minutes: int = 0
+    cache_key: str, utc_offset_minutes: int = 0
 ) -> CacheKey[list[tuple[str, int]]]:
-    key = _sidecar_key("char_index", cache_key, version)
+    key = _sidecar_key("char_index", cache_key)
     if utc_offset_minutes:
         key = f"{key}:utc{utc_offset_minutes:+d}"
     return CacheKey(key)
@@ -608,28 +597,8 @@ def _is_lexical(column: Any) -> bool:
     return isinstance(column.type, (String, Text)) and not isinstance(column.type, Enum)
 
 
-def _rom_id_index_cache_key(cache_key: str, version: str) -> CacheKey[list[int]]:
-    return CacheKey(_sidecar_key("rom_id_list", cache_key, version))
-
-
-def _store_versioned_id_list(
-    key: CacheKey[list[int]], version: str, ids: list[int]
-) -> None:
-    gallery_cache.put_ids(
-        key,
-        ids,
-        ttl=ROM_FILTERS_CACHE_TTL,
-        version=Version(ROM_FILTERS_CACHE_NAMESPACE, version),
-    )
-
-
-def _store_versioned_cache[T](key: CacheKey[T], version: str, result: T) -> None:
-    gallery_cache.put(
-        key,
-        result,
-        ttl=ROM_FILTERS_CACHE_TTL,
-        version=Version(ROM_FILTERS_CACHE_NAMESPACE, version),
-    )
+def _rom_id_index_cache_key(cache_key: str) -> CacheKey[list[int]]:
+    return CacheKey(_sidecar_key("rom_id_list", cache_key))
 
 
 def _representative_order(
@@ -2452,13 +2421,13 @@ class DBRomsHandler(DBBaseHandler):
             utc_offset_minutes = 0
         cached_ids: list[int] = []
         if cache_key:
-            version = _filter_values_cache_version()
-            id_key = _rom_id_index_cache_key(cache_key, version)
-            group_key = _char_index_cache_key(cache_key, version, utc_offset_minutes)
-            cached_groups = gallery_cache.get(group_key)
+            snapshot = gallery_cache.open()
+            id_key = _rom_id_index_cache_key(cache_key)
+            group_key = _char_index_cache_key(cache_key, utc_offset_minutes)
+            cached_groups = snapshot.get(group_key)
             if cached_groups is not None and not with_ids:
                 return [], cached_groups
-            cached_page = gallery_cache.get_ids(id_key)
+            cached_page = snapshot.get_ids(id_key)
             cached_ids = cached_page.ids if cached_page else []
             # An index request rebuilds groups cached without their id list.
             if cached_groups is not None and cached_ids:
@@ -2500,8 +2469,8 @@ class DBRomsHandler(DBBaseHandler):
         if cache_key:
             # Only an index request builds the id list that pages read.
             if with_ids and not cached_ids:
-                _store_versioned_id_list(id_key, version, ids)
-            _store_versioned_cache(group_key, version, groups)
+                snapshot.put_ids(id_key, ids)
+            snapshot.put(group_key, groups)
         return (cached_ids or ids) if with_ids else [], groups
 
     def _gallery_bucket(
@@ -2805,18 +2774,18 @@ class DBRomsHandler(DBBaseHandler):
         cache as the other gallery sidecars.
         """
         key: CacheKey[list[int]] | None = None
-        version: str | None = None
+        snapshot: Snapshot | None = None
         if cache_key:
-            version = _filter_values_cache_version()
-            key = _rom_id_index_cache_key(cache_key, version)
-            cached = gallery_cache.get_ids(key)
+            snapshot = gallery_cache.open()
+            key = _rom_id_index_cache_key(cache_key)
+            cached = snapshot.get_ids(key)
             if cached is not None:
                 return cached.ids
 
         ids = list(session.scalars(query.with_only_columns(Rom.id)).all())
 
-        if key is not None and version is not None:
-            _store_versioned_id_list(key, version, ids)
+        if key is not None and snapshot is not None:
+            snapshot.put_ids(key, ids)
         return ids
 
     @staticmethod
@@ -2828,8 +2797,8 @@ class DBRomsHandler(DBBaseHandler):
         Returns:
             None on a miss; only the full index readers write the list.
         """
-        key = _rom_id_index_cache_key(cache_key, _filter_values_cache_version())
-        page = gallery_cache.get_ids(key, offset, limit)
+        key = _rom_id_index_cache_key(cache_key)
+        page = gallery_cache.open().get_ids(key, offset, limit)
         return None if page is None else (page.ids, page.total)
 
     @begin_session
@@ -4604,14 +4573,7 @@ class DBRomsHandler(DBBaseHandler):
 
     @staticmethod
     def invalidate_filter_values_cache() -> None:
-        old_version = str(int(sync_cache.incr(ROM_FILTERS_CACHE_VERSION_KEY)) - 1)
-        old_keys_set = _filter_values_cache_keys_key(old_version)
-        old_cache_keys = [
-            key
-            for raw_key in sync_cache.smembers(old_keys_set)
-            if (key := _cache_value_to_str(raw_key)) is not None
-        ]
-        sync_cache.delete(*old_cache_keys, old_keys_set)
+        gallery_cache.clear()
 
     @begin_session
     def with_filter_values(
@@ -4625,11 +4587,11 @@ class DBRomsHandler(DBBaseHandler):
         Returns the list of filters given the current subset of ROMs in the query
         """
         key: CacheKey[RomFiltersDict] | None = None
-        version: str | None = None
+        snapshot: Snapshot | None = None
         if cache_key:
-            version = _filter_values_cache_version()
-            key = _filter_values_cache_key(cache_key, version)
-            cached = gallery_cache.get(key)
+            snapshot = gallery_cache.open()
+            key = _filter_values_cache_key(cache_key)
+            cached = snapshot.get(key)
             if cached is not None:
                 return cached
 
@@ -4638,8 +4600,8 @@ class DBRomsHandler(DBBaseHandler):
         statement = _FILTER_VALUES_SELECT.where(RomFacets.rom_id.in_(ids_subq))
 
         result = self._collect_filter_values(session, statement)
-        if key is not None and version is not None:
-            _store_versioned_cache(key, version, result)
+        if key is not None and snapshot is not None:
+            snapshot.put(key, result)
         return result
 
     @begin_session

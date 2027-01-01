@@ -1,20 +1,13 @@
 from collections.abc import Sequence
 
-from handler.cache.base import CacheKey, IdPage, Version
+from handler.cache.base import CacheKey, IdPage
 
 
-class NeverHitCache:
+class NeverHitSnapshot:
     def get[T](self, key: CacheKey[T]) -> T | None:
         return None
 
-    def put[T](
-        self,
-        key: CacheKey[T],
-        value: T,
-        *,
-        ttl: int,
-        version: Version | None = None,
-    ) -> None:
+    def put[T](self, key: CacheKey[T], value: T) -> None:
         pass
 
     def get_ids(
@@ -22,12 +15,13 @@ class NeverHitCache:
     ) -> IdPage | None:
         return None
 
-    def put_ids(
-        self,
-        key: CacheKey[list[int]],
-        ids: Sequence[int],
-        *,
-        ttl: int,
-        version: Version | None = None,
-    ) -> None:
+    def put_ids(self, key: CacheKey[list[int]], ids: Sequence[int]) -> None:
+        pass
+
+
+class NeverHitCache:
+    def open(self) -> NeverHitSnapshot:
+        return NeverHitSnapshot()
+
+    def clear(self) -> None:
         pass

@@ -8,7 +8,7 @@ The frontend talks to the backend over `/api/*` (REST) and `/ws` (Socket.IO). Ty
 
 ## Deep-dive references
 
-- **`.claude/skills/backend-development/`** - backend layers and conventions in `SKILL.md`, and one file per area in `references/` (runtime, database, auth, library, sockets, sync, snapshots, notifications).
+- **`.claude/skills/backend-development/`** - backend layers and conventions in `SKILL.md`, and one file per area in `references/` (runtime, database, caching, auth, library, sockets, sync, snapshots, notifications).
 - **`frontend/AGENTS.md`** - frontend directories, startup and the route guard. The `frontend-*` skills hold the rules for components, theming, input, i18n and data flow.
 - **`DEVELOPER_SETUP.md`** - Docker and manual local setup (mock library, `.env`, services).
 - **`CONTRIBUTING.md`** - contribution flow, the vouch system, translations.
@@ -51,6 +51,7 @@ They are namespaced: `/review:pr-ready` and `/review:address-bot-reviews` are ru
 **Don't restate the code.** The code is self-documenting, so skip comments that narrate what a reader can already see (which button sits where, that something is disabled when empty, obvious ordering). Comment only non-obvious "why" that the code can't convey on its own.
 **One home per value.** Before declaring a constant, type, limit, regex, or store getter, search for an existing one and import it. Validation limits live on the model and are imported by endpoints; a type lives in the component that owns it and is exported. Don't add a near-duplicate that differs only by sorting, and don't invent an identity scheme where a foreign key already exists.
 **ROM and platform visibility is access control.** A ROM or platform hidden from a user, directly or by age limit, must be unreachable for them, not only absent from lists. Any route, task or socket event that reaches a ROM-, platform- or firmware-linked resource checks visibility: `visible_rom_or_404`/`visible_platform_or_404`/`visible_firmware_or_404` on a single fetch (one 404 for missing and hidden), a `visibility` filter in SQL (before any limit) on a list, and the ROM's audience on a broadcast. Handler queries take `visibility` as a required argument, and a system caller passes `UNRESTRICTED` explicitly. A hidden resource answers like a missing one. Files under `/assets/romm/resources/` are served by nginx without auth and are out of scope.
+**Fix the query before you cache it.** Searching, editing and scanning all miss or clear the gallery cache, so the uncached request has to be fast enough by itself. Report timings uncached. Before adding or widening a cache, read `.claude/skills/backend-development/references/caching.md`.
 **Pin what you fetch and run.** `npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx run` take an exact version (`pkg@1.2.3`, `pkg==1.2.3`), and a download is never piped into a shell. `.claude/hooks/guard_remote_exec.py` blocks agent commands that break this.
 **Never commit secrets.** Never commit secrets (API keys, passwords, tokens, etc.) to the repo. Use environment variables or secret management tools instead.
 **Commit Coherence journal files that record something.** Commit a new `.coherence/journal/*.jsonl` file with the code it describes when it holds a real decision, defect or escalation. Leave it out of the commit when it only holds skipped practice steps.

@@ -7,33 +7,28 @@ entry stale at once, and the per-version "keys set" is what lets the bump
 actually delete the old entries instead of leaking them until TTL.
 
 These tests pin down that machinery:
-  1. storing a value also registers its key in the version set,
-  2. a cache hit returns the exact same shape as the cache miss that filled it,
-  3. `invalidate_filter_values_cache()` deletes the prior version's keys,
-  4. a rom_user write bumps only the writing user's per-user version.
+  1. a cache hit returns the exact same shape as the cache miss that filled it,
+  2. `invalidate_filter_values_cache()` deletes the prior version's keys,
+  3. a rom_user write bumps only the writing user's per-user version.
 """
 
-import json
 from collections.abc import Iterable
 from datetime import datetime, timezone
 
 import pytest
+from pytest_mock import MockerFixture
 from sqlalchemy import select
 from tests.conftest import session as session_factory
 
 from handler.auth.rom_visibility import UNRESTRICTED
+from handler.cache import gallery_cache
 from handler.cache.base import CacheKey
 from handler.database import db_platform_handler, db_rom_handler
 from handler.database.roms.rom_filters import RomFilterParams
 from handler.database.roms_handler import (
-    ROM_FILTERS_CACHE_VERSION_KEY,
     _char_index_cache_key,
     _filter_values_cache_key,
-    _filter_values_cache_keys_key,
-    _filter_values_cache_version,
     _rom_id_index_cache_key,
-    _store_versioned_cache,
-    _store_versioned_id_list,
     user_sibling_cache_version,
     user_sort_cache_version,
 )
@@ -96,47 +91,6 @@ def rom_with_metadata(rom: Rom) -> Rom:
     return rom
 
 
-class TestStoreVersionedCache:
-    def test_stores_value_and_registers_key_in_version_set(self):
-        version = _filter_values_cache_version()
-        assert version == "0"
-
-        redis_key = f"filter_values:probe:v{version}"
-        result = {"genres": ["RPG"], "platforms": [1]}
-
-        _store_versioned_cache(CacheKey(redis_key), version, result)
-
-        # The value itself round-trips as JSON under the key.
-        cached_result = sync_cache.get(redis_key)
-        assert cached_result is not None
-        assert json.loads(cached_result) == result
-
-        # ...and the key is recorded in this version's keys-set so a later
-        # invalidation can find and delete it.
-        members = _decode_members(
-            sync_cache.smembers(_filter_values_cache_keys_key(version))
-        )
-        assert redis_key in members
-
-    def test_skips_write_when_version_advanced_mid_flight(self):
-        """If the version moved on while we were computing, don't write back.
-
-        This guards the race where an invalidation lands between reading the
-        version and storing the result: a stale entry must not resurrect under
-        a key the next invalidation no longer knows about.
-        """
-        stale_version = _filter_values_cache_version()  # "0"
-        sync_cache.set(ROM_FILTERS_CACHE_VERSION_KEY, "9")
-
-        redis_key = f"filter_values:probe:v{stale_version}"
-        _store_versioned_cache(CacheKey(redis_key), stale_version, {"genres": []})
-
-        assert sync_cache.get(redis_key) is None
-        assert (
-            sync_cache.smembers(_filter_values_cache_keys_key(stale_version)) == set()
-        )
-
-
 class TestCacheHitMatchesMiss:
     def test_with_filter_values_hit_matches_miss(self, rom_with_metadata: Rom):
         query = select(Rom)
@@ -145,9 +99,8 @@ class TestCacheHitMatchesMiss:
         miss = db_rom_handler.with_filter_values(query=query, cache_key=cache_key)
 
         # The miss must have populated the cache under the current version.
-        version = _filter_values_cache_version()
-        redis_key = _filter_values_cache_key(cache_key, version).key
-        assert sync_cache.get(redis_key) is not None
+        key = _filter_values_cache_key(cache_key)
+        assert gallery_cache.open().get(key) == miss
         assert miss["genres"] == ["RPG"]
 
         # Mutating the DB after the miss must NOT change a subsequent hit:
@@ -174,9 +127,7 @@ class TestCacheHitMatchesMiss:
 
         miss = _gallery_letters(cache_key)
 
-        version = _filter_values_cache_version()
-        redis_key = _char_index_cache_key(cache_key, version).key
-        assert sync_cache.get(redis_key) is not None
+        assert gallery_cache.open().get(_char_index_cache_key(cache_key)) is not None
         # "test_rom" -> first letter "t" at position 0.
         assert dict(miss) == {"t": 0}
 
@@ -206,9 +157,8 @@ class TestCacheHitMatchesMiss:
 
         miss = db_rom_handler.get_rom_id_index(query=query, cache_key=cache_key)
 
-        version = _filter_values_cache_version()
-        redis_key = _rom_id_index_cache_key(cache_key, version).key
-        assert sync_cache.exists(redis_key)
+        id_key = _rom_id_index_cache_key(cache_key)
+        assert gallery_cache.open().get_ids(id_key) is not None
         assert miss == [rom.id]
 
         # Add a ROM; a cache hit must ignore it until the version bumps.
@@ -233,11 +183,10 @@ class TestCacheHitMatchesMiss:
         cache_key = "all:test-idpage"
 
         assert db_rom_handler.get_cached_rom_id_page(cache_key, 0, 10) is None
-        version = _filter_values_cache_version()
-        id_key = _rom_id_index_cache_key(cache_key, version)
-        assert not sync_cache.exists(id_key.key)
+        id_key = _rom_id_index_cache_key(cache_key)
+        assert gallery_cache.open().get_ids(id_key) is None
 
-        _store_versioned_id_list(id_key, version, [5, 4, 3, 2])
+        gallery_cache.open().put_ids(id_key, [5, 4, 3, 2])
 
         assert db_rom_handler.get_cached_rom_id_page(cache_key, 1, 2) == ([4, 3], 4)
         assert db_rom_handler.get_cached_rom_id_page(cache_key, 9, 2) == ([], 4)
@@ -250,19 +199,20 @@ class TestCacheHitMatchesMiss:
         )
 
         assert ids == []
-        version = _filter_values_cache_version()
-        assert not sync_cache.exists(_rom_id_index_cache_key(cache_key, version).key)
+        assert gallery_cache.open().get_ids(_rom_id_index_cache_key(cache_key)) is None
 
     @pytest.mark.parametrize("target", ["rom", "platform"])
-    def test_a_delete_bumps_the_version_after_commit(self, rom: Rom, target: str):
-        old_version = _filter_values_cache_version()
+    def test_a_delete_clears_the_cache_after_commit(
+        self, rom: Rom, target: str, mocker: MockerFixture
+    ):
+        clear = mocker.spy(gallery_cache, "clear")
 
         if target == "rom":
             db_rom_handler.delete_rom(rom.id)
         else:
             db_platform_handler.delete_platform(rom.platform_id)
 
-        assert int(_filter_values_cache_version()) == int(old_version) + 1
+        clear.assert_called_once()
 
 
 class TestFilterValuesSchemaDrift:
@@ -278,32 +228,31 @@ class TestFilterValuesSchemaDrift:
     def test_legacy_unnamespaced_entry_is_not_read(self, rom_with_metadata: Rom):
         query = select(Rom)
         cache_key = "all:schema-drift"
-        version = _filter_values_cache_version()
 
         # Pre-fix entries used a key without the schema segment and could lack
         # fields added later; seed one to mimic a just-upgraded instance.
-        legacy_key = f"filter_values:{cache_key}:v{version}"
-        _store_versioned_cache(CacheKey(legacy_key), version, {"genres": ["Stale"]})
+        legacy_key = CacheKey[dict[str, list[str]]](f"filter_values:{cache_key}")
+        gallery_cache.open().put(legacy_key, {"genres": ["Stale"]})
 
         result = db_rom_handler.with_filter_values(query=query, cache_key=cache_key)
 
         # The legacy entry is bypassed: filters are recomputed from the DB...
         assert result["genres"] == ["RPG"]
         # ...and the fresh entry lands under the schema-namespaced key.
-        redis_key = _filter_values_cache_key(cache_key, version).key
-        assert sync_cache.get(redis_key) is not None
+        assert gallery_cache.open().get(_filter_values_cache_key(cache_key)) == result
 
 
 # The rom fixtures call add_rom_user, which itself bumps, so every
 # assertion here is a delta from the version the setup left behind.
 class TestRomUserCacheVersion:
     def test_update_rom_user_bumps_only_that_users_sort_version(
-        self, rom: Rom, admin_user: User
+        self, rom: Rom, admin_user: User, mocker: MockerFixture
     ):
         rom_user = db_rom_handler.get_rom_user(rom.id, admin_user.id)
         assert rom_user is not None
         before = int(user_sort_cache_version(admin_user.id))
         sibling_before = user_sibling_cache_version(admin_user.id)
+        clear = mocker.spy(gallery_cache, "clear")
 
         db_rom_handler.update_rom_user(
             rom_user.id, {"last_played": datetime(2020, 1, 1, tzinfo=timezone.utc)}
@@ -313,7 +262,7 @@ class TestRomUserCacheVersion:
         # Another user, the sibling counter, and the global version stay put.
         assert user_sort_cache_version(admin_user.id + 1) == "0"
         assert user_sibling_cache_version(admin_user.id) == sibling_before
-        assert _filter_values_cache_version() == "0"
+        clear.assert_not_called()
 
     def test_main_sibling_write_bumps_the_sibling_version(
         self, rom: Rom, admin_user: User
@@ -415,22 +364,12 @@ class TestInvalidateFilterValuesCache:
         db_rom_handler.with_filter_values(query=query, cache_key="all:filters")
         _gallery_letters("all:charindex")
 
-        old_version = _filter_values_cache_version()
-        old_keys_set = _filter_values_cache_keys_key(old_version)
-        old_keys = _decode_members(sync_cache.smembers(old_keys_set))
-        assert old_keys  # something was registered
-        assert all(sync_cache.exists(key) for key in old_keys)
+        assert len(sync_cache.keys("filter_values:v[0-9]*:*")) == 2
 
         db_rom_handler.invalidate_filter_values_cache()
 
-        # Version advanced...
-        new_version = _filter_values_cache_version()
-        assert int(new_version) == int(old_version) + 1
-
-        # ...the prior version's value keys are gone...
-        assert not any(sync_cache.exists(key) for key in old_keys)
-        # ...and so is the bookkeeping set itself.
-        assert sync_cache.smembers(old_keys_set) == set()
+        remaining = _decode_members(sync_cache.keys("filter_values:*"))
+        assert remaining == {"filter_values:ver"}
 
     def test_recomputes_under_new_version_after_invalidation(
         self, rom_with_metadata: Rom
@@ -449,6 +388,4 @@ class TestInvalidateFilterValuesCache:
         fresh = db_rom_handler.with_filter_values(query=query, cache_key=cache_key)
         assert fresh["genres"] == ["Action", "RPG"]
 
-        new_version = _filter_values_cache_version()
-        redis_key = _filter_values_cache_key(cache_key, new_version).key
-        assert sync_cache.get(redis_key) is not None
+        assert gallery_cache.open().get(_filter_values_cache_key(cache_key)) == fresh

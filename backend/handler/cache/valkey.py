@@ -5,94 +5,113 @@ from redis import Redis
 from redis.client import Pipeline
 from redis.exceptions import WatchError
 
-from handler.cache.base import CacheKey, IdPage, Version
+from handler.cache.base import CacheKey, IdPage
 from handler.redis_handler import as_text
 
 ID_PUSH_CHUNK: Final = 10_000
 
 
-class ValkeyCache:
-    def __init__(self, client: Redis) -> None:
+def _counter_key(namespace: str) -> str:
+    return f"{namespace}:ver"
+
+
+def _index_key(namespace: str, version: str) -> str:
+    return f"{namespace}:keys:v{version}"
+
+
+def _counter_value(raw: bytes | str | None) -> str:
+    return "0" if raw is None else as_text(raw)
+
+
+class ValkeySnapshot:
+    def __init__(
+        self, client: Redis, *, namespace: str, version: str, ttl: int
+    ) -> None:
         self._client = client
+        self._namespace = namespace
+        self._version = version
+        self._ttl = ttl
 
     def get[T](self, key: CacheKey[T]) -> T | None:
-        raw = self._client.get(key.key)
+        raw = self._client.get(self._stored_key(key))
         return None if raw is None else key.decode(raw)
 
-    def put[T](
-        self,
-        key: CacheKey[T],
-        value: T,
-        *,
-        ttl: int,
-        version: Version | None = None,
-    ) -> None:
+    def put[T](self, key: CacheKey[T], value: T) -> None:
+        stored_key = self._stored_key(key)
         payload = key.encode(value)
 
         def write(pipe: Pipeline) -> None:
-            pipe.set(key.key, payload, ex=ttl)
+            pipe.set(stored_key, payload, ex=self._ttl)
 
-        self._write(write, key.key, ttl, version)
+        self._write_unless_cleared(stored_key, write)
 
     def get_ids(
         self, key: CacheKey[list[int]], offset: int = 0, limit: int | None = None
     ) -> IdPage | None:
+        stored_key = self._stored_key(key)
         if offset == 0 and limit is None:
-            window = self._client.lrange(key.key, 0, -1)
+            window = self._client.lrange(stored_key, 0, -1)
             total = len(window)
         else:
             end = -1 if limit is None else offset + limit - 1
             with self._client.pipeline(transaction=False) as pipe:
-                pipe.lrange(key.key, offset, end)
-                pipe.llen(key.key)
+                pipe.lrange(stored_key, offset, end)
+                pipe.llen(stored_key)
                 window, total = pipe.execute()
         if not total:
             return None
         return IdPage([int(item) for item in window], int(total))
 
-    def put_ids(
-        self,
-        key: CacheKey[list[int]],
-        ids: Sequence[int],
-        *,
-        ttl: int,
-        version: Version | None = None,
-    ) -> None:
+    def put_ids(self, key: CacheKey[list[int]], ids: Sequence[int]) -> None:
         if not ids:
             return
+        stored_key = self._stored_key(key)
 
         def write(pipe: Pipeline) -> None:
-            pipe.delete(key.key)
+            pipe.delete(stored_key)
             for start in range(0, len(ids), ID_PUSH_CHUNK):
-                pipe.rpush(key.key, *ids[start : start + ID_PUSH_CHUNK])
-            pipe.expire(key.key, ttl)
+                pipe.rpush(stored_key, *ids[start : start + ID_PUSH_CHUNK])
+            pipe.expire(stored_key, self._ttl)
 
-        self._write(write, key.key, ttl, version)
+        self._write_unless_cleared(stored_key, write)
 
-    def _write(
-        self,
-        write: Callable[[Pipeline], None],
-        key: str,
-        ttl: int,
-        version: Version | None,
+    def _stored_key[T](self, key: CacheKey[T]) -> str:
+        return f"{self._namespace}:v{self._version}:{key.key}"
+
+    def _write_unless_cleared(
+        self, stored_key: str, write: Callable[[Pipeline], None]
     ) -> None:
+        counter_key = _counter_key(self._namespace)
+        index_key = _index_key(self._namespace, self._version)
         with self._client.pipeline() as pipe:
-            if version is None:
-                write(pipe)
-                pipe.execute()
-                return
-            counter_key = f"{version.namespace}:ver"
-            index_key = f"{version.namespace}:keys:v{version.value}"
             try:
                 pipe.watch(counter_key)
-                current = pipe.get(counter_key)
-                if (as_text(current) if current else "0") != version.value:
+                if _counter_value(pipe.get(counter_key)) != self._version:
                     pipe.unwatch()
                     return
                 pipe.multi()
                 write(pipe)
-                pipe.sadd(index_key, key)
-                pipe.expire(index_key, ttl)
+                pipe.sadd(index_key, stored_key)
+                pipe.expire(index_key, self._ttl)
                 pipe.execute()
             except WatchError:
                 pass
+
+
+class ValkeyCache:
+    def __init__(self, client: Redis, *, namespace: str, ttl: int) -> None:
+        self._client = client
+        self._namespace = namespace
+        self._ttl = ttl
+
+    def open(self) -> ValkeySnapshot:
+        version = _counter_value(self._client.get(_counter_key(self._namespace)))
+        return ValkeySnapshot(
+            self._client, namespace=self._namespace, version=version, ttl=self._ttl
+        )
+
+    def clear(self) -> None:
+        cleared = int(self._client.incr(_counter_key(self._namespace))) - 1
+        index_key = _index_key(self._namespace, str(cleared))
+        stored_keys = [as_text(member) for member in self._client.smembers(index_key)]
+        self._client.delete(*stored_keys, index_key)
