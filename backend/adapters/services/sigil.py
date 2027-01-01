@@ -17,7 +17,8 @@ try:
 except ImportError:
     sigil = None
 
-# The platforms sigil reads a title id or save identity from at scan time.
+# The platforms whose files a scan reads with sigil, for a title id or for what
+# their saves depend on.
 SIGIL_EXTRACT_PLATFORM_SLUGS: Final[dict[str, str]] = {
     UPS.PSP: "psp",
     UPS.PSX: "psx",
@@ -31,12 +32,14 @@ SIGIL_EXTRACT_PLATFORM_SLUGS: Final[dict[str, str]] = {
     UPS.NGC: "gamecube",
     UPS.DC: "dreamcast",
     UPS.PS3: "ps3",
+    UPS.PS4: "ps4",
     UPS.XBOX: "xbox",
     UPS.XBOX360: "xbox360",
     UPS.N64: "n64",
     UPS.GB: "gb",
     UPS.GBC: "gbc",
     UPS.GBA: "gba",
+    UPS.GENESIS: "genesis",
 }
 
 # Platforms whose save folder is named by the title id, so a title id only
@@ -50,7 +53,6 @@ SIGIL_RESTORE_PLATFORM_SLUGS: Final[dict[str, str]] = {
     UPS.SATURN: "saturn",
     UPS.SEGACD: "segacd",
     UPS.NDS: "nds",
-    UPS.GENESIS: "genesis",
     UPS.SEGA32: "32x",
     UPS.SMS: "sms",
     UPS.GAMEGEAR: "gamegear",
@@ -77,8 +79,8 @@ UNREADABLE_ARCHIVE_SUFFIXES: Final = tuple(
 )
 
 
-# The SigilResult fields a scan stores on each RomFile, by column.
-_SIGIL_RESULT_COLUMNS: Final[dict[str, str]] = {
+# The stored SigilResult fields a game's saves depend on, by RomFile column.
+_SAVE_RESULT_COLUMNS: Final[dict[str, str]] = {
     "raw_serial": "raw_serial",
     "sigil_features": "features",
     "n64_header": "n64_header",
@@ -88,6 +90,16 @@ _SIGIL_RESULT_COLUMNS: Final[dict[str, str]] = {
     "n64_gopher64_name": "n64_gopher64_name",
     "xbox_signature_key": "xbox_signature_key",
     "header_title": "header_title",
+    "genesis_ram_type": "genesis_ram_type",
+    "genesis_ram_start": "genesis_ram_start",
+    "genesis_ram_end": "genesis_ram_end",
+}
+# The SigilResult fields a scan stores on each RomFile, by column. Sigil takes no
+# disc number back when it collects or restores a save.
+_SIGIL_RESULT_COLUMNS: Final[dict[str, str]] = {
+    **_SAVE_RESULT_COLUMNS,
+    "disc_number": "disc_number",
+    "disc_count": "disc_count",
 }
 # Every RomFile column a sigil read sets.
 SIGIL_FILE_COLUMNS: Final = (*_SIGIL_RESULT_COLUMNS, "playlist_title_ids")
@@ -137,6 +149,11 @@ class SigilExtractionResult:
     n64_gopher64_name: str = ""
     xbox_signature_key: str = ""
     header_title: str = ""
+    genesis_ram_type: int = 0
+    genesis_ram_start: int = 0
+    genesis_ram_end: int = 0
+    disc_number: int = 0
+    disc_count: int = 0
     # Each listed disc's title id, disc 1 first, when the file read is a playlist.
     playlist_title_ids: tuple[str, ...] | None = None
 
@@ -210,6 +227,9 @@ class SigilService:
         return replace(
             self._extraction(result),
             playlist_title_ids=tuple(t for t in title_ids if t),
+            # The playlist itself is no disc of the set.
+            disc_number=0,
+            disc_count=0,
         )
 
     @staticmethod
@@ -298,9 +318,11 @@ class SigilService:
             )
             if title_id
         )
+        # A field with nothing stored is left out, so it takes sigil's own default.
         stored = {
-            field: (getattr(source, column) if source else None) or ""
-            for column, field in _SIGIL_RESULT_COLUMNS.items()
+            field: value
+            for column, field in _SAVE_RESULT_COLUMNS.items()
+            if source and (value := getattr(source, column)) is not None
         }
         save_id = rom.save_target or (
             rom.title_id
@@ -312,7 +334,7 @@ class SigilService:
                 platform=sigil_slug,
                 title_id=rom.title_id or "",
                 save_id=save_id or "",
-                **{**stored, "features": stored["features"] or 0},
+                **{"features": 0, **stored},
             ),
             game_ids=tuple(game_ids),
         )

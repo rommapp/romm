@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Self
 
@@ -83,6 +83,7 @@ from models.rom import Rom, RomFile
 from models.snapshot import STATE_SLOT_MAX_LENGTH, Snapshot, SnapshotKind
 from models.user import User
 from utils.auth import create_or_find_web_device, require_device, token_device_id
+from utils.disc_sets import files_sharing_saves, save_root
 from utils.json_module import loads_strict
 from utils.router import APIRouter
 from utils.uploads import check_asset_upload_size, check_emulator_folder_name
@@ -120,7 +121,7 @@ class ChannelKeyPayload(BaseModel):
     """The game a channel belongs to, named by one of its files or, for a game without files, by its ID."""
 
     rom_file_id: int | None = None
-    """The ID of the ROM file the channel belongs to."""
+    """The ID of the ROM file the channel belongs to. A multi-disc game keeps its channels on disc 1, so naming another of its discs or its playlist means disc 1."""
     rom_id: int | None = None
     """The ID of a game without files, such as a physical game or a Steam game imported from a library. Name any other game by one of its files in `rom_file_id`."""
 
@@ -155,7 +156,8 @@ def _physical_game_target(request: Request, rom: Rom | None) -> ChannelKeyTarget
 def channel_key_target(
     request: Request, rom_file_id: int | None, rom_id: int | None
 ) -> ChannelKeyTarget:
-    """The visible game and channel key named by a file ID or a physical game's ID.
+    """The visible game and channel key for a file ID, taken as disc 1 of its set, or
+    for a physical game's ID.
 
     Raises:
         HTTPException: 404 when the file or game is missing or hidden, 422 when
@@ -166,7 +168,8 @@ def channel_key_target(
         rom_file, rom = _visible_rom_file_or_404(
             request, found, db_rom_handler.get_rom(found.rom_id) if found else None
         )
-        return ChannelKeyTarget(rom, rom_file)
+        files = db_rom_handler.rom_files_for_rom_id(rom.id)
+        return ChannelKeyTarget(rom, save_root(rom_file, files))
     return _physical_game_target(
         request, db_rom_handler.get_rom(rom_id) if rom_id else None
     )
@@ -308,9 +311,11 @@ def channels_on_keys(
     rom_ids: Iterable[int],
     channel_ids: Iterable[uuid.UUID],
 ) -> dict[uuid.UUID, Channel]:
-    """The caller's readable channels on the named files and physical games,
-    plus those named by id."""
-    keyed: list[tuple[int, FileKey]] = []
+    """The caller's readable channels on the named files, their disc sets and physical
+    games, plus those named by id."""
+    keyed: list[tuple[int, list[FileKey]]] = []
+    siblings: dict[int, Sequence[RomFile]] = {}
+    covered: set[int] = set()
     file_ids = list(dict.fromkeys(rom_file_ids))
     files = {f.id: f for f in db_rom_handler.get_rom_files_by_ids(file_ids)}
     for file_id in file_ids:
@@ -318,16 +323,22 @@ def channels_on_keys(
         rom_file, rom = _visible_rom_file_or_404(
             request, found, found.rom if found else None
         )
-        keyed.append((rom.platform_id, FileKey.of_file(rom_file)))
+        if rom_file.id in covered:
+            continue
+        if rom.id not in siblings:
+            siblings[rom.id] = db_rom_handler.rom_files_for_rom_id(rom.id)
+        sharing = files_sharing_saves(rom_file, siblings[rom.id])
+        covered.update(f.id for f in sharing)
+        keyed.append((rom.platform_id, [FileKey.of_file(f) for f in sharing]))
     game_ids = list(dict.fromkeys(rom_ids))
     games = {rom.id: rom for rom in db_rom_handler.get_roms_by_ids(game_ids)}
     for rom_id in game_ids:
         target = _physical_game_target(request, games.get(rom_id))
-        keyed.append((target.rom.platform_id, target.key))
+        keyed.append((target.rom.platform_id, [target.key]))
     channels: dict[uuid.UUID, Channel] = {}
-    for platform_id, key in keyed:
-        for channel in db_snapshot_handler.get_channels_for_file(
-            request.user.id, platform_id, key
+    for platform_id, keys in keyed:
+        for channel in db_snapshot_handler.get_channels_for_files(
+            request.user.id, platform_id, keys
         ):
             if readable_channel(request, channel):
                 channels[channel.id] = channel

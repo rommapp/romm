@@ -320,9 +320,14 @@ def _target_channel(write: SnapshotWrite) -> Channel | None:
     _check_visible(channel, write)
     # A physical game's key is its name, which other platforms' games share.
     same_platform = channel.platform_id == write.rom.platform_id
-    if not (same_platform and FileKey.of_channel(channel).matches(write.file_key)):
-        raise FileMismatch("the channel belongs to another game")
-    return channel
+    if same_platform and FileKey.of_channel(channel).matches(write.file_key):
+        return channel
+    if channel.rom_id == write.rom.id and write.rom_file is not None:
+        channel_file = db_snapshot_handler.get_channel_file(channel)
+        if channel_file is not None and channel_file.id == write.rom_file.id:
+            db_snapshot_handler.move_channels_to_disc_one(write.rom.id)
+            return db_snapshot_handler.get_channel(channel.id) or channel
+    raise FileMismatch("the channel belongs to another game")
 
 
 async def _plan(write: SnapshotWrite, match_current: bool = True) -> _Plan:

@@ -17,6 +17,9 @@ from utils.memory_cards import MEMORY_CARD_MAX_BYTES
 # Saves on these carry no game id, so a merge claims the unit's save names.
 VOLUME_PLATFORMS: Final = frozenset({"saturn", "segacd", "dreamcast"})
 
+# Layouts whose files take their form from the cart's save RAM.
+_CART_RAM_LAYOUTS: Final = frozenset({"pizzaboysc_standalone"})
+
 
 class RefusalCode(StrEnum):
     """Why sigil refused a restore, by its error code's name."""
@@ -144,11 +147,32 @@ def _binding() -> Any:
     return binding
 
 
-def _refusal(exc: Exception, companions: Sequence[RestoreCompanion]) -> SigilRefusal:
+def _lacks_cart_ram(game: SigilGame, target: RestoreTarget) -> bool:
+    """Whether the layout needs a Genesis cart's save RAM and none is stored."""
+    return (
+        target.core in _CART_RAM_LAYOUTS
+        and game.result.platform == "genesis"
+        and not game.result.genesis_ram_type
+    )
+
+
+def _refusal(
+    exc: Exception,
+    game: SigilGame,
+    target: RestoreTarget,
+    companions: Sequence[RestoreCompanion],
+) -> SigilRefusal:
     code = _refusal_code(exc)
     message = str(exc)
     problem = getattr(exc, "problem", "")
-    if code is RefusalCode.INVALID_ARG and companions:
+    if code is RefusalCode.UNSUPPORTED_FORMAT and _lacks_cart_ram(game, target):
+        # The game is missing a value, which says nothing about the save's bytes.
+        code = RefusalCode.INVALID_ARG
+        message = (
+            "this cart's save RAM layout isn't known, and recalculating its hashes "
+            "reads the layout from the ROM's header, if the header gives one"
+        )
+    elif code is RefusalCode.INVALID_ARG and companions:
         message = (
             "companions only go on memory cards and volumes, and this emulator "
             "keeps its saves on neither"
@@ -254,7 +278,7 @@ def _restore(
             unit_name=target.unit_name,
         )
     except binding.SigilError as exc:
-        raise _refusal(exc, companions) from exc
+        raise _refusal(exc, game, target, companions) from exc
     # Sigil writes the other game's saves as this game's, replacing its own on a card.
     if restored.other_ids:
         ids = ", ".join(other.id for other in restored.other_ids)
@@ -290,7 +314,7 @@ def _restore_per_game(
         try:
             located = _locate(binding, game, target, root)
         except binding.SigilError as exc:
-            raise _refusal(exc, companions) from exc
+            raise _refusal(exc, game, target, companions) from exc
         # `unkeyed` holds the shared files under the root: what restore wrote
         # there is a card or volume every game keeps its saves on.
         shared = sorted(set(written) & set(located.unkeyed))
@@ -412,7 +436,7 @@ def _merge(
                     _refuse_without_own_saves(unit, game, target, companions)
                 raise
     except binding.SigilError as exc:
-        raise _refusal(exc, companions) from exc
+        raise _refusal(exc, game, target, companions) from exc
     return located
 
 

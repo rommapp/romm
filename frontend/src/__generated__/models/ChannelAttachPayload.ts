@@ -4,7 +4,7 @@
 /* eslint-disable */
 export type ChannelAttachPayload = {
     /**
-     * The ID of the ROM file the channel belongs to.
+     * The ID of the ROM file the channel belongs to. A multi-disc game keeps its channels on disc 1, so naming another of its discs or its playlist means disc 1.
      */
     rom_file_id?: (number | null);
     /**

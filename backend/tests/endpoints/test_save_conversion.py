@@ -287,6 +287,29 @@ class TestGetWithCore:
 
         assert _awaited_args(restore)[2].content_path == "Chrono Cross (USA).cue"
 
+    def test_the_content_path_is_the_librarys_playlist_on_a_save_of_disc_one(
+        self, client, headers, admin_user: User, stored_game, restore
+    ):
+        """RetroArch names a save after the playlist it loads, not after disc 1."""
+        rom = _rom_on("psx", "Final Fantasy VIII", admin_user)
+        for file_name in ("FF8 (Disc 1).chd", "FF8 (Disc 2).chd", "FF8.m3u"):
+            db_rom_handler.add_rom_file(
+                RomFile(
+                    rom_id=rom.id,
+                    file_name=file_name,
+                    file_path=rom.fs_path,
+                    file_size_bytes=10,
+                )
+            )
+        save = _stored(make_save(rom, admin_user, "FF8.srm", slot="autosave"))
+        assert save.channel_id is not None
+        channel = db_snapshot_handler.get_channel(save.channel_id)
+        assert channel is not None and channel.target_file_name == "FF8 (Disc 1).chd"
+
+        _get(client, save, headers, "core=pcsx_rearmed")
+
+        assert _awaited_args(restore)[2].content_path == "FF8.m3u"
+
     def test_the_content_path_is_the_saves_channel_file(
         self,
         client,

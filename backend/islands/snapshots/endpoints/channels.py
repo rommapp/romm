@@ -83,7 +83,8 @@ def get_channels(
         QueryValues[int],
         Query(
             description=(
-                "The ID of a rom file whose channels to list. Repeat the"
+                "The ID of a rom file whose channels to list. Any file of a"
+                " multi-disc game lists the whole game's channels. Repeat the"
                 " parameter for several files. A file that is unknown or hidden"
                 " returns 404."
             )

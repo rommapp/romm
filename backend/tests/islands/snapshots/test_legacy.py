@@ -44,12 +44,33 @@ def _file(name: str, category: RomFileCategory | None = None) -> RomFile:
         (["game.sfc"], "game.sfc"),
         (["Game (Track 2).bin", "Game (Track 1).bin", "Game.cue"], "Game.cue"),
         (["Game (Disc 2).chd", "Game (Disc 1).chd"], "Game (Disc 1).chd"),
+        (["Game.m3u", "Game.sbi", "Game.zip"], "Game.zip"),
+        (["All.m3u", "Alpha.chd", "Beta.chd"], "Alpha.chd"),
+        (["Game.m3u"], "Game.m3u"),
     ],
 )
 def test_the_sync_file_is_the_one_an_emulator_loads(names: list[str], expected: str):
     chosen = sync_file([_file(name) for name in names])
 
     assert chosen is not None and chosen.file_name == expected
+
+
+def test_the_sync_file_is_disc_one_even_when_another_sorts_first():
+    first, second = _file("Alpha.chd"), _file("Beta.chd")
+    first.disc_number, second.disc_number = 2, 1
+    first.disc_count = second.disc_count = 2
+
+    chosen = sync_file([first, second, _file("A.m3u")])
+
+    assert chosen is second
+
+
+def test_another_version_that_sorts_first_stays_the_sync_file():
+    names = ["Game (Europe).chd", "Game (USA) (Disc 1).chd", "Game (USA) (Disc 2).chd"]
+
+    chosen = sync_file([_file(name) for name in names])
+
+    assert chosen is not None and chosen.file_name == "Game (Europe).chd"
 
 
 def test_the_sync_file_skips_a_manual():

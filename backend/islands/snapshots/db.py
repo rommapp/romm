@@ -34,9 +34,11 @@ from islands.snapshots.queries import (
     channels_for_slots,
     held_ids,
     held_save_ids,
+    iter_game_files,
     keyed_to,
     link_channels_to_keys,
     move_channels,
+    move_channels_to_disc_one,
     reattach,
     stored_contents,
 )
@@ -47,6 +49,7 @@ from models.device_channel_sync import DeviceChannelSync
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotPin, SnapshotState
 from utils.database import is_postgresql
+from utils.disc_sets import may_mark_a_set, save_roots
 
 _FREEZING_KINDS = (SnapshotKind.CHANNEL, SnapshotKind.BRANCH)
 
@@ -336,20 +339,23 @@ class DBSnapshotsHandler(DBBaseHandler):
         return _held_by_hash(session, State, held, user_id, rom_id, hashes)
 
     @begin_session
-    def get_channels_for_file(
+    def get_channels_for_files(
         self,
         user_id: int,
         platform_id: int,
-        key: FileKey,
+        keys: Collection[FileKey],
         session: Session = INJECTED_SESSION,
     ) -> Sequence[Channel]:
-        """The user's channels on a file: by hash, or by name and size for unhashed ones."""
+        """The user's channels on any of the files, last updated first: by hash, or by
+        name and size for unhashed ones."""
+        if not keys:
+            return []
         return session.scalars(
             select(Channel)
             .where(
                 Channel.user_id == user_id,
                 Channel.platform_id == platform_id,
-                keyed_to(key),
+                or_(*(keyed_to(key) for key in keys)),
             )
             .order_by(Channel.updated_at.desc())
         ).all()
@@ -447,6 +453,14 @@ class DBSnapshotsHandler(DBBaseHandler):
                 .execution_options(synchronize_session=False)
             )
         return move_channels(session, rom_id, channels)
+
+    @begin_session
+    def move_channels_to_disc_one(
+        self, rom_id: int, session: Session = INJECTED_SESSION
+    ) -> int:
+        """Move the ROM's channels on a later disc or a playlist to disc 1's file."""
+        files = session.scalars(select(RomFile).where(RomFile.rom_id == rom_id)).all()
+        return move_channels_to_disc_one(session, rom_id, files)
 
     @begin_session
     def count_snapshots_by_channel(
@@ -627,7 +641,8 @@ class DBSnapshotsHandler(DBBaseHandler):
     def get_channel_file(
         self, channel: Channel, session: Session = INJECTED_SESSION
     ) -> RomFile | None:
-        """The library file a channel is keyed to today, if its ROM still holds one."""
+        """The library file a channel belongs to, which is disc 1 for any file of a set,
+        or None when its ROM holds no such file."""
         return self.get_channel_files([channel], session=session).get(channel.id)
 
     @begin_session
@@ -656,17 +671,45 @@ class DBSnapshotsHandler(DBBaseHandler):
         found: dict[uuid.UUID, RomFile] = {}
         for channel in channels:
             key = FileKey.of_channel(channel)
-            match = next(
+            # Two versions can hold an identical file, so the one of the same name wins.
+            match = min(
                 (
                     rom_file
                     for rom_file in files_by_rom.get(channel.rom_id or -1, [])
                     if key.matches(FileKey.of_file(rom_file))
                 ),
-                None,
+                key=lambda f: f.file_name != key.name,
+                default=None,
             )
             if match is not None:
                 found[channel.id] = match
-        return found
+        may_hold_sets = session.scalars(
+            select(RomFile.rom_id)
+            .where(
+                RomFile.rom_id.in_({f.rom_id for f in found.values()}),
+                may_mark_a_set(),
+            )
+            .distinct()
+        ).all()
+        root_ids: dict[int, int] = {}
+        for _, files in iter_game_files(session, may_hold_sets):
+            ids = {(f.file_path, f.file_name): f.id for f in files}
+            root_ids.update(
+                (ids[path], root.id) for path, root in save_roots(files).items()
+            )
+        if not root_ids:
+            return found
+        wanted = {root_ids.get(f.id, f.id) for f in found.values()}
+        whole = {
+            f.id: f
+            for f in session.scalars(
+                select(RomFile).where(RomFile.id.in_(wanted))
+            ).all()
+        }
+        return {
+            channel_id: whole[root_ids.get(f.id, f.id)]
+            for channel_id, f in found.items()
+        }
 
     @begin_session
     def sync_content_visibility(

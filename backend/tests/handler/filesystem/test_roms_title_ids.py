@@ -315,6 +315,49 @@ class TestGetRomFilesWithConverto:
         assert parsed.identity.save_target == "BASLUS-20001"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("playlist", ["All discs.m3u", "Zed.m3u"])
+    async def test_a_librarys_own_playlist_is_read_with_its_discs(
+        self, scan_env, mocker, playlist: str
+    ):
+        """The playlist sorts before or after the discs, and lists them in the wrong order."""
+        mocker.patch.object(
+            rom_converto_service, "read_infos", mocker.AsyncMock(return_value={})
+        )
+        (scan_env.rom_dir / playlist).write_text(
+            "Game (Disc 2).iso\nGame (Disc 1).iso\n"
+        )
+        reads = {
+            playlist: ("SLUS-20002", 0),
+            "Game (Disc 1).iso": ("SLUS-20001", 1),
+            "Game (Disc 2).iso": ("SLUS-20002", 2),
+        }
+
+        async def extract(_platform_slug: str, path: str) -> SigilExtractionResult:
+            title_id, disc_number = reads[Path(path).name]
+            return SigilExtractionResult(
+                title_id=title_id,
+                save_target=f"BA{title_id}",
+                usage="folder-prefix",
+                disc_number=disc_number,
+            )
+
+        mocker.patch(
+            "adapters.services.sigil.SigilService.extract_title_id",
+            side_effect=extract,
+        )
+
+        parsed = await scan_env.handler.get_rom_files(
+            scan_env.rom, calculate_hashes=False
+        )
+
+        numbers = {f.file_name: f.disc_number for f in parsed.rom_files}
+        read = {f.file_name: f.title_id for f in parsed.rom_files}
+        assert read[playlist] == "SLUS-20002"
+        assert (numbers["Game (Disc 1).iso"], numbers["Game (Disc 2).iso"]) == (1, 2)
+        assert parsed.identity.title_id == "SLUS-20001"
+        assert parsed.identity.save_target == "BASLUS-20001"
+
+    @pytest.mark.asyncio
     async def test_converto_id_wins_and_sigil_still_stores_the_serial(
         self, scan_env, mocker
     ):

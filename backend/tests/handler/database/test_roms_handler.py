@@ -732,6 +732,11 @@ class TestSyncRomFiles:
             "n64_gopher64_name": "1080 SNOWBOARDING",
             "xbox_signature_key": "00112233445566778899AABBCCDDEEFF",
             "header_title": "STREET FIGHTER ALPHA3",
+            "genesis_ram_type": 0xF820,
+            "genesis_ram_start": 0x200001,
+            "genesis_ram_end": 0x203FFF,
+            "disc_number": 1,
+            "disc_count": 2,
             "playlist_title_ids": ["SLUS-00892", "SLUS-00908"],
         }
         scanned = _scanned_file(rom, "game.z64", size=200, sha1=None)

@@ -1,6 +1,7 @@
 """Snapshot queries the rom, save and state handlers share, free of handler.database imports."""
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -26,11 +27,13 @@ from islands.snapshots.legacy.slots import (
     channel_label,
     sync_key,
 )
+from logger.logger import log
 from models.assets import Save, Screenshot, State
 from models.channel import Channel
 from models.rom import Rom, RomFile
 from models.snapshot import Snapshot, SnapshotKind, SnapshotState
 from utils.database import is_postgresql
+from utils.disc_sets import moves_to_disc_one
 from utils.sql_dialect import DialectCase
 
 # File rows fetched at once, as an extracted game can have many thousands.
@@ -187,8 +190,12 @@ def _is_archival_of(hashes: Collection[str]) -> ColumnElement[bool]:
 
 def link_channels_to_new_roms(
     session: Session, platform_id: int, keys_by_rom: Mapping[int, Sequence[FileKey]]
-) -> None:
-    """Run `link_channels_to_keys` for ROMs just inserted, which have no channel of their own."""
+) -> bool:
+    """Run `link_channels_to_keys` for ROMs just inserted, which have no channel of their own.
+
+    Returns:
+        False when nothing detached could belong to them, so none has a channel.
+    """
     hashes = {key.sha1 for keys in keys_by_rom.values() for key in keys if key.sha1}
     is_waiting = session.scalar(
         select(
@@ -203,6 +210,7 @@ def link_channels_to_new_roms(
     if is_waiting:
         for rom_id, keys in keys_by_rom.items():
             link_channels_to_keys(session, rom_id, platform_id, keys)
+    return bool(is_waiting)
 
 
 def reattach_archival_snapshots(
@@ -228,7 +236,11 @@ def move_channels(
     channels = session.scalars(select(Channel).where(Channel.rom_id == rom_id)).all()
     for channel in channels:
         key = FileKey.of_channel(channel)
-        found = next((new for old, new in moves.items() if key.matches(old)), None)
+        # Two versions can hold an identical file, so the one of the same name wins.
+        matches = sorted(
+            (old for old in moves if key.matches(old)), key=lambda o: o.name != key.name
+        )
+        found = moves[matches[0]] if matches else None
         if found:
             targets[channel.id] = found
     if not targets:
@@ -243,6 +255,7 @@ def move_channels(
         ).all()
     ]
     moving: dict[FileKey, list[uuid.UUID]] = {}
+    origins: dict[FileKey, set[str]] = defaultdict(set)
     # A channel with one target goes first, so a preferred target can't take its label.
     for channel in sorted(
         (c for c in channels if c.id in targets), key=lambda c: len(targets[c.id])
@@ -258,6 +271,7 @@ def move_channels(
         )
         taken.append((*claim, target))
         moving.setdefault(target, []).append(channel.id)
+        origins[target].add(channel.target_file_name)
     for target, ids in moving.items():
         session.execute(
             update(Channel)
@@ -265,7 +279,30 @@ def move_channels(
             .values(**target.channel_columns(), updated_at=Channel.updated_at)
             .execution_options(synchronize_session=False)
         )
+        log.info(
+            f"Moved {len(ids)} save channels of ROM {rom_id} from "
+            f"{sorted(origins[target])} to {target.name!r}"
+        )
     return sum(len(ids) for ids in moving.values())
+
+
+def move_channels_to_disc_one(
+    session: Session, rom_id: int, files: Sequence[RomFile]
+) -> int:
+    """Move the ROM's channels on a later disc or a playlist to disc 1's file.
+
+    Args:
+        files: every file of the ROM.
+    """
+    keyed = (
+        (FileKey.of_file(file), FileKey.of_file(disc_one))
+        for file, disc_one in moves_to_disc_one(files)
+    )
+    return move_channels(
+        session,
+        rom_id,
+        {key: [target] for key, target in keyed if not key.matches(target)},
+    )
 
 
 def stored_contents(
@@ -356,20 +393,26 @@ class _RomKey:
     key: FileKey | None
 
 
-def _iter_game_files(
+def iter_game_files(
     session: Session, rom_ids: Collection[int]
 ) -> Iterator[tuple[int, list[RomFile]]]:
-    """Stream each ROM's game files, holding one ROM's at a time."""
+    """Stream each ROM's game files, holding one ROM's at a time. Only the columns
+    `FileKey` and `disc_sets` read are loaded."""
     query = (
         select(RomFile)
         .options(
             load_only(
                 RomFile.rom_id,
+                RomFile.file_path,
                 RomFile.file_name,
                 RomFile.file_size_bytes,
                 RomFile.sha1_hash,
                 RomFile.category,
                 RomFile.missing_from_fs,
+                RomFile.title_id,
+                RomFile.disc_number,
+                RomFile.disc_count,
+                RomFile.playlist_title_ids,
             )
         )
         .where(RomFile.rom_id.in_(rom_ids))
@@ -385,7 +428,7 @@ def _iter_game_files(
 
 def _rom_keys(session: Session, rom_ids: Collection[int]) -> dict[int, _RomKey]:
     sync_keys = {
-        rom_id: sync_key(files) for rom_id, files in _iter_game_files(session, rom_ids)
+        rom_id: sync_key(files) for rom_id, files in iter_game_files(session, rom_ids)
     }
     return {
         rom.id: _RomKey(
@@ -404,7 +447,7 @@ class _ChannelIndex:
     def __init__(self, channels: Iterable[Channel]):
         self._first: dict[tuple[Any, ...], tuple[int, uuid.UUID]] = {}
         self._labels: set[tuple[int, str]] = set()
-        for age, channel in enumerate(channels):
+        for rank, channel in enumerate(channels):
             label = channel.label.lower()
             key = FileKey.of_channel(channel)
             named = (key.name, key.size)
@@ -417,7 +460,7 @@ class _ChannelIndex:
             for handle in handles:
                 for scope in (None, channel.rom_id):
                     self._first.setdefault(
-                        (channel.platform_id, scope, label, *handle), (age, channel.id)
+                        (channel.platform_id, scope, label, *handle), (rank, channel.id)
                     )
 
     def has_label(self, rom_id: int, label: str) -> bool:
@@ -449,7 +492,7 @@ class _ChannelIndex:
 def _labelled_channels(
     session: Session, user_id: int, wanted: Collection[tuple[int, str]]
 ) -> dict[tuple[int, str], uuid.UUID]:
-    """The user's oldest channel for each (rom_id, lowercase label), where it has one."""
+    """The user's last updated channel for each (rom_id, lowercase label), where it has one."""
     roms = _rom_keys(session, {rom_id for rom_id, _ in wanted}) if wanted else {}
     files = [rom.key for rom in roms.values() if rom.key]
     if not files:
@@ -468,7 +511,7 @@ def _labelled_channels(
                     Channel.rom_id.in_(set(roms)),
                 ),
             )
-            .order_by(Channel.created_at)
+            .order_by(Channel.updated_at.desc(), Channel.created_at)
         ).all()
     )
     found: dict[tuple[int, str], uuid.UUID] = {}
@@ -486,7 +529,7 @@ def _labelled_channels(
         return found
     # A file added to the ROM can move its sync file, and the ROM's channel on
     # another of its files is still the slot's.
-    for rom_id, game_files in _iter_game_files(session, moved):
+    for rom_id, game_files in iter_game_files(session, moved):
         keys = [FileKey.of_file(file) for file in game_files]
         for label in moved[rom_id]:
             channel_id = index.find(roms[rom_id].platform_id, label, keys, rom_id)

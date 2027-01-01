@@ -74,7 +74,7 @@ RUN apk add --no-cache \
     make \
     musl-dev
 
-ARG SIGIL_VERSION=6b9d91e06ad8e9f4604a73692e4a4287ca091bbc
+ARG SIGIL_VERSION=d42e091d65ded2c88bb6616806464d164093b9eb
 ADD "https://github.com/rommapp/argosy-sigil.git#${SIGIL_VERSION}" /argosy-sigil
 WORKDIR /argosy-sigil
 RUN cmake -B ./build-python -S . -DSIGIL_BUILD_CLI=OFF -DSIGIL_BUILD_TESTS=OFF && \

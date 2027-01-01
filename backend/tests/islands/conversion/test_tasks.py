@@ -151,8 +151,8 @@ def _listed(user: User, rom: Rom, file_name: str) -> list[str]:
     key = FileKey.of_file(_file(rom, file_name))
     return sorted(
         c.label
-        for c in db_snapshot_handler.get_channels_for_file(
-            user.id, rom.platform_id, key
+        for c in db_snapshot_handler.get_channels_for_files(
+            user.id, rom.platform_id, [key]
         )
     )
 
@@ -951,7 +951,7 @@ async def test_a_push_into_a_converted_games_channel_is_accepted(
     assert result.snapshot.parent_snapshot_id == first.snapshot.id
 
 
-async def test_each_disc_and_playlist_channel_follows_its_own_file(
+async def test_a_sets_channels_all_end_on_the_converted_disc_one(
     library: Path, admin_user: User, converto, converted, mocker
 ):
     def convert(
@@ -985,9 +985,11 @@ async def test_each_disc_and_playlist_channel_follows_its_own_file(
         "game (Disc 2).chd",
         "game.m3u",
     ]
-    assert _listed(admin_user, rom, "game (Disc 1).chd") == ["default"]
-    assert _listed(admin_user, rom, "game (Disc 2).chd") == ["Disc 2 run"]
-    assert _listed(admin_user, rom, "game.m3u") == ["Playlist run"]
+    assert _listed(admin_user, rom, "game (Disc 1).chd") == [
+        "Disc 2 run",
+        "Playlist run",
+        "default",
+    ]
     chosen = sync_file(after.files)
     assert chosen is not None and chosen.file_name == "game (Disc 1).chd"
 
@@ -995,7 +997,7 @@ async def test_each_disc_and_playlist_channel_follows_its_own_file(
 async def test_a_channel_on_the_sync_file_moves_to_the_roms_new_sync_file(
     library: Path, admin_user: User, converto, converted
 ):
-    # With the cue gone, the first file by name is the sync file, and this playlist sorts first.
+    # The playlist sorts first by name, and a playlist never holds channels.
     rom = _rom(
         library,
         admin_user,
@@ -1012,8 +1014,8 @@ async def test_a_channel_on_the_sync_file_moves_to_the_roms_new_sync_file(
     await _run()
 
     chosen = sync_file(_reload(rom).files)
-    assert chosen is not None and chosen.file_name == "game.m3u"
-    assert _listed(admin_user, rom, "game.m3u") == ["default"]
+    assert chosen is not None and chosen.file_name == "game_disc1.chd"
+    assert _listed(admin_user, rom, "game_disc1.chd") == ["default"]
 
 
 async def test_a_copy_of_the_file_in_another_rom_keeps_its_channels(
@@ -1084,7 +1086,7 @@ def _distinct_outputs(mocker, fail: str | None = None) -> None:
     mocker.patch.object(rom_converto_service, "convert", AsyncMock(side_effect=convert))
 
 
-async def test_a_disc_left_unconverted_does_not_take_the_converted_discs_channels(
+async def test_a_set_converted_in_two_runs_keeps_its_channels_on_disc_one(
     library: Path, admin_user: User, converto, converted, mocker
 ):
     _distinct_outputs(mocker, fail="game (Disc 2).cue")
@@ -1093,14 +1095,14 @@ async def test_a_disc_left_unconverted_does_not_take_the_converted_discs_channel
     _channel(admin_user, rom, "game (Disc 2).cue", "Disc 2 run")
 
     await _run()
+    assert _listed(admin_user, rom, "game (Disc 1).chd") == ["Disc 1 run", "Disc 2 run"]
     _distinct_outputs(mocker)
     await _run()
 
-    assert _listed(admin_user, rom, "game (Disc 1).chd") == ["Disc 1 run"]
-    assert _listed(admin_user, rom, "game (Disc 2).chd") == ["Disc 2 run"]
+    assert _listed(admin_user, rom, "game (Disc 1).chd") == ["Disc 1 run", "Disc 2 run"]
 
 
-async def test_a_sync_file_channel_keeps_its_disc_when_its_label_is_taken(
+async def test_a_disc_and_playlist_channel_of_one_label_are_both_kept(
     library: Path, admin_user: User, converto, converted
 ):
     rom = _rom(
@@ -1119,8 +1121,8 @@ async def test_a_sync_file_channel_keeps_its_disc_when_its_label_is_taken(
 
     await _run()
 
-    assert _listed(admin_user, rom, "game.m3u") == ["DEFAULT"]
-    assert _channel_file(on_playlist) == "game.m3u"
+    assert _listed(admin_user, rom, "game_disc1.chd") == ["DEFAULT", "default"]
+    assert _channel_file(on_playlist) == "game_disc1.chd"
     assert _channel_file(on_disc) == "game_disc1.chd"
 
 
@@ -1161,6 +1163,32 @@ async def test_a_refresh_missing_the_output_keeps_the_originals_and_channels(
     assert sorted(p.name for p in (library / rom.fs_path).iterdir()) == ["game.iso"]
     assert _reload(rom).fs_name == "game.iso"
     assert _channel_file(channel) == "game.iso"
+
+
+async def test_a_failed_move_returns_a_later_discs_channel_to_an_original(
+    library: Path, admin_user: User, converto, converted, mocker
+):
+    _distinct_outputs(mocker)
+    rom = _rom(
+        library,
+        admin_user,
+        make_platform("psp"),
+        {"game (Disc 1).iso": b"1" * 50, "game (Disc 2).iso": b"2" * 50},
+        folder=True,
+    )
+    channel = _channel(admin_user, rom, "game (Disc 2).iso")
+    real_move = db_snapshot_handler.move_to_replacements
+    mocker.patch.object(
+        db_snapshot_handler,
+        "move_to_replacements",
+        side_effect=[SQLAlchemyError("conflict"), mocker.DEFAULT],
+        wraps=real_move,
+    )
+
+    stats = await _run()
+
+    assert stats["failed"] == 2
+    assert _channel_file(channel) == "game (Disc 1).iso"
 
 
 async def test_snapshots_take_the_converted_files_hash(
