@@ -69,7 +69,7 @@ from handler.database.roms.rom_filters import (
     RomFilterSpec,
 )
 from handler.filesystem.roms_handler import rom_file_unchanged
-from handler.redis_handler import sync_cache
+from handler.redis_handler import as_text, sync_cache
 from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.queries import (
     link_channels_to_keys,
@@ -541,16 +541,8 @@ def _same_content(row: RomFile, scanned: RomFile) -> bool:
     )
 
 
-def _cache_value_to_str(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, bytes):
-        return value.decode()
-    return str(value)
-
-
 def _cache_version(key: str) -> str:
-    return _cache_value_to_str(sync_cache.get(key)) or "0"
+    return as_text(sync_cache.get(key) or "0")
 
 
 def _user_sort_version_key(user_id: int) -> str:

@@ -12,7 +12,6 @@ These tests pin down that machinery:
   3. a rom_user write bumps only the writing user's per-user version.
 """
 
-from collections.abc import Iterable
 from datetime import datetime, timezone
 
 import pytest
@@ -63,10 +62,6 @@ def _flush_cache():
     sync_cache.flushall()
     yield
     sync_cache.flushall()
-
-
-def _decode_members(raw_members: Iterable[bytes | str]) -> set[str]:
-    return {as_text(m) for m in raw_members}
 
 
 def _set_rom_genres(rom_id: int, genres: list[str]) -> None:
@@ -368,7 +363,7 @@ class TestInvalidateFilterValuesCache:
 
         db_rom_handler.invalidate_filter_values_cache()
 
-        remaining = _decode_members(sync_cache.keys("filter_values:*"))
+        remaining = {as_text(key) for key in sync_cache.keys("filter_values:*")}
         assert remaining == {"filter_values:ver"}
 
     def test_recomputes_under_new_version_after_invalidation(
