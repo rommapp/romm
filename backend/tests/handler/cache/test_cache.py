@@ -3,7 +3,12 @@ import pytest
 from handler.cache.base import Cache, CacheKey, IdPage
 from handler.cache.never_hit import NeverHitCache
 from handler.cache.valkey import ValkeyCache
-from handler.redis_handler import as_text, sync_cache
+from handler.redis_handler import (
+    as_text,
+    redis_client,
+    sync_binary_cache,
+    sync_cache,
+)
 
 TTL = 60
 VALUE = CacheKey[dict[str, list[int]]]("value")
@@ -85,6 +90,26 @@ def test_valkey_round_trips_values_and_ids(valkey_cache: ValkeyCache):
     assert snapshot.get_ids(IDS, 9, 2) == IdPage([], 4)
 
 
+def test_valkey_round_trips_ids_of_every_size(valkey_cache: ValkeyCache):
+    ids = [1, 127, 128, 255, 256, 65_536, 2**31 - 1]
+
+    valkey_cache.open().put_ids(IDS, ids)
+
+    assert valkey_cache.open().get_ids(IDS) == IdPage(ids, len(ids))
+
+
+def test_valkey_ignores_ids_stored_as_a_list(valkey_cache: ValkeyCache):
+    sync_cache.rpush("t:v0:ids", 1, 2, 3)
+
+    assert valkey_cache.open().get_ids(IDS) is None
+    assert valkey_cache.open().get_ids(IDS, 0, 2) is None
+
+
+def test_the_binary_client_leaves_replies_undecoded():
+    assert not redis_client.get_encoder().decode_responses
+    assert not sync_binary_cache.get_encoder().decode_responses
+
+
 def test_valkey_replaces_an_id_list(valkey_cache: ValkeyCache):
     snapshot = valkey_cache.open()
     snapshot.put_ids(IDS, [1, 2])
@@ -103,7 +128,7 @@ def test_valkey_expires_everything_it_stores(valkey_cache: ValkeyCache):
     valkey_cache.open().put(VALUE, {})
     valkey_cache.open().put_ids(IDS, [1])
 
-    assert _valkey_keys() == {"t:v0:value", "t:v0:ids", "t:keys:v0"}
+    assert _valkey_keys() == {"t:v0:value", "t:v0:ids:packed", "t:keys:v0"}
     assert all(0 < sync_cache.ttl(key) <= TTL for key in _valkey_keys())
 
 

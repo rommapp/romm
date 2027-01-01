@@ -148,6 +148,7 @@ def __get_async_cache() -> AsyncRedis:
 
 
 sync_cache = __get_sync_cache()
+sync_binary_cache: Final[Redis] = sync_cache if IS_PYTEST_RUN else redis_client
 async_cache = __get_async_cache()
 
 

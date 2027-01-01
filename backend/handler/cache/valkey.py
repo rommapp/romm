@@ -1,5 +1,6 @@
+from array import array
 from collections.abc import Callable, Sequence
-from typing import Final
+from typing import Final, cast
 
 from redis import Redis
 from redis.client import Pipeline
@@ -8,7 +9,18 @@ from redis.exceptions import WatchError
 from handler.cache.base import CacheKey, IdPage
 from handler.redis_handler import as_text
 
-ID_PUSH_CHUNK: Final = 10_000
+ID_TYPE: Final = "I"
+ID_BYTES: Final = array(ID_TYPE).itemsize
+
+
+def _pack_ids(ids: Sequence[int]) -> bytes:
+    return array(ID_TYPE, ids).tobytes()
+
+
+def _unpack_ids(packed: bytes) -> list[int]:
+    ids = array(ID_TYPE)
+    ids.frombytes(packed)
+    return ids.tolist()
 
 
 def _counter_key(namespace: str) -> str:
@@ -48,35 +60,39 @@ class ValkeySnapshot:
     def get_ids(
         self, key: CacheKey[list[int]], offset: int = 0, limit: int | None = None
     ) -> IdPage | None:
-        stored_key = self._stored_key(key)
+        stored_key = self._packed_key(key)
         if offset == 0 and limit is None:
-            window = self._client.lrange(stored_key, 0, -1)
-            total = len(window)
-        else:
-            end = -1 if limit is None else offset + limit - 1
-            with self._client.pipeline(transaction=False) as pipe:
-                pipe.lrange(stored_key, offset, end)
-                pipe.llen(stored_key)
-                window, total = pipe.execute()
-        if not total:
+            packed = cast(bytes | None, self._client.get(stored_key))
+            if packed is None:
+                return None
+            ids = _unpack_ids(packed)
+            return IdPage(ids, len(ids))
+
+        end = -1 if limit is None else (offset + limit) * ID_BYTES - 1
+        with self._client.pipeline(transaction=False) as pipe:
+            pipe.getrange(stored_key, offset * ID_BYTES, end)
+            pipe.strlen(stored_key)
+            window, size = pipe.execute()
+        if not size:
             return None
-        return IdPage([int(item) for item in window], int(total))
+        return IdPage(_unpack_ids(window), size // ID_BYTES)
 
     def put_ids(self, key: CacheKey[list[int]], ids: Sequence[int]) -> None:
         if not ids:
             return
-        stored_key = self._stored_key(key)
+        stored_key = self._packed_key(key)
+        packed = _pack_ids(ids)
 
         def write(pipe: Pipeline) -> None:
-            pipe.delete(stored_key)
-            for start in range(0, len(ids), ID_PUSH_CHUNK):
-                pipe.rpush(stored_key, *ids[start : start + ID_PUSH_CHUNK])
-            pipe.expire(stored_key, self._ttl)
+            pipe.set(stored_key, packed, ex=self._ttl)
 
         self._write_unless_cleared(stored_key, write)
 
     def _stored_key[T](self, key: CacheKey[T]) -> str:
         return f"{self._namespace}:v{self._version}:{key.key}"
+
+    def _packed_key(self, key: CacheKey[list[int]]) -> str:
+        return f"{self._stored_key(key)}:packed"
 
     def _write_unless_cleared(
         self, stored_key: str, write: Callable[[Pipeline], None]

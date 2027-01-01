@@ -20,7 +20,7 @@ Entries are also per user, because hidden games, age limits and picked versions 
 
 A hit therefore needs one user to reopen the whole library, or a single platform with versions grouped, in a sort they already opened, on a library nobody has changed since.
 
-On a 100,000-game library, opening the gallery took 912 ms with the cache off and 171 ms on a hit (one development machine, January 2027). Treat the first number as the real one.
+On a 100,000-game library, opening the gallery took 934 ms with the cache off and 84 ms on a hit (one development machine, January 2027). On a 10,000-game library it took 136 ms and 62 ms. Treat the first number as the real one.
 
 ## Before adding or widening a cache
 
