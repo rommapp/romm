@@ -12,6 +12,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.engine import Dialect
@@ -31,12 +32,10 @@ from config import ROMM_DB_DRIVER
 from decorators.database import INJECTED_SESSION
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import RomVisibilityFilter
+from handler.cache import gallery_cache
 from handler.database import db_rom_handler
 from handler.database.base_handler import sync_engine, sync_session
-from handler.database.roms_handler import (
-    _filter_values_cache_version,
-    user_sort_cache_version,
-)
+from handler.database.roms_handler import user_sort_cache_version
 from models.assets import Save, State
 from models.platform import Platform
 from models.rom import (
@@ -1117,62 +1116,64 @@ class TestRomFileSizeSidecarInvalidation:
     """The size-sorted rom-id and char indexes are cached under the filter
     values version, so a size recompute has to move it once it commits."""
 
-    def test_add_moves_the_version(self, rom: Rom):
-        before = _filter_values_cache_version()
+    def test_add_clears_the_cache(self, rom: Rom, mocker: MockerFixture):
+        clear = mocker.spy(gallery_cache, "clear")
 
         _add_rom_file(rom)
 
-        assert _filter_values_cache_version() != before
+        clear.assert_called()
 
-    def test_delete_moves_the_version(self, rom: Rom):
+    def test_delete_clears_the_cache(self, rom: Rom, mocker: MockerFixture):
         game = _add_rom_file(rom)
-        before = _filter_values_cache_version()
+        clear = mocker.spy(gallery_cache, "clear")
 
         db_rom_handler.delete_rom_file(game.id)
 
-        assert _filter_values_cache_version() != before
+        clear.assert_called()
 
-    def test_resize_moves_the_version(self, rom: Rom):
+    def test_resize_clears_the_cache(self, rom: Rom, mocker: MockerFixture):
         game = _add_rom_file(rom)
-        before = _filter_values_cache_version()
+        clear = mocker.spy(gallery_cache, "clear")
 
         db_rom_handler.update_rom_file(game.id, {"file_size_bytes": 5})
 
-        assert _filter_values_cache_version() != before
+        clear.assert_called()
 
-    def test_rename_leaves_the_version(self, rom: Rom):
+    def test_rename_keeps_the_cache(self, rom: Rom, mocker: MockerFixture):
         game = _add_rom_file(rom)
-        before = _filter_values_cache_version()
+        clear = mocker.spy(gallery_cache, "clear")
 
         db_rom_handler.update_rom_file(game.id, {"file_name": "renamed.bin"})
 
-        assert _filter_values_cache_version() == before
+        clear.assert_not_called()
 
-    def test_unknown_delete_leaves_the_version(self, rom: Rom):
-        before = _filter_values_cache_version()
+    def test_unknown_delete_keeps_the_cache(self, rom: Rom, mocker: MockerFixture):
+        clear = mocker.spy(gallery_cache, "clear")
 
         db_rom_handler.delete_rom_file(999_999)
 
-        assert _filter_values_cache_version() == before
+        clear.assert_not_called()
 
-    def test_rolled_back_write_leaves_the_version(self, rom: Rom):
-        before = _filter_values_cache_version()
+    def test_rolled_back_write_keeps_the_cache(self, rom: Rom, mocker: MockerFixture):
+        clear = mocker.spy(gallery_cache, "clear")
 
         with pytest.raises(RuntimeError), sync_session.begin() as session:
             _add_rom_file(rom, session=session)
             raise RuntimeError("abort")
 
-        assert _filter_values_cache_version() == before
+        clear.assert_not_called()
         assert db_rom_handler.rom_files_for_rom_id(rom.id) == []
 
-    def test_one_transaction_moves_the_version_once(self, rom: Rom):
-        before = int(_filter_values_cache_version())
+    def test_one_transaction_clears_the_cache_once(
+        self, rom: Rom, mocker: MockerFixture
+    ):
+        clear = mocker.spy(gallery_cache, "clear")
 
         with sync_session.begin() as session:
             for name in ("a.bin", "b.bin"):
                 _add_rom_file(rom, name, size=10, session=session)
 
-        assert int(_filter_values_cache_version()) == before + 1
+        clear.assert_called_once()
 
 
 class TestRomFileSizeLocking:

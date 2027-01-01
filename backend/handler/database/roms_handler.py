@@ -14,7 +14,6 @@ from itertools import batched
 from typing import Any, Literal, NamedTuple
 from typing import cast as typing_cast
 
-from redis.exceptions import WatchError
 from sqlalchemy import (
     ColumnExpressionArgument,
     DateTime,
@@ -59,6 +58,8 @@ from config.config_manager import config_manager as cm
 from decorators.database import INJECTED_SESSION, begin_session
 from exceptions.database_exceptions import RomFileOwnerChangedError
 from handler.auth.rom_visibility import UNRESTRICTED, RomVisibilityFilter
+from handler.cache import gallery_cache
+from handler.cache.base import CacheKey, Snapshot
 from handler.database.roms.rom_filters import (
     NO_STATUS,
     ROM_FILTER_SPECS,
@@ -68,7 +69,7 @@ from handler.database.roms.rom_filters import (
     RomFilterSpec,
 )
 from handler.filesystem.roms_handler import rom_file_unchanged
-from handler.redis_handler import sync_cache
+from handler.redis_handler import as_text, sync_cache
 from islands.snapshots.content.file_key import FileKey
 from islands.snapshots.queries import (
     link_channels_to_keys,
@@ -404,8 +405,6 @@ _ROM_USER_STATUS_NAMES = frozenset(
 
 # Cached gallery sidecars (filter values, letter index, id list) so they
 # aren't recomputed on every gallery request
-ROM_FILTERS_CACHE_VERSION_KEY = "filter_values:ver"
-ROM_FILTERS_CACHE_TTL = 60 * 60 * 24 * 7  # 7 days
 ROM_FILTERS_CACHE_SCHEMA_VERSION = get_version().replace(".", "_")
 
 # Columns copied from a scanned (transient) RomFile onto its database row.
@@ -542,24 +541,8 @@ def _same_content(row: RomFile, scanned: RomFile) -> bool:
     )
 
 
-def _cache_value_to_str(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, bytes):
-        return value.decode()
-    return str(value)
-
-
 def _cache_version(key: str) -> str:
-    return _cache_value_to_str(sync_cache.get(key)) or "0"
-
-
-def _filter_values_cache_version() -> str:
-    return _cache_version(ROM_FILTERS_CACHE_VERSION_KEY)
-
-
-def _filter_values_cache_keys_key(version: str) -> str:
-    return f"filter_values:keys:v{version}"
+    return as_text(sync_cache.get(key) or "0")
 
 
 def _user_sort_version_key(user_id: int) -> str:
@@ -581,17 +564,22 @@ def user_sibling_cache_version(user_id: int) -> str:
     return _cache_version(_user_sibling_version_key(user_id))
 
 
-def _sidecar_redis_key(prefix: str, cache_key: str, version: str) -> str:
+def _sidecar_key(prefix: str, cache_key: str) -> str:
     """Every gallery sidecar key shares this shape, so none can omit the schema version."""
-    return f"{prefix}:{ROM_FILTERS_CACHE_SCHEMA_VERSION}:{cache_key}:v{version}"
+    return f"{prefix}:{ROM_FILTERS_CACHE_SCHEMA_VERSION}:{cache_key}"
 
 
-def _filter_values_redis_key(cache_key: str, version: str) -> str:
-    return _sidecar_redis_key("filter_values", cache_key, version)
+def _filter_values_cache_key(cache_key: str) -> CacheKey[RomFiltersDict]:
+    return CacheKey(_sidecar_key("filter_values", cache_key))
 
 
-def _char_index_redis_key(cache_key: str, version: str) -> str:
-    return _sidecar_redis_key("char_index", cache_key, version)
+def _char_index_cache_key(
+    cache_key: str, utc_offset_minutes: int = 0
+) -> CacheKey[list[tuple[str, int]]]:
+    key = _sidecar_key("char_index", cache_key)
+    if utc_offset_minutes:
+        key = f"{key}:utc{utc_offset_minutes:+d}"
+    return CacheKey(key)
 
 
 def _is_lexical(column: Any) -> bool:
@@ -601,61 +589,8 @@ def _is_lexical(column: Any) -> bool:
     return isinstance(column.type, (String, Text)) and not isinstance(column.type, Enum)
 
 
-def _rom_id_index_redis_key(cache_key: str, version: str) -> str:
-    return _sidecar_redis_key("rom_id_list", cache_key, version)
-
-
-# Bounds the arguments of each RPUSH that writes a cached id list.
-ROM_ID_LIST_PUSH_CHUNK = 10_000
-
-
-def _store_versioned_id_list(redis_key: str, version: str, ids: list[int]) -> None:
-    """Like `_store_versioned_cache`, as a Redis list a page can range over.
-
-    An empty list is not stored, since Redis has no empty list to tell it from a miss.
-    """
-    if not ids:
-        return
-    version_keys_set = _filter_values_cache_keys_key(version)
-    with sync_cache.pipeline() as pipe:
-        try:
-            pipe.watch(ROM_FILTERS_CACHE_VERSION_KEY)
-            current_version = (
-                _cache_value_to_str(pipe.get(ROM_FILTERS_CACHE_VERSION_KEY)) or "0"
-            )
-            if current_version != version:
-                pipe.unwatch()
-            else:
-                pipe.multi()
-                pipe.delete(redis_key)
-                for start in range(0, len(ids), ROM_ID_LIST_PUSH_CHUNK):
-                    pipe.rpush(redis_key, *ids[start : start + ROM_ID_LIST_PUSH_CHUNK])
-                pipe.expire(redis_key, ROM_FILTERS_CACHE_TTL)
-                pipe.sadd(version_keys_set, redis_key)
-                pipe.expire(version_keys_set, ROM_FILTERS_CACHE_TTL)
-                pipe.execute()
-        except WatchError:
-            pass
-
-
-def _store_versioned_cache(redis_key: str, version: str, result: Any) -> None:
-    version_keys_set = _filter_values_cache_keys_key(version)
-    with sync_cache.pipeline() as pipe:
-        try:
-            pipe.watch(ROM_FILTERS_CACHE_VERSION_KEY)
-            current_version = (
-                _cache_value_to_str(pipe.get(ROM_FILTERS_CACHE_VERSION_KEY)) or "0"
-            )
-            if current_version != version:
-                pipe.unwatch()
-            else:
-                pipe.multi()
-                pipe.set(redis_key, json.dumps(result), ex=ROM_FILTERS_CACHE_TTL)
-                pipe.sadd(version_keys_set, redis_key)
-                pipe.expire(version_keys_set, ROM_FILTERS_CACHE_TTL)
-                pipe.execute()
-        except WatchError:
-            pass
+def _rom_id_index_cache_key(cache_key: str) -> CacheKey[list[int]]:
+    return CacheKey(_sidecar_key("rom_id_list", cache_key))
 
 
 def _representative_order(
@@ -2478,19 +2413,17 @@ class DBRomsHandler(DBBaseHandler):
             utc_offset_minutes = 0
         cached_ids: list[int] = []
         if cache_key:
-            version = _filter_values_cache_version()
-            id_key = _rom_id_index_redis_key(cache_key, version)
-            group_key = _char_index_redis_key(cache_key, version)
-            if utc_offset_minutes:
-                group_key = f"{group_key}:utc{utc_offset_minutes:+d}"
-            with sync_cache.pipeline(transaction=False) as pipe:
-                pipe.get(group_key)
-                pipe.lrange(id_key, 0, -1)
-                cached_groups, raw_ids = pipe.execute()
-            cached_ids = [int(rom_id) for rom_id in raw_ids]
+            snapshot = gallery_cache.open()
+            id_key = _rom_id_index_cache_key(cache_key)
+            group_key = _char_index_cache_key(cache_key, utc_offset_minutes)
+            cached_groups = snapshot.get(group_key)
+            if cached_groups is not None and not with_ids:
+                return [], cached_groups
+            cached_page = snapshot.get_ids(id_key)
+            cached_ids = cached_page.ids if cached_page else []
             # An index request rebuilds groups cached without their id list.
-            if cached_groups is not None and (cached_ids or not with_ids):
-                return cached_ids if with_ids else [], json.loads(cached_groups)
+            if cached_groups is not None and cached_ids:
+                return cached_ids, cached_groups
 
         bucket = (
             self._gallery_bucket(query, sort_key, utc_offset_minutes, session=session)
@@ -2528,8 +2461,8 @@ class DBRomsHandler(DBBaseHandler):
         if cache_key:
             # Only an index request builds the id list that pages read.
             if with_ids and not cached_ids:
-                _store_versioned_id_list(id_key, version, ids)
-            _store_versioned_cache(group_key, version, groups)
+                snapshot.put_ids(id_key, ids)
+            snapshot.put(group_key, groups)
         return (cached_ids or ids) if with_ids else [], groups
 
     def _gallery_bucket(
@@ -2832,19 +2765,19 @@ class DBRomsHandler(DBBaseHandler):
         over the full set, so a keyed list is memoised under the same versioned
         cache as the other gallery sidecars.
         """
-        redis_key: str | None = None
-        version: str | None = None
+        key: CacheKey[list[int]] | None = None
+        snapshot: Snapshot | None = None
         if cache_key:
-            version = _filter_values_cache_version()
-            redis_key = _rom_id_index_redis_key(cache_key, version)
-            cached = sync_cache.lrange(redis_key, 0, -1)
-            if cached:
-                return [int(rom_id) for rom_id in cached]
+            snapshot = gallery_cache.open()
+            key = _rom_id_index_cache_key(cache_key)
+            cached = snapshot.get_ids(key)
+            if cached is not None:
+                return cached.ids
 
         ids = list(session.scalars(query.with_only_columns(Rom.id)).all())
 
-        if redis_key is not None and version is not None:
-            _store_versioned_id_list(redis_key, version, ids)
+        if key is not None and snapshot is not None:
+            snapshot.put_ids(key, ids)
         return ids
 
     @staticmethod
@@ -2856,14 +2789,9 @@ class DBRomsHandler(DBBaseHandler):
         Returns:
             None on a miss; only the full index readers write the list.
         """
-        redis_key = _rom_id_index_redis_key(cache_key, _filter_values_cache_version())
-        with sync_cache.pipeline(transaction=False) as pipe:
-            pipe.lrange(redis_key, offset, offset + limit - 1)
-            pipe.llen(redis_key)
-            window, length = pipe.execute()
-        if not length:
-            return None
-        return [int(rom_id) for rom_id in window], int(length)
+        key = _rom_id_index_cache_key(cache_key)
+        page = gallery_cache.open().get_ids(key, offset, limit)
+        return None if page is None else (page.ids, page.total)
 
     @begin_session
     def get_rom_count(
@@ -4637,14 +4565,7 @@ class DBRomsHandler(DBBaseHandler):
 
     @staticmethod
     def invalidate_filter_values_cache() -> None:
-        old_version = str(int(sync_cache.incr(ROM_FILTERS_CACHE_VERSION_KEY)) - 1)
-        old_keys_set = _filter_values_cache_keys_key(old_version)
-        old_cache_keys = [
-            key
-            for raw_key in sync_cache.smembers(old_keys_set)
-            if (key := _cache_value_to_str(raw_key)) is not None
-        ]
-        sync_cache.delete(*old_cache_keys, old_keys_set)
+        gallery_cache.clear()
 
     @begin_session
     def with_filter_values(
@@ -4657,23 +4578,22 @@ class DBRomsHandler(DBBaseHandler):
         """
         Returns the list of filters given the current subset of ROMs in the query
         """
-        redis_key: str | None = None
-        version: str | None = None
+        key: CacheKey[RomFiltersDict] | None = None
+        snapshot: Snapshot | None = None
         if cache_key:
-            version = _filter_values_cache_version()
-            redis_key = _filter_values_redis_key(cache_key, version)
-            cached = sync_cache.get(redis_key)
+            snapshot = gallery_cache.open()
+            key = _filter_values_cache_key(cache_key)
+            cached = snapshot.get(key)
             if cached is not None:
-                filters: RomFiltersDict = json.loads(cached)
-                return filters
+                return cached
 
         ids_subq = query.order_by(None).with_only_columns(Rom.id).scalar_subquery()
 
         statement = _FILTER_VALUES_SELECT.where(RomFacets.rom_id.in_(ids_subq))
 
         result = self._collect_filter_values(session, statement)
-        if redis_key is not None and version is not None:
-            _store_versioned_cache(redis_key, version, result)
+        if key is not None and snapshot is not None:
+            snapshot.put(key, result)
         return result
 
     @begin_session

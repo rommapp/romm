@@ -13,6 +13,7 @@ This file covers what every backend change needs. Read the reference for the are
 | ---------------------------------------------------------------- | ------------------------------------------------------------ |
 | Containers, startup, workers, queues, scheduled and manual tasks | [`references/runtime.md`](references/runtime.md)             |
 | Query SQL, gallery search, model relationships                   | [`references/database.md`](references/database.md)           |
+| A slow request, the gallery cache, adding any cache              | [`references/caching.md`](references/caching.md)             |
 | Credentials, scopes, grants, visibility, sessions                | [`references/auth.md`](references/auth.md)                   |
 | Scans, metadata providers, hashing, title IDs, conversion        | [`references/library.md`](references/library.md)             |
 | Socket events, netplay rooms, device installs                    | [`references/sockets.md`](references/sockets.md)             |
