@@ -779,7 +779,7 @@ def _group_totals(
     user_id: int | None,
     visibility: RomVisibilityFilter,
 ) -> Select[int, int]:
-    """Sum a `RomUser` column over each game's permitted versions, whatever the filters."""
+    """Sum a `RomUser` column over each game's permitted versions, ignoring gallery filters."""
     return (
         select(
             RomSiblingGroup.group_id,
@@ -1357,7 +1357,7 @@ class DBRomsHandler(DBBaseHandler):
         visibility: RomVisibilityFilter,
         session: Session = INJECTED_SESSION,
     ) -> dict[int, int]:
-        """Return {rom_id: playtime of all its versions} for the played groups."""
+        """Return {rom_id: total playtime of all its versions}, leaving out unplayed games."""
         if not rom_ids:
             return {}
         wanted = select(RomSiblingGroup.group_id).where(

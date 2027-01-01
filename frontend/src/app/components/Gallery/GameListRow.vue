@@ -691,8 +691,8 @@ function onRowPointerDown(e: PointerEvent) {
           class="game-list-row__cell"
           :class="cellModifiers('play_time_ms')"
         >
-          <!-- The row's name link covers a plain cell, so the time is a link of
-               its own: hovering it opens the tooltip, clicking it the game. -->
+          <!-- The row's name link covers a plain cell, so the time needs its own
+               link to open the tooltip on hover. -->
           <a
             v-if="versionPlaytimes.length > 0"
             :href="`/rom/${rom.id}`"
