@@ -20,7 +20,9 @@ class DBPlaySessionsHandler(DBBaseHandler):
         play_sessions: list[PlaySession],
         session: Session = INJECTED_SESSION,
     ) -> list[PlaySession]:
-        session.add_all(play_sessions)
+        # Each insert locks its `rom_user` row through a trigger, so one fixed
+        # order keeps two devices' batches from deadlocking.
+        session.add_all(sorted(play_sessions, key=lambda ps: ps.rom_id or 0))
         session.flush()
         # New sessions change the playtime order even when they are too old to
         # update `rom_user`.

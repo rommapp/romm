@@ -1644,14 +1644,26 @@ def get_similar_roms(
 
     visible_rom_or_404(request, db_rom_handler.get_rom_simple(id), id)
 
-    similar = similar_roms(id, limit=limit, permissions=get_permissions(request))
-    play_times = db_play_session_handler.get_total_play_times(
-        request.user.id, [item.rom.id for item in similar]
-    )
+    permissions = get_permissions(request)
+    similar = similar_roms(id, limit=limit, permissions=permissions)
+    rom_ids = [item.rom.id for item in similar]
+    with sync_session.begin() as session:
+        play_times = db_play_session_handler.get_total_play_times(
+            request.user.id, rom_ids, session=session
+        )
+        siblings_by_rom = db_rom_handler.get_siblings_for_roms(
+            rom_ids,
+            user_id=request.user.id,
+            session=session,
+            visibility=permissions.rom_visibility,
+        )
     return [
         SimilarRomSchema(
             rom=SimpleRomSchema.from_orm_with_request(
-                item.rom, request, play_time_ms=play_times.get(item.rom.id, 0)
+                item.rom,
+                request,
+                siblings=siblings_by_rom.get(item.rom.id, []),
+                play_time_ms=play_times.get(item.rom.id, 0),
             ),
             score=item.score,
             reasons=item.reasons,  # type: ignore[arg-type]

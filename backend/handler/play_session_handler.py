@@ -12,7 +12,7 @@ from handler.redis_handler import low_prio_queue
 from logger.logger import log
 from models.audit_event import AuditAction, AuditActorKind
 from models.play_session import PlaySession
-from models.rom import RomUserStatus
+from models.rom import RomUser, RomUserStatus
 from tasks.registry import SYNC_RETROACHIEVEMENTS_PROGRESS_SPEC
 from utils.datetime import to_utc
 
@@ -45,13 +45,17 @@ def _resolve_device(device_id: str | None, user_id: int) -> str | None:
     return device_id if device is not None else None
 
 
+def _get_or_add_rom_user(rom_id: int, user_id: int) -> RomUser:
+    return db_rom_handler.get_rom_user(
+        rom_id=rom_id, user_id=user_id
+    ) or db_rom_handler.add_rom_user(rom_id=rom_id, user_id=user_id)
+
+
 def _apply_play_to_rom_user(
     rom_user_updates: dict[int, datetime], user_id: int
 ) -> None:
     for rom_id, latest_end_time in rom_user_updates.items():
-        rom_user = db_rom_handler.get_rom_user(rom_id=rom_id, user_id=user_id)
-        if not rom_user:
-            rom_user = db_rom_handler.add_rom_user(rom_id=rom_id, user_id=user_id)
+        rom_user = _get_or_add_rom_user(rom_id, user_id)
 
         current = to_utc(rom_user.last_played) if rom_user.last_played else None
         # Only the newest play advances state. A backfilled or device-synced
@@ -183,6 +187,10 @@ def ingest_play_sessions(
 
     # Phase 3: Bulk insert
     if to_insert:
+        # The playtime trigger only adds to rows that exist, and one created
+        # while the sessions are uncommitted would miss them for good.
+        for rom_id in {rom_id for _, rom_id, _ in to_insert if rom_id is not None}:
+            _get_or_add_rom_user(rom_id, user_id)
         db_play_session_handler.add_sessions([ps for _, _, ps in to_insert])
 
     rom_user_updates: dict[int, datetime] = {}
