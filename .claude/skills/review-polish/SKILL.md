@@ -122,6 +122,7 @@ Run from `backend/`:
 3. `uv run mypy --config-file ../.trunk/configs/mypy.ini .`: zero errors across the backend (CI enforces it).
 4. **If you added a migration:** `uv run alembic upgrade head` then `uv run alembic downgrade -1` to prove both directions; it must work on MariaDB **and** PostgreSQL (CI runs both).
 5. **If a response schema or route signature changed:** regenerate frontend types (`npm run generate:branch`) and typecheck the frontend.
+6. **If you added or widened a cache, or claimed a speedup:** put the uncached timing in the PR. See `references/caching.md` in the `backend-development` skill.
 
 ### CI gates this mirrors
 

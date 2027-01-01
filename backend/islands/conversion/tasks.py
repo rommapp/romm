@@ -440,31 +440,34 @@ class ConvertLibraryTask(Task):
         }
         playlists: dict[Path, bytes] = {}
         try:
-            if single_file:
-                db_rom_handler.update_rom(rom.id, {"fs_name": renames[rom.fs_name]})
-            else:
-                await _rewrite_playlists(
-                    fs_rom_handler.validate_path(rom.full_path), renames, playlists
-                )
-                replaced.update((p, p) for p in playlists)
-            moved = await _move_to_outputs(rom, replaced)
-        except Exception as exc:
-            log.warning(f"Kept the originals of {hl(rom.fs_name)}: {exc}")
-            stats.failed += len(published)
-            await _restore(rom, published, playlists, single_file)
-            return
+            try:
+                if single_file:
+                    db_rom_handler.update_rom(rom.id, {"fs_name": renames[rom.fs_name]})
+                else:
+                    await _rewrite_playlists(
+                        fs_rom_handler.validate_path(rom.full_path), renames, playlists
+                    )
+                    replaced.update((p, p) for p in playlists)
+                moved = await _move_to_outputs(rom, replaced)
+            except Exception as exc:
+                log.warning(f"Kept the originals of {hl(rom.fs_name)}: {exc}")
+                stats.failed += len(published)
+                await _restore(rom, published, playlists, single_file)
+                return
 
-        for src, final, sources, rom_file in published:
-            stats.bytes_saved += await asyncio.to_thread(
-                _replace_sources, sources, final, rom_file
-            )
-            stats.converted += 1
-            log.info(f"Converted {hl(src.name)} to {hl(final.name)}")
-        if moved:
-            log.info(f"Moved {moved} save channels of {hl(rom.fs_name)}")
-        refreshed = db_rom_handler.get_rom(rom.id)
-        if refreshed is not None:
-            await refresh_rom_files(refreshed)
+            for src, final, sources, rom_file in published:
+                stats.bytes_saved += await asyncio.to_thread(
+                    _replace_sources, sources, final, rom_file
+                )
+                stats.converted += 1
+                log.info(f"Converted {hl(src.name)} to {hl(final.name)}")
+            if moved:
+                log.info(f"Moved {moved} save channels of {hl(rom.fs_name)}")
+            refreshed = db_rom_handler.get_rom(rom.id)
+            if refreshed is not None:
+                await refresh_rom_files(refreshed)
+        finally:
+            db_rom_handler.invalidate_filter_values_cache()
 
     @initialize_context()
     async def run(self, platform_id: int | None = None) -> dict[str, int]:
