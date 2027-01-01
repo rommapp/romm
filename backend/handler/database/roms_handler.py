@@ -2220,11 +2220,11 @@ class DBRomsHandler(DBBaseHandler):
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
                 sort_key.column.type, _GROUP_SORT_AGGREGATE_TYPES
             )
-            # A ROM without a group is its own representative, so only grouped
-            # ROMs go through the window.
             totals = None
             if aggregates_sort_key and _sums_versions(sort_key.column):
                 totals = _group_totals(sort_key.column, user_id, visibility).subquery()
+            # A ROM without a group is its own representative, so only grouped
+            # ROMs go through the window.
             group_subquery = self._sibling_window(
                 query,
                 sort_key=sort_key,
@@ -2298,9 +2298,10 @@ class DBRomsHandler(DBBaseHandler):
 
         Args:
             query: the filtered rows the groups are built from.
-            aggregate: also carry the group's best or total sort key as `group_sort_value`.
+            aggregate: also carry the group's best sort key as `group_sort_value`.
             carry: `Rom` columns carried out of the window beside the id.
             grouped_only: number only the ROMs that belong to a sibling group.
+            totals: per-group totals to carry as `group_sort_value` instead of the best key.
         """
         # Create a subquery that identifies the primary ROM in each group,
         # preferring one visible to this user, then `_representative_order`.

@@ -174,7 +174,7 @@ const detailFields = computed(() => {
     {
       label: labelOf("play_time_ms"),
       value: playtimeText.value,
-      breakdown: versionPlaytimes.value.length > 0 && playtimeMs.value > 0,
+      breakdown: versionPlaytimes.value.length > 0,
     },
   ];
 });
@@ -284,7 +284,7 @@ function lengthValue(item: SimpleRom): string {
 }
 
 /** Each version of a grouped game with the user's playtime, for the cell's
- *  tooltip. Empty when the row stands for a single version. */
+ *  tooltip. Empty for an unplayed game or a single version. */
 const versionPlaytimes = computed(() => {
   const item = rom.value;
   // Scan events leave `sibling_roms` out.
@@ -292,7 +292,7 @@ const versionPlaytimes = computed(() => {
   if (
     !item ||
     isStatic.value ||
-    item.group_play_time_ms == null ||
+    !item.group_play_time_ms ||
     siblings.length === 0
   ) {
     return [];
@@ -311,10 +311,8 @@ const versionPlaytimes = computed(() => {
   ];
 });
 
-const playtimeMs = computed(() => (rom.value ? playTimeMs(rom.value) : 0));
-
 const playtimeText = computed(() =>
-  playTimeLabel(playtimeMs.value, locale.value),
+  playTimeLabel(rom.value ? playTimeMs(rom.value) : 0, locale.value),
 );
 
 function navigateTo(item: SimpleRom, currentTarget: HTMLElement | null) {
@@ -694,7 +692,7 @@ function onRowPointerDown(e: PointerEvent) {
           <!-- The row's name link covers a plain cell, so the time is a link of
                its own: hovering it opens the tooltip, clicking it the game. -->
           <a
-            v-if="versionPlaytimes.length > 0 && playtimeMs > 0"
+            v-if="versionPlaytimes.length > 0"
             :href="`/rom/${rom.id}`"
             class="game-list-row__playtime"
             tabindex="-1"

@@ -312,7 +312,7 @@ class RomUserSchema(BaseModel):
                     play_time_ms = db_play_session_handler.get_total_play_time(
                         user_id, db_rom.id
                     )
-                # The model defers `play_time_ms`, so other users' sessions are never summed.
+                # The model defers `play_time_ms`, so reading it unset would run a query.
                 set_committed_value(n, "play_time_ms", play_time_ms)
                 return cls.model_validate(n)
 
