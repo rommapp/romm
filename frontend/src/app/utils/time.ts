@@ -84,6 +84,24 @@ export function formatPlaytime(
   return `${hourFormatter(locale, 1).format(Math.round(hours * 2) / 2)}h`;
 }
 
+/** Tracked play time to the minute ("1h 10m", "12m"), or null when it rounds
+ * to zero minutes. */
+export function formatPlayedTime(
+  seconds: number,
+  locale?: string,
+): string | null {
+  const total = Math.round(seconds / 60);
+  if (total <= 0) return null;
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return [
+    hours > 0 && `${hourFormatter(locale, 0).format(hours)}h`,
+    minutes > 0 && `${minutes}m`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** A stored length-filter bound as the hours it was saved with ("5.25h").
  * Reports a criterion rather than an estimate, so unlike `formatPlaytime` it
  * neither snaps to the half hour nor drops a zero (still an active filter). */

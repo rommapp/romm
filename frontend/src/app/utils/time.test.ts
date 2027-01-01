@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anniversaryQuery,
+  formatPlayedTime,
   formatPlaytime,
   formatPlaytimeBound,
   formatReleaseDate,
@@ -91,6 +92,19 @@ describe("formatPlaytime", () => {
 
   it("formats the number in the caller's locale", () => {
     expect(formatPlaytime(12.5 * HOUR, "de-DE")).toBe("12,5h");
+  });
+});
+
+describe("formatPlayedTime", () => {
+  it.each([
+    [29, null],
+    [12 * 60, "12m"],
+    [59 * 60 + 30, "1h"],
+    [70 * 60, "1h 10m"],
+    [2 * HOUR, "2h"],
+    [1234 * HOUR + 5 * 60, "1,234h 5m"],
+  ])("formats %i seconds to the minute", (seconds, expected) => {
+    expect(formatPlayedTime(seconds, "en-US")).toBe(expected);
   });
 });
 
