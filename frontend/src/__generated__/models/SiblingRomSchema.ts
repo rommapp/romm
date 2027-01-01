@@ -18,6 +18,10 @@ export type SiblingRomSchema = {
      */
     is_main_sibling: boolean;
     /**
+     * The total length of the user's play sessions of this version, in milliseconds.
+     */
+    play_time_ms: number;
+    /**
      * The lowercase name the versions are sorted by.
      */
     readonly sort_comparator: string;

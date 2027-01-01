@@ -7,7 +7,8 @@ from endpoints.responses.recommendation import RecommendedRomSchema
 from endpoints.responses.rom import SimpleRomSchema
 from handler.auth.constants import Scope
 from handler.auth.dependencies import get_permissions
-from handler.database import db_play_session_handler
+from handler.database import db_play_session_handler, db_rom_handler
+from handler.database.base_handler import sync_session
 from handler.recommendation import recommended_roms
 from utils.router import APIRouter
 
@@ -36,20 +37,32 @@ def get_recommendations(
     Ranked on demand from the similarity graph plus live play history, so a
     game played minutes ago already steers the feed.
     """
+    permissions = get_permissions(request)
     feed = recommended_roms(
         request.user.id,
         limit=limit,
-        permissions=get_permissions(request),
+        permissions=permissions,
         refresh=refresh,
     )
 
-    play_times = db_play_session_handler.get_total_play_times(
-        request.user.id, [item.rom.id for item in feed]
-    )
+    rom_ids = [item.rom.id for item in feed]
+    with sync_session.begin() as session:
+        play_times = db_play_session_handler.get_total_play_times(
+            request.user.id, rom_ids, session=session
+        )
+        siblings_by_rom = db_rom_handler.get_siblings_for_roms(
+            rom_ids,
+            user_id=request.user.id,
+            session=session,
+            visibility=permissions.rom_visibility,
+        )
     return [
         RecommendedRomSchema(
             rom=SimpleRomSchema.from_orm_with_request(
-                item.rom, request, play_time_ms=play_times.get(item.rom.id, 0)
+                item.rom,
+                request,
+                siblings=siblings_by_rom.get(item.rom.id, []),
+                play_time_ms=play_times.get(item.rom.id, 0),
             ),
             score=item.score,
             reasons=item.reasons,  # type: ignore[arg-type]

@@ -7,11 +7,11 @@ import type {
   AuditEventSchema,
 } from "@/__generated__";
 import { ROUTES } from "@/app/plugins/routeNames";
-import { formatBytes, toBrowserLocale } from "@/app/utils";
+import { formatBytes } from "@/app/utils";
 import { count, list, text } from "@/app/utils/eventData";
 import { joinNames } from "@/app/utils/lists";
 import { METADATA_PROVIDERS } from "@/app/utils/metadataProviders";
-import { formatPlaytime } from "@/app/utils/time";
+import { formatPlayTimeMs } from "@/app/utils/playTime";
 import i18n from "@/locales";
 
 export interface AuditEventView {
@@ -161,10 +161,7 @@ const DESCRIBERS: Record<AuditAction, Describer> = {
     fileAndSize,
   ),
   "rom.play": simple("mdi-play-circle-outline", "audit.action-rom-play", (e) =>
-    formatPlaytime(
-      count(e.data.duration_ms) / 1000,
-      toBrowserLocale(i18n.global.locale.value),
-    ),
+    formatPlayTimeMs(count(e.data.duration_ms), i18n.global.locale.value),
   ),
 
   "rom.upload": (event, target) => ({

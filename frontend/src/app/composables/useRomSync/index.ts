@@ -16,6 +16,7 @@ import storeGalleryRoms, {
 } from "@/app/stores/galleryRoms";
 import storeGallerySelection from "@/app/stores/gallerySelection";
 import storeRoms, { type DetailedRom, type SimpleRom } from "@/app/stores/roms";
+import { playTimeMs } from "@/app/utils/playTime";
 
 /** The value the gallery is ordered by, per sort key. Declared as a full
  * `Record` so a new `GalleryOrderKey` fails to compile until it's handled
@@ -32,6 +33,7 @@ const SORT_VALUE: Record<GalleryOrderKey, (rom: SimpleRom) => unknown> = {
   average_rating: (rom) => rom.metadatum?.average_rating,
   hltb_main_story: (rom) => rom.hltb_metadata?.main_story,
   last_played: (rom) => rom.rom_user?.last_played,
+  play_time_ms: playTimeMs,
 };
 
 const replaceById = (roms: SimpleRom[], rom: SimpleRom) =>
@@ -118,7 +120,11 @@ export function useRomSync() {
     // The write can add or drop a value the filter drawer offers.
     galleryRomsStore.filterValuesStale = true;
     if (!galleryRomsStore.onGalleryView) return;
-    if (!galleryFilter.isFiltered() && !sortValueChanged(previous, rom)) return;
+    // The synced row keeps the group's total, which `rom` may lack.
+    const synced = galleryRomsStore.getRomById(rom.id) ?? rom;
+    if (!galleryFilter.isFiltered() && !sortValueChanged(previous, synced)) {
+      return;
+    }
     galleryRomsStore.invalidateWindows();
     void galleryRomsStore.fetchInitialMetadata();
   }

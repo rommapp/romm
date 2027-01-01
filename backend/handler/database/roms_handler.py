@@ -16,6 +16,7 @@ from typing import cast as typing_cast
 
 from redis.exceptions import WatchError
 from sqlalchemy import (
+    BigInteger,
     ColumnExpressionArgument,
     DateTime,
     Enum,
@@ -51,7 +52,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql.dml import Insert
-from sqlalchemy.sql.elements import ColumnElement, KeyedColumnElement
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Select
 
 from adapters.services.sigil import SIGIL_FILE_COLUMNS
@@ -80,7 +81,6 @@ from models.assets import Save, Screenshot, State
 from models.base import PRERELEASE_FILENAME_TAGS, compute_file_name_parts
 from models.collection import Collection, CollectionRom, SmartCollection
 from models.platform import Platform
-from models.play_session import PlaySession
 from models.rom import (
     ALTERNATIVE_NAME_SOURCES,
     DERIVED_ROM_COLUMNS,
@@ -731,13 +731,11 @@ _GROUP_SORT_AGGREGATE_TYPES = (DateTime, Integer)
 
 
 class _GallerySortKey(NamedTuple):
-    column: QueryableAttribute[Any] | KeyedColumnElement[Any]
+    column: QueryableAttribute[Any]
     source: Literal["rom", "rom_user", "rom_metadata"]
     # Nullable keys get the NULLS LAST treatment; an indexed Rom column is
     # sorted as-is.
     nullable: bool = False
-    # The subquery of per-ROM sums that `column` belongs to, if it has one.
-    totals: Subquery | None = None
 
 
 def _mapped_sort_column(model: type, order_by: str) -> QueryableAttribute[Any] | None:
@@ -771,37 +769,34 @@ def _zero_unset_folded(column: Any) -> Any:
     return column
 
 
-def _play_time_sort_key(user_id: int) -> _GallerySortKey:
-    """Build the sort key for a user's playtime, summing all their sessions in one subquery."""
-    play_time = func.sum(PlaySession.duration_ms)
-    totals = (
-        select(PlaySession.rom_id, play_time.label(RomUser.play_time_ms.key))
-        .where(PlaySession.user_id == user_id, PlaySession.rom_id.is_not(None))
-        .group_by(PlaySession.rom_id)
-        # A total of zero sorts as unplayed.
-        .having(play_time > 0)
-        .subquery()
-    )
-    return _GallerySortKey(
-        totals.c[RomUser.play_time_ms.key], "rom_user", nullable=True, totals=totals
-    )
+def _sums_versions(column: Any) -> bool:
+    """Whether a grouped game sorts by the column's total over all its versions."""
+    return bool(getattr(column, "info", {}).get("sums_versions"))
 
 
-def _join_sort_totals[S: Select[*tuple[Any, ...]]](
-    query: S, sort_key: _GallerySortKey
-) -> S:
-    """Join a sort key's per-ROM sums to a query that already joins `RomUser`."""
-    if sort_key.totals is None:
-        return query
-    return query.outerjoin(sort_key.totals, sort_key.totals.c.rom_id == RomUser.rom_id)
+def _group_totals(
+    column: QueryableAttribute[Any],
+    user_id: int | None,
+    visibility: RomVisibilityFilter,
+) -> Select[int, int]:
+    """Sum a `RomUser` column over each game's permitted versions, ignoring gallery filters."""
+    return (
+        select(
+            RomSiblingGroup.group_id,
+            cast(func.sum(column), BigInteger).label("total"),
+        )
+        .join(RomUser, RomUser.rom_id == RomSiblingGroup.rom_id)
+        .join(Rom, Rom.id == RomSiblingGroup.rom_id)
+        # A total of zero reads as unset.
+        .where(RomUser.user_id == user_id, column > 0, *visibility.clauses())
+        .group_by(RomSiblingGroup.group_id)
+    )
 
 
 def _resolve_gallery_sort_key(order_by: str, user_id: int | None) -> _GallerySortKey:
     """Map a gallery `order_by` name to its sort column and source table."""
     rom_column = _mapped_sort_column(Rom, order_by)
     if user_id and rom_column is None:
-        if order_by == RomUser.play_time_ms.key:
-            return _play_time_sort_key(user_id)
         rom_user_column = _mapped_sort_column(RomUser, order_by)
         if rom_user_column is not None:
             return _GallerySortKey(rom_user_column, "rom_user", nullable=True)
@@ -1353,6 +1348,33 @@ class DBRomsHandler(DBBaseHandler):
             buckets[file.rom_id].append(file)
         return buckets
 
+    @begin_session
+    def get_group_play_times(
+        self,
+        rom_ids: list[int],
+        user_id: int,
+        *,
+        visibility: RomVisibilityFilter,
+        session: Session = INJECTED_SESSION,
+    ) -> dict[int, int]:
+        """Return {rom_id: total playtime of all its versions}, leaving out unplayed games."""
+        if not rom_ids:
+            return {}
+        wanted = select(RomSiblingGroup.group_id).where(
+            RomSiblingGroup.rom_id.in_(rom_ids)
+        )
+        totals = (
+            _group_totals(RomUser.play_time_ms, user_id, visibility)
+            .where(RomSiblingGroup.group_id.in_(wanted))
+            .subquery()
+        )
+        rows = session.execute(
+            select(RomSiblingGroup.rom_id, totals.c.total)
+            .join(totals, totals.c.group_id == RomSiblingGroup.group_id)
+            .where(RomSiblingGroup.rom_id.in_(rom_ids))
+        ).all()
+        return {rom_id: total for rom_id, total in rows}
+
     def get_siblings_for_roms(
         self,
         rom_ids: list[int],
@@ -1360,14 +1382,14 @@ class DBRomsHandler(DBBaseHandler):
         *,
         session: Session,
         visibility: RomVisibilityFilter = UNRESTRICTED,
-    ) -> dict[int, list[tuple[Rom, bool]]]:
-        """Return {rom_id: [(sibling Rom, is_main_sibling), ...]} in a single query.
+    ) -> dict[int, list[tuple[Rom, bool, int]]]:
+        """Return {rom_id: [(sibling Rom, is_main_sibling, play_time_ms), ...]} in a single query.
 
         Joins sibling_roms → roms (only the columns SiblingRomSchema needs) and
-        left-joins rom_user for the requesting user, so the per-user
-        `is_main_sibling` flag is resolved without hydrating the wide roms table
-        or its JSON metadata on every page. Siblings hidden from the caller
-        (their platform or the sibling itself) are excluded.
+        left-joins rom_user for the requesting user, so the per-user values are
+        resolved without hydrating the wide roms table or its JSON metadata on
+        every page. Siblings hidden from the caller (their platform or the
+        sibling itself) are excluded.
         """
         if not rom_ids:
             return {}
@@ -1379,6 +1401,7 @@ class DBRomsHandler(DBBaseHandler):
                 func.coalesce(RomUser.is_main_sibling, false()).label(
                     "is_main_sibling"
                 ),
+                func.coalesce(RomUser.play_time_ms, 0).label("play_time_ms"),
             )
             .join(Rom, Rom.id == SiblingRom.sibling_rom_id)
             .outerjoin(
@@ -1401,9 +1424,11 @@ class DBRomsHandler(DBBaseHandler):
                 ),
             )
         )
-        buckets: dict[int, list[tuple[Rom, bool]]] = {rom_id: [] for rom_id in rom_ids}
-        for rom_id, sibling, is_main in session.execute(query).all():
-            buckets[rom_id].append((sibling, bool(is_main)))
+        buckets: dict[int, list[tuple[Rom, bool, int]]] = {
+            rom_id: [] for rom_id in rom_ids
+        }
+        for rom_id, sibling, is_main, play_time_ms in session.execute(query).all():
+            buckets[rom_id].append((sibling, bool(is_main), play_time_ms))
 
         return buckets
 
@@ -2190,12 +2215,14 @@ class DBRomsHandler(DBBaseHandler):
         if filters.group_by_meta_id:
             if sort_key is None:
                 sort_key = _resolve_gallery_sort_key(order_by, user_id)
-                query = _join_sort_totals(query, sort_key)
-            # A group sorts by its best sibling's key; only rom_user keys
+            # A group sorts by its siblings' best or total key; only rom_user keys
             # aggregate, since a roms-side key would leave the covering index.
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
                 sort_key.column.type, _GROUP_SORT_AGGREGATE_TYPES
             )
+            totals = None
+            if aggregates_sort_key and _sums_versions(sort_key.column):
+                totals = _group_totals(sort_key.column, user_id, visibility).subquery()
             # A ROM without a group is its own representative, so only grouped
             # ROMs go through the window.
             group_subquery = self._sibling_window(
@@ -2206,6 +2233,7 @@ class DBRomsHandler(DBBaseHandler):
                 rom_user_visible=rom_user_visible,
                 aggregate=aggregates_sort_key,
                 grouped_only=True,
+                totals=totals,
             )
 
             if aggregates_sort_key:
@@ -2264,6 +2292,7 @@ class DBRomsHandler(DBBaseHandler):
         aggregate: bool = False,
         carry: Sequence[Any] = (),
         grouped_only: bool = False,
+        totals: Subquery | None = None,
     ) -> Subquery:
         """Number each group's versions so its primary one is row 1.
 
@@ -2272,6 +2301,7 @@ class DBRomsHandler(DBBaseHandler):
             aggregate: also carry the group's best sort key as `group_sort_value`.
             carry: `Rom` columns carried out of the window beside the id.
             grouped_only: number only the ROMs that belong to a sibling group.
+            totals: per-group totals to carry as `group_sort_value` instead of the best key.
         """
         # Create a subquery that identifies the primary ROM in each group,
         # preferring one visible to this user, then `_representative_order`.
@@ -2320,7 +2350,9 @@ class DBRomsHandler(DBBaseHandler):
             .label("row_num"),
             *(base_subquery.c[column.key] for column in carry),
         ]
-        if aggregate:
+        if totals is not None:
+            window_columns.append(totals.c.total.label("group_sort_value"))
+        elif aggregate:
             # MIN/MAX skip NULL siblings, and a filtered-out sibling's key
             # is masked to NULL so it cannot drive a group it is absent from.
             visible_sort_key = case(
@@ -2348,8 +2380,8 @@ class DBRomsHandler(DBBaseHandler):
             )
             .add_columns(*window_columns)
         )
-        if aggregate:
-            window = _join_sort_totals(window, sort_key)
+        if totals is not None:
+            window = window.outerjoin(totals, totals.c.group_id == partition_key)
         if grouped_only:
             # The base merges into this select, so the join order is set here.
             window = straight_join_on_mysql(window)
@@ -2702,7 +2734,6 @@ class DBRomsHandler(DBBaseHandler):
         sort_key = _resolve_gallery_sort_key(order_by, user_id)
         if sort_key.source == "rom_metadata":
             query = query.outerjoin(RomMetadata, RomMetadata.rom_id == Rom.id)
-        query = _join_sort_totals(query, sort_key)
 
         order_clauses = self._gallery_order_clauses(
             order_by=order_by,

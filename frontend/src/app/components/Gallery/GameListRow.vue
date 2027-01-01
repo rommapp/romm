@@ -15,6 +15,9 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
+import PlaytimeBreakdown, {
+  type VersionPlaytime,
+} from "@/app/components/Gallery/PlaytimeBreakdown.vue";
 import ProviderBadges from "@/app/components/Gallery/ProviderBadges.vue";
 import GameActionButton from "@/app/components/GameActions/GameActionButton.vue";
 import GameCard from "@/app/components/GameCard/GameCard.vue";
@@ -30,6 +33,7 @@ import storeGallerySelection from "@/app/stores/gallerySelection";
 import storePlatforms from "@/app/stores/platforms";
 import { formatBytes, toBrowserLocale } from "@/app/utils";
 import { activeProviders } from "@/app/utils/metadataProviders";
+import { playTimeLabel, playTimeMs } from "@/app/utils/playTime";
 import {
   formatPlaytime,
   formatReleaseDate,
@@ -157,7 +161,7 @@ const gridStyle = computed(() => ({
 const titleSkeletonGapStyle = { gap: `${LIST_TITLE_SKELETON_GAP_PX}px` };
 
 /** The panel's fields after the file name, in the order it lays them out:
- *  the size beside the name, then two rows of three. */
+ *  the size beside the name, two rows of three, then playtime. */
 const detailFields = computed(() => {
   const item = rom.value;
   if (!item) return [];
@@ -169,6 +173,11 @@ const detailFields = computed(() => {
     { label: labelOf("average_rating"), value: ratingValue(item) },
     { label: labelOf("languages"), value: listValue(item.languages) },
     { label: labelOf("regions"), value: listValue(item.regions) },
+    {
+      label: labelOf("play_time_ms"),
+      value: playtimeText.value,
+      breakdown: versionPlaytimes.value.length > 0,
+    },
   ];
 });
 
@@ -275,6 +284,38 @@ function lengthValue(item: SimpleRom): string {
     ) ?? "—"
   );
 }
+
+/** Each version of a grouped game with the user's playtime, for the cell's
+ *  tooltip. Empty for an unplayed game or a single version. */
+const versionPlaytimes = computed<VersionPlaytime[]>(() => {
+  const item = rom.value;
+  // Scan events leave `sibling_roms` out.
+  const siblings = item?.sibling_roms ?? [];
+  if (
+    !item ||
+    isStatic.value ||
+    !item.group_play_time_ms ||
+    siblings.length === 0
+  ) {
+    return [];
+  }
+  return [
+    {
+      id: item.id,
+      label: item.fs_name_no_ext,
+      ms: item.rom_user?.play_time_ms ?? 0,
+    },
+    ...siblings.map((s) => ({
+      id: s.id,
+      label: s.fs_name_no_ext,
+      ms: s.play_time_ms,
+    })),
+  ];
+});
+
+const playtimeText = computed(() =>
+  playTimeLabel(rom.value ? playTimeMs(rom.value) : 0, locale.value),
+);
 
 function navigateTo(item: SimpleRom, currentTarget: HTMLElement | null) {
   const navigate = async () => {
@@ -501,7 +542,17 @@ function onRowPointerDown(e: PointerEvent) {
               class="game-list-row__field"
             >
               <span class="game-list-row__field-label">{{ field.label }}</span>
-              <span class="game-list-row__field-value">{{ field.value }}</span>
+              <button
+                v-if="field.breakdown"
+                type="button"
+                class="game-list-row__field-value game-list-row__playtime game-list-row__playtime--button"
+              >
+                {{ field.value }}
+                <PlaytimeBreakdown :versions="versionPlaytimes" open-on-tap />
+              </button>
+              <span v-else class="game-list-row__field-value">{{
+                field.value
+              }}</span>
             </div>
             <div class="game-list-row__field game-list-row__field--wide">
               <span class="game-list-row__field-label">{{
@@ -634,6 +685,26 @@ function onRowPointerDown(e: PointerEvent) {
           :class="cellModifiers('hltb_main_story')"
         >
           {{ lengthValue(rom) }}
+        </div>
+        <div
+          role="gridcell"
+          class="game-list-row__cell"
+          :class="cellModifiers('play_time_ms')"
+        >
+          <!-- The row's name link covers a plain cell, so the time needs its own
+               link to open the tooltip on hover. -->
+          <a
+            v-if="versionPlaytimes.length > 0"
+            :href="`/rom/${rom.id}`"
+            class="game-list-row__playtime"
+            tabindex="-1"
+            @click="onRowClick"
+            @contextmenu="selectionInput.handleContextMenu"
+          >
+            {{ playtimeText }}
+            <PlaytimeBreakdown :versions="versionPlaytimes" />
+          </a>
+          <template v-else>{{ playtimeText }}</template>
         </div>
 
         <div
@@ -923,8 +994,22 @@ function onRowPointerDown(e: PointerEvent) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.game-list-row__playtime {
+  color: inherit;
+  text-decoration: underline dotted var(--r-color-fg-muted);
+  text-underline-offset: 3px;
+}
+.game-list-row__playtime--button {
+  appearance: none;
+  align-self: flex-start;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
 .game-list-row__field--wide {
-  grid-column: 1 / -1;
+  grid-column: span 2;
 }
 /* Loops sideways when it overflows, so a long name reads whole in one line. */
 .game-list-row__field--filename {
@@ -1065,6 +1150,7 @@ html[data-input="pad"] .game-list-row:has(.game-list-row__name:focus-visible) {
 .game-list-row__check,
 .game-list-row__badges,
 .game-list-row__providers,
+.game-list-row__playtime,
 .game-list-row__actions,
 .game-list-row__detail {
   position: relative;

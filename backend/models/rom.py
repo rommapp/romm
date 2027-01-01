@@ -56,7 +56,6 @@ from models.base import (
     compute_file_name_parts,
 )
 from models.limits import ROM_SHA1_MAX_LENGTH, TITLE_ID_MAX_LENGTH
-from models.play_session import PlaySession
 from utils import valid_youtube_id
 from utils.age_ratings import MIN_AGE_SOURCE_COLUMNS, compute_min_age
 from utils.database import CustomJSON, ExactText, is_non_blank
@@ -2044,13 +2043,13 @@ class RomUser(BaseModel):
     rom_id: Mapped[int] = mapped_column(ForeignKey("roms.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
-    # Deferred because most loads never read it. A query that needs it uses `undefer`.
-    play_time_ms: Mapped[int] = column_property(
-        select(func.coalesce(func.sum(PlaySession.duration_ms), 0))
-        .where(PlaySession.user_id == user_id, PlaySession.rom_id == rom_id)
-        .correlate_except(PlaySession)
-        .scalar_subquery(),
+    # Maintained by database triggers on `play_sessions` and `rom_user`.
+    play_time_ms: Mapped[int] = mapped_column(
+        BigInteger(),
+        server_default="0",
         deferred=True,
+        # `sums_versions`: a grouped game sorts by the total over all its versions.
+        info={"zero_is_unset": True, "sums_versions": True},
     )
 
     rom: Mapped[Rom] = relationship(lazy="joined", back_populates="rom_users")

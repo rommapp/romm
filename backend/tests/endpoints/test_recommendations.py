@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import status
 from fastapi.testclient import TestClient
 from tests.auth_helpers import hide, user_headers
+from tests.factories import make_play_session
 from tests.handler.recommendation.test_builder import make_rom
 
 from handler.database import db_rom_handler
@@ -61,6 +62,41 @@ def test_similar_roms_returns_library_games(
     assert library["metroid_2"].id in returned_ids
     # The source game is never among its own recommendations.
     assert library["metroid"].id not in returned_ids
+
+
+def test_similar_roms_read_sibling_playtimes_in_one_query(
+    client: TestClient,
+    access_token: str,
+    admin_user: User,
+    platform: Platform,
+    executed_statements: list[str],
+):
+    make_rom(
+        platform,
+        "Metroid Prime",
+        igdb_id=5004,
+        genres=["Platform", "Adventure"],
+        franchises=["Metroid"],
+        companies=["Nintendo"],
+    )
+    source = build_library(platform)["metroid"]
+    for name, igdb_id in (("Metroid Fusion", 5002), ("Metroid Prime", 5004)):
+        sibling = make_rom(platform, f"{name} (Japan)", igdb_id=igdb_id)
+        db_rom_handler.add_rom_user(sibling.id, admin_user.id)
+        make_play_session(sibling, admin_user, 4_000)
+    executed_statements.clear()
+
+    body = client.get(
+        f"/api/roms/{source.id}/similar",
+        headers={"Authorization": f"Bearer {access_token}"},
+    ).json()
+
+    assert len(body) == 2
+    for entry in body:
+        rom = entry["rom"]
+        versions = [rom["rom_user"], *rom["sibling_roms"]]
+        assert sum(version["play_time_ms"] for version in versions) == 4_000
+    assert sum("FROM play_sessions" in s for s in executed_statements) == 1
 
 
 def test_similar_roms_are_ordered_by_score(

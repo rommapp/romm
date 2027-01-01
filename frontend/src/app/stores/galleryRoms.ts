@@ -53,6 +53,7 @@ const GALLERY_ORDER_KEYS = [
   "average_rating",
   "hltb_main_story",
   "last_played",
+  "play_time_ms",
 ] as const;
 
 export type GalleryOrderKey = (typeof GALLERY_ORDER_KEYS)[number];
@@ -337,6 +338,16 @@ function filterValuesScope(
     virtualCollectionId: params.virtualCollectionId ?? null,
     smartCollectionId: params.smartCollectionId ?? null,
   };
+}
+
+/** Keep a grouped row's total, which single-ROM responses leave out. */
+function withGroupPlayTime(rom: SimpleRom, cached: SimpleRom): SimpleRom {
+  if (rom.group_play_time_ms != null || cached.group_play_time_ms == null) {
+    return rom;
+  }
+  const added =
+    (rom.rom_user?.play_time_ms ?? 0) - (cached.rom_user?.play_time_ms ?? 0);
+  return { ...rom, group_play_time_ms: cached.group_play_time_ms + added };
 }
 
 export default defineStore("v2GalleryRoms", {
@@ -1036,7 +1047,7 @@ export default defineStore("v2GalleryRoms", {
     update(rom: SimpleRom) {
       for (const [pos, existing] of this.byPosition) {
         if (existing.id === rom.id) {
-          this.byPosition.set(pos, rom);
+          this.byPosition.set(pos, withGroupPlayTime(rom, existing));
           return;
         }
       }

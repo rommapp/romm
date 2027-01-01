@@ -106,6 +106,28 @@ class TestPlaySessionIngest:
         assert data["results"][0]["status"] == "created"
         assert data["results"][0]["id"] is not None
 
+    def test_grouped_list_totals_every_version(
+        self, client, access_token: str, platform: Platform
+    ):
+        headers = {"Authorization": f"Bearer {access_token}"}
+        versions = [make_rom(platform, name, igdb_id=100) for name in ("usa", "japan")]
+        client.post(
+            "/api/play-sessions",
+            json=_ingest(
+                sessions=[
+                    _session(rom_id=rom.id, start_offset_hours=start)
+                    for rom, start in zip(versions, (-3, -1), strict=True)
+                ]
+            ),
+            headers=headers,
+        )
+
+        for grouped, expected in ((True, 2 * 30 * 60 * 1000), (False, None)):
+            items = client.get(
+                f"/api/roms?group_by_meta_id={grouped}", headers=headers
+            ).json()["items"]
+            assert items[0]["group_play_time_ms"] == expected
+
     def test_play_time_reaches_every_rom_response(
         self,
         client,

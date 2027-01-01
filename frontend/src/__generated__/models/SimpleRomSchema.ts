@@ -356,5 +356,9 @@ export type SimpleRomSchema = {
      * An image of where the user left off: the screenshot of the latest save, or else the title screen, or else the first gameplay screenshot. Only set when `last_played` is true.
      */
     screenshot_path?: (string | null);
+    /**
+     * The playtime of every version of the game, in milliseconds. Only set by the gallery list when versions are grouped and one was played.
+     */
+    group_play_time_ms?: (number | null);
 };
 

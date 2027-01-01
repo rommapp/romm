@@ -922,6 +922,16 @@ def get_roms(
         play_times = db_play_session_handler.get_total_play_times(
             request.user.id, item_ids, session=session
         )
+        group_play_times = (
+            db_rom_handler.get_group_play_times(
+                item_ids,
+                request.user.id,
+                visibility=perms.rom_visibility,
+                session=session,
+            )
+            if filters.group_by_meta_id
+            else {}
+        )
         if with_files:
             for item in items:
                 apply_file_stats(item, files_by_rom.get(item.id, []))
@@ -946,6 +956,7 @@ def get_roms(
                 screenshot_path=screenshot_by_rom.get(item.id),
                 has_notes=item.id in rom_ids_with_notes,
                 play_time_ms=play_times.get(item.id, 0),
+                group_play_time_ms=group_play_times.get(item.id),
                 with_provider_metadata=with_provider_metadata,
             )
             for item in items
@@ -1633,14 +1644,26 @@ def get_similar_roms(
 
     visible_rom_or_404(request, db_rom_handler.get_rom_simple(id), id)
 
-    similar = similar_roms(id, limit=limit, permissions=get_permissions(request))
-    play_times = db_play_session_handler.get_total_play_times(
-        request.user.id, [item.rom.id for item in similar]
-    )
+    permissions = get_permissions(request)
+    similar = similar_roms(id, limit=limit, permissions=permissions)
+    rom_ids = [item.rom.id for item in similar]
+    with sync_session.begin() as session:
+        play_times = db_play_session_handler.get_total_play_times(
+            request.user.id, rom_ids, session=session
+        )
+        siblings_by_rom = db_rom_handler.get_siblings_for_roms(
+            rom_ids,
+            user_id=request.user.id,
+            session=session,
+            visibility=permissions.rom_visibility,
+        )
     return [
         SimilarRomSchema(
             rom=SimpleRomSchema.from_orm_with_request(
-                item.rom, request, play_time_ms=play_times.get(item.rom.id, 0)
+                item.rom,
+                request,
+                siblings=siblings_by_rom.get(item.rom.id, []),
+                play_time_ms=play_times.get(item.rom.id, 0),
             ),
             score=item.score,
             reasons=item.reasons,  # type: ignore[arg-type]

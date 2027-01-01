@@ -124,6 +124,45 @@ describe("useRomSync", () => {
     expect(getRoms).not.toHaveBeenCalled();
   });
 
+  it("syncCachedRom keeps a grouped game's total and adds new playtime", () => {
+    const { rom_user } = romFixture();
+    const played = (ms: number) => ({ ...rom_user, play_time_ms: ms });
+    const gallery = seedGallery(
+      namedRom({ group_play_time_ms: 9_000, rom_user: played(2_000) }),
+    );
+    const { syncCachedRom } = useRomSync();
+
+    syncCachedRom(
+      namedRom({ group_play_time_ms: null, rom_user: played(2_000) }),
+    );
+    expect(gallery.getRomAt(3)?.group_play_time_ms).toBe(9_000);
+
+    syncCachedRom(
+      namedRom({ group_play_time_ms: null, rom_user: played(5_000) }),
+    );
+    expect(gallery.getRomAt(3)?.group_play_time_ms).toBe(12_000);
+  });
+
+  it("applyRomWrite leaves a playtime order alone when the total didn't move", () => {
+    const gallery = seedGallery(namedRom({ group_play_time_ms: 9_000 }));
+    gallery.setOrderBy("play_time_ms");
+
+    useRomSync().applyRomWrite(namedRom({ name: "new" }));
+
+    expect(gallery.byPosition.size).toBe(1);
+    expect(getRoms).not.toHaveBeenCalled();
+  });
+
+  it("applyRomWrite compares a grouped game's total playtime", () => {
+    const gallery = seedGallery(namedRom({ group_play_time_ms: 9_000 }));
+    gallery.setOrderBy("play_time_ms");
+
+    useRomSync().applyRomWrite(namedRom({ group_play_time_ms: 12_000 }));
+
+    expect(gallery.byPosition.size).toBe(0);
+    expect(getRoms).toHaveBeenCalled();
+  });
+
   it("applyRomWrite refetches a search ranked by relevance", () => {
     const gallery = seedGallery(namedRom({ name_sort_key: "chrono trigger" }));
     gallery.setOrderBy(null);

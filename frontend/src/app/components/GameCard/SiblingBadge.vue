@@ -16,6 +16,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useUISettings } from "@/app/composables/useUISettings";
 import type { SimpleRom } from "@/app/stores/roms";
+import { formatPlayTimeMs } from "@/app/utils/playTime";
 import { RIcon, RMenu, RMenuItem } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -33,7 +34,7 @@ const props = withDefaults(
   { orientation: "vertical" },
 );
 
-const { t } = useI18n();
+const { locale, t } = useI18n();
 const { groupRoms } = useUISettings();
 
 // Menu-open state: exposed to the parent surface via the
@@ -71,12 +72,17 @@ const versions = computed(() => [
     label: props.rom.fs_name_no_ext,
     current: true,
     main: props.rom.rom_user?.is_main_sibling === true,
+    playtime: formatPlayTimeMs(
+      props.rom.rom_user?.play_time_ms ?? 0,
+      locale.value,
+    ),
   },
   ...siblings.value.map((s) => ({
     id: s.id,
     label: s.fs_name_no_ext,
     current: false,
     main: s.is_main_sibling === true,
+    playtime: formatPlayTimeMs(s.play_time_ms, locale.value),
   })),
 ]);
 
@@ -125,8 +131,12 @@ function stopCard(e: Event) {
       :icon="v.current ? 'mdi-check' : undefined"
       :label="v.label"
     >
-      <template v-if="v.main" #append>
+      <template v-if="v.main || v.playtime" #append>
+        <span v-if="v.playtime" class="sibling-badge__playtime">
+          {{ v.playtime }}
+        </span>
         <RIcon
+          v-if="v.main"
           icon="mdi-bookmark-box"
           size="14"
           class="sibling-badge__main"
@@ -186,6 +196,11 @@ function stopCard(e: Event) {
   text-align: center;
 }
 
+.sibling-badge__playtime {
+  padding-inline-start: var(--r-space-3);
+  color: var(--r-color-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
 .sibling-badge__main {
   color: var(--r-color-brand-accent);
 }

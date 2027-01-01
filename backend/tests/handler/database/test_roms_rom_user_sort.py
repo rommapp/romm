@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from tests.factories import make_play_session, make_rom
 from tests.sql_dialects import MARIADB_DIALECT, POSTGRESQL_DIALECT, compile_sql
 
@@ -572,7 +572,7 @@ class TestGroupedRepresentativeVisibility:
 
 
 class TestPlayTimeSort:
-    """`play_time_ms` is summed from play sessions, not stored on `rom_user`."""
+    """`play_time_ms` on `rom_user` follows the user's play sessions."""
 
     @pytest.fixture
     def played(
@@ -643,6 +643,26 @@ class TestPlayTimeSort:
                 with sync_session.begin() as session:
                     assert list(session.scalars(ids)) == expected
 
+    def test_the_stored_total_follows_added_and_deleted_sessions(
+        self, admin_user: User, played: dict[str, Rom]
+    ):
+        rom_id = played["long"].id
+
+        def stored_total() -> int | None:
+            with sync_session.begin() as session:
+                return session.scalar(
+                    select(RomUser.play_time_ms).filter_by(
+                        rom_id=rom_id, user_id=admin_user.id
+                    )
+                )
+
+        assert stored_total() == 7_000
+        first = db_play_session_handler.get_sessions(admin_user.id, rom_id=rom_id)[0]
+        assert db_play_session_handler.delete_session(
+            first.id, admin_user.id, UNRESTRICTED
+        )
+        assert stored_total() == 7_000 - first.duration_ms
+
     def test_each_user_reads_their_own_total(
         self, admin_user: User, viewer_user: User, played: dict[str, Rom]
     ):
@@ -672,22 +692,107 @@ class TestPlayTimeSort:
             ("asc", ["Tails (USA)", "Sonic (USA)", "Knuckles (USA)"]),
         ],
     )
-    def test_group_sorts_by_its_most_played_sibling(
+    def test_group_sorts_by_the_total_of_its_versions(
         self,
         admin_user: User,
         platform: Platform,
         order_dir: str,
         expected: list[str],
     ):
-        _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        # Neither Sonic was played as long as Tails, but together they were.
+        sonic_us = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
         sonic_jp = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
         tails = _make_rom(platform, "Tails", region="USA", igdb_id=200)
         _make_rom(platform, "Knuckles", region="USA", igdb_id=300)
         _make_rom(platform, "Knuckles", region="Japan", igdb_id=300)
-        for rom, duration_ms in ((sonic_jp, 9_000), (tails, 1_000)):
+        for rom, duration_ms in ((sonic_us, 3_000), (sonic_jp, 4_000), (tails, 5_000)):
             db_rom_handler.add_rom_user(rom.id, admin_user.id)
             make_play_session(rom, admin_user, duration_ms)
 
         assert (
             _grouped_names(admin_user, platform, order_dir, "play_time_ms") == expected
         )
+
+    def test_a_filtered_out_version_still_counts_toward_the_group(
+        self, admin_user: User, viewer_user: User, platform: Platform
+    ):
+        sonic_us = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        sonic_jp = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        tails = _make_rom(platform, "Tails", region="USA", igdb_id=200)
+        for rom, now_playing, duration_ms in (
+            (sonic_us, True, 1_000),
+            (sonic_jp, False, 9_000),
+            (tails, True, 5_000),
+        ):
+            _set_rom_user_fields(rom, admin_user, {"now_playing": now_playing})
+            make_play_session(rom, admin_user, duration_ms)
+        # Another user's sessions don't count toward the caller's total.
+        db_rom_handler.add_rom_user(tails.id, viewer_user.id)
+        make_play_session(tails, viewer_user, 60_000)
+
+        assert _ordered_names(
+            admin_user,
+            "play_time_ms",
+            "desc",
+            attr="fs_name_no_ext",
+            platform_ids=[platform.id],
+            group_by_meta_id=True,
+            statuses=["now_playing"],
+        ) == ["Sonic (USA)", "Tails (USA)"]
+
+    def test_siblings_carry_the_callers_playtime(
+        self, admin_user: User, viewer_user: User, platform: Platform
+    ):
+        sonic_us = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        sonic_jp = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        db_rom_handler.add_rom_user(sonic_jp.id, admin_user.id)
+        make_play_session(sonic_jp, admin_user, 4_000)
+
+        for user, expected in ((admin_user, 4_000), (viewer_user, 0)):
+            with sync_session.begin() as session:
+                buckets = db_rom_handler.get_siblings_for_roms(
+                    [sonic_us.id], user_id=user.id, session=session
+                )
+                assert [play_time for *_, play_time in buckets[sonic_us.id]] == [
+                    expected
+                ]
+
+    def test_a_version_the_caller_may_not_see_is_never_counted(
+        self, admin_user: User, platform: Platform
+    ):
+        sonic = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        blocked = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        tails = _make_rom(platform, "Tails", region="USA", igdb_id=200)
+        for rom, duration_ms in ((sonic, 1_000), (blocked, 9_000), (tails, 5_000)):
+            db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+        visibility = RomVisibilityFilter(hidden_rom_ids=frozenset({blocked.id}))
+
+        assert _ordered_names(
+            admin_user,
+            "play_time_ms",
+            "desc",
+            attr="fs_name_no_ext",
+            platform_ids=[platform.id],
+            group_by_meta_id=True,
+            visibility=visibility,
+        ) == ["Tails (USA)", "Sonic (USA)"]
+        assert db_rom_handler.get_group_play_times(
+            [sonic.id], admin_user.id, visibility=visibility
+        ) == {sonic.id: 1_000}
+
+    def test_a_version_the_caller_hid_still_counts(
+        self, admin_user: User, platform: Platform
+    ):
+        sonic = _make_rom(platform, "Sonic", region="USA", igdb_id=100)
+        hidden = _make_rom(platform, "Sonic", region="Japan", igdb_id=100)
+        for rom, duration_ms in ((sonic, 1_000), (hidden, 9_000)):
+            db_rom_handler.add_rom_user(rom.id, admin_user.id)
+            make_play_session(rom, admin_user, duration_ms)
+        rom_user = db_rom_handler.get_rom_user(rom_id=hidden.id, user_id=admin_user.id)
+        assert rom_user is not None
+        db_rom_handler.update_rom_user(rom_user.id, {"hidden": True})
+
+        assert db_rom_handler.get_group_play_times(
+            [sonic.id], admin_user.id, visibility=UNRESTRICTED
+        ) == {sonic.id: 10_000}

@@ -39,7 +39,7 @@ describe("describeAuditEvent", () => {
 
     expect(short.title).toBe("Played Metroid");
     expect(short.detail).toBe("45m");
-    expect(long.detail).toBe("2.5h");
+    expect(long.detail).toBe("2h 30m");
   });
 
   it("lists what an edit changed and the rename", () => {
