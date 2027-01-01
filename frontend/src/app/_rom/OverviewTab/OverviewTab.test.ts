@@ -2,6 +2,7 @@ import { shallowMount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import type { RelatedGame, SimilarRomSchema } from "@/__generated__";
+import { SIBLING } from "@/app/components/Gallery/listRowFixture";
 import type { MediaShelfItem } from "@/app/components/GameDetails/MediaShelf.vue";
 import { detailedRomFixture, romFixture } from "@/app/utils/rom.fixtures";
 import OverviewTab from "./OverviewTab.vue";
@@ -126,6 +127,22 @@ describe("OverviewTab fact rows", () => {
 
   it("hides the version row when there is none", () => {
     expect(mount().text()).not.toContain("rom.version");
+  });
+
+  it.each([
+    [7_200_000, "2h"],
+    [0, null],
+  ])("shows only this version's playtime: %i ms", (ms, expected) => {
+    const { rom_user } = detailedRomFixture();
+    const rom = detailedRomFixture({
+      rom_user: { ...rom_user, play_time_ms: ms },
+      sibling_roms: [{ ...SIBLING, play_time_ms: 10_800_000 }],
+    });
+    const row = mount({ rom })
+      .findAll(".overview-tab__row")
+      .find((r) => r.text().includes("settings.playtime-header"));
+
+    expect(row?.find(".overview-tab__field").text() ?? null).toBe(expected);
   });
 
   it.each([1, 2])("passes a count of %i to the collections label", (count) => {
