@@ -15,7 +15,9 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import PlaytimeBreakdown from "@/app/components/Gallery/PlaytimeBreakdown.vue";
+import PlaytimeBreakdown, {
+  type VersionPlaytime,
+} from "@/app/components/Gallery/PlaytimeBreakdown.vue";
 import ProviderBadges from "@/app/components/Gallery/ProviderBadges.vue";
 import GameActionButton from "@/app/components/GameActions/GameActionButton.vue";
 import GameCard from "@/app/components/GameCard/GameCard.vue";
@@ -285,7 +287,7 @@ function lengthValue(item: SimpleRom): string {
 
 /** Each version of a grouped game with the user's playtime, for the cell's
  *  tooltip. Empty for an unplayed game or a single version. */
-const versionPlaytimes = computed(() => {
+const versionPlaytimes = computed<VersionPlaytime[]>(() => {
   const item = rom.value;
   // Scan events leave `sibling_roms` out.
   const siblings = item?.sibling_roms ?? [];

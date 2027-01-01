@@ -1388,8 +1388,8 @@ class DBRomsHandler(DBBaseHandler):
         Joins sibling_roms → roms (only the columns SiblingRomSchema needs) and
         left-joins rom_user for the requesting user, so the per-user values are
         resolved without hydrating the wide roms table or its JSON metadata on
-        every page. Siblings hidden from the caller
-        (their platform or the sibling itself) are excluded.
+        every page. Siblings hidden from the caller (their platform or the
+        sibling itself) are excluded.
         """
         if not rom_ids:
             return {}
@@ -2215,7 +2215,7 @@ class DBRomsHandler(DBBaseHandler):
         if filters.group_by_meta_id:
             if sort_key is None:
                 sort_key = _resolve_gallery_sort_key(order_by, user_id)
-            # A group sorts by its best sibling's key; only rom_user keys
+            # A group sorts by its siblings' best or total key; only rom_user keys
             # aggregate, since a roms-side key would leave the covering index.
             aggregates_sort_key = sort_key.source == "rom_user" and isinstance(
                 sort_key.column.type, _GROUP_SORT_AGGREGATE_TYPES

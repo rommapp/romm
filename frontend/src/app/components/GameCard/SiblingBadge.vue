@@ -16,8 +16,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useUISettings } from "@/app/composables/useUISettings";
 import type { SimpleRom } from "@/app/stores/roms";
-import { toBrowserLocale } from "@/app/utils";
-import { formatPlaytime } from "@/app/utils/time";
+import { formatPlayTimeMs } from "@/app/utils/playTime";
 import { RIcon, RMenu, RMenuItem } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
@@ -66,28 +65,26 @@ const tooltipText = computed(() =>
 // looking at" before the alternates. `main` flags the user-marked
 // default version: read off `rom_user` for this rom and off the
 // per-sibling `is_main_sibling` field for the rest (the backend
-// resolves it from the request user's RomUser). `playtime` is null for a
-// version the user has not played.
+// resolves it from the request user's RomUser).
 const versions = computed(() => [
   {
     id: props.rom.id,
     label: props.rom.fs_name_no_ext,
     current: true,
     main: props.rom.rom_user?.is_main_sibling === true,
-    playtime: playtimeOf(props.rom.rom_user?.play_time_ms),
+    playtime: formatPlayTimeMs(
+      props.rom.rom_user?.play_time_ms ?? 0,
+      locale.value,
+    ),
   },
   ...siblings.value.map((s) => ({
     id: s.id,
     label: s.fs_name_no_ext,
     current: false,
     main: s.is_main_sibling === true,
-    playtime: playtimeOf(s.play_time_ms),
+    playtime: formatPlayTimeMs(s.play_time_ms, locale.value),
   })),
 ]);
-
-function playtimeOf(ms: number | undefined): string | null {
-  return formatPlaytime((ms ?? 0) / 1000, toBrowserLocale(locale.value));
-}
 
 const mainTooltip = computed(() => t("rom.default-version"));
 
