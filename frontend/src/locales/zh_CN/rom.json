@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam 应用 ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "发行商",
+  "qr-converting": "正在转换为 {format}。准备就绪后将显示二维码。",
   "qr-scan-to-download": "扫码下载",
   "rating": "评分",
   "ratings-label": "评分",

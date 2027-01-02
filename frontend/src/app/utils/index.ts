@@ -741,8 +741,18 @@ export function getI18nKeyForStatus(status: PlayingStatus): string | null {
   return romStatusMap[status]?.i18nKey ?? null;
 }
 
+/** Whether the ROM carries the formats it can be downloaded as, which gallery ROMs don't. */
+export function isDetailedRom(rom: SimpleRom): rom is DetailedRom {
+  return "download_formats" in rom;
+}
+
+/** Whether the ROM is a single 3DS cartridge image, which installs only once converted to CIA. */
+export function is3DSCartridgeImage(rom: SimpleRom): boolean {
+  return !rom.has_multiple_files && /\.(3ds|cci)$/i.test(rom.fs_name);
+}
+
 export function isNintendoDSFile(rom: SimpleRom): boolean {
-  return ["cia", "nds", "3ds", "dsi"].includes(rom.fs_extension.toLowerCase());
+  return ["cia", "nds", "dsi"].includes(rom.fs_extension.toLowerCase());
 }
 
 export function getNintendoDSFiles(
@@ -758,14 +768,14 @@ export function getNintendoDSFiles(
     return (
       fileName.endsWith(".cia") ||
       fileName.endsWith(".nds") ||
-      fileName.endsWith(".3ds") ||
       fileName.endsWith(".dsi")
     );
   });
 }
 
 /**
- * Check if a ROM is a valid NDS/3DS/DSi game.
+ * Check if a ROM is an NDS/3DS/DSi game that installs as it is stored,
+ * which a .3ds or .cci doesn't (see `is3DSCartridgeImage`).
  *
  * Accepts both SimpleRom (gallery cards) and DetailedRom (detail view).
  * With SimpleRom the inner-file check is skipped, only the root

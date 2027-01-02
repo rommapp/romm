@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam 앱 ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "배급사",
+  "qr-converting": "{format}(으)로 변환 중입니다. 준비되면 QR 코드가 표시됩니다.",
   "qr-scan-to-download": "스캔하여 다운로드",
   "rating": "평가",
   "ratings-label": "평가",

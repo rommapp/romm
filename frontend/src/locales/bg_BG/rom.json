@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam ID на приложението",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "Издател | Издатели",
+  "qr-converting": "Конвертиране в {format}. QR кодът се показва, когато е готово.",
   "qr-scan-to-download": "Сканирай, за да свалиш",
   "rating": "Оценка",
   "ratings-label": "Оценки",

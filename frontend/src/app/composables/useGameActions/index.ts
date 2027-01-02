@@ -15,10 +15,12 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import { useUISettings } from "@/app/composables/useUISettings";
 import { useViewTransition } from "@/app/composables/useViewTransition";
 import storeFormatConversions from "@/app/islands/conversion/store";
+import { waitForFormatDownload } from "@/app/islands/conversion/utils/waitForFormatDownload";
 import { confirmJoinStream } from "@/app/islands/streaming/composables/useJoinStreamConfirm";
 import { useStreamingStore } from "@/app/islands/streaming/store";
 import romApi from "@/app/services/api/rom";
 import storeAuth from "@/app/stores/auth";
+import storeConfig from "@/app/stores/config";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import storeRoms from "@/app/stores/roms";
 import type { DetailedRom, SimpleRom } from "@/app/stores/roms";
@@ -28,6 +30,8 @@ import {
   getDownloadLink,
   getDownloadPath,
   getSoleRomFile,
+  is3DSCartridgeImage,
+  isDetailedRom,
   isNintendoDSRom,
 } from "@/app/utils";
 import { playerPath, type PlayerSlug } from "@/app/utils/playerPath";
@@ -45,11 +49,11 @@ export interface GameActionsOptions {
 /** Which player a launch is asking for. "auto" lets availability decide. */
 export type PlayTarget = "auto" | "local" | "stream";
 
-// A conversion can take a while on large discs; stop polling after about an hour.
-const FORMAT_POLL_SECONDS = 30;
-const FORMAT_POLL_LIMIT = 120;
 // Shared across menus so a second click doesn't start another poll and download.
 const pendingFormatDownloads = new Set<string>();
+
+// The backend's id for the shared KIOSK_MODE visitor.
+const KIOSK_USER_ID = -1;
 
 // Validate flashpoint game IDs are UUIDs
 const FLASHPOINT_ID_RE =
@@ -75,6 +79,7 @@ export function useGameActions(
   const { syncCachedRom, refreshAfterUserStateChange, refreshIfOrderedBy } =
     useRomSync();
   const auth = storeAuth();
+  const configStore = storeConfig();
   const heartbeat = storeHeartbeat();
   const canCreateCollection = useCan("collection.create");
   const canEditCollection = useCan("collection.edit");
@@ -288,9 +293,24 @@ export function useGameActions(
     () => canCreateCollection.value || canEditCollection.value,
   );
 
+  // Gallery roms don't list their formats, so the conversion settings decide there.
+  const canServeCia = computed(() => {
+    const rom = getRom();
+    if (!rom || !heartbeat.value.CONVERTO.ENABLED) return false;
+    if (isDetailedRom(rom)) return downloadFormats.value.includes("cia");
+    return (
+      rom.platform_slug === "3ds" &&
+      is3DSCartridgeImage(rom) &&
+      configStore.config.CONVERTO.download_conversion_enabled &&
+      auth.user?.id !== KIOSK_USER_ID
+    );
+  });
+
   const canShareQR = computed(() => {
     const rom = getRom();
-    return Boolean(rom && rom.has_file_on_disk && isNintendoDSRom(rom));
+    return Boolean(
+      rom?.has_file_on_disk && (isNintendoDSRom(rom) || canServeCia.value),
+    );
   });
 
   const canInstallOnDevice = computed(() => {
@@ -454,23 +474,18 @@ export function useGameActions(
     pendingFormatDownloads.add(href);
     const formatConversions = storeFormatConversions();
     try {
-      let probe = await romApi.probeFormatDownload(href);
-      if (probe.status === 202) {
-        snackbar.info(t("rom.download-as-preparing", { format: label }));
-        formatConversions.add({
-          href,
-          romId: rom.id,
-          romName: rom.name ?? rom.fs_name,
-          format: label,
-        });
-      }
-      let polls = 0;
-      while (probe.status === 202 && polls++ < FORMAT_POLL_LIMIT) {
-        const seconds = probe.retryAfterSeconds ?? FORMAT_POLL_SECONDS;
-        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        probe = await romApi.probeFormatDownload(href);
-      }
-      if (probe.status === 200 || probe.status === 206) {
+      const ready = await waitForFormatDownload(href, {
+        onConverting: () => {
+          snackbar.info(t("rom.download-as-preparing", { format: label }));
+          formatConversions.add({
+            href,
+            romId: rom.id,
+            romName: rom.name ?? rom.fs_name,
+            format: label,
+          });
+        },
+      });
+      if (ready) {
         await romApi.downloadRom({ rom, fileIDs: [file.id], format });
         return;
       }

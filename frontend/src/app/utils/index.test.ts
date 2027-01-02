@@ -10,6 +10,7 @@ import {
   isArcadeSystem,
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
+  is3DSCartridgeImage,
   isJsDosEmulationSupported,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
@@ -267,6 +268,19 @@ describe("arcade platforms", () => {
     expect(isArcadeSystem("naomi")).toBe(true);
     expect(isArcadeSystem("model2")).toBe(true);
     expect(isArcadeSystem("snes")).toBe(false);
+  });
+});
+
+describe("is3DSCartridgeImage", () => {
+  it.each(["Game.3ds", "Game.CCI", "Game.decrypted.cci"])(
+    "recognizes %s",
+    (name) => {
+      expect(is3DSCartridgeImage(romFixture({ fs_name: name }))).toBe(true);
+    },
+  );
+
+  it.each(["Game.cia", "Game.zip", "Game cci"])("rejects %s", (name) => {
+    expect(is3DSCartridgeImage(romFixture({ fs_name: name }))).toBe(false);
   });
 });
 

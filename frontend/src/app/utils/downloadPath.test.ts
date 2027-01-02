@@ -186,3 +186,16 @@ describe("getDownloadPath format", () => {
     );
   });
 });
+
+describe("getDownloadLink format", () => {
+  it("adds the requested format to the query", () => {
+    const rom = romFixture({
+      id: 3,
+      fs_name: "game.cci",
+      files: [romFileFixture({ id: 7, file_name: "game.cci" })],
+    });
+    expect(getDownloadLink({ rom, fileIDs: [7], format: "cia" })).toBe(
+      `${window.location.origin}/api/roms/3/content/game.cci?file_ids=7&format=cia`,
+    );
+  });
+});

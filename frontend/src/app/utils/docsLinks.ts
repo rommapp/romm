@@ -57,6 +57,7 @@ export const DOCS_PATHS = {
   "game-files": "getting-started/folder-structure/#multi-file-games",
   "gamelist-export": "reference/exports/#gamelistxml-es-debatoceraretrobat",
   "home-widgets": "using/home-widgets/",
+  "install-3ds-qr": "using/downloads/#nintendo-3ds-direct-install",
   "install-on-device": "using/devices/#install-on-device",
   jukebox: "using/jukebox/#playback",
   "language-priority": "reference/configuration-file/#scanprioritylanguage",
