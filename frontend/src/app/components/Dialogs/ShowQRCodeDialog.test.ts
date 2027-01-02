@@ -262,6 +262,35 @@ describe("ShowQRCodeDialog", () => {
     );
   });
 
+  it.each(["3ds", "cci"])(
+    "links the .cia in a folder named like a .%s",
+    async (extension) => {
+      const { wrapper, emitter } = mountDialog();
+
+      emitter.emit(
+        "showQRCodeDialog",
+        detailedRomFixture({
+          id: 1,
+          platform_slug: "3ds",
+          fs_name: `Game.${extension}`,
+          fs_extension: extension,
+          has_file_on_disk: true,
+          has_simple_single_file: false,
+          has_nested_single_file: true,
+          files: [romFileFixture({ id: 8, file_name: "Game.cia" })],
+          download_formats: ["cci", "z3ds"],
+        }),
+      );
+      await flushPromises();
+      releaseQR();
+      await flushPromises();
+
+      expect(wrapper.get(".r-qr__code").attributes("src")).toBe(
+        `qr:${window.location.origin}/api/roms/1/content/Game.cia?file_ids=8`,
+      );
+    },
+  );
+
   it("loads the details again when the first request failed", async () => {
     getRom
       .mockRejectedValueOnce(new Error("offline"))

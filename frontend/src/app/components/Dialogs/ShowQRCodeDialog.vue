@@ -87,7 +87,11 @@ async function load(target: SimpleRom) {
         return;
       }
       downloadLink.value = getDownloadLink(download);
-    } else if (is3DSCartridgeImage(source)) {
+    } else if (
+      is3DSCartridgeImage(source) &&
+      // A folder can be named like a cartridge image and hold a .cia.
+      !getNintendoDSFiles(source).length
+    ) {
       status.value = "error";
       return;
     } else {
