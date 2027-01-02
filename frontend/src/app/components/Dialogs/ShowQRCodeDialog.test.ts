@@ -193,7 +193,11 @@ describe("ShowQRCodeDialog", () => {
     });
     const { wrapper, emitter } = mountDialog();
 
-    emitter.emit("showQRCodeDialog", { ...galleryCci(), fs_extension: "3ds" });
+    emitter.emit("showQRCodeDialog", {
+      ...galleryCci(),
+      fs_name: "Game.3ds",
+      fs_extension: "3ds",
+    });
     await flushPromises();
     releaseQR();
     await flushPromises();
@@ -202,7 +206,7 @@ describe("ShowQRCodeDialog", () => {
   });
 
   it.each(["3ds", "cci"])(
-    "shows a gallery .%s rom's raw link when its details list no CIA",
+    "shows the error for a gallery .%s rom when its details list no CIA",
     async (extension) => {
       const details = {
         ...cciRom(),
@@ -215,18 +219,48 @@ describe("ShowQRCodeDialog", () => {
 
       emitter.emit("showQRCodeDialog", {
         ...galleryCci(),
+        fs_name: `Game.${extension}`,
         fs_extension: extension,
       });
       await flushPromises();
       releaseQR();
       await flushPromises();
 
-      expect(wrapper.get(".r-qr__code").attributes("src")).toBe(
-        `qr:${window.location.origin}/api/roms/1/content/Game.${extension}`,
+      expect(wrapper.find(".r-qr__code").exists()).toBe(false);
+      expect(wrapper.get(".r-qr__error").text()).toContain(
+        "rom.download-as-unavailable",
       );
+      expect(toDataURL).not.toHaveBeenCalled();
       expect(probeFormatDownload).not.toHaveBeenCalled();
     },
   );
+
+  it("links a folder's .cia, not the .3ds beside it", async () => {
+    const { wrapper, emitter } = mountDialog();
+
+    emitter.emit(
+      "showQRCodeDialog",
+      detailedRomFixture({
+        id: 1,
+        platform_slug: "3ds",
+        fs_name: "Game",
+        fs_extension: "",
+        has_file_on_disk: true,
+        files: [
+          romFileFixture({ id: 7, file_name: "Game.3ds" }),
+          romFileFixture({ id: 8, file_name: "Update.cia" }),
+        ],
+        download_formats: [],
+      }),
+    );
+    await flushPromises();
+    releaseQR();
+    await flushPromises();
+
+    expect(wrapper.get(".r-qr__code").attributes("src")).toContain(
+      "file_ids=8",
+    );
+  });
 
   it("loads the details again when the first request failed", async () => {
     getRom

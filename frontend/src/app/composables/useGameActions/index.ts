@@ -20,6 +20,7 @@ import { confirmJoinStream } from "@/app/islands/streaming/composables/useJoinSt
 import { useStreamingStore } from "@/app/islands/streaming/store";
 import romApi from "@/app/services/api/rom";
 import storeAuth from "@/app/stores/auth";
+import storeConfig from "@/app/stores/config";
 import storeHeartbeat from "@/app/stores/heartbeat";
 import storeRoms from "@/app/stores/roms";
 import type { DetailedRom, SimpleRom } from "@/app/stores/roms";
@@ -29,6 +30,8 @@ import {
   getDownloadLink,
   getDownloadPath,
   getSoleRomFile,
+  is3DSCartridgeImage,
+  isDetailedRom,
   isNintendoDSRom,
 } from "@/app/utils";
 import { playerPath, type PlayerSlug } from "@/app/utils/playerPath";
@@ -48,6 +51,9 @@ export type PlayTarget = "auto" | "local" | "stream";
 
 // Shared across menus so a second click doesn't start another poll and download.
 const pendingFormatDownloads = new Set<string>();
+
+// The backend's id for the shared KIOSK_MODE visitor.
+const KIOSK_USER_ID = -1;
 
 // Validate flashpoint game IDs are UUIDs
 const FLASHPOINT_ID_RE =
@@ -73,6 +79,7 @@ export function useGameActions(
   const { syncCachedRom, refreshAfterUserStateChange, refreshIfOrderedBy } =
     useRomSync();
   const auth = storeAuth();
+  const configStore = storeConfig();
   const heartbeat = storeHeartbeat();
   const canCreateCollection = useCan("collection.create");
   const canEditCollection = useCan("collection.edit");
@@ -286,11 +293,23 @@ export function useGameActions(
     () => canCreateCollection.value || canEditCollection.value,
   );
 
+  // Gallery roms don't list their formats, so the conversion settings decide there.
+  const canServeCia = computed(() => {
+    const rom = getRom();
+    if (!rom || !heartbeat.value.CONVERTO.ENABLED) return false;
+    if (isDetailedRom(rom)) return downloadFormats.value.includes("cia");
+    return (
+      rom.platform_slug === "3ds" &&
+      is3DSCartridgeImage(rom) &&
+      configStore.config.CONVERTO.download_conversion_enabled &&
+      auth.user?.id !== KIOSK_USER_ID
+    );
+  });
+
   const canShareQR = computed(() => {
     const rom = getRom();
     return Boolean(
-      rom?.has_file_on_disk &&
-      (isNintendoDSRom(rom) || downloadFormats.value.includes("cia")),
+      rom?.has_file_on_disk && (isNintendoDSRom(rom) || canServeCia.value),
     );
   });
 

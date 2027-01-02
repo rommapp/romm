@@ -10,8 +10,8 @@ import {
   isArcadeSystem,
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
+  is3DSCartridgeImage,
   isJsDosEmulationSupported,
-  isNintendoDSRom,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
   isPico8Rom,
@@ -271,14 +271,16 @@ describe("arcade platforms", () => {
   });
 });
 
-describe("isNintendoDSRom", () => {
-  it("accepts a 3DS .cci the way it accepts a .3ds", () => {
-    const rom = romFixture({
-      platform_slug: "3ds",
-      fs_name: "Game.cci",
-      fs_extension: "cci",
-    });
-    expect(isNintendoDSRom(rom)).toBe(true);
+describe("is3DSCartridgeImage", () => {
+  it.each(["Game.3ds", "Game.CCI", "Game.decrypted.cci"])(
+    "recognizes %s",
+    (name) => {
+      expect(is3DSCartridgeImage(romFixture({ fs_name: name }))).toBe(true);
+    },
+  );
+
+  it.each(["Game.cia", "Game.zip", "Game cci"])("rejects %s", (name) => {
+    expect(is3DSCartridgeImage(romFixture({ fs_name: name }))).toBe(false);
   });
 });
 

@@ -62,16 +62,24 @@ vi.mock("@/app/services/api/rom", () => ({
 }));
 
 const authScopes: string[] = [];
+const authUser = { value: { id: 1 } };
 const deviceInstall = {
   ENABLED: true,
   EXCLUDED_PLATFORM_SLUGS: ["win"] as string[],
 };
+const converto = { ENABLED: true };
+const convertoConfig = { download_conversion_enabled: true };
 
 vi.mock("@/app/stores/auth", () => ({
-  default: () => ({ scopes: authScopes }),
+  default: () => ({ scopes: authScopes, user: authUser.value }),
+}));
+vi.mock("@/app/stores/config", () => ({
+  default: () => ({ config: { CONVERTO: convertoConfig } }),
 }));
 vi.mock("@/app/stores/heartbeat", () => ({
-  default: () => ({ value: { DEVICE_INSTALL: deviceInstall } }),
+  default: () => ({
+    value: { CONVERTO: converto, DEVICE_INSTALL: deviceInstall },
+  }),
 }));
 vi.mock("@/app/stores/roms", () => ({
   default: () => ({ update: vi.fn(), removeFromContinuePlaying: vi.fn() }),
@@ -90,17 +98,17 @@ vi.mock("@/app/islands/streaming/store", () => ({
     fetchJoinableSessions: vi.fn(),
   }),
 }));
-vi.mock("@/app/utils", async () => {
-  const actual = await vi.importActual<
-    typeof import("@/app/utils/downloadPath")
-  >("@/app/utils/downloadPath");
+vi.mock("@/app/utils", async (importOriginal) => {
+  const utils = await importOriginal<typeof import("@/app/utils")>();
   return {
     getDownloadLink: vi.fn(
       () => "http://romm.local/api/roms/1/content/game.zip",
     ),
     getDownloadPath: vi.fn(() => "/api/roms/1/content/game.chd?format=iso"),
-    getSoleRomFile: actual.getSoleRomFile,
-    isNintendoDSRom: () => false,
+    getSoleRomFile: utils.getSoleRomFile,
+    is3DSCartridgeImage: utils.is3DSCartridgeImage,
+    isDetailedRom: utils.isDetailedRom,
+    isNintendoDSRom: utils.isNintendoDSRom,
   };
 });
 vi.mock("@/app/composables/useCan", () => ({
@@ -934,6 +942,36 @@ describe("useGameActions.copyDownloadLink", () => {
 });
 
 describe("useGameActions.canShareQR", () => {
+  beforeEach(() => {
+    authUser.value = { id: 1 };
+    converto.ENABLED = true;
+    convertoConfig.download_conversion_enabled = true;
+  });
+
+  function galleryRom(extension: string, platformSlug = "3ds"): SimpleRom {
+    return romFixture({
+      platform_slug: platformSlug,
+      fs_name: `Game.${extension}`,
+      fs_extension: extension,
+      has_file_on_disk: true,
+    });
+  }
+
+  function detailedRom(
+    extension: string,
+    downloadFormats: string[],
+  ): DetailedRom {
+    return detailedRomFixture({
+      ...galleryRom(extension),
+      files: [romFileFixture({ id: 7, file_name: `Game.${extension}` })],
+      download_formats: downloadFormats,
+    });
+  }
+
+  function shownFor(rom: SimpleRom): boolean {
+    return useGameActions(() => rom).canShareQR.value;
+  }
+
   function zippedThreeDs(
     downloadFormats: string[],
     hasFileOnDisk = true,
@@ -962,4 +1000,90 @@ describe("useGameActions.canShareQR", () => {
     const rom = zippedThreeDs(["cia", "z3ds"], false);
     expect(useGameActions(() => rom).canShareQR.value).toBe(false);
   });
+
+  it.each(["3ds", "cci", "CCI"])(
+    "follows the listed formats for a detailed .%s",
+    (extension) => {
+      expect(shownFor(detailedRom(extension, ["cia", "z3ds"]))).toBe(true);
+      expect(shownFor(detailedRom(extension, []))).toBe(false);
+    },
+  );
+
+  it.each(["3ds", "cci"])(
+    "hides it for a detailed .%s while rom-converto is unavailable",
+    (extension) => {
+      converto.ENABLED = false;
+      expect(shownFor(detailedRom(extension, ["cia", "z3ds"]))).toBe(false);
+    },
+  );
+
+  it.each(["3ds", "cci", "CCI", "decrypted.cci"])(
+    "offers it for a gallery .%s while conversion is set up",
+    (extension) => {
+      expect(shownFor(galleryRom(extension))).toBe(true);
+    },
+  );
+
+  it.each(["3ds", "cci"])(
+    "hides it for a gallery .%s while conversion is off",
+    (extension) => {
+      converto.ENABLED = false;
+      expect(shownFor(galleryRom(extension))).toBe(false);
+
+      converto.ENABLED = true;
+      convertoConfig.download_conversion_enabled = false;
+      expect(shownFor(galleryRom(extension))).toBe(false);
+    },
+  );
+
+  it("hides it for a gallery .cci from a kiosk visitor, who can't convert", () => {
+    authUser.value = { id: -1 };
+    expect(shownFor(galleryRom("cci"))).toBe(false);
+  });
+
+  it("hides it for a gallery .3ds on a platform without conversions", () => {
+    expect(shownFor(galleryRom("3ds", "new-nintendo-3ds"))).toBe(false);
+  });
+
+  it("hides it for a gallery folder named like a cartridge image", () => {
+    const folder = { ...galleryRom("3ds"), has_multiple_files: true };
+    expect(shownFor(folder)).toBe(false);
+  });
+
+  it("keeps it for a folder named like a cartridge image that holds a .cia", () => {
+    const rom = {
+      ...detailedRom("3ds", []),
+      has_multiple_files: true,
+      files: [
+        romFileFixture({ id: 7, file_name: "Game.3ds" }),
+        romFileFixture({ id: 8, file_name: "Update.cia" }),
+      ],
+    };
+    expect(shownFor(rom)).toBe(true);
+  });
+
+  it("hides it for a folder that only holds a .3ds", () => {
+    const rom = detailedRomFixture({
+      platform_slug: "3ds",
+      fs_name: "Game",
+      fs_extension: "",
+      has_file_on_disk: true,
+      files: [
+        romFileFixture({ id: 7, file_name: "Game.3ds" }),
+        romFileFixture({ id: 8, file_name: "manual.pdf" }),
+      ],
+      download_formats: [],
+    });
+    expect(shownFor(rom)).toBe(false);
+  });
+
+  it.each(["cia", "nds", "dsi"])(
+    "keeps it for a .%s, which needs no conversion",
+    (extension) => {
+      converto.ENABLED = false;
+      convertoConfig.download_conversion_enabled = false;
+      expect(shownFor(galleryRom(extension))).toBe(true);
+      expect(shownFor(detailedRom(extension, []))).toBe(true);
+    },
+  );
 });

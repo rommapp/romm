@@ -8,23 +8,21 @@ import DocsLink from "@/app/components/shared/DocsLink.vue";
 import { useEmitterEvent } from "@/app/composables/useEmitterEvent";
 import { waitForFormatDownload } from "@/app/islands/conversion/utils/waitForFormatDownload";
 import romApi from "@/app/services/api/rom";
-import type { DetailedRom, SimpleRom } from "@/app/stores/roms";
+import type { SimpleRom } from "@/app/stores/roms";
 import { colorCanvas, colorOverlay } from "@/app/tokens";
 import {
   getNintendoDSFiles,
   getDownloadLink,
   getDownloadPath,
   getSoleRomFile,
+  is3DSCartridgeImage,
+  isDetailedRom,
   isNintendoDSFile,
 } from "@/app/utils";
 import { errorMessage } from "@/app/utils/errorMessage";
 import { RButton, RDialog, REmptyState, RSpinner } from "@/lib";
 
 defineOptions({ inheritAttrs: false });
-
-// Gallery roms come without `download_formats`. Of the extensions that get a
-// QR code there, only these can convert to CIA, so only they are looked up.
-const CIA_SOURCE_EXTENSIONS = ["3ds", "cci"];
 
 const { t } = useI18n();
 const show = ref(false);
@@ -47,10 +45,6 @@ const qrCode = useQRCode(downloadLink, {
 // the next ROM never briefly shows the last ROM's code.
 watch(downloadLink, () => (qrCode.value = ""));
 
-function isDetailedRom(target: SimpleRom): target is DetailedRom {
-  return "download_formats" in target;
-}
-
 function getRawLink(target: SimpleRom): string {
   const isNDSFile = isNintendoDSFile(target);
   const [dsFile] = getNintendoDSFiles(target);
@@ -68,10 +62,8 @@ async function load(target: SimpleRom) {
   errorHint.value = undefined;
   try {
     let source = target;
-    if (
-      !isDetailedRom(target) &&
-      CIA_SOURCE_EXTENSIONS.includes(target.fs_extension.toLowerCase())
-    ) {
+    // Gallery roms come without `download_formats`.
+    if (!isDetailedRom(target) && is3DSCartridgeImage(target)) {
       const { data } = await romApi.getRom({ romId: target.id });
       if (signal.aborted) return;
       source = data;
@@ -95,6 +87,9 @@ async function load(target: SimpleRom) {
         return;
       }
       downloadLink.value = getDownloadLink(download);
+    } else if (is3DSCartridgeImage(source)) {
+      status.value = "error";
+      return;
     } else {
       downloadLink.value = getRawLink(source);
     }
