@@ -378,6 +378,7 @@
   "provider-steam-id": "ІД програми Steam",
   "provider-steamgriddb-id": "ІД SteamGridDB",
   "publishers": "Видавець | Видавці",
+  "qr-converting": "Перетворення на {format}. QR-код з'явиться, щойно файл буде готовий.",
   "qr-scan-to-download": "Скануйте, щоб завантажити",
   "rating": "Оцінка",
   "ratings-label": "Оцінки",

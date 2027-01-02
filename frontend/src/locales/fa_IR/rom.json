@@ -378,6 +378,7 @@
   "provider-steam-id": "شناسه برنامه Steam",
   "provider-steamgriddb-id": "شناسه SteamGridDB",
   "publishers": "ناشر | ناشران",
+  "qr-converting": "در حال تبدیل به {format}. کد QR پس از آماده شدن نمایش داده می‌شود.",
   "qr-scan-to-download": "برای دانلود اسکن کنید",
   "rating": "امتیاز",
   "ratings-label": "امتیازها",

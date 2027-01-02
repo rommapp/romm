@@ -378,6 +378,7 @@
   "provider-steam-id": "ID aplikace Steam",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "Vydavatel | Vydavatelé",
+  "qr-converting": "Převádí se do {format}. QR kód se zobrazí, až bude připraveno.",
   "qr-scan-to-download": "Naskenujte pro stažení",
   "rating": "Hodnocení",
   "ratings-label": "Hodnocení",

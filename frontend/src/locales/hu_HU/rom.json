@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam alkalmazásazonosító",
   "provider-steamgriddb-id": "SteamGridDB azonosító",
   "publishers": "Kiadó | Kiadók",
+  "qr-converting": "Átalakítás {format} formátumra. A QR-kód akkor jelenik meg, amikor elkészül.",
   "qr-scan-to-download": "Olvasd be a letöltéshez",
   "rating": "Értékelés",
   "ratings-label": "Értékelések",

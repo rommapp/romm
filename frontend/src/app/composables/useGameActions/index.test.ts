@@ -932,3 +932,34 @@ describe("useGameActions.copyDownloadLink", () => {
     );
   });
 });
+
+describe("useGameActions.canShareQR", () => {
+  function zippedThreeDs(
+    downloadFormats: string[],
+    hasFileOnDisk = true,
+  ): DetailedRom {
+    return detailedRomFixture({
+      platform_slug: "3ds",
+      fs_name: "Game.zip",
+      fs_extension: "zip",
+      has_file_on_disk: hasFileOnDisk,
+      files: [romFileFixture({ id: 7, file_name: "Game.zip" })],
+      download_formats: downloadFormats,
+    });
+  }
+
+  it("offers the QR code when the rom can be served as a CIA", () => {
+    const rom = zippedThreeDs(["cia", "z3ds"]);
+    expect(useGameActions(() => rom).canShareQR.value).toBe(true);
+  });
+
+  it("hides it when the rom lists no CIA", () => {
+    const rom = zippedThreeDs([]);
+    expect(useGameActions(() => rom).canShareQR.value).toBe(false);
+  });
+
+  it("hides it when the rom has no file on disk", () => {
+    const rom = zippedThreeDs(["cia", "z3ds"], false);
+    expect(useGameActions(() => rom).canShareQR.value).toBe(false);
+  });
+});

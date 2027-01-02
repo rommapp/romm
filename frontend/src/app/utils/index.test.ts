@@ -11,6 +11,7 @@ import {
   isEasyRpgEmulationSupported,
   isEasyRpgGame,
   isJsDosEmulationSupported,
+  isNintendoDSRom,
   isParchmentEmulationSupported,
   isPico8EmulationSupported,
   isPico8Rom,
@@ -267,6 +268,17 @@ describe("arcade platforms", () => {
     expect(isArcadeSystem("naomi")).toBe(true);
     expect(isArcadeSystem("model2")).toBe(true);
     expect(isArcadeSystem("snes")).toBe(false);
+  });
+});
+
+describe("isNintendoDSRom", () => {
+  it("accepts a 3DS .cci the way it accepts a .3ds", () => {
+    const rom = romFixture({
+      platform_slug: "3ds",
+      fs_name: "Game.cci",
+      fs_extension: "cci",
+    });
+    expect(isNintendoDSRom(rom)).toBe(true);
   });
 });
 

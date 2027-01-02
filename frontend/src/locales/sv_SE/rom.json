@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam-app-ID",
   "provider-steamgriddb-id": "SteamGridDB-ID",
   "publishers": "Utgivare",
+  "qr-converting": "Konverterar till {format}. QR-koden visas när filen är klar.",
   "qr-scan-to-download": "Skanna för att ladda ner",
   "rating": "Betyg",
   "ratings-label": "Betyg",

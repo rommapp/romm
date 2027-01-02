@@ -742,7 +742,9 @@ export function getI18nKeyForStatus(status: PlayingStatus): string | null {
 }
 
 export function isNintendoDSFile(rom: SimpleRom): boolean {
-  return ["cia", "nds", "3ds", "dsi"].includes(rom.fs_extension.toLowerCase());
+  return ["cia", "nds", "3ds", "cci", "dsi"].includes(
+    rom.fs_extension.toLowerCase(),
+  );
 }
 
 export function getNintendoDSFiles(

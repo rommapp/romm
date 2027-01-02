@@ -378,6 +378,7 @@
   "provider-steam-id": "Mã ứng dụng Steam",
   "provider-steamgriddb-id": "Mã SteamGridDB",
   "publishers": "Nhà phát hành",
+  "qr-converting": "Đang chuyển sang {format}. Mã QR sẽ hiện khi xong.",
   "qr-scan-to-download": "Quét để tải về",
   "rating": "Đánh giá",
   "ratings-label": "Đánh giá",

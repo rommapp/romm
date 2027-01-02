@@ -378,6 +378,7 @@
   "provider-steam-id": "ID d'application Steam",
   "provider-steamgriddb-id": "ID SteamGridDB",
   "publishers": "Éditeur | Éditeurs",
+  "qr-converting": "Conversion en {format}. Le code QR s'affichera dès que le fichier sera prêt.",
   "qr-scan-to-download": "Scanner pour télécharger",
   "rating": "Note",
   "ratings-label": "Notes",

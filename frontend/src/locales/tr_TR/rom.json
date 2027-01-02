@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam uygulama kimliği",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "Yayıncı | Yayıncılar",
+  "qr-converting": "{format} formatına dönüştürülüyor. Hazır olduğunda QR kodu görünür.",
   "qr-scan-to-download": "İndirmek için tarat",
   "rating": "Puan",
   "ratings-label": "Puanlar",

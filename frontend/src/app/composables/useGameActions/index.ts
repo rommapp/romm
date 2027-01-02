@@ -15,6 +15,7 @@ import { useSnackbar } from "@/app/composables/useSnackbar";
 import { useUISettings } from "@/app/composables/useUISettings";
 import { useViewTransition } from "@/app/composables/useViewTransition";
 import storeFormatConversions from "@/app/islands/conversion/store";
+import { waitForFormatDownload } from "@/app/islands/conversion/utils/waitForFormatDownload";
 import { confirmJoinStream } from "@/app/islands/streaming/composables/useJoinStreamConfirm";
 import { useStreamingStore } from "@/app/islands/streaming/store";
 import romApi from "@/app/services/api/rom";
@@ -45,9 +46,6 @@ export interface GameActionsOptions {
 /** Which player a launch is asking for. "auto" lets availability decide. */
 export type PlayTarget = "auto" | "local" | "stream";
 
-// A conversion can take a while on large discs; stop polling after about an hour.
-const FORMAT_POLL_SECONDS = 30;
-const FORMAT_POLL_LIMIT = 120;
 // Shared across menus so a second click doesn't start another poll and download.
 const pendingFormatDownloads = new Set<string>();
 
@@ -290,7 +288,10 @@ export function useGameActions(
 
   const canShareQR = computed(() => {
     const rom = getRom();
-    return Boolean(rom && rom.has_file_on_disk && isNintendoDSRom(rom));
+    return Boolean(
+      rom?.has_file_on_disk &&
+      (isNintendoDSRom(rom) || downloadFormats.value.includes("cia")),
+    );
   });
 
   const canInstallOnDevice = computed(() => {
@@ -454,23 +455,18 @@ export function useGameActions(
     pendingFormatDownloads.add(href);
     const formatConversions = storeFormatConversions();
     try {
-      let probe = await romApi.probeFormatDownload(href);
-      if (probe.status === 202) {
-        snackbar.info(t("rom.download-as-preparing", { format: label }));
-        formatConversions.add({
-          href,
-          romId: rom.id,
-          romName: rom.name ?? rom.fs_name,
-          format: label,
-        });
-      }
-      let polls = 0;
-      while (probe.status === 202 && polls++ < FORMAT_POLL_LIMIT) {
-        const seconds = probe.retryAfterSeconds ?? FORMAT_POLL_SECONDS;
-        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        probe = await romApi.probeFormatDownload(href);
-      }
-      if (probe.status === 200 || probe.status === 206) {
+      const ready = await waitForFormatDownload(href, {
+        onConverting: () => {
+          snackbar.info(t("rom.download-as-preparing", { format: label }));
+          formatConversions.add({
+            href,
+            romId: rom.id,
+            romName: rom.name ?? rom.fs_name,
+            format: label,
+          });
+        },
+      });
+      if (ready) {
         await romApi.downloadRom({ rom, fileIDs: [file.id], format });
         return;
       }

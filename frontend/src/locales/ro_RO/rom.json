@@ -378,6 +378,7 @@
   "provider-steam-id": "ID aplicație Steam",
   "provider-steamgriddb-id": "ID SteamGridDB",
   "publishers": "Editor | Editori",
+  "qr-converting": "Se convertește în {format}. Codul QR apare când este gata.",
   "qr-scan-to-download": "Scanează pentru a descărca",
   "rating": "Evaluare",
   "ratings-label": "Evaluări",

@@ -378,6 +378,7 @@
   "provider-steam-id": "Steam アプリ ID",
   "provider-steamgriddb-id": "SteamGridDB ID",
   "publishers": "発売元",
+  "qr-converting": "{format}に変換しています。準備ができるとQRコードが表示されます。",
   "qr-scan-to-download": "スキャンしてダウンロード",
   "rating": "レーティング",
   "ratings-label": "レーティング",

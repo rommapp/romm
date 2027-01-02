@@ -60,9 +60,11 @@ export function getSoleRomFile(rom: SimpleRom): RomFileSchema | null {
 export function getDownloadLink({
   rom,
   fileIDs = [],
+  format,
 }: {
   rom: SimpleRom;
   fileIDs?: number[];
+  format?: string | undefined;
 }) {
-  return `${window.location.origin}${getDownloadPath({ rom, fileIDs })}`;
+  return `${window.location.origin}${getDownloadPath({ rom, fileIDs, format })}`;
 }
