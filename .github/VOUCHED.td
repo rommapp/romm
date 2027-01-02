@@ -13,6 +13,7 @@ andest01
 BrandonKowalski
 Casuallynoted
 chiva
+Clearmist
 Covin90
 D-Kuzin
 DEV-DUFORD
@@ -26,5 +27,6 @@ milktoastrat
 MMagTech
 sdornan
 tmgast
+TylerVigario
 typedrat
 zurdi15
